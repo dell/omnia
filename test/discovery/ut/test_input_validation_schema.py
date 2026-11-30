@@ -224,7 +224,7 @@ def test_polaris_ip_rejects_invalid_addresses(invalid_ip):
 
 
 @pytest.mark.parametrize(
-    "valid_ip", ["10.0.0.1", "192.168.1.101", "172.16.0.1", "100.10.1.78"]
+    "valid_ip", ["10.0.0.1", "192.168.1.101", "172.16.0.1", "10.20.30.40"]
 )
 def test_polaris_ip_accepts_valid_addresses(valid_ip):
     config = {"discovery_mechanism": "polaris", "polaris_ip": valid_ip}

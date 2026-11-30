@@ -184,7 +184,7 @@ def test_missing_discovery_mechanism_defaults_to_ome():
 def test_polaris_config_passes_l2():
     errors = []
     validate(
-        {"discovery_mechanism": "polaris", "polaris_ip": "100.10.1.78"},
+        {"discovery_mechanism": "polaris", "polaris_ip": "192.168.1.101"},
         errors,
         LOGGER,
     )
