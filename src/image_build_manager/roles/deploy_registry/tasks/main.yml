@@ -111,4 +111,3 @@
         msg: "{{ regctl_config.stdout_lines }}"
         verbosity: 1
 
-
