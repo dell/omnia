@@ -48,14 +48,18 @@ PASSWORD_MARKER = "password=***REDACTED***"  # gitleaks:allow
 # Synthetic values (RFC 5737 / example domains); none is a real credential.
 _JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmdnQifQ.c2lnbmF0dXJlZnZ0"  # gitleaks:allow
 _GITLAB_TOKEN = "glpat-fvtpolicy0001"  # gitleaks:allow
+_PASSWORD = "hunter2-fvt"  # gitleaks:allow
+_API_KEY = "abcd-fvt-1234"  # gitleaks:allow
+_URL_PASSWORD = "fvt-pass-1"  # gitleaks:allow
+_URL = "https://svc:{}@git.example.com/r.git"
 PROBE_LINES = (
-    ("password", "password=hunter2-fvt", ("hunter2-fvt",), "password=***REDACTED***"),  # gitleaks:allow
-    ("api_key", "api_key: abcd-fvt-1234", ("abcd-fvt-1234",), "api_key: ***REDACTED***"),  # gitleaks:allow
+    ("password", f"password={_PASSWORD}", (_PASSWORD,), PASSWORD_MARKER),
+    ("api_key", f"api_key: {_API_KEY}", (_API_KEY,), "api_key: ***REDACTED***"),
     ("gitlab-token", f"token {_GITLAB_TOKEN}", (_GITLAB_TOKEN,), "***REDACTED***"),
     ("jwt", f"jwt {_JWT}", (_JWT,), "jwt ***REDACTED***"),
     ("bearer", f"Authorization: Bearer {_JWT}", (_JWT,), "Bearer ***REDACTED***"),
-    ("url-credentials", "https://svc:fvt-pass-1@git.example.com/r.git", ("fvt-pass-1",),  # gitleaks:allow
-     "https://svc:***REDACTED***@git.example.com/r.git"),  # gitleaks:allow
+    ("url-credentials", _URL.format(_URL_PASSWORD), (_URL_PASSWORD,),
+     _URL.format("***REDACTED***")),
     ("ipv4", "host 192.0.2.10 up", ("192.0.2.10",), "<REDACTED_IP>"),
     ("email", "mail ops@example.com sent", ("ops@example.com",), "<REDACTED_EMAIL>"),
 )
@@ -94,12 +98,13 @@ LIVE_POLICY_PROBE = _PROBE_HEADER + (
     "if config.is_file():\n"
     "    document = yaml.safe_load(config.read_text(encoding='utf-8')) or {}\n"
     "    section = document.get('redaction') or {}\n"
+    "patterns = section.get('additional_secret_patterns')\n"
     "names = [name for name in section.get('additional_secret_key_names') or []\n"
     "         if isinstance(name, str)]\n"
     "service = RedactionService(policy.secret_rules, policy.identifier_rules)\n"
-    "emit({'config': str(config),\n"
+    "emit({'config': str(config), 'config_exists': config.is_file(),\n"
     "      'operator_errors': policy.operator_errors,\n"
-    "      'configured_patterns': len(section.get('additional_secret_patterns') or []),\n"
+    "      'configured_patterns': len(patterns) if isinstance(patterns, list) else 0,\n"
     "      'extra_rules': len(policy.secret_rules) - len(baseline.secret_rules),\n"
     "      'probes': [service.redact(line, RedactionTier.FULL) for line in PROBES],\n"
     "      'key_name_probes': {name: service.redact(name + ': fvt-value-77',\n"
@@ -117,7 +122,8 @@ ADDITIONS_PROBE = _PROBE_HEADER + (
     "            {'id': 'zq-unbounded', 'pattern': 'Zq9Unbounded.*'}]}}), encoding='utf-8')\n"
     "    policy = rp.load_policy(path)\n"
     "service = RedactionService(policy.secret_rules, policy.identifier_rules)\n"
-    "line = 'vault_pass: s3cret-fvt acme-0123456789abcdef password=hunter2-fvt Zq9Reserved1234'\n"  # gitleaks:allow
+    f"line = 'vault_pass: s3cret-fvt acme-0123456789abcdef password={_PASSWORD} "
+    "Zq9Reserved1234'\n"
     "emit({'errors': policy.operator_errors,\n"
     "      'redacted': service.redact(line, RedactionTier.SECRETS_ONLY)})\n"
 )
@@ -130,15 +136,20 @@ FAIL_CLOSED_PROBE = _PROBE_HEADER + (
     "        return 'RedactionPolicyError'\n"
     "    return 'loaded'\n"
     "with tempfile.TemporaryDirectory() as tmp:\n"
+    "    shipped = yaml.safe_load(rp.BASELINE_POLICY_PATH.read_text(encoding='utf-8'))\n"
+    "    control = Path(tmp) / 'control.yml'\n"
+    "    control.write_text(yaml.safe_dump(shipped), encoding='utf-8')\n"
     "    broken = Path(tmp) / 'baseline.yml'\n"
-    "    broken.write_text('schema_version: 2\\n', encoding='utf-8')\n"
+    "    broken.write_text(yaml.safe_dump({**shipped, 'schema_version': 2}), encoding='utf-8')\n"
     "    garbage = Path(tmp) / 'garbage.yml'\n"
     "    garbage.write_text('schema_version: [unclosed\\n', encoding='utf-8')\n"
     "    states = {'unsupported schema_version': outcome(lambda: rp.load_policy(None, broken)),\n"
     "              'not valid YAML': outcome(lambda: rp.load_baseline(garbage)),\n"
     "              'missing file': outcome(lambda: rp.load_baseline(Path(tmp) / 'absent.yml'))}\n"
+    "    control_state = outcome(lambda: rp.load_baseline(control))\n"
     "vectors = {'(?:a|aa){1,40}b': rp.check_pattern_safety('(?:a|aa){1,40}b'),\n"
-    "           '\\\\d{1,200}\\\\d{1,200}x': rp.check_pattern_safety('\\\\d{1,200}\\\\d{1,200}x'),\n"
+    "           '\\\\d{1,200}\\\\d{1,200}x':\n"
+    "           rp.check_pattern_safety('\\\\d{1,200}\\\\d{1,200}x'),\n"
     "           'a*': rp.check_pattern_safety('a*'),\n"
     "           '(a)\\\\1': rp.check_pattern_safety('(a)\\\\1'),\n"
     "           '(?:a{1,3}){2,5}': rp.check_pattern_safety('(?:a{1,3}){2,5}'),\n"
@@ -146,20 +157,21 @@ FAIL_CLOSED_PROBE = _PROBE_HEADER + (
     "           'REDACTED': rp.check_pattern_safety('REDACTED'),\n"
     "           '': rp.check_pattern_safety(''),\n"
     "           'acme-[A-Za-z0-9]{16}': rp.check_pattern_safety('acme-[A-Za-z0-9]{16}')}\n"
-    "emit({'baseline_states': states, 'vectors': vectors})\n"
+    "emit({'baseline_states': states, 'control': control_state, 'vectors': vectors})\n"
 )
 
 AUDIT_PROBE = _PROBE_HEADER + (
     "import logging\n"
     "from api import logging_utils as lu\n"
     "job = 'fvt-redaction-policy'\n"
-    "message = 'key password=hunter2-fvt bearer JWT_VALUE from 192.0.2.10 by ops@example.com'\n"  # gitleaks:allow
+    f"message = 'key password={_PASSWORD} bearer JWT_VALUE from 192.0.2.10 "
+    "by ops@example.com'\n"
     "with tempfile.TemporaryDirectory() as tmp:\n"
     "    lu._LOG_BASE = Path(tmp)\n"
     "    lu._event_logger = None\n"
     "    lu.create_job_log_file(job)\n"
     "    lu.log_secure_info('info', message, job_id=job)\n"
-    "    lu.log_auth_info('info', 'client password=hunter2-fvt from 192.0.2.10')\n"  # gitleaks:allow
+    f"    lu.log_auth_info('info', 'client password={_PASSWORD} from 192.0.2.10')\n"
     "    lu.remove_job_logger(job)\n"
     "    events = logging.getLogger('build_stream.events')\n"
     "    for handler in list(events.handlers):\n"
@@ -203,7 +215,8 @@ def _check_probes(result: Dict[str, Any], outputs: List[str]) -> None:
         leaked = [fragment for fragment in fragments if fragment in output]
         add_check(result, not leaked and expected in output, f"{name} redacted",
                   output if not leaked else "a secret fragment is still present",
-                  f"{name}: output {output!r} must hold {expected!r} and no secret fragment")
+                  f"{name}: a secret fragment is still present" if leaked
+                  else f"{name}: output {output!r} lacks the expected marker {expected!r}")
 
 
 def verify_baseline_shipped(host: Any, settings: Dict[str, Any], emit: Emit) -> Dict[str, Any]:
@@ -258,13 +271,16 @@ def verify_services_use_policy(host: Any, settings: Dict[str, Any],
 
 
 def verify_live_policy(host: Any, settings: Dict[str, Any], emit: Emit) -> Dict[str, Any]:
-    """The policy built from the installed config redacts the baseline data and applies additions."""
+    """The installed config builds a policy that redacts baseline data and applies additions."""
     del settings
     result = new_result()
     emit("building the policy from the installed build_stream_config.yml")
     data = _probe_or_fail(host, result, LIVE_POLICY_PROBE, "Policy builds from the install")
     if data is None:
         return finish(result)
+    add_check(result, data["config_exists"], "Installed config found", data["config"],
+              f"{data['config']} does not exist: the policy was built without operator "
+              "additions (check OMNIA_DATA_PATH and OMNIA_PROJECT_NAME)")
     errors = data["operator_errors"]
     add_check(result, not errors, "Operator additions accepted",
               data["config"] if not errors else "; ".join(errors),
@@ -272,19 +288,23 @@ def verify_live_policy(host: Any, settings: Dict[str, Any], emit: Emit) -> Dict[
               f"ids and reasons only): {'; '.join(errors)}")
     _check_probes(result, data["probes"])
     for name, output in sorted(data["key_name_probes"].items()):
-        add_check(result, "fvt-value-77" not in output and "***REDACTED***" in output,
-                  f"additional key name {name}", output,
+        redacted = "fvt-value-77" not in output and "***REDACTED***" in output
+        add_check(result, redacted, f"additional key name {name}",
+                  output if redacted else "value not redacted",
                   f"additional_secret_key_names entry {name} does not redact its value")
-    add_check(result, data["extra_rules"] <= data["configured_patterns"],
-              "Additional pattern rules", f"{data['extra_rules']} of {data['configured_patterns']}"
-              " configured entries loaded",
-              f"{data['extra_rules']} extra rules loaded for {data['configured_patterns']} entries")
+    rejected = sum(error.startswith("additional_secret_patterns") for error in errors)
+    expected = data["configured_patterns"] - rejected
+    add_check(result, data["extra_rules"] == expected, "Additional pattern rules",
+              f"{data['extra_rules']} of {data['configured_patterns']} configured entries loaded"
+              f" ({rejected} rejected)",
+              f"{data['extra_rules']} extra rules loaded, expected {expected} "
+              f"({data['configured_patterns']} configured, {rejected} rejected)")
     return finish(result)
 
 
 def verify_invalid_additions_isolated(host: Any, settings: Dict[str, Any],
                                       emit: Emit) -> Dict[str, Any]:
-    """Invalid operator entries are skipped and reported; valid ones and the baseline still apply."""
+    """Invalid operator entries are skipped and reported; valid ones and baseline still apply."""
     del settings
     result = new_result()
     emit("loading a temporary config with one valid and three invalid additions")
@@ -305,7 +325,9 @@ def verify_invalid_additions_isolated(host: Any, settings: Dict[str, Any],
               f"operator errors repeat pattern text: {', '.join(leaked)}")
     expected = f"vault_pass: ***REDACTED*** ***REDACTED*** {PASSWORD_MARKER} Zq9Reserved1234"
     add_check(result, data["redacted"] == expected, "Valid additions and baseline apply",
-              data["redacted"], f"redacted line is {data['redacted']!r}, expected {expected!r}")
+              data["redacted"] if data["redacted"] == expected else "redacted line differs",
+              "the redacted line differs from the expected one (output withheld: it may hold "
+              "an unredacted synthetic value)")
     return finish(result)
 
 
@@ -317,6 +339,9 @@ def verify_fail_closed(host: Any, settings: Dict[str, Any], emit: Emit) -> Dict[
     data = _probe_or_fail(host, result, FAIL_CLOSED_PROBE, "Fail-closed probe")
     if data is None:
         return finish(result)
+    add_check(result, data["control"] == "loaded", "Unmodified baseline copy", data["control"],
+              "a copy of the shipped baseline did not load, so the schema_version case proves "
+              "nothing")
     for case, state in data["baseline_states"].items():
         add_check(result, state == "RedactionPolicyError", f"Baseline {case}", state,
                   f"a baseline with {case} loaded instead of raising RedactionPolicyError")
@@ -348,7 +373,7 @@ def verify_audit_logs_use_policy(host: Any, settings: Dict[str, Any],
     if data is None:
         return finish(result)
     job_text, event_text = data["job_log"], data["events_log"]
-    for fragment in ("hunter2-fvt", _JWT, "192.0.2.10", "ops@example.com"):
+    for fragment in (_PASSWORD, _JWT, "192.0.2.10", "ops@example.com"):
         shown = fragment[:6] + "..."
         add_check(result, fragment not in job_text and fragment not in event_text,
                   f"{shown} not logged", "absent from job and event logs",
