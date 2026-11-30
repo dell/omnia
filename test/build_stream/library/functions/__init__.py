@@ -231,6 +231,14 @@ from library.functions.log_query_func import (
     verify_log_tail,
 )
 from library.functions.log_redaction_func import verify_write_time_redaction
+from library.functions.redaction_policy_func import (
+    verify_audit_logs_use_policy,
+    verify_baseline_shipped,
+    verify_fail_closed,
+    verify_invalid_additions_isolated,
+    verify_live_policy,
+    verify_services_use_policy,
+)
 from library.functions.log_ci_func import verify_ci_log_preview, verify_ci_log_templates
 from library.functions.log_fixture_func import (
     release_log_fixture_job,
@@ -486,6 +494,12 @@ __all__ = [
     "verify_log_tail",
     "verify_log_unavailable_reasons",
     "verify_write_time_redaction",
+    "verify_audit_logs_use_policy",
+    "verify_baseline_shipped",
+    "verify_fail_closed",
+    "verify_invalid_additions_isolated",
+    "verify_live_policy",
+    "verify_services_use_policy",
     # Validation
     "validate_test_config",
     "validate_all",

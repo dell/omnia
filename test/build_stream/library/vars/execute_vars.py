@@ -562,6 +562,7 @@ CMDS = {
     "journal_since": (
         "journalctl -u {unit} --since @{epoch} --no-pager -o short-iso"
     ),
+    "journal_tail": "journalctl -u {unit} -n {lines} --no-pager -o cat",
     # --- Network ---
     "port_listening": "ss -Htln 'sport = :'{port}",
     # --- Files ---
