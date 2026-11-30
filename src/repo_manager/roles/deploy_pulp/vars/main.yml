@@ -231,11 +231,16 @@ deploy_pulp_fail_with_helpful_error_message_msg: |
   - Docker Hub rate limiting (consider using docker_username/docker_password)
   - Invalid image name or tag
   - Registry authentication required
+  - Image digest mismatch ("manifest unknown"): the image is pinned by digest.
+    A mirror or re-push that changes the digest (for example, not using
+    'skopeo copy --all') cannot satisfy the pin
 
   Troubleshooting:
   1. Check network connectivity: podman pull {{ pulp_image }}
   2. If rate limited, configure Docker Hub credentials in repo_manager_config_credentials.yml
   3. Verify the image exists: https://hub.docker.com/r/pulp/pulp/tags
+  4. If using a mirror, confirm it serves the same index digest as the pin
+     (see "Updating the pinned image" in pulp-administration.md)
 
 
 deploy_pulp_require_a_running_pulp_container_msg: >-

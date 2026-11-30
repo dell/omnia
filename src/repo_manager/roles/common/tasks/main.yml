@@ -47,22 +47,6 @@
     - oim_shared_path_from_metadata is mapping
   tags: always
 
-- name: Initialize SELinux policy
-  ansible.builtin.set_fact:
-    selinux_option: >-
-      {{ ':z'
-         if (ansible_selinux.status | default('disabled')) == 'enabled'
-         else '' }}
-  tags: always
-
-- name: Set SELinux policy for external NFS
-  ansible.builtin.set_fact:
-    selinux_option: ""
-  when:
-    - omnia_share_option == 'NFS'
-    - nfs_type == 'external'
-  tags: always
-
 - name: Export firewall ports for containers
   ansible.builtin.include_tasks: firewall_settings.yml
 

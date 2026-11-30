@@ -112,15 +112,18 @@ single published port.
 
 ### Updating the pinned image
 
-1. Read the multi-arch index digest of the new tag, for example
-   `podman manifest inspect docker.io/pulp/pulp:<tag>` or the Docker Hub tag
-   page.
+1. Read the multi-arch **index** digest of the new tag:
+   `skopeo inspect --raw docker://docker.io/pulp/pulp:<tag> | sha256sum`,
+   or copy "Index digest" from the Docker Hub tag page. Do not use a
+   per-architecture digest (as listed by `podman manifest inspect`); it fails
+   on other architectures.
 2. Set `pulp_deployment_defaults.image` to `docker.io/pulp/pulp:<tag>@sha256:<digest>`.
 3. Redeploy and validate RPM, File, Python and Container sync and publish.
 
 For mirrored or air-gapped registries, copy the image with
 `skopeo copy --all` so that the index digest is preserved. A re-push that
-recompresses layers changes the digest and the pinned pull fails.
+recompresses layers changes the digest and the pinned pull fails. A mismatch
+shows up at deploy time as `manifest unknown`.
 
 ## URL construction
 
