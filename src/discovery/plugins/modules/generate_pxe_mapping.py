@@ -300,6 +300,56 @@ def calculate_ib_ipv6(ipv6_subnet: str, bmc_ip: str) -> str:
         return ""
 
 
+def construct_xname(row_val, rack_val, uslot_val):
+    """Construct an xname from physical location fields.
+
+    The xname format is x{cabinet}c{chassis}s{slot}b{bmc}n{node}:
+      - cabinet = 1000 + row
+      - chassis = rack % 8
+      - slot    = rack // 8
+      - bmc     = uslot
+      - node    = 0
+
+    Valid ranges:
+      - row:   0 - 8999   (cabinet becomes 1000 - 9999)
+      - rack:  0 - 2047   (chassis 0-7, slot 0-255)
+      - uslot: 0 - 255
+
+    Returns the xname string, or empty string if inputs are invalid.
+    """
+    try:
+        row = int(row_val)
+        rack = int(rack_val)
+        uslot = int(uslot_val)
+    except (ValueError, TypeError):
+        return ""
+
+    if not (0 <= row <= 8999 and 0 <= rack <= 2047 and 0 <= uslot <= 255):
+        return ""
+
+    cabinet = 1000 + row
+    chassis = rack % 8
+    slot = rack // 8
+    return f"x{cabinet}c{chassis}s{slot}b{uslot}n0"
+
+
+def _extract_number(value: str):
+    """Extract the first integer from a string, or return None.
+
+    Handles OME location values like 'Aisle3' -> 3, 'Rack12' -> 12,
+    or plain integers like '5' -> 5.
+    """
+    if value is None:
+        return None
+    s = str(value).strip()
+    if not s:
+        return None
+    match = re.search(r'\d+', s)
+    if match:
+        return int(match.group())
+    return None
+
+
 def generate_hostname(prefix: str, number: int, padding: int) -> str:
     """Generate hostname with zero-padded number."""
     return f"{prefix}{str(number).zfill(padding)}"
@@ -348,7 +398,8 @@ def main() -> None:
         "BMC_IP",
         "IB_NIC_NAME",
         "IB_IPV4",
-        "IB_IPV6"
+        "IB_IPV6",
+        "XNAME"
     ]
 
     if module.check_mode:
@@ -398,6 +449,16 @@ def main() -> None:
                 su_name = extract_su_from_hostname(server_group)
             resolved_group_name = su_name if su_name else group_name
 
+            # Compute XNAME from physical location if available.
+            # OME provides aisle/rack/rackslot; Magellan provides row/rack/uslot.
+            # _extract_number handles both string labels ("Aisle3") and plain ints.
+            row_num = _extract_number(server.get('row', '') or server.get('aisle', ''))
+            rack_num = _extract_number(server.get('rack', ''))
+            uslot_num = _extract_number(server.get('uslot', '') or server.get('rackslot', ''))
+            xname = ""
+            if row_num is not None and rack_num is not None and uslot_num is not None:
+                xname = construct_xname(row_num, rack_num, uslot_num)
+
             row = {
                 "FUNCTIONAL_GROUP_NAME": _sanitize_csv_value(resolved_functional_group),
                 "GROUP_NAME": _sanitize_csv_value(resolved_group_name),
@@ -410,7 +471,8 @@ def main() -> None:
                 "BMC_IP": _sanitize_csv_value(bmc_ip),
                 "IB_NIC_NAME": _sanitize_csv_value(ib_nic_name),
                 "IB_IPV4": _sanitize_csv_value(ib_ipv4),
-                "IB_IPV6": _sanitize_csv_value(ib_ipv6)
+                "IB_IPV6": _sanitize_csv_value(ib_ipv6),
+                "XNAME": _sanitize_csv_value(xname)
             }
             rows.append(row)
 
