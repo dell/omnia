@@ -67,6 +67,23 @@
     - _pulp_tls_files.results[0].stat.exists
     - pulp_server_hostname | default('') | length > 0
 
+- name: Check existing certificate IPv6 identity
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -checkip
+      - "{{ pulp_server_ipv6 }}"
+      - -noout
+      - -in
+      - "{{ pulp_server_crt }}"
+  register: _pulp_cert_ipv6_identity
+  changed_when: false
+  failed_when: false
+  when:
+    - _pulp_tls_files.results[0].stat.exists
+    - pulp_server_ipv6 | default('') | length > 0
+
 - name: Check existing certificate trust purposes
   ansible.builtin.command:
     argv:
@@ -113,7 +130,9 @@
          (_pulp_cert_public_key.stdout | default('')) ==
          (_pulp_private_public_key.stdout | default('')) and
          (pulp_server_hostname | default('') | length == 0 or
-          (_pulp_cert_hostname_identity.rc | default(1)) == 0) }}
+          (_pulp_cert_hostname_identity.rc | default(1)) == 0) and
+         (pulp_server_ipv6 | default('') | length == 0 or
+          (_pulp_cert_ipv6_identity.rc | default(1)) == 0) }}
 
 - name: Generate Pulp TLS private key
   community.crypto.openssl_privatekey:

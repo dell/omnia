@@ -242,34 +242,88 @@ validate_env() {
         fi
     fi
 
-    # --- Validate admin IPv6 is assigned to a local interface (when set) ---
+    # --- Validate admin IPv6 is assigned to the same NIC as IPv4 (when set) ---
     if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
-        local all_ipv6
-        all_ipv6="$(ip -6 addr show scope global 2>/dev/null | grep -oP '(?<=inet6\s)[0-9a-fA-F:]+' || true)"
-        if [ -n "$all_ipv6" ]; then
-            local ipv6_found=false
-            for ip in $all_ipv6; do
-                if [ "$ip" = "$SYSTEM_ADMIN_NIC_IPV6" ]; then
-                    ipv6_found=true
-                    break
-                fi
-            done
+        # Determine which interface carries the IPv4 address
+        local ipv4_iface
+        ipv4_iface="$(ip -o addr show 2>/dev/null | grep "inet ${SYSTEM_ADMIN_NIC_IPV4}/" | awk '{print $2}' | head -1)"
+        if [ -z "$ipv4_iface" ]; then
+            # Fallback: check any interface (original behavior)
+            ipv4_iface=""
+        fi
+
+        local ipv6_found=false
+        if [ -n "$ipv4_iface" ]; then
+            # Check only the interface that carries the IPv4 address
+            local iface_ipv6
+            iface_ipv6="$(ip -6 addr show dev "$ipv4_iface" scope global 2>/dev/null \
+                | grep -oP '(?<=inet6\s)[0-9a-fA-F:]+' || true)"
+            if [ -n "$iface_ipv6" ]; then
+                for ip in $iface_ipv6; do
+                    if [ "$ip" = "$SYSTEM_ADMIN_NIC_IPV6" ]; then
+                        ipv6_found=true
+                        break
+                    fi
+                done
+            fi
             if [ "$ipv6_found" = false ]; then
-                echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 (${SYSTEM_ADMIN_NIC_IPV6}) is not assigned to any local interface${NC}"
-                echo -e "${YELLOW}  Available IPv6 addresses: ${all_ipv6}${NC}"
+                echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 (${SYSTEM_ADMIN_NIC_IPV6}) is not assigned to interface '${ipv4_iface}'${NC}"
+                echo -e "${YELLOW}  The IPv6 address must be on the same NIC as SYSTEM_ADMIN_NIC_IPV4 (${SYSTEM_ADMIN_NIC_IPV4})${NC}"
+                if [ -n "$iface_ipv6" ]; then
+                    echo -e "${YELLOW}  IPv6 addresses on ${ipv4_iface}: ${iface_ipv6}${NC}"
+                else
+                    echo -e "${YELLOW}  No global IPv6 addresses found on ${ipv4_iface}${NC}"
+                fi
                 echo -e "${YELLOW}  Fix: update SYSTEM_ADMIN_NIC_IPV6 in ${env_file}, or remove it to disable dual-stack${NC}"
                 errors=$((errors + 1))
             fi
         else
-            echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 is set but no global IPv6 addresses found on any interface${NC}"
-            echo -e "${YELLOW}  Add an IPv6 address to the admin NIC, or remove SYSTEM_ADMIN_NIC_IPV6 from ${env_file}${NC}"
-            errors=$((errors + 1))
+            # IPv4 interface not found — fall back to any-interface check
+            local all_ipv6
+            all_ipv6="$(ip -6 addr show scope global 2>/dev/null \
+                | grep -oP '(?<=inet6\s)[0-9a-fA-F:]+' || true)"
+            if [ -n "$all_ipv6" ]; then
+                for ip in $all_ipv6; do
+                    if [ "$ip" = "$SYSTEM_ADMIN_NIC_IPV6" ]; then
+                        ipv6_found=true
+                        break
+                    fi
+                done
+                if [ "$ipv6_found" = false ]; then
+                    echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 (${SYSTEM_ADMIN_NIC_IPV6}) is not assigned to any local interface${NC}"
+                    echo -e "${YELLOW}  Available IPv6 addresses: ${all_ipv6}${NC}"
+                    echo -e "${YELLOW}  Fix: update SYSTEM_ADMIN_NIC_IPV6 in ${env_file}, or remove it to disable dual-stack${NC}"
+                    errors=$((errors + 1))
+                fi
+            else
+                echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 is set but no global IPv6 addresses found on any interface${NC}"
+                echo -e "${YELLOW}  Add an IPv6 address to the admin NIC, or remove SYSTEM_ADMIN_NIC_IPV6 from ${env_file}${NC}"
+                errors=$((errors + 1))
+            fi
         fi
     fi
 
     if [ "$errors" -gt 0 ]; then
         echo -e "${RED}Environment validation failed with ${errors} error(s)${NC}"
         exit 1
+    fi
+
+    # --- Ensure /etc/hosts has dual-stack entries for the OIM hostname ---
+    local hosts_file="/etc/hosts"
+    local hosts_marker="# Omnia OIM dual-stack hostname"
+    # Remove any previous Omnia-managed entries (idempotent)
+    if grep -q "$hosts_marker" "$hosts_file" 2>/dev/null; then
+        sed -i "/${hosts_marker}/d" "$hosts_file"
+    fi
+    # Remove any pre-existing entries for the OIM hostname (unmarked manual entries)
+    if grep -q "${SYSTEM_OIM_HOSTNAME}" "$hosts_file" 2>/dev/null; then
+        sed -i "/[[:space:]]${SYSTEM_OIM_HOSTNAME}\\b/d" "$hosts_file"
+    fi
+    # Add IPv4 entry
+    echo "${SYSTEM_ADMIN_NIC_IPV4}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
+    # Add IPv6 entry when configured
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        echo "${SYSTEM_ADMIN_NIC_IPV6}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
     fi
 
     echo -e "${GREEN}Environment validated:${NC}"

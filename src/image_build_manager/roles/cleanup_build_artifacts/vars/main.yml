@@ -50,6 +50,8 @@ registry_oci_data_dir: "{{ shared_path }}/oci/data"
 registry_cleanup_directories:
   - "{{ registry_storage_dir }}"
   - "{{ registry_oci_data_dir }}"
+registry_ipv6_proxy_service: "registry-ipv6-proxy"
+registry_ipv6_proxy_file: "/etc/systemd/system/registry-ipv6-proxy.service"
 registry_firewall_ports:
   - 5000/tcp
 
