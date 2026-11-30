@@ -181,12 +181,6 @@
       ansible.builtin.file:
         path: /etc/systemd/system/pulp-ipv6-proxy.service
         state: absent
-      register: _pulp_ipv6_proxy_removed
-
-    - name: Reload systemd after Pulp IPv6 proxy removal
-      ansible.builtin.systemd:
-        daemon_reload: true
-      when: _pulp_ipv6_proxy_removed.changed
 
     - name: Remove Pulp systemd unit files
       ansible.builtin.file:
