@@ -354,13 +354,28 @@ def test_build_status_records_a_sanitized_push_error_only():
     assert login["oci"]["error"] == failed["error"]
 
 
+def test_build_status_writes_retained_and_push_status_including_false():
+    deleted = {"registry_mode": "local", "digest": "sha256:" + "c" * 64, "architecture": "amd64",
+               "retained": False, "push_status": "not_configured"}
+    pushed = {"registry_mode": "external", "digest": "sha256:" + "d" * 64, "architecture": "amd64",
+              "retained": True, "push_status": "pushed", "pushed_at": "2026-12-01T10:00:00Z",
+              "external_reference": "harbor.example.com/omnia/x:1", "local_repo": "internal-only"}
+    status = _render_status({"slurm_node_rhel_10_2_x86_64": deleted, "login_node_rhel_10_2_x86_64": pushed})
+    first, second = (entry["oci"] for entry in status["functional_group_images"][0]["x86_64"])
+    assert first["retained"] is False and first["push_status"] == "not_configured"
+    assert "reference" not in first and "pushed_at" not in first
+    assert second["retained"] is True and second["pushed_at"] == "2026-12-01T10:00:00Z"
+    assert "local_repo" not in second
+
+
 def test_push_tasks_are_wired_and_never_expose_credentials():
     main = yaml.safe_load((ROLE_DIR / "tasks/main.yml").read_text(encoding="utf-8"))
     names = [task["name"] for task in main]
     space = names.index("Check the free space of the local registry volume")
     precheck = names.index("Precheck the external OCI registry before any build work")
     publish = names.index("Package the OCI images and publish them when an external registry is set")
-    assert space == 0 and precheck == 1 < names.index("Install SELinux policy module before using Podman")
+    assert space < precheck < names.index("Install SELinux policy module before using Podman")
+    assert names.index("Register this run so other runs defer garbage collection") < space
     assert publish > names.index("Merge with existing build_completed_images")
     assert main[precheck]["when"] == "ext_oci_enabled | bool"
     # Packaging and the free-space check run in every mode; only the push is external-only.
