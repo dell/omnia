@@ -169,19 +169,6 @@
           pulp_container_name ~ '.service', {}
         ).get('status', 'not-found') != 'not-found'
 
-    # --- IPv6 socat proxy cleanup ---
-    - name: Stop and disable Pulp IPv6 proxy if present
-      ansible.builtin.systemd_service:
-        name: pulp-ipv6-proxy.service
-        state: stopped
-        enabled: false
-      failed_when: false
-
-    - name: Remove Pulp IPv6 proxy unit file
-      ansible.builtin.file:
-        path: /etc/systemd/system/pulp-ipv6-proxy.service
-        state: absent
-
     - name: Remove Pulp systemd unit files
       ansible.builtin.file:
         path: "{{ pulp_quadlet_file }}"

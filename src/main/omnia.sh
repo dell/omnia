@@ -326,6 +326,47 @@ validate_env() {
         echo "${SYSTEM_ADMIN_NIC_IPV6}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
     fi
 
+    # --- Enable IPv6 on the default Podman network for dual-stack containers ---
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        local podman_net_conf="/etc/containers/networks/podman.json"
+        local podman_ipv6_enabled
+        podman_ipv6_enabled=$(podman network inspect podman 2>/dev/null \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
+        if [ "$podman_ipv6_enabled" != "True" ]; then
+            echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
+            echo -e "  network does not have IPv6 enabled. Omnia will add an IPv6 subnet (fd00:88::/64)"
+            echo -e "  to the default Podman network so that published container ports are reachable"
+            echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved.${NC}"
+            echo -e "  ${YELLOW}Enabling IPv6 on default Podman network...${NC}"
+            # Read existing config or build from scratch
+            python3 - "$podman_net_conf" <<'PYEOF'
+import json, sys, pathlib
+conf_path = pathlib.Path(sys.argv[1])
+if conf_path.exists():
+    cfg = json.loads(conf_path.read_text())
+else:
+    # Inspect the live network to get current settings
+    import subprocess
+    out = subprocess.check_output(["podman", "network", "inspect", "podman"], text=True)
+    cfg = json.loads(out)[0]
+# Add IPv6 subnet if not already present
+has_ipv6_subnet = any(":" in s.get("subnet", "") for s in cfg.get("subnets", []))
+if not has_ipv6_subnet:
+    cfg.setdefault("subnets", []).append({
+        "subnet": "fd00:88::/64",
+        "gateway": "fd00:88::1"
+    })
+cfg["ipv6_enabled"] = True
+# Remove runtime-only keys that are not valid in the config file
+for key in ("created", "containers"):
+    cfg.pop(key, None)
+conf_path.parent.mkdir(parents=True, exist_ok=True)
+conf_path.write_text(json.dumps(cfg, indent=5) + "\n")
+print("Podman network config updated:", conf_path)
+PYEOF
+        fi
+    fi
+
     echo -e "${GREEN}Environment validated:${NC}"
     echo -e "  Hostname:    ${SYSTEM_HOSTNAME} (actual: ${actual_hostname})"
     echo -e "  Domain:      ${SYSTEM_DOMAIN_NAME}${actual_domain:+ (actual: ${actual_domain})}"
@@ -333,6 +374,7 @@ validate_env() {
     echo -e "  Admin IPv4:  ${SYSTEM_ADMIN_NIC_IPV4} (verified on interface)"
     if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
         echo -e "  Admin IPv6:  ${SYSTEM_ADMIN_NIC_IPV6} (verified on interface)"
+        echo -e "  Podman IPv6: enabled (fd00:88::/64)"
     fi
     echo -e "  Data path:   ${OMNIA_DATA_PATH}"
     echo -e "  Project:     ${OMNIA_PROJECT_NAME}"

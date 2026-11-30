@@ -146,55 +146,6 @@
           delay: "{{ health_check_delay }}"
           until: minio_health.status == 200
 
-    # --- IPv6 socat proxy for MinIO (same pattern as pulp-ipv6-proxy) ---
-    - name: Deploy MinIO IPv6 socat proxy
-      when: admin_nic_ipv6 | default('') | length > 0
-      block:
-        - name: Ensure socat is installed for MinIO IPv6 proxy
-          ansible.builtin.dnf:
-            name: socat
-            state: present
-
-        - name: Render MinIO IPv6 proxy systemd service
-          ansible.builtin.template:
-            src: minio/minio_ipv6_proxy.service.j2
-            dest: /etc/systemd/system/minio-ipv6-proxy.service
-            owner: root
-            group: root
-            mode: "0644"
-          notify: Reload systemd daemon
-
-        - name: Flush handlers to reload systemd
-          ansible.builtin.meta: flush_handlers
-
-        - name: Enable and start MinIO IPv6 proxy
-          ansible.builtin.systemd_service:
-            name: minio-ipv6-proxy
-            state: started
-            enabled: true
-
-    - name: Remove MinIO IPv6 proxy when IPv6 is disabled
-      when: admin_nic_ipv6 | default('') | length == 0
-      block:
-        - name: Check if MinIO IPv6 proxy service exists
-          ansible.builtin.stat:
-            path: /etc/systemd/system/minio-ipv6-proxy.service
-          register: _minio_ipv6_proxy_check
-
-        - name: Stop and disable MinIO IPv6 proxy
-          ansible.builtin.systemd_service:
-            name: minio-ipv6-proxy
-            state: stopped
-            enabled: false
-          when: _minio_ipv6_proxy_check.stat.exists
-          failed_when: false
-
-        - name: Remove MinIO IPv6 proxy service file
-          ansible.builtin.file:
-            path: /etc/systemd/system/minio-ipv6-proxy.service
-            state: absent
-          when: _minio_ipv6_proxy_check.stat.exists
-
     - name: Install s3cmd and configure S3 buckets
       ansible.builtin.include_tasks: s3_bucket.yml
 
