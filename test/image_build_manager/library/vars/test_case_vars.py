@@ -364,4 +364,20 @@ TEST_CASES = {
         "id": "IMGBM_FVT_BUILD_V029",
         "title": "Verify the Harbor project API accepts the configured CA",
     },
+    "oci_provenance_annotations": {
+        "id": "IMGBM_FVT_BUILD_V030",
+        "title": "Verify the nine provenance annotations, with created from the image config time",
+    },
+    "oci_provenance_repeat": {
+        "id": "IMGBM_FVT_BUILD_V031",
+        "title": "Verify repeated publication keeps the digest and created value",
+    },
+    "oci_provenance_tags": {
+        "id": "IMGBM_FVT_BUILD_V032",
+        "title": "Verify the OS-version, catalog-digest, and release tags share one digest",
+    },
+    "oci_provenance_harbor_push": {
+        "id": "IMGBM_FVT_BUILD_V033",
+        "title": "Verify an external push keeps tag digests and created, and repeats stably",
+    },
 }

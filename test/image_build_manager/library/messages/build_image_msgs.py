@@ -384,6 +384,8 @@ TEST_LOG_MSGS = {
     "oci_temp_config_failed": "Session configuration check failed: state={state} removed={removed}",
     "oci_input_ok": "Unsafe {field} rejected before any command",
     "oci_input_failed": "Unsafe {field} was not rejected before commands ran",
+    "oci_provenance_ok": "{detail}",
+    "oci_provenance_failed": "Expected {expected}; observed {observed}",
     "oci_boot_ready_rejected": "Image {kind} rejected, missing {path}",
     "oci_layers_ok": "{shared} base layer(s) preserved and stored once",
     "oci_layers_bad": "Layer preservation or sharing check failed",
@@ -602,6 +604,7 @@ TEST_ASSERT_MSGS = {
     "oci_canary_assert": "Credential canary leaked into: {artifacts}",
     "oci_temp_config_assert": "Session configuration check failed: state={state} removed={removed}",
     "oci_input_assert": "Unsafe {field} was not rejected before commands ran",
+    "oci_provenance_assert": "Provenance check failed: {detail}",
     "oci_boot_ready_failed": (
         "OCI boot-ready check did not behave as required: {error}"
     ),
