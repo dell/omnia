@@ -96,6 +96,10 @@ tag_combination_fail_msg: |
   - {{ combo | join(' + ') }}
   {% endfor %}
   Please run with only ONE tag at a time (or no tags for default flow).
+cleanup_flag_name_invalid_msg: >-
+  Invalid cleanup option 'postgres_back'. The supported option is
+  'postgres_backup'. Use -e postgres_backup=false to delete PostgreSQL data,
+  or omit the option to preserve PostgreSQL data.
 cleanup_flag_invalid_msg: >-
   postgres_backup and cleanup_credentials accept only true or false
   (got postgres_backup='{{ postgres_backup | default('true') }}',
