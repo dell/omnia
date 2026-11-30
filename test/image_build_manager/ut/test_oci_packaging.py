@@ -76,3 +76,28 @@ def test_created_value_format_is_rfc3339_utc():
     sample = "2026-11-15T15:31:57Z"
     assert RFC3339_UTC.match(sample)
     assert not RFC3339_UTC.match("2026-11-28T10:00:00.123456789+00:00")
+
+
+def test_missing_config_time_fails_packaging_before_any_change():
+    """The read cannot be skipped or defaulted, so a missing time stops packaging first."""
+    leaves = list(_leaf_tasks(_load("publish_oci_image.yml")))
+    names = [task.get("name") for task in leaves]
+    read = next(task for task in leaves if task.get("name") == READ_TASK)
+    assert "failed_when" not in read and "ignore_errors" not in read
+    assert "default" not in str(read.get("ansible.builtin.command"))
+    fact = next(task for task in leaves
+                if task.get("name") == "Set the created annotation from the image config time")
+    assert "default(" not in str(fact["ansible.builtin.set_fact"]["_fg_created"])
+    for later in ("Annotate the local OCI image with provenance",
+                  "Add the release and catalog-digest tags in the local registry",
+                  "Push every tag to the external registry and verify the remote digest"):
+        assert names.index(READ_TASK) < names.index(later)
+
+
+def test_failed_packaging_is_recorded_as_an_error_only_section():
+    """A packaging failure is recorded without a digest and never fails the build."""
+    text = (TASKS / "publish_oci_image.yml").read_text(encoding="utf-8")
+    rescue = yaml.safe_load(text)[-1]["rescue"]
+    recorded = [str(task.get("ansible.builtin.set_fact", "")) for task in rescue]
+    assert any("oci_publish_results" in text for text in recorded)
+    assert "{'error': _fg_error_text}" in text and "_fg_packaged | bool" in text
