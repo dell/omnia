@@ -3,15 +3,48 @@
   "title": "Discovery Configuration",
   "type": "object",
   "properties": {
+    "discovery_mechanism": {
+      "type": "string",
+      "enum": ["ome", "polaris"],
+      "default": "ome",
+      "description": "Console used for BMC discovery: 'ome' (Dell OpenManage Enterprise) or 'polaris' (Dell Polaris). Defaults to 'ome' when omitted.",
+      "errorMessage": "discovery_mechanism must be 'ome' or 'polaris'."
+    },
     "ome_ip": {
       "type": "string",
-      "minLength": 7,
-      "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
-      "description": "IP address of the Dell OpenManage Enterprise (OME) instance.",
+      "pattern": "^$|^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
+      "description": "IP address of the Dell OpenManage Enterprise (OME) instance. Required when discovery_mechanism is 'ome'.",
       "errorMessage": "ome_ip must be a valid IPv4 address. Example: 192.168.1.100"
+    },
+    "polaris_ip": {
+      "type": "string",
+      "pattern": "^$|^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
+      "description": "IP address of the Dell Polaris instance. Required when discovery_mechanism is 'polaris'.",
+      "errorMessage": "polaris_ip must be a valid IPv4 address. Example: 192.168.1.101"
     }
   },
-  "required": [
-    "ome_ip"
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {"not": {"required": ["discovery_mechanism"]}},
+          {"properties": {"discovery_mechanism": {"const": "ome"}}}
+        ]
+      },
+      "then": {
+        "required": ["ome_ip"],
+        "properties": {"ome_ip": {"minLength": 7}}
+      }
+    },
+    {
+      "if": {
+        "required": ["discovery_mechanism"],
+        "properties": {"discovery_mechanism": {"const": "polaris"}}
+      },
+      "then": {
+        "required": ["polaris_ip"],
+        "properties": {"polaris_ip": {"minLength": 7}}
+      }
+    }
   ]
 }

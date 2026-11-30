@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 ---
-# execute_discovery.yml -- Execute OME discovery.
-# Runs the BMC discovery pipeline using OME as the discovery mechanism.
+# execute_discovery.yml -- Execute BMC discovery.
+# Runs the BMC discovery pipeline using the discovery_mechanism selected in
+# discovery_config.yml: ome (default) or polaris.
 #
 # Standalone usage:
 #   cd src/discovery/playbooks/execute
@@ -35,11 +36,11 @@
         name: discovery_credentials
       when: not (discovery_setup_done | default(false) | bool)
 
-- name: Execute BMC Discovery via OME
+- name: Execute BMC Discovery (OME or Polaris)
   hosts: localhost
   connection: local
   gather_facts: true
   tasks:
-    - name: Include OME discovery role
+    - name: Include discovery role (OME or Polaris)
       ansible.builtin.include_role:
         name: ome_discovery

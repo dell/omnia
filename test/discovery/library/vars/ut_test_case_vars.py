@@ -145,6 +145,79 @@ UT_TEST_CASE_IDS = {
             53: "test_encrypted_input_without_key_is_unvalidated",
         },
     ),
+    # ── discovery_mechanism schema (test_input_validation_schema.py) ─────
+    **_module_cases(
+        "test_input_validation_schema.py",
+        {
+            54: "test_discovery_mechanism_defaults_to_ome",
+            55: "test_discovery_mechanism_accepts_supported_values",
+            56: "test_discovery_mechanism_rejects_unsupported_values",
+            57: "test_polaris_requires_polaris_ip",
+            58: "test_polaris_does_not_require_ome_ip",
+            59: "test_ome_does_not_require_polaris_ip",
+            60: "test_polaris_ip_rejects_invalid_addresses",
+            61: "test_polaris_ip_accepts_valid_addresses",
+        },
+    ),
+    **_class_cases(
+        "test_input_validation_schema.py",
+        "TestCredentialRulesSchema",
+        {
+            62: "test_polaris_username_rule_exists",
+            63: "test_polaris_password_rule_exists",
+        },
+    ),
+    # ── discovery_mechanism L2 library validator ─────────────────────────
+    **_module_cases(
+        "test_discovery_config_validator.py",
+        {
+            64: "test_missing_discovery_mechanism_defaults_to_ome",
+            65: "test_polaris_config_passes_l2",
+            66: "test_polaris_missing_polaris_ip_fails",
+            67: "test_polaris_does_not_require_ome_ip_l2",
+            68: "test_ome_does_not_require_polaris_ip_l2",
+            69: "test_unsupported_discovery_mechanism_fails",
+            70: "test_polaris_loopback_ip_fails",
+            71: "test_polaris_ipv6_address_fails",
+        },
+    ),
+    # ── discovery_mechanism flow, client and contract ────────────────────
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestLiveValidationFlow",
+        {
+            72: "test_default_mechanism_requires_ome_ip",
+            73: "test_polaris_mechanism_requires_polaris_ip",
+            74: "test_polaris_mechanism_ignores_ome_ip",
+            75: "test_unsupported_mechanism_is_reported",
+            76: "test_unusable_addresses_are_rejected",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestInventoryClientMechanism",
+        {
+            77: "test_api_prefix_per_mechanism",
+            78: "test_default_mechanism_is_ome",
+            79: "test_unsupported_mechanism_raises",
+            80: "test_authenticate_uses_mechanism_prefix",
+            81: "test_authenticate_records_status_on_rejection",
+            82: "test_resource_urls_use_mechanism_prefix",
+            83: "test_logout_uses_mechanism_prefix",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestMechanismContract",
+        {
+            84: "test_profiles_match_across_components",
+            85: "test_default_mechanism_is_ome_everywhere",
+            86: "test_credential_rules_exist_for_every_mechanism",
+            87: "test_schema_declares_every_mechanism",
+            88: "test_input_template_defaults_to_ome",
+            89: "test_credential_template_has_every_mechanism",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

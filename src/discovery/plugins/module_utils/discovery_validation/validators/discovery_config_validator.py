@@ -21,43 +21,89 @@ The ``validate()`` entry point runs all cross-field and semantic checks.
 import ipaddress
 
 from ..messages.discovery_messages import (
-    OME_IP_REQUIRED_MSG,
-    OME_IP_LOOPBACK_MSG,
-    OME_IP_INVALID_MSG,
+    CONSOLE_IP_INVALID_MSG,
+    CONSOLE_IP_LOOPBACK_MSG,
+    CONSOLE_IP_REQUIRED_MSG,
+    DISCOVERY_MECHANISM_INVALID_MSG,
 )
 
+# Mechanism used when discovery_mechanism is absent from discovery_config.yml.
+DEFAULT_DISCOVERY_MECHANISM = "ome"
 
-def _validate_ome_ip(config_data, errors, logger=None):
+# Supported discovery mechanisms and the discovery_config.yml key holding the
+# console IP for each. ``label`` is only used in operator-facing messages.
+DISCOVERY_MECHANISMS = {
+    "ome": {"ip_key": "ome_ip", "label": "OME"},
+    "polaris": {"ip_key": "polaris_ip", "label": "Polaris"},
+}
+
+
+def _report(errors, msg, logger=None):
+    """Append an error message and mirror it to the logger when present."""
+    errors.append(msg)
+    if logger:
+        logger.error(msg)
+
+
+def _validate_discovery_mechanism(config_data, errors, logger=None):
     """
-    Validate OME IP address logic.
+    Validate discovery_mechanism and return the effective mechanism.
 
     Rules:
-    - ome_ip must be a valid, non-loopback IPv4 address.
+    - discovery_mechanism is optional and defaults to "ome".
+    - When present it must be one of the supported mechanisms.
+
+    Returns:
+        str or None: The effective mechanism, or None when the value is invalid.
     """
-    ome_ip = config_data.get("ome_ip", "")
-    if not isinstance(ome_ip, str) or not ome_ip:
-        errors.append(OME_IP_REQUIRED_MSG)
-        if logger:
-            logger.error(OME_IP_REQUIRED_MSG)
+    mechanism = config_data.get("discovery_mechanism", DEFAULT_DISCOVERY_MECHANISM)
+    if not isinstance(mechanism, str) or mechanism not in DISCOVERY_MECHANISMS:
+        _report(
+            errors,
+            DISCOVERY_MECHANISM_INVALID_MSG.format(
+                mechanism, ", ".join(DISCOVERY_MECHANISMS)
+            ),
+            logger,
+        )
+        return None
+    return mechanism
+
+
+def _validate_console_ip(config_data, mechanism, errors, logger=None):
+    """
+    Validate the console IP of the selected discovery mechanism.
+
+    Rules:
+    - The IP key of the selected mechanism (ome_ip / polaris_ip) is required.
+    - It must be a valid, non-loopback IPv4 address.
+    - The IP of the other mechanism is not required and is not checked here;
+      the L1 schema still rejects a malformed value.
+    """
+    profile = DISCOVERY_MECHANISMS[mechanism]
+    key, label = profile["ip_key"], profile["label"]
+    value = config_data.get(key, "")
+    if not isinstance(value, str) or not value:
+        _report(
+            errors,
+            CONSOLE_IP_REQUIRED_MSG.format(key=key, mechanism=mechanism),
+            logger,
+        )
         return
 
     try:
-        addr = ipaddress.ip_address(ome_ip)
-        if addr.version != 4:
-            msg = OME_IP_INVALID_MSG.format(ome_ip)
-            errors.append(msg)
-            if logger:
-                logger.error(msg)
-        elif addr.is_loopback:
-            msg = OME_IP_LOOPBACK_MSG.format(ome_ip)
-            errors.append(msg)
-            if logger:
-                logger.error(msg)
+        addr = ipaddress.ip_address(value)
     except ValueError:
-        msg = OME_IP_INVALID_MSG.format(ome_ip)
-        errors.append(msg)
-        if logger:
-            logger.error(msg)
+        _report(errors, CONSOLE_IP_INVALID_MSG.format(key=key, value=value), logger)
+        return
+
+    if addr.version != 4:
+        _report(errors, CONSOLE_IP_INVALID_MSG.format(key=key, value=value), logger)
+    elif addr.is_loopback:
+        _report(
+            errors,
+            CONSOLE_IP_LOOPBACK_MSG.format(key=key, value=value, label=label),
+            logger,
+        )
 
 
 def validate(config_data, errors, logger=None):
@@ -69,4 +115,6 @@ def validate(config_data, errors, logger=None):
         errors (list): Mutable list to append error messages to.
         logger: Optional logger instance.
     """
-    _validate_ome_ip(config_data, errors, logger)
+    mechanism = _validate_discovery_mechanism(config_data, errors, logger)
+    if mechanism:
+        _validate_console_ip(config_data, mechanism, errors, logger)

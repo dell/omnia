@@ -16,9 +16,11 @@
 # Discovery — Sample Input Dataset
 # =============================================================================
 # This is the default test dataset for FVT automation.
-# Update ome_ip with a valid OME appliance for live testing.
+# Update ome_ip (discovery_mechanism: ome) or polaris_ip (discovery_mechanism:
+# polaris) with a valid console for live testing.
 # =============================================================================
 
 ---
 discovery_mechanism: ome
 ome_ip: ""
+polaris_ip: ""

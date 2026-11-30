@@ -13,19 +13,21 @@
 # limitations under the License.
 ---
 
-- name: Validate OME endpoint configuration
+# The console (OME or Polaris) is resolved from discovery_mechanism by the
+# discovery_setup role: discovery_console_ip holds ome_ip or polaris_ip.
+- name: Validate discovery console endpoint configuration
   ansible.builtin.assert:
     that:
       - >-
-        ome_ip is defined and
-        ome_ip is string and
-        (ome_ip | trim | length > 0)
+        discovery_console_ip is defined and
+        discovery_console_ip is string and
+        (discovery_console_ip | trim | length > 0)
     fail_msg: "{{ discovery_ome_ip_required_msg }}"
     quiet: true
 
-- name: Probe OME HTTPS port
+- name: Probe discovery console HTTPS port
   ansible.builtin.wait_for:
-    host: "{{ ome_ip | trim }}"
+    host: "{{ discovery_console_ip | trim }}"
     port: "{{ discovery_ome_https_port | int }}"
     state: started
     connect_timeout: "{{ discovery_ome_connect_timeout | int }}"
@@ -34,18 +36,18 @@
   changed_when: false
   failed_when: false
 
-- name: Confirm OME HTTPS endpoint connectivity
+- name: Confirm discovery console HTTPS endpoint connectivity
   ansible.builtin.assert:
     that:
       - discovery_ome_connectivity_result.state | default('') == 'started'
     fail_msg: "{{ discovery_ome_connectivity_failure_msg }}"
     quiet: true
 
-- name: Record reachable OME endpoint
+- name: Record reachable discovery console endpoint
   ansible.builtin.set_fact:
     discovery_ome_connectivity_status: >-
       {{ discovery_ome_connectivity_success_status }}
 
-- name: Display OME endpoint connectivity result
+- name: Display discovery console endpoint connectivity result
   ansible.builtin.debug:
     msg: "{{ discovery_ome_connectivity_success_msg }}"

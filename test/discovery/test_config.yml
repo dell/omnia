@@ -28,6 +28,13 @@ oim_ssh_port: 22
 # Absolute path on the target where the project code is synced.
 clone_path: "/root/omnia"
 
+# Discovery mechanism under test: "ome" (Dell OpenManage Enterprise) or
+# "polaris" (Dell Polaris). Passed to discovery.yml as -e discovery_mechanism and
+# used by the live console checks (REST API /api for ome, /api/v1 for polaris).
+# The console IP (ome_ip / polaris_ip) and its credentials come from
+# discovery_config.yml and discovery_credentials.yml on the target.
+discovery_mechanism: "ome"
+
 # The dataset name selects the local folder under test/discovery/datasets/.
 # When empty, uses src/discovery/input/ directly.
 dataset: ""

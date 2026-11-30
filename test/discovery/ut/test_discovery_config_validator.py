@@ -172,6 +172,72 @@ def test_ipv6_address_fails():
     assert errors
 
 
+# ─── discovery_mechanism (ome | polaris) ─────────────────────────────────────
+
+
+def test_missing_discovery_mechanism_defaults_to_ome():
+    errors = []
+    validate({"polaris_ip": "10.0.0.2"}, errors, LOGGER)
+    assert any("ome_ip is required" in e for e in errors)
+
+
+def test_polaris_config_passes_l2():
+    errors = []
+    validate(
+        {"discovery_mechanism": "polaris", "polaris_ip": "100.10.1.78"},
+        errors,
+        LOGGER,
+    )
+    assert not errors
+
+
+def test_polaris_missing_polaris_ip_fails():
+    errors = []
+    validate({"discovery_mechanism": "polaris", "ome_ip": "10.0.0.1"}, errors, LOGGER)
+    assert any("polaris_ip is required" in e for e in errors)
+
+
+def test_polaris_does_not_require_ome_ip_l2():
+    errors = []
+    validate(
+        {"discovery_mechanism": "polaris", "polaris_ip": "10.0.0.2", "ome_ip": ""},
+        errors,
+        LOGGER,
+    )
+    assert not errors
+
+
+def test_ome_does_not_require_polaris_ip_l2():
+    errors = []
+    validate(
+        {"discovery_mechanism": "ome", "ome_ip": "10.0.0.1", "polaris_ip": ""},
+        errors,
+        LOGGER,
+    )
+    assert not errors
+
+
+@pytest.mark.parametrize("mechanism", ["", "OME", "bogus", None, 1])
+def test_unsupported_discovery_mechanism_fails(mechanism):
+    errors = []
+    validate({"discovery_mechanism": mechanism, "ome_ip": "10.0.0.1"}, errors, LOGGER)
+    assert any("discovery_mechanism" in e for e in errors)
+
+
+def test_polaris_loopback_ip_fails():
+    errors = []
+    validate(
+        {"discovery_mechanism": "polaris", "polaris_ip": "127.0.0.1"}, errors, LOGGER
+    )
+    assert any("loopback" in e.lower() and "Polaris" in e for e in errors)
+
+
+def test_polaris_ipv6_address_fails():
+    errors = []
+    validate({"discovery_mechanism": "polaris", "polaris_ip": "::1"}, errors, LOGGER)
+    assert any("not a valid" in e.lower() for e in errors)
+
+
 # ─── Engine Utility Tests ────────────────────────────────────────────────────
 
 

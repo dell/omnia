@@ -25,7 +25,7 @@
 #
 # TWO CREDENTIAL FILES:
 #   1. test_creds.yml                — SSH password for OIM server access (local).
-#   2. discovery_credentials.yml     — Domain credentials (OME username/password).
+#   2. discovery_credentials.yml     — Domain credentials (OME or Polaris username/password).
 #      Created below DISCOVERY_DATA_PATH when set, otherwise below
 #      $OMNIA_DATA_PATH/discovery/input/$OMNIA_PROJECT_NAME/, and encrypted
 #      with ansible-vault.
@@ -35,8 +35,8 @@
 #   --update-creds       Force-update existing SSH password (2x prompt).
 #   --creds-stdin        Read SSH password from standard input.
 #
-# DOMAIN CREDENTIALS (OME):
-#   --set-domain-creds     Interactive prompt for OME username/password.
+# DOMAIN CREDENTIALS (OME or Polaris, selected by DISCOVERY_MECHANISM, default ome):
+#   --set-domain-creds     Interactive prompt for OME or Polaris username/password.
 #   --update-domain-creds  Force-update domain credentials.
 #   --domain-creds-stdin   Read a non-interactive JSON object from stdin.
 #
@@ -49,6 +49,8 @@
 #   ./setup_env.sh --update-creds         # Update existing SSH password
 #   approved-secret-provider | ./setup_env.sh --creds-stdin
 #   ./setup_env.sh --set-domain-creds     # Prompt for OME credentials
+#   DISCOVERY_MECHANISM=polaris ./setup_env.sh --set-domain-creds
+#                                         # Prompt for Polaris credentials
 #   credential-json-provider | ./setup_env.sh --domain-creds-stdin
 #   ./setup_env.sh --debug                # Verbose pip output
 #   ./setup_env.sh --help                 # Show this help
@@ -71,6 +73,28 @@ DOMAIN_CREDS_FILENAME="discovery_credentials.yml"
 DOMAIN_CREDS_KEY_FILENAME=".discovery_credentials_key"
 DOMAIN_NAME="discovery"
 DOMAIN_DATA_PATH_ENV="DISCOVERY_DATA_PATH"
+
+# Discovery mechanism under test (ome or polaris, as discovery_mechanism in
+# test_config.yml). It selects whose credentials the domain credential file holds.
+DISCOVERY_MECHANISM="${DISCOVERY_MECHANISM:-ome}"
+case "$DISCOVERY_MECHANISM" in
+    ome)
+        DOMAIN_CRED_LABEL="OpenManage Enterprise (OME)"
+        DOMAIN_CRED_SHORT_LABEL="OME"
+        DOMAIN_CRED_USERNAME_FIELD="ome_username"
+        DOMAIN_CRED_PASSWORD_FIELD="ome_password"
+        ;;
+    polaris)
+        DOMAIN_CRED_LABEL="Polaris"
+        DOMAIN_CRED_SHORT_LABEL="Polaris"
+        DOMAIN_CRED_USERNAME_FIELD="polaris_username"
+        DOMAIN_CRED_PASSWORD_FIELD="polaris_password"
+        ;;
+    *)
+        echo "DISCOVERY_MECHANISM must be 'ome' or 'polaris': $DISCOVERY_MECHANISM" >&2
+        exit 1
+        ;;
+esac
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Colors & helpers
@@ -168,10 +192,11 @@ DOMAIN CREDENTIALS (discovery_credentials.yml)
   Created on this machine at:
     $DISCOVERY_DATA_PATH/input/$OMNIA_PROJECT_NAME/, when set;
     otherwise $OMNIA_DATA_PATH/discovery/input/$OMNIA_PROJECT_NAME/.
-  Fields: ome_username, ome_password.
+  Fields: ome_username, ome_password (DISCOVERY_MECHANISM=ome, default) or
+          polaris_username, polaris_password (DISCOVERY_MECHANISM=polaris).
   For remote execution, run this command on the target OIM server.
 
-  --set-domain-creds     Interactive prompt for OME credentials.
+  --set-domain-creds     Interactive prompt for OME or Polaris credentials.
   --update-domain-creds  Update an existing valid domain credential store.
   --domain-creds-stdin   Read a JSON object from standard input. Example:
     credential-json-provider | ./setup_env.sh --domain-creds-stdin
@@ -494,7 +519,7 @@ _ssh_credentials_are_set() {
 _domain_credentials_are_set() {
     _credential_fields_are_set \
         "$(_domain_creds_path)" "$(_domain_creds_key_path)" \
-        ome_password
+        "$DOMAIN_CRED_PASSWORD_FIELD"
 }
 
 # Ask yes/no
@@ -547,10 +572,10 @@ fi
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Domain credential field spec (JSON for prompt-fields CLI)
-# Discovery needs OME username and password
+# Discovery needs the username and password of the selected mechanism
 DOMAIN_CRED_SPEC='[
-  {"field":"ome_username","label":"OME Username","group":"OpenManage Enterprise Credentials","secret":false,"optional":false},
-  {"field":"ome_password","label":"OME Password","secret":true,"confirm":true,"min_length":1}
+  {"field":"'"$DOMAIN_CRED_USERNAME_FIELD"'","label":"'"$DOMAIN_CRED_SHORT_LABEL"' Username","group":"'"$DOMAIN_CRED_LABEL"' Credentials","secret":false,"optional":false},
+  {"field":"'"$DOMAIN_CRED_PASSWORD_FIELD"'","label":"'"$DOMAIN_CRED_SHORT_LABEL"' Password","secret":true,"confirm":true,"min_length":1}
 ]'
 
 if [ "$DOMAIN_CREDS_FROM_STDIN" = true ]; then
@@ -576,7 +601,7 @@ elif [ "$UPDATE_DOMAIN_CREDS" = true ] || [ "$SET_DOMAIN_CREDS" = true ]; then
 
     if [ "$UPDATE_DOMAIN_CREDS" = true ] || [ "$SET_DOMAIN_CREDS" = true ]; then
         echo ""
-        echo -e "  ${CYAN}Discovery Credentials — OpenManage Enterprise (OME)${NC}"
+        echo -e "  ${CYAN}Discovery Credentials — ${DOMAIN_CRED_LABEL}${NC}"
         echo -e "  ${CYAN}Press Enter to keep existing value.${NC}"
 
         # Use the prompt-fields CLI to handle all prompting
@@ -656,7 +681,7 @@ else
     echo "       Not set. Create with: ./setup_env.sh --set-creds"
 fi
 echo ""
-echo "    2. Discovery domain credentials (OME username/password):"
+echo "    2. Discovery domain credentials (${DOMAIN_CRED_SHORT_LABEL} username/password):"
 _dc_summary=$(_domain_creds_path)
 if _domain_credentials_are_set; then
     echo "       ${_dc_summary} is readable and contains required fields"

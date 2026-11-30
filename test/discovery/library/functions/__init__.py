@@ -86,6 +86,7 @@ from .ome_func import (
     check_ib_nic_name_validation,
     clear_ome_cache,
     close_ome_session,
+    get_discovery_mechanism,
 )
 
 # --- Validation ---
