@@ -98,6 +98,7 @@ SUITES: Dict[str, List[str]] = {
         "auto_cleanup",
         "pipeline_cleanup",
         "log_query",
+        "redaction_policy",
     ],
     "cleanup": ["gitlab", "build_stream"],
 }
