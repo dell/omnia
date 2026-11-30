@@ -201,8 +201,6 @@ ext_oci_namespace_fail_msg: >-
 ext_oci_tag_digest_mismatch_msg: >-
   Tags of {{ _fg_local_repo_ref }} do not resolve to one manifest digest after annotation:
   {{ _fg_local_digests.results | map(attribute='stdout') | map('trim') | list | join(', ') }}.
-ext_oci_remote_digest_mismatch_msg: >-
-  Remote digest {{ item.stdout | trim }} of {{ item.item }} differs from the local digest {{ _fg_digest }}.
 ext_oci_image_missing_msg: >-
   OCI image {{ _fg_local_ref }} was not found in the local registry for functional group {{ _fg }}
   (reused image group). It is not pushed in this run.
