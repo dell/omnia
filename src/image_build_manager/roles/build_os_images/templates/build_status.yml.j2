@@ -28,8 +28,9 @@
 # Default project-level latest-build path:
 #   /opt/omnia/image_build_manager/output/project_default/build_status.yml
 #
-# Optional "oci" section per functional group image (written only when
-# external_oci_registry is set): registry_mode (external | local), reference,
+# Optional "oci" section per functional group image (written in every mode once
+# the image is packaged; external_reference only when external_oci_registry is
+# set): registry_mode (external | local), reference,
 # external_reference, digest, architecture, tags, annotations and, when the
 # push failed, a sanitized error. Consumers that read only kernel, initrd and
 # image are unaffected.
@@ -47,8 +48,8 @@ s3_configurations:
   endpoint_url: "{{ s3_endpoint | default('http://' + admin_nic_ip + ':9000') }}"
   bucket: "{{ s3_configurations.bucket | default('boot-images') }}"
 
-{# oci section (optional): present only for functional groups processed by the
-   external OCI registry push (external_oci_registry set in image_build_config.yml). #}
+{# oci section (optional): present for functional groups whose OCI image was packaged
+   (local-only mode records registry_mode local; an external push adds the external reference). #}
 {% set _oci_results = hostvars['localhost']['oci_publish_results'] | default({}) %}
 functional_group_images:
 {% for arch_item in build_completed_images | dict2items %}

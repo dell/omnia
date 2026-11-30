@@ -124,35 +124,58 @@
             _fg_digest: "{{ _fg_local_digests.results[0].stdout | trim }}"
             _fg_packaged: true
 
-        - name: Push every tag to the external registry and verify the remote digest
-          oci_registry_push:
-            regctl_bin: "{{ ext_oci_regctl_bin }}"
-            source_ref: "{{ _fg_local_repo_ref ~ ':' ~ item }}"
-            target_ref: "{{ _fg_ext_repo_ref ~ ':' ~ item }}"
-            tag_policy: "{{ ext_oci_registry.tag_policy | default('overwrite', true) }}"
-            os_version_tag: "{{ item == _fg_os_tag }}"
-            retry_count: "{{ ext_oci_registry.retry_count | default(2, true) | int }}"
-            timeout_seconds: "{{ ext_oci_registry.timeout_seconds | default(300, true) | int }}"
-          loop: "{{ _fg_tags }}"
-
-        - name: Record the external OCI result
+        - name: Record the local OCI result
           ansible.builtin.set_fact:
             oci_publish_results: >-
               {{ oci_publish_results | default({}) | combine({_fg: {
-                   'registry_mode': 'external',
+                   'registry_mode': 'local',
                    'reference': _fg_local_repo_ref ~ ':' ~ _fg_primary_tag,
-                   'external_reference': _fg_ext_repo_ref ~ ':' ~ _fg_primary_tag,
                    'digest': _fg_digest,
                    'architecture': ext_oci_arch_map[build_arch],
                    'tags': _fg_tags,
                    'annotations': _fg_annotations
                  }}) }}
             cacheable: true
+          when: not (ext_oci_enabled | bool)
 
-        - name: Report the pushed OCI image
+        - name: Report the packaged local OCI image
           ansible.builtin.debug:
             msg: >-
-              OCI image pushed: {{ _fg_ext_repo_ref }} tags={{ _fg_tags | join(',') }} digest={{ _fg_digest }}
+              OCI image packaged locally: {{ _fg_local_repo_ref }} tags={{ _fg_tags | join(',') }} digest={{ _fg_digest }}
+          when: not (ext_oci_enabled | bool)
+
+        - name: Push the tags and record the result in external mode
+          when: ext_oci_enabled | bool
+          block:
+            - name: Push every tag to the external registry and verify the remote digest
+              oci_registry_push:
+                regctl_bin: "{{ ext_oci_regctl_bin }}"
+                source_ref: "{{ _fg_local_repo_ref ~ ':' ~ item }}"
+                target_ref: "{{ _fg_ext_repo_ref ~ ':' ~ item }}"
+                tag_policy: "{{ ext_oci_registry.tag_policy | default('overwrite', true) }}"
+                os_version_tag: "{{ item == _fg_os_tag }}"
+                retry_count: "{{ ext_oci_registry.retry_count | default(2, true) | int }}"
+                timeout_seconds: "{{ ext_oci_registry.timeout_seconds | default(300, true) | int }}"
+              loop: "{{ _fg_tags }}"
+
+            - name: Record the external OCI result
+              ansible.builtin.set_fact:
+                oci_publish_results: >-
+                  {{ oci_publish_results | default({}) | combine({_fg: {
+                       'registry_mode': 'external',
+                       'reference': _fg_local_repo_ref ~ ':' ~ _fg_primary_tag,
+                       'external_reference': _fg_ext_repo_ref ~ ':' ~ _fg_primary_tag,
+                       'digest': _fg_digest,
+                       'architecture': ext_oci_arch_map[build_arch],
+                       'tags': _fg_tags,
+                       'annotations': _fg_annotations
+                     }}) }}
+                cacheable: true
+
+            - name: Report the pushed OCI image
+              ansible.builtin.debug:
+                msg: >-
+                  OCI image pushed: {{ _fg_ext_repo_ref }} tags={{ _fg_tags | join(',') }} digest={{ _fg_digest }}
   rescue:
     - name: Record the OCI failure for {{ fg_item.key }}
       ansible.builtin.set_fact:
