@@ -302,7 +302,7 @@
   # cannot be verified are skipped for the sampler and reported.
   ansible.builtin.command:
     argv: "{{ ldms_sinfo_command }}"
-  delegate_to: "{{ _ldms_deploy_aggregator_control_host }}"
+  delegate_to: "{{ _ldms_deploy_aggregator_control_host or inventory_hostname }}"
   register: _ldms_sinfo_output
   changed_when: false
   failed_when: false

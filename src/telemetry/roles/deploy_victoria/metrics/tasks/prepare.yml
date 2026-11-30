@@ -152,14 +152,30 @@
     powerscale_volume_health_enabled: false
   when: not (telemetry_config.telemetry_sources.powerscale.metrics_enabled | default(false) | bool)
 
+- name: Set whether any scrape manifest is rendered into victoria-operator-vmscrape.yaml
+  ansible.builtin.set_fact:
+    _vmscrape_manifest_enabled: >-
+      {{ (telemetry_config.telemetry_sources.idrac.metrics_enabled | default(false) | bool
+          and 'victoria_metrics' in (telemetry_config.telemetry_sources.idrac.collection_targets | default([])))
+         or telemetry_config.telemetry_sources.powerscale.metrics_enabled | default(false) | bool
+         or telemetry_config.telemetry_sources.ufm.metrics_enabled | default(false) | bool
+         or telemetry_config.telemetry_sources.vast.metrics_enabled | default(false) | bool }}
+
 - name: Generate VMPodScrape CR manifest
   ansible.builtin.template:
     src: "{{ role_path }}/metrics/templates/victoria-operator-vmscrape.yaml.j2"
     dest: "{{ telemetry_deployments_dir }}/victoria-operator-vmscrape.yaml"
     mode: "{{ victoria_file_mode }}"
     force: true
+  when: _vmscrape_manifest_enabled | bool
   vars:
     csi_volume_exporter:
       app_name: "csi-volume-exporter"
       metrics_port: 9090
       scrape_interval: "30s"
+
+- name: Remove stale victoria-operator-vmscrape manifest when no scrape source is enabled
+  ansible.builtin.file:
+    path: "{{ telemetry_deployments_dir }}/victoria-operator-vmscrape.yaml"
+    state: absent
+  when: not (_vmscrape_manifest_enabled | bool)
