@@ -303,15 +303,23 @@ disk_tier() {
 }
 
 candidate_disks() {
-    local sys d model
+    # $1 = "explicit" when the map row names the disk by serial or WWN
+    # (node_overrides disk_id). The type selector never picks a USB-attached
+    # device or an internal dual SD module (IDSDM); an operator may still name
+    # one explicitly. Removable media, virtual media and system disks are never
+    # candidates.
+    local explicit="${1:-}" sys d model
     sys=$(system_disks)
     for d in $(lsblk -dpno NAME); do
         [ "$(disk_field "$d" TYPE)" = "disk" ] || continue
         case "$d" in /dev/zram*|/dev/nbd*|/dev/rbd*|/dev/ram*|/dev/loop*) continue ;; esac
         [ "$(disk_field "$d" RM)" = "1" ] && continue
-        [ "$(disk_field "$d" TRAN)" = "usb" ] && continue
         model=$(disk_field "$d" MODEL)
-        echo "$model" | grep -Eqi 'idsdm|internal dual sd|virtual (floppy|cd|disk)' && continue
+        echo "$model" | grep -Eqi 'virtual (floppy|cd|disk)' && continue
+        if [ "$explicit" != "explicit" ]; then
+            [ "$(disk_field "$d" TRAN)" = "usb" ] && continue
+            echo "$model" | grep -Eqi 'idsdm|internal dual sd' && continue
+        fi
         echo "$sys" | grep -qx "$d" && continue
         echo "$d"
     done
@@ -323,7 +331,7 @@ MATCHES=()
 count_matches() { echo "$#"; }
 if [ -n "$ROW_DISK_ID" ]; then
     FIELD=$([ "$DISK_IDENTITY" = "wwn" ] && echo WWN || echo SERIAL)
-    for d in $(candidate_disks); do
+    for d in $(candidate_disks explicit); do
         [ "$(disk_field "$d" "$FIELD")" = "$ROW_DISK_ID" ] && MATCHES+=("$d")
     done
     MATCH_COUNT=$(count_matches "${MATCHES[@]+"${MATCHES[@]}"}")
