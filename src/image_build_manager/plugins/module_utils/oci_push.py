@@ -38,7 +38,8 @@ ERROR_PATTERNS = (
     ("dns", re.compile(r"no such host|name resolution|dns", re.IGNORECASE)),
     ("auth", re.compile(r"\b401\b|unauthori[sz]ed|authentication required", re.IGNORECASE)),
     ("forbidden", re.compile(r"\b403\b|forbidden|denied", re.IGNORECASE)),
-    ("not_found", re.compile(r"\b404\b|not found|name unknown|manifest unknown", re.IGNORECASE)),
+    ("not_found", re.compile(
+        r"\b404\b|not found|name unknown|manifest unknown|empty challenge header", re.IGNORECASE)),
     ("quota", re.compile(r"\b507\b|quota|insufficient storage|no space", re.IGNORECASE)),
     ("unavailable", re.compile(
         r"\b429\b|too many requests|\b5\d\d\b|bad gateway|service unavailable|gateway timeout", re.IGNORECASE)),
