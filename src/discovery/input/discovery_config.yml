@@ -18,10 +18,16 @@
 # SIMPLY APPEND THE REQUIRED VALUES AGAINST THE PARAMETER OF YOUR CHOICE.
 # ***********************************************************************
 
-#### BMC Discovery
-# IP address of the Dell OpenManage Enterprise (OME) instance used for
-# server discovery and inventory collection.
-# Credentials (ome_username, ome_password) are collected and encrypted by
-# the Discovery credentials flow.
+#### Discovery Mechanism
+# "ome" (default) — discover via Dell OpenManage Enterprise
+# "magellan" — discover via direct iDRAC Redfish
+discovery_mechanism: "ome"
+
+#### OME Discovery
 # Example: "192.168.1.100"
 ome_ip: ""
+
+#### Magellan Discovery
+# Path to the sparse admin inventory CSV (used when discovery_mechanism=magellan).
+# Example: "/opt/omnia/discovery/input/project_default/admin_inventory.csv"
+admin_inventory_path: ""
