@@ -154,3 +154,12 @@ def test_imgbm_ut_258_publish_tasks_record_retained_push_status_and_pushed_at():
         assert f"'push_status': '{status}'" in text
     pushed_block = text.split("'push_status': 'pushed'")[1][:200]
     assert text.count("'pushed_at'") == 1 and "'pushed_at'" in pushed_block
+
+
+def test_imgbm_ut_259_failure_text_uses_the_push_module_message_with_its_error_class():
+    text = (ROLE_DIR / "tasks/publish_oci_image.yml").read_text(encoding="utf-8")
+    failed_text = text.split("_fg_failed_text: >-", 1)[1].split("_fg_error_text:", 1)[0]
+    item_msg = "(_fg_failed_items | first | default({})).msg"
+    assert "stderr" in failed_text and item_msg in failed_text
+    assert failed_text.index("stderr") < failed_text.index(item_msg)
+    assert failed_text.index(item_msg) < failed_text.index("ansible_failed_result.msg")

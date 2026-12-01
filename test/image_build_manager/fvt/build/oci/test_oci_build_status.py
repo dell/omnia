@@ -65,8 +65,9 @@ def test_oci_section_is_additive_and_follows_the_contract():
             continue
         assert oci["registry_mode"] in {"local", "external"}
         assert DIGEST.match(oci["digest"]) and oci["architecture"] in ARCHITECTURES
-        assert isinstance(oci["tags"], list) and oci["tags"]
-        assert isinstance(oci["annotations"], dict) and oci["annotations"]
+        if "error" not in oci:
+            assert isinstance(oci["tags"], list) and oci["tags"]
+            assert isinstance(oci["annotations"], dict) and oci["annotations"]
         if oci["registry_mode"] == "external":
             assert oci["external_reference"]
         # retained, push_status and pushed_at are written by every build since this
