@@ -70,15 +70,17 @@ credentials, internal host names or customer data.
 
 ## Requirements
 
-### Requirement: <Name> [Req 1]
+### Requirement 1: <Name> [Req 1]
+
+<!-- One or two sentences starting "The system must ..." that state the behavior. -->
 
 #### Scenario: <Expected behavior>
 
-- <What happens when the condition is met>
+- When <condition>, <observable result>.
 
 #### Scenario: <Error or edge case>
 
-- <What happens when the condition fails, including the message or state the user sees>
+- When <failure condition>, <result, including the message or state the user sees>.
 
 <!-- Every requirement needs at least one expected-behavior scenario and one error or edge-case scenario. -->
 
@@ -88,25 +90,53 @@ credentials, internal host names or customer data.
 
 <!-- Credentials, input validation, trust boundaries, logging. Write "None" if not applicable. -->
 
+* <Security consideration>
+
+---
+
+## Reliability
+
+| Failure Mode | System Behavior |
+|---|---|
+| <Failure> | <Behavior and recovery> |
+
+---
+
+## Performance
+
+<!-- Targets at the supported scale (500 to 2,000 nodes), or "Comparable to the current release". -->
+
+| Metric | Target |
+|---|---|
+| <Metric> | <Target> |
+
 ---
 
 ## Documentation
 
 <!-- Customer pages, reference updates and release notes this change needs. -->
 
+* <Document: what it covers>
+
 ---
 
 ## Dependencies
 
-<!-- Related issues, pull requests, upstream features. Use owner/repository#123. -->
+<!-- Use owner/repository#123 for issues. -->
+
+* **#<number> — <Title>**: <How this issue depends on it>
+
+### Related
+
+* **#<number> — <Title>**: <Relationship>
 
 ---
 
 ## Risks
 
-| Risk | Category | Impact | Likelihood | Mitigation |
-|---|---|---|---|---|
-| <Risk> | <Technical / Operational / Schedule> | <High / Medium / Low> | <High / Medium / Low> | <Mitigation> |
+| Risk | Impact | Probability | Mitigation |
+|---|---|---|---|
+| <Risk> | <High / Medium / Low> | <High / Medium / Low> | <Mitigation> |
 
 ---
 
@@ -118,40 +148,18 @@ credentials, internal host names or customer data.
 
 ---
 
-## Reliability
-
-| Failure Mode | Failure Impact | Recovery Mechanism |
-|---|---|---|
-| <Failure> | <Impact> | <Recovery> |
-
----
-
-## Performance
-
-<!-- Targets at the supported scale, or "Comparable to the current release". -->
-
----
-
-## Telemetry
-
-<!-- What an operator can observe to confirm the capability works. -->
-
----
-
 ## Scope & Sequencing
 
-**MVP**: <What ships first>
-
-**Dependencies**: <What must land first>
+<!-- What ships first, and what must land before it. -->
 
 ---
 
-## Assumptions / Resolved Questions
+## Assumptions / Open Questions
 
 ### Assumptions
 
-- <Assumption>
+* **A1:** <Assumption>
 
-### Resolved Questions
+### Open Questions
 
-- <Question and its answer>
+* **Q1:** <Question, or write "None">
