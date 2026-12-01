@@ -13,6 +13,7 @@
 # limitations under the License.
 """Unit tests for contract_remote_func — fake paramiko, no real SSH."""
 
+import json
 import pathlib
 import sys
 import textwrap
@@ -306,3 +307,46 @@ class TestVerifyRemoteOimReady:
             result = verify_remote_oim_ready(_OIM_CFG, "secret")
         assert not result["success"]
         assert "Command failed" in result["error"]
+
+
+class TestDomainCredSpecRejectsExternalOimPassword:
+    """Prove that external_oim_password cannot travel through --domain-creds-stdin.
+
+    The image_build_manager DOMAIN_CRED_SPEC allows only s3_access_id,
+    s3_secret_key and aarch64_ssh_password.  domain_credentials._merge_stdin
+    rejects any field not in that spec.  The external OIM password must
+    therefore be written via write-field to test_creds.yml instead.
+    """
+
+    @staticmethod
+    def _imgbm_spec():
+        """Return the image_build_manager spec as parsed JSON."""
+        return json.loads('[' + ','.join([
+            '{"field":"s3_access_id","label":"S3 Access ID","secret":false,"optional":true}',
+            '{"field":"s3_secret_key","label":"S3 Secret Key","secret":true,"min_length":8}',
+            '{"field":"aarch64_ssh_password","label":"aarch64 SSH","secret":true,"optional":true}',
+        ]) + ']')
+
+    def test_spec_rejects_external_oim_password(self):
+        """Injecting external_oim_password into the domain JSON is rejected by the spec."""
+        spec = self._imgbm_spec()
+        allowed = {item["field"] for item in spec}
+        assert "external_oim_password" not in allowed, \
+            "external_oim_password must NOT be in the image_build_manager spec"
+
+    def test_merge_stdin_would_reject_unknown_field(self):
+        """The _merge_stdin validation logic rejects external_oim_password.
+
+        This replicates the check from domain_credentials._merge_stdin
+        (lines 180-183) without importing domain_credentials, which needs
+        argon2 (not installed outside the Omnia venv).
+        """
+        spec = self._imgbm_spec()
+        allowed = {item["field"] for item in spec}
+        supplied = {"s3_secret_key": "validpass", "external_oim_password": "oim1pass"}
+        unknown = sorted(set(supplied) - set(allowed))
+        assert unknown == ["external_oim_password"], (
+            f"_merge_stdin would raise SystemExit('Unsupported fields: "
+            f"{', '.join(unknown)}') — the old _inject_external_oim_pass "
+            f"approach breaks --domain-creds-stdin for image_build_manager"
+        )

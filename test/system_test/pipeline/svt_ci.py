@@ -691,26 +691,35 @@ def _group_dir() -> str:
     return f"{_svt_dir()}/reports/ci/{pipeline}"
 
 
-def _inject_external_oim_pass(payload: bytes) -> bytes:
-    """Inject SVT_EXTERNAL_OIM_PASS into the credential payload for OIM2.
+def _write_external_oim_pass() -> int:
+    """Write SVT_EXTERNAL_OIM_PASS to image_build_manager/test_creds.yml on OIM2.
 
-    The external OIM password is a GitLab CI variable (set by --set-password);
-    it must reach test_creds.yml on OIM2 through the domain-credentials path.
+    The external OIM password is a GitLab CI variable (set by --set-password).
+    It is written as the ``external_oim_password`` field via ``write-field``
+    against the image_build_manager credential store, which is the file read
+    by ``contract_remote_func.external_oim_secret()``.  This is separate from
+    the domain-credentials path (``--domain-creds-stdin``), whose spec does
+    not include this field.
     """
     ext_pass = _env("SVT_EXTERNAL_OIM_PASS")
     if not ext_pass:
-        return payload
-    try:
-        data = json.loads(payload) if payload else {}
-    except (ValueError, TypeError):
-        data = {}
-    data.setdefault("image_build_manager", {})["external_oim_password"] = ext_pass
-    return json.dumps(data).encode()
+        return 0
+    base = _install_path()
+    creds = f"{base}/test/image_build_manager/test_creds.yml"
+    key = f"{base}/test/image_build_manager/.test_creds.key"
+    venv_python = f"{base}/test/build_stream/.venv/bin/python"
+    _say("writing external_oim_password to image_build_manager/test_creds.yml")
+    rc, _ = remote(
+        f"{shlex.quote(venv_python)} -m omnia_auto write-field "
+        f"--creds-path {shlex.quote(creds)} "
+        f"--key-path {shlex.quote(key)} "
+        f"--field external_oim_password --value-stdin",
+        stdin=ext_pass.encode())
+    return rc
 
 
 def _credentials_and_files(theme: str, payload: bytes) -> int:
     """Store the OpenBao credentials on the OIM and stage the PowerScale CSI files."""
-    payload = _inject_external_oim_pass(payload)
     rc = 0
     if payload:
         _say("on the OIM: ./setup_env.sh --domain-creds-stdin (credentials from OpenBao "
@@ -719,6 +728,8 @@ def _credentials_and_files(theme: str, payload: bytes) -> int:
                        "--domain-creds-stdin", stdin=payload)
     else:
         _say("BAO_SERVER_URL not set: the credential stores already on the OIM are used")
+    if rc == 0:
+        rc = _write_external_oim_pass()
     if rc == 0:
         _say("on the OIM: ./setup_env.sh --stage-files (PowerScale CSI files, only when enabled)")
         rc, _ = remote(f"cd {shlex.quote(_svt_dir())} && ./setup_env.sh --theme {theme} "
