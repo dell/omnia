@@ -5,8 +5,8 @@
     # Bind Prometheus metrics endpoint.
     prometheus 0.0.0.0:9153
 
-    # Bind to specific IP address(es).
-    bind {{ cluster_boot_ip }}{% if admin_ipv6 | default('') | length > 0 %} {{ admin_ipv6 }}{% endif %}
+    # Bind to specific IP address.
+    bind {{ cluster_boot_ip }}
 
     # Specify DNS forwarders.
     forward . {{ dns_forwarders | join(' ') }}
@@ -43,13 +43,9 @@
 {% for node in mapping_nodes | default([]) %}
 {% if node.HOSTNAME is not regex('^nid\\d+$') %}
 {{ node.HOSTNAME }}.{{ cluster_domain }}:53 {
-    bind {{ cluster_boot_ip }}{% if admin_ipv6 | default('') | length > 0 %} {{ admin_ipv6 }}{% endif %}
-
+    bind {{ cluster_boot_ip }}
     hosts /dev/null {
         {{ node.ADMIN_IP }} {{ node.HOSTNAME }}.{{ cluster_domain }}
-{% if node.ADMIN_IPV6 | default('') | length > 0 %}
-        {{ node.ADMIN_IPV6 }} {{ node.HOSTNAME }}.{{ cluster_domain }}
-{% endif %}
         ttl 60
         no_reverse
         reload 0

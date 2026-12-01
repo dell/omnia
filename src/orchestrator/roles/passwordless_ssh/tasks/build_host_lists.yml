@@ -41,7 +41,6 @@
     slurm_cluster_ip_patterns: []
     omnia_cluster_ip_patterns: []
     omnia_hosts_map: {}
-    omnia_ipv6_hosts_map: {}
   when: inventory_hostname == 'localhost'
 
 - name: Find PXE mapping rows with an invalid HOSTNAME or ADMIN_IP
@@ -163,4 +162,3 @@
       slurm_cluster_ip_patterns: "{{ slurm_cluster_ip_patterns | default([]) }}"
       omnia_cluster_ip_patterns: "{{ omnia_cluster_ip_patterns | default([]) }}"
       omnia_hosts_map: "{{ omnia_hosts_map | default({}) }}"
-      omnia_ipv6_hosts_map: "{{ omnia_ipv6_hosts_map | default({}) }}"

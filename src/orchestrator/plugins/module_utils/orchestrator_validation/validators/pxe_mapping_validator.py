@@ -49,7 +49,6 @@ CANONICAL_HEADERS = (
     "IB_IPV4",
     "IB_IPV6",
 )
-CANONICAL_HEADERS_WITH_ADMIN_IPV6 = CANONICAL_HEADERS + ("ADMIN_IPV6",)
 LEGACY_HEADERS = (
     "FUNCTIONAL_GROUP_NAME",
     "GROUP_NAME",
@@ -830,14 +829,12 @@ def validate(
         ]
     elif raw_header == list(BASE_HEADERS):
         pass  # IB columns omitted; per-row IB fields will be absent
-    elif raw_header == list(CANONICAL_HEADERS_WITH_ADMIN_IPV6):
-        pass  # IB + ADMIN_IPV6 columns present
     elif raw_header != list(CANONICAL_HEADERS):
         record_error(
             errors,
             logger,
             msg.pxe_mapping_header_contract_msg(
-                path, raw_header, list(CANONICAL_HEADERS_WITH_ADMIN_IPV6)
+                path, raw_header, list(CANONICAL_HEADERS)
             ),
         )
         return errors

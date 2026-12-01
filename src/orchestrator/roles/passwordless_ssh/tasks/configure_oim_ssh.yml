@@ -33,7 +33,6 @@
     slurm_cluster_hostnames: "{{ hostvars['localhost']['slurm_cluster_hostnames'] | default([]) }}"
     omnia_cluster_ip_patterns_raw: "{{ hostvars['localhost']['omnia_cluster_ip_patterns'] | default([]) }}"
     omnia_hosts_map: "{{ hostvars['localhost']['omnia_hosts_map'] | default({}) }}"
-    omnia_ipv6_hosts_map: "{{ hostvars['localhost']['omnia_ipv6_hosts_map'] | default({}) }}"
 
 - name: Normalize OIM cluster IP patterns to wildcard subnets (x.x.x.*)
   ansible.builtin.set_fact:
@@ -70,11 +69,19 @@
       }}
 
 
-- name: Remove stale /etc/hosts entries on OIM (rely on DNS + gai.conf)
+- name: Manage /etc/hosts entries on OIM for Omnia cluster nodes
   ansible.builtin.blockinfile:
     path: /etc/hosts
+    create: true
+    mode: '0644'
+    unsafe_writes: true
     marker: "# {mark} OMNIA_CLUSTER_NODES"
-    state: absent
+    block: |
+      {% for h in omnia_hosts_map | dict2items %}
+      {{ h.value }} {{ h.key }}
+      {% endfor %}
+  when:
+    - omnia_hosts_map | default({}) | length > 0
 
 # - name: DEBUG configure_oim_ssh facts
  # ansible.builtin.debug:
