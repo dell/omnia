@@ -18,10 +18,12 @@ Catalog validation: JSON schema validation and business rule checks.
 
 import json
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
 VALID_PACKAGE_TYPES = {'rpm', 'tarball', 'image', 'rpm_repo', 'git', 'manifest', 'pip_module'}
+IMAGE_DIGEST_RE = re.compile(r'^sha256:[a-f0-9]{64}$')
 
 
 def _validate_schema(catalog, schema):
@@ -206,6 +208,18 @@ def _validate_business_rules(catalog):
                 issues.append({
                     'severity': 'error',
                     'message': f"Package '{pkg_key}' (image) missing 'tag'"
+                })
+            digest = pkg.get('digest')
+            if digest is None:
+                issues.append({
+                    'severity': 'warning',
+                    'message': f"Package '{pkg_key}' (image) is not pinned by 'digest'"
+                })
+            elif not IMAGE_DIGEST_RE.fullmatch(str(digest)):
+                issues.append({
+                    'severity': 'error',
+                    'message': f"Package '{pkg_key}' (image) has an invalid 'digest'; "
+                               f"expected sha256:<64 lowercase hex characters>"
                 })
             for src in sources:
                 if not src.get('registry'):

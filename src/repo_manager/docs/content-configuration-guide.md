@@ -66,6 +66,7 @@ repositories:
     "name": "registry.k8s.io/kube-controller-manager",
     "packagetype": "image",
     "tag": "v1.35.1",
+    "digest": "sha256:9fb295baa9d68543d7bbecc23e16fcdf85c8c06680f91e628535aa6fbe180dbd",
     "sources": [
       {
         "architecture": "x86_64",
@@ -81,6 +82,10 @@ repositories:
 `registry.k8s.io` is a known public registry, so a `registries` entry is not
 required unless custom authentication or TLS settings are needed.
 
+`digest` is optional and pins the image: it is the immutable `sha256` digest
+the `tag` resolves to. See "Image Digests" in the Catalog Operations Guide for
+how to look it up and update it.
+
 ---
 
 ## Supported Content Types
@@ -90,7 +95,7 @@ required unless custom authentication or TLS settings are needed.
 | `rpm` | `name` | `reponame` | RPM |
 | `rpm_repo` | `name` | `reponame` | RPM |
 | `rpm_file` | `name` and direct source | `reponame` when applicable | RPM |
-| `image` | `name`, `tag` | `registry` | Container |
+| `image` | `name`, `tag` (optional `digest`) | `registry` | Container |
 | `pip_module` | `name` with optional exact `==version`, or separate `version` | package source | Python |
 | `tarball` | `name`, `version` | URL/source metadata | File |
 | `manifest` | `name`, `version` | URL/source metadata | File |
