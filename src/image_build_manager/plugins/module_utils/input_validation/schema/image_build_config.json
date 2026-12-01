@@ -133,6 +133,13 @@
             "description": "Delete the run's OCI images from the local registry after the run. Images are kept when the push or packaging failed. Without external_oci_registry the images are not retained.",
             "default": false
         },
+        "local_registry_min_free_gib": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Minimum free space in GiB on the volume holding the local registry data. A build warns below this value and never fails because of it.",
+            "default": 20
+        },
         "build_image": {
             "type": "object",
             "description": "Build concurrency and timeout settings.",
