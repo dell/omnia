@@ -11,15 +11,16 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+"""FVT TC-FVT-016, TC-FVT-017 and TC-NFT-006: local image cleanup on the OIM.
 
-"""FVT TC-FVT-016, TC-FVT-017 and TC-NFT-006: local image cleanup on the OIM (FR-5.1 to FR-5.3).
-
-Runs the real publish and cleanup tasks against the local registry and its registry container
-with disposable fixture repositories, then checks what the registry still holds.
+Covers FR-5.1 to FR-5.3. Runs the real publish and cleanup tasks against the
+local registry and its registry container with disposable fixture repositories,
+then checks what the registry still holds.
   V-cleanup-delete:   with the flag on, the run's own tags and manifest are deleted
-  V-cleanup-retain:   with the flag off, nothing is deleted and the result records the image as retained
-  V-cleanup-isolated: another run's image in the same registry stays pullable after the cleanup and the
-                      garbage collection
+  V-cleanup-retain:   with the flag off, nothing is deleted and the result records
+                      the image as retained
+  V-cleanup-isolated: another run's image in the same registry stays pullable after
+                      the cleanup and the garbage collection
 """
 
 import shutil
@@ -41,9 +42,9 @@ PUBLISH, CLEANUP = "publish_oci_images.yml", "cleanup_local_oci_images.yml"
 pytestmark = [pytest.mark.x86_64, pytest.mark.sanity]
 
 
-@pytest.fixture
-def lab():
-    """Two disposable runs, one that is cleaned and one that must survive, and a work directory."""
+@pytest.fixture(name="lab")
+def _lab():
+    """Two disposable runs, one cleaned and one that must survive, and a work directory."""
     mine, other, wd = new_run(), new_run(), workdir()
     yield mine, other, wd
     for run in (mine, other):
@@ -52,10 +53,12 @@ def lab():
 
 
 def _publish_then_cleanup(mine, wd, delete):
-    return run_tasks([PUBLISH, CLEANUP], mine, {"delete_local_registry_images_after_build": delete}, wd)
+    extra = {"delete_local_registry_images_after_build": delete}
+    return run_tasks([PUBLISH, CLEANUP], mine, extra, wd)
 
 
 def test_cleanup_deletes_this_runs_tags_and_manifest(lab):
+    """With the flag on, the run's tags are gone and the result is not retained."""
     mine, _, wd = lab
     out = _publish_then_cleanup(mine, wd, True)
     assert out["rc"] == 0, out["output"][-1000:]
@@ -64,6 +67,7 @@ def test_cleanup_deletes_this_runs_tags_and_manifest(lab):
 
 
 def test_cleanup_off_retains_the_image_and_records_it(lab):
+    """With the flag off, the image stays and the result records it as retained."""
     mine, _, wd = lab
     out = _publish_then_cleanup(mine, wd, False)
     assert out["rc"] == 0, out["output"][-1000:]
@@ -72,11 +76,12 @@ def test_cleanup_off_retains_the_image_and_records_it(lab):
 
 
 def test_cleanup_leaves_another_runs_image_pullable(lab):
+    """Another run's image keeps its digest and its blobs after deletion and garbage collection."""
     mine, other, wd = lab
-    before = regctl("image", "digest", f"{LOCAL}/{other['repo']}:10.2")
+    ref = f"{LOCAL}/{other['repo']}"
+    before = regctl("image", "digest", f"{ref}:10.2")
     out = _publish_then_cleanup(mine, wd, True)
     assert out["rc"] == 0, out["output"][-1000:]
-    assert regctl("image", "digest", f"{LOCAL}/{other['repo']}:10.2") == before
-    regctl("manifest", "get", f"{LOCAL}/{other['repo']}:10.2")
-    regctl("blob", "head", f"{LOCAL}/{other['repo']}", regctl("manifest", "get", f"{LOCAL}/{other['repo']}:10.2",
-                                                             "--format", "{{(index .Layers 0).Digest}}"))
+    assert regctl("image", "digest", f"{ref}:10.2") == before
+    layer = regctl("manifest", "get", f"{ref}:10.2", "--format", "{{(index .Layers 0).Digest}}")
+    regctl("blob", "head", ref, layer)
