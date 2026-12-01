@@ -17,10 +17,11 @@
 # ****
 
 ---
-# write_session_regctl_config.yml — session regctl configuration for the external push.
-# Included by publish_oci_images.yml and by the registry probe. Writes the registry
-# credentials to a memory-backed 0600 file and sets _ext_oci_regctl_config. The
-# caller removes _ext_oci_tmpdir in its always section.
+# write_session_regctl_config.yml — session regctl configuration for OCI packaging.
+# Included by publish_oci_images.yml and by the registry probe. Writes the local
+# registry entry and, only when external_oci_registry is set, the external registry
+# credentials to a memory-backed 0600 file and sets _ext_oci_regctl_config. Local-only
+# mode reads no credential. The caller removes _ext_oci_tmpdir in its always section.
 
 - name: Create the private directory for the session regctl configuration
   ansible.builtin.tempfile:
@@ -33,19 +34,20 @@
   ansible.builtin.set_fact:
     _ext_oci_cacert: >-
       {{ lookup('ansible.builtin.file', ext_oci_registry.ca_cert_path)
-         if (ext_oci_registry.ca_cert_path | default('', true) | length) > 0 else '' }}
+         if (ext_oci_enabled | bool and (ext_oci_registry.ca_cert_path | default('', true) | length) > 0) else '' }}
 
 - name: Build the session regctl host entries
   ansible.builtin.set_fact:
     _ext_oci_regctl_hosts: >-
-      {{ {} | combine({
-           (registry_host ~ ':5000'): {'hostname': registry_host ~ ':5000', 'tls': 'disabled'},
-           _ext_oci_host_ref: {
-             'hostname': _ext_oci_host_ref,
-             'tls': _ext_oci_tls,
-             'user': hostvars['localhost']['oci_registry_username'],
-             'pass': hostvars['localhost']['oci_registry_password']
-           } | combine({'regcert': _ext_oci_cacert} if (_ext_oci_cacert | length) > 0 else {})}) }}
+      {{ {(registry_host ~ ':5000'): {'hostname': registry_host ~ ':5000', 'tls': 'disabled'}}
+         | combine({
+             _ext_oci_host_ref: {
+               'hostname': _ext_oci_host_ref,
+               'tls': _ext_oci_tls,
+               'user': hostvars['localhost']['oci_registry_username'],
+               'pass': hostvars['localhost']['oci_registry_password']
+             } | combine({'regcert': _ext_oci_cacert} if (_ext_oci_cacert | length) > 0 else {})
+           } if (ext_oci_enabled | bool) else {}) }}
   no_log: true
 
 - name: Write the session regctl configuration (mode 0600, never on a command line)

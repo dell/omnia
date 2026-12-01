@@ -132,3 +132,11 @@ aarch64_ssh_user: "root"
 #   retry_count: 2
 #   timeout_seconds: 300
 # delete_local_registry_images_after_build: false
+
+# ---------------------------------------------------------------------------
+# 7. Local registry free space (optional)
+# ---------------------------------------------------------------------------
+# Before each build the free space of the volume holding the local registry data
+# is checked, in every mode. A build warns when it is below this many GiB and
+# never fails because of it.
+# local_registry_min_free_gib: 20

@@ -156,6 +156,8 @@ s3_anonymous_access_disabled_msg: >-
 # ext_oci_registry is the optional external_oci_registry section of
 # image_build_config.yml. Without it nothing below is used: no network call is
 # made and no registry credential is read.
+local_registry_data_dir: "{{ shared_path }}/oci/data"
+local_registry_min_free_gib: "{{ hostvars['localhost']['local_registry_min_free_gib'] | default(20, true) | int }}"
 ext_oci_registry: "{{ hostvars['localhost']['external_oci_registry'] | default({}, true) }}"
 ext_oci_enabled: "{{ (ext_oci_registry | length) > 0 }}"
 ext_oci_default_ports:
@@ -201,8 +203,6 @@ ext_oci_namespace_fail_msg: >-
 ext_oci_tag_digest_mismatch_msg: >-
   Tags of {{ _fg_local_repo_ref }} do not resolve to one manifest digest after annotation:
   {{ _fg_local_digests.results | map(attribute='stdout') | map('trim') | list | join(', ') }}.
-ext_oci_remote_digest_mismatch_msg: >-
-  Remote digest {{ item.stdout | trim }} of {{ item.item }} differs from the local digest {{ _fg_digest }}.
 ext_oci_image_missing_msg: >-
   OCI image {{ _fg_local_ref }} was not found in the local registry for functional group {{ _fg }}
   (reused image group). It is not pushed in this run.
