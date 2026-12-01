@@ -107,6 +107,11 @@ options:
         required: false
         type: bool
         default: false
+    discovery_mechanism:
+        description: Discovery mechanism (ome or magellan). Controls how FUNCTIONAL_GROUP_NAME and GROUP_NAME are resolved.
+        required: false
+        type: str
+        default: "ome"
 author:
     - Dell Inc.
 '''
@@ -429,6 +434,56 @@ def calculate_ib_ipv6(ipv6_subnet: str, bmc_ip: str) -> str:
         return ""
 
 
+def construct_xname(row_val, rack_val, uslot_val):
+    """Construct an xname from physical location fields.
+
+    The xname format is x{cabinet}c{chassis}s{slot}b{bmc}n{node}:
+      - cabinet = 1000 + row
+      - chassis = rack % 8
+      - slot    = rack // 8
+      - bmc     = uslot
+      - node    = 0
+
+    Valid ranges:
+      - row:   0 - 8999   (cabinet becomes 1000 - 9999)
+      - rack:  0 - 2047   (chassis 0-7, slot 0-255)
+      - uslot: 0 - 255
+
+    Returns the xname string, or empty string if inputs are invalid.
+    """
+    try:
+        row = int(row_val)
+        rack = int(rack_val)
+        uslot = int(uslot_val)
+    except (ValueError, TypeError):
+        return ""
+
+    if not (0 <= row <= 8999 and 0 <= rack <= 2047 and 0 <= uslot <= 255):
+        return ""
+
+    cabinet = 1000 + row
+    chassis = rack % 8
+    slot = rack // 8
+    return f"x{cabinet}c{chassis}s{slot}b{uslot}n0"
+
+
+def _extract_number(value: str):
+    """Extract the first integer from a string, or return None.
+
+    Handles OME location values like 'Aisle3' -> 3, 'Rack12' -> 12,
+    or plain integers like '5' -> 5.
+    """
+    if value is None:
+        return None
+    s = str(value).strip()
+    if not s:
+        return None
+    match = re.search(r'\d+', s)
+    if match:
+        return int(match.group())
+    return None
+
+
 def generate_hostname(prefix: str, number: int, padding: int) -> str:
     """Generate hostname with zero-padded number."""
     return f"{prefix}{str(number).zfill(padding)}"
@@ -450,6 +505,7 @@ def main() -> None:
         "os_type": {"type": "str", "required": False, "default": "rhel"},
         "os_version": {"type": "str", "required": False, "default": "10_0"},
         "omit_invalid_groups": {"type": "bool", "required": False, "default": False},
+        "discovery_mechanism": {"type": "str", "required": False, "default": "ome"},
     }
 
     module = AnsibleModule(
@@ -470,6 +526,7 @@ def main() -> None:
     os_type = module.params['os_type'] or "rhel"
     os_version = module.params['os_version'] or "10_0"
     omit_invalid_groups = module.params['omit_invalid_groups']
+    discovery_mechanism = module.params['discovery_mechanism']
 
     # CSV headers as specified
     headers = [
@@ -484,7 +541,8 @@ def main() -> None:
         "BMC_IP",
         "IB_NIC_NAME",
         "IB_IPV4",
-        "IB_IPV6"
+        "IB_IPV6",
+        "XNAME"
     ]
 
     if module.check_mode:
@@ -516,9 +574,20 @@ def main() -> None:
             ib_ipv4 = calculate_ib_ip(ib_subnet, bmc_ip) if ib_nic_name else ""
             ib_ipv6 = calculate_ib_ipv6(ipv6_subnet, bmc_ip) if ib_nic_name else ""
 
-            server_group = server.get('group_name', '').strip()
+            # Select the functional-group SOURCE field based on discovery mechanism.
+            # Magellan reads a dedicated FUNCTIONAL_GROUP column from admin_inventory.csv;
+            # OME uses the device's static group name.
+            if discovery_mechanism == "magellan":
+                server_group = server.get('functional_group', '').strip()
+            else:
+                server_group = server.get('group_name', '').strip()
+
             fallback_fg = functional_group or DEFAULT_FUNCTIONAL_GROUP
 
+            # Validate/resolve using the flexible functional-group model shared with OME:
+            # predefined roles (e.g. slurm_node_rhel_10_0_x86_64) and flexible 'fg_' groups
+            # (fg_<label>_<os>_<ver>_<arch> or fg_<label>_<arch>), with OS identity
+            # injected into unversioned groups from os_type/os_version.
             if server_group:
                 is_valid, resolved_group, error_reason = resolve_functional_group(
                     server_group, os_type=os_type, os_version=os_version
@@ -526,7 +595,7 @@ def main() -> None:
                 if not is_valid:
                     svc_tag = server.get('service_tag', 'unknown')
                     module.warn(
-                        f"Device {svc_tag}: OME static group '{server_group}' "
+                        f"Device {svc_tag}: functional group '{server_group}' "
                         f"is not a valid functional group ({error_reason}). "
                         f"Adding to default functional group: {fallback_fg}"
                     )
@@ -545,12 +614,27 @@ def main() -> None:
             else:
                 resolved_functional_group = fallback_fg
 
-            # Derive GROUP_NAME: try SU from BMC hostname first,
-            # then from OME group name, then fall back to module default (grp0)
-            su_name = extract_su_from_hostname(bmc_hostname)
-            if not su_name:
-                su_name = extract_su_from_hostname(server_group)
-            resolved_group_name = su_name if su_name else group_name
+            # Derive GROUP_NAME (Scalable Unit).
+            if discovery_mechanism == "magellan":
+                # Magellan provides GROUP_NAME directly from admin_inventory.csv.
+                resolved_group_name = server.get('group_name', '').strip() or group_name
+            else:
+                # OME: derive SU from BMC hostname first, then from the OME group name,
+                # then fall back to the module default (grp0).
+                su_name = extract_su_from_hostname(bmc_hostname)
+                if not su_name:
+                    su_name = extract_su_from_hostname(server_group)
+                resolved_group_name = su_name if su_name else group_name
+
+            # Compute XNAME from physical location if available (both OME and Magellan).
+            # OME provides aisle/rack/rackslot; Magellan provides row/rack/uslot.
+            # _extract_number handles both string labels ("Aisle3") and plain ints.
+            row_num = _extract_number(server.get('row', '') or server.get('aisle', ''))
+            rack_num = _extract_number(server.get('rack', ''))
+            uslot_num = _extract_number(server.get('uslot', '') or server.get('rackslot', ''))
+            xname = ""
+            if row_num is not None and rack_num is not None and uslot_num is not None:
+                xname = construct_xname(row_num, rack_num, uslot_num)
 
             row = {
                 "FUNCTIONAL_GROUP_NAME": _sanitize_csv_value(resolved_functional_group),
@@ -564,7 +648,8 @@ def main() -> None:
                 "BMC_IP": _sanitize_csv_value(bmc_ip),
                 "IB_NIC_NAME": _sanitize_csv_value(ib_nic_name),
                 "IB_IPV4": _sanitize_csv_value(ib_ipv4),
-                "IB_IPV6": _sanitize_csv_value(ib_ipv6)
+                "IB_IPV6": _sanitize_csv_value(ib_ipv6),
+                "XNAME": _sanitize_csv_value(xname)
             }
             rows.append(row)
 

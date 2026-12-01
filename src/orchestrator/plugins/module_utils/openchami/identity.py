@@ -24,7 +24,7 @@ import stat
 from collections.abc import Iterable
 from typing import Any
 
-XNAME_RE = re.compile(r"^x1000c(?P<c>[0-9]+)s(?P<s>[0-9])b(?P<b>[0-9])n0$")
+XNAME_RE = re.compile(r"^x(?P<x>[0-9]{1,4})c(?P<c>[0-7])s(?P<s>[0-9]+)b(?P<b>[0-9]+)n0$")
 MAC_RE = re.compile(r"^[0-9a-f]{12}$")
 SERVICE_TAG_RE = re.compile(r"^[A-Z0-9]+$")
 IDENTITY_LOCK_PATH = "/run/lock/omnia-openchami-identity.lock"
@@ -89,7 +89,17 @@ class SMDIdentityResolver:
         nodes: Iterable[dict[str, Any]],
         check_mode: bool = False,
     ) -> dict[str, Any]:
-        """Resolve XNAMEs and bootstrap missing Service Tag FRU records."""
+        """Resolve XNAMEs and bootstrap missing Service Tag FRU records.
+
+        Args:
+            nodes: PXE mapping rows to resolve. Each node dict may contain
+                an ``XNAME`` key populated by the orchestrator validation
+                step (from discovery location data or sequential fallback).
+                When a new node needs an XNAME and the row's XNAME is
+                valid and free in SMD, it is used; otherwise sequential
+                allocation applies.
+            check_mode: If True, do not persist changes to SMD.
+        """
         if check_mode:
             return self._resolve_nodes(nodes, check_mode=True)
         with self._exclusive_lock():
@@ -182,10 +192,21 @@ class SMDIdentityResolver:
                             "SMD still has node components without Service Tag "
                             "inventory: " + ", ".join(sorted(unclaimed_existing))
                         )
-                    xname = self._allocate_xname(
-                        used_node_xnames,
-                        used_component_xnames,
-                    )
+                    # Try XNAME from PXE mapping row (populated by
+                    # orchestrator validation from discovery or sequential
+                    # fallback) before allocating a new one.
+                    hint = (node.get("XNAME") or "").strip()
+                    if hint and XNAME_RE.fullmatch(hint):
+                        hint_bmc = node_bmc_xname(hint)
+                        if (hint not in used_node_xnames
+                                and hint_bmc not in used_component_xnames
+                                and hint not in claimed_xnames):
+                            xname = hint
+                    if not xname:
+                        xname = self._allocate_xname(
+                            used_node_xnames,
+                            used_component_xnames,
+                        )
                 self._assert_hardware_xname_available(
                     xname,
                     tag,
