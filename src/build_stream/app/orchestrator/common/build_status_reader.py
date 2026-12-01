@@ -107,7 +107,8 @@ def _load_document(path: Path) -> dict:
             raise BuildStatusError("build_status.yml is larger than the allowed size.")
         if not path.resolve().is_relative_to(output_root.resolve()):
             raise BuildStatusError("build_status.yml resolves outside the output directory.")
-        with open(path, "r", encoding="utf-8") as handle:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
             document = yaml.safe_load(handle)
     except FileNotFoundError as exc:
         raise BuildStatusError("build_status.yml was not found.") from exc
