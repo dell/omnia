@@ -156,9 +156,7 @@
 # runs before k8s_config.  Guard all tasks with target_category check.
 
 - name: Load orchestrator_config for dns_enabled
-  when:
-    - target_category | default('') == 'kubernetes'
-    - dns_enabled is not defined
+  when: dns_enabled is not defined
   block:
     - name: Read orchestrator_config.yml
       ansible.builtin.include_vars:
@@ -168,6 +166,23 @@
     - name: Set dns_enabled fact
       ansible.builtin.set_fact:
         dns_enabled: "{{ _orch_config_ms.dns_enabled | default(true) | bool }}"
+
+- name: Load admin_ipv6 from network_spec
+  when: admin_ipv6 is not defined
+  block:
+    - name: Read network_spec for IPv6 settings
+      ansible.builtin.include_vars:
+        file: "{{ input_project_dir }}/network_spec.yml"
+        name: _net_spec_ms
+
+    - name: Set admin_ipv6 fact from network_spec
+      ansible.builtin.set_fact:
+        admin_ipv6: >-
+          {{ (_net_spec_ms.Networks
+              | selectattr('admin_network', 'defined')
+              | map(attribute='admin_network')
+              | first
+              | default({})).primary_oim_admin_ipv6 | default('') }}
 
 - name: Select deployed service Kubernetes configuration
   ansible.builtin.set_fact:

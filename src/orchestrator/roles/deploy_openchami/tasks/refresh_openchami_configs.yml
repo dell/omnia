@@ -52,6 +52,8 @@
     admin_nic_ip: "{{ network_data.admin_network.primary_oim_admin_ip }}"
     admin_nic: "{{ network_data.admin_network.oim_nic_name }}"
     admin_netmask_bits: "{{ network_data.admin_network.netmask_bits }}"
+    admin_ipv6: "{{ network_data.admin_network.primary_oim_admin_ipv6 | default('') }}"
+    admin_ipv6_netmask_bits: "{{ network_data.admin_network.ipv6_netmask_bits | default('64') }}"
 
 - name: Set openchami cluster configuration facts
   ansible.builtin.set_fact:
