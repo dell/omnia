@@ -48,6 +48,10 @@ REQUIRED_COLUMNS = [
 
 # Same pattern as generate_pxe_mapping.py: <prefix>_rhel_<major>_<minor>_<arch>
 _FUNCTIONAL_GROUP_RE = re.compile(r'^.+_rhel_\d+_\d+_(x86_64|aarch64)$')
+# Orchestrator GROUP_NAME pattern: grp0-grp100 or SU[A-Z]?[1-9][0-9]?|100
+_GROUP_NAME_RE = re.compile(r'^(?:grp(?:[0-9]|[1-9][0-9]|100)|[Ss][Uu][A-Za-z]?(?:0*[1-9][0-9]?|100))$')
+# Orchestrator SERVICE_TAG pattern: alphanumeric only
+_SERVICE_TAG_RE = re.compile(r'^[A-Za-z0-9]+$')
 
 # CSM xname component limits. The expander validates these up-front so that
 # invalid location data is caught before xnames are generated.
@@ -199,6 +203,22 @@ def parse_csv(csv_path: str) -> List[Dict[str, Any]]:
             row_errors.append(
                 f"Row {row_num}: FUNCTIONAL_GROUP_NAME '{fg}' is not valid. "
                 f"Required pattern: <prefix>_rhel_<major>_<minor>_(x86_64|aarch64)"
+            )
+            row_valid = False
+
+        group = row.get("GROUP_NAME", "").strip()
+        if group and not _GROUP_NAME_RE.match(group):
+            row_errors.append(
+                f"Row {row_num}: GROUP_NAME '{group}' is not valid. "
+                f"Required pattern: grp0-grp100 or SU[A-Z]?[1-9][0-9]?|100"
+            )
+            row_valid = False
+
+        service_tag = row.get("SERVICE_TAG", "").strip()
+        if service_tag and not _SERVICE_TAG_RE.match(service_tag):
+            row_errors.append(
+                f"Row {row_num}: SERVICE_TAG '{service_tag}' is not valid. "
+                f"Required pattern: alphanumeric only (A-Z, a-z, 0-9)"
             )
             row_valid = False
 
