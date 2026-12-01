@@ -24,7 +24,7 @@
   when: not bmc_redfish_csv_stat.stat.exists
 
 - name: Validate and load BMC Redfish config CSV
-  omnia.discovery.validate_bmc_redfish_config:
+  validate_bmc_redfish_config:
     csv_path: "{{ discovery_input_dir }}/bmc_redfish_config.csv"
   register: bmc_redfish_config_result
 

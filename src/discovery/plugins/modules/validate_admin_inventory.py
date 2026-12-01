@@ -19,7 +19,7 @@
 import os
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible_collections.omnia.discovery.plugins.module_utils import inventory_expander
+from ansible.module_utils import inventory_expander
 
 DOCUMENTATION = r'''
 ---

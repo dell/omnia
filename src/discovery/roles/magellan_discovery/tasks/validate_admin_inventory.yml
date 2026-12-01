@@ -24,7 +24,7 @@
   when: not admin_inventory_stat.stat.exists
 
 - name: Validate and expand admin inventory CSV
-  omnia.discovery.validate_admin_inventory:
+  validate_admin_inventory:
     input_csv: "{{ admin_inventory_path }}"
     output_csv: "{{ admin_complete_inventory_path }}"
   register: admin_complete_inventory_result
