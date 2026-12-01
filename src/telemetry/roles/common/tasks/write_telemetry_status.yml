@@ -32,14 +32,8 @@
     state: directory
     mode: "0755"
 
-- name: Normalize unreachable deployment nodes
+- name: Normalize skipped deployment nodes
   ansible.builtin.set_fact:
-    _deploy_unreachable_nodes:
-      ldms: >-
-        {{
-          ((_deploy_unreachable_nodes | default({})).ldms | default([]))
-          | unique | sort
-        }}
     _deploy_skipped_node_details:
       ldms: >-
         {{
@@ -60,9 +54,10 @@
           if (_ldms_deploy_skip_reason | length) > 0 else []
         )
         + (
-          ['LDMS sampler skipped on ' ~ (_deploy_unreachable_nodes.ldms | length)
+          ['LDMS sampler skipped on '
+           ~ (_deploy_skipped_node_details.ldms | map(attribute='node') | unique | list | length)
            ~ ' Slurm node(s); fix them and re-run telemetry.yml to add them to LDMS']
-          if (_deploy_unreachable_nodes.ldms | length) > 0
+          if (_deploy_skipped_node_details.ldms | length) > 0
              and (_ldms_deploy_skip_reason | length) == 0
           else []
         )
@@ -151,13 +146,11 @@
       - "  vector_ome:        {{ _bridge_results.vector_ome }}"
       - ""
       - >-
-        Unreachable deployment nodes (non-fatal):
-        {{ _deploy_unreachable_nodes.ldms | length }}
-      - >-
-        LDMS sampler nodes skipped:
+        LDMS sampler nodes skipped (non-fatal):
         {{
-          _deploy_unreachable_nodes.ldms | join(', ')
-          if _deploy_unreachable_nodes.ldms | length > 0
+          (_deploy_skipped_node_details.ldms | map(attribute='node') | unique | sort | list)
+          | join(', ')
+          if (_deploy_skipped_node_details.ldms | length) > 0
           else 'none'
         }}
       - "======================================================"

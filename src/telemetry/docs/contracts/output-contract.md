@@ -57,9 +57,6 @@ bridges:
   vector_ldms: "deployed"
   vector_ome: "deployed"
 
-deploy_unreachable_nodes:
-  ldms: []
-
 deploy_skipped_nodes:
   ldms: []
 
@@ -83,8 +80,7 @@ deploy_warnings: []
 | `sources.<name>.metrics` | string | Metrics outcome: `"deployed"`, `"failed"`, or `"skipped"`; iDRAC also reports `"disabled"` when successfully reconciled off |
 | `sources.<name>.logs` | string | Logs outcome when supported: `"deployed"`, `"failed"`, or `"skipped"` |
 | `bridges.<name>` | string | `"deployed"`, `"failed"`, or `"skipped"` |
-| `deploy_unreachable_nodes.ldms` | list | Names of Slurm nodes on which the LDMS sampler was skipped (any reason below) |
-| `deploy_skipped_nodes.ldms` | list | One entry per skipped node and reason: `node`, `ip`, `reason`, `detail` |
+| `deploy_skipped_nodes.ldms` | list | One entry per skipped Slurm node and reason: `node`, `ip`, `reason`, `detail`. The only list of skipped LDMS nodes; a node name can appear more than once if it failed for more than one reason |
 | `deploy_warnings` | list | Human-readable non-fatal deployment warnings (empty when there are none) |
 
 ### Deployment reachability warnings
@@ -93,11 +89,6 @@ Deployment status reports the Slurm nodes on which the LDMS sampler was
 skipped, and why:
 
 ```yaml
-deploy_unreachable_nodes:
-  ldms:
-    - "compute-01"
-    - "login-02"
-
 deploy_skipped_nodes:
   ldms:
     - node: "compute-01"

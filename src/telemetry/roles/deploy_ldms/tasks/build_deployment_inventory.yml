@@ -32,9 +32,9 @@
 # Per-node problems never fail the run. A node that failed precheck
 # (localhost.ldms_precheck_skipped_nodes), is unreachable, or is not healthy
 # in sinfo is left out of ldms_deploy_reachable and recorded, with a reason,
-# in localhost._deploy_unreachable_nodes / _deploy_skipped_node_details for
-# the final telemetry status. Only when no Slurm control node with a
-# readable munge key exists is LDMS skipped for this run
+# in localhost._deploy_skipped_node_details for the final telemetry status.
+# Only when no Slurm control node with a readable munge key exists is LDMS
+# skipped for this run
 # (_ldms_deploy_skip / localhost._ldms_deploy_skip_reason), because the
 # aggregator cannot authenticate without it.
 #
@@ -439,13 +439,6 @@
   ansible.builtin.set_fact:
     _ldms_deploy_all_skipped_details: >-
       {{ (_ldms_precheck_skipped_nodes + _ldms_deploy_skipped_details) | unique | list }}
-    _ldms_deploy_unreachable_hosts: >-
-      {{
-        (
-          (_ldms_precheck_skipped_hosts | intersect(_ldms_deploy_candidate_hosts))
-          + (_ldms_deploy_skipped_details | map(attribute='node') | list)
-        ) | unique | sort
-      }}
 
 # The aggregator config generator (nersc_ldms_make_ldms_config.py) produces
 # no aggregator/store configuration for an empty host map, which would leave
@@ -489,29 +482,14 @@
 
 # ---- Publish findings for the final telemetry status ----
 
-- name: Publish unreachable LDMS deployment nodes
+- name: Publish skipped LDMS deployment nodes
   vars:
-    _current_deploy_unreachable_nodes: >-
-      {{
-        hostvars['localhost']['_deploy_unreachable_nodes']
-        | default({'ldms': []}, true)
-      }}
     _current_deploy_skipped_node_details: >-
       {{
         hostvars['localhost']['_deploy_skipped_node_details']
         | default({'ldms': []}, true)
       }}
   ansible.builtin.set_fact:
-    _deploy_unreachable_nodes: >-
-      {{
-        _current_deploy_unreachable_nodes
-        | combine({
-            'ldms': (
-              (_current_deploy_unreachable_nodes.ldms | default([]))
-              + (_ldms_deploy_unreachable_hosts | default([]))
-            ) | unique | sort
-          })
-      }}
     _deploy_skipped_node_details: >-
       {{
         _current_deploy_skipped_node_details

@@ -254,7 +254,7 @@ ldms_deploy_skipped_msg: |
 
 ldms_deploy_nodes_skipped_msg: |
   ════════════════════════════════════════════════════════════════════════
-  [WARNING] LDMS sampler skipped on {{ _ldms_deploy_unreachable_hosts | length }} Slurm node(s)
+  [WARNING] LDMS sampler skipped on {{ _ldms_deploy_all_skipped_details | map(attribute='node') | unique | list | length }} Slurm node(s)
   ════════════════════════════════════════════════════════════════════════
   {% for entry in _ldms_deploy_all_skipped_details %}
     - {{ entry.node }} ({{ entry.ip }}): {{ entry.reason }} — {{ entry.detail }}

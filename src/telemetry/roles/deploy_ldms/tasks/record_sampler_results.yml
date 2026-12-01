@@ -45,21 +45,9 @@
 
 - name: Publish LDMS sampler failures to the final status
   vars:
-    _current_deploy_unreachable_nodes: >-
-      {{ hostvars['localhost']['_deploy_unreachable_nodes'] | default({'ldms': []}, true) }}
     _current_deploy_skipped_node_details: >-
       {{ hostvars['localhost']['_deploy_skipped_node_details'] | default({'ldms': []}, true) }}
   ansible.builtin.set_fact:
-    _deploy_unreachable_nodes: >-
-      {{
-        _current_deploy_unreachable_nodes
-        | combine({
-            'ldms': (
-              (_current_deploy_unreachable_nodes.ldms | default([]))
-              + (_ldms_sampler_skipped_details | map(attribute='node') | list)
-            ) | unique | sort
-          })
-      }}
     _deploy_skipped_node_details: >-
       {{
         _current_deploy_skipped_node_details
