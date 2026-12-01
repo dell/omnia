@@ -357,12 +357,14 @@ def test_build_status_records_a_sanitized_push_error_only():
 def test_push_tasks_are_wired_and_never_expose_credentials():
     main = yaml.safe_load((ROLE_DIR / "tasks/main.yml").read_text(encoding="utf-8"))
     names = [task["name"] for task in main]
+    space = names.index("Check the free space of the local registry volume")
     precheck = names.index("Precheck the external OCI registry before any build work")
-    publish = names.index("Package and publish OCI images to the external registry")
-    assert precheck == 0 < names.index("Install SELinux policy module before using Podman")
+    publish = names.index("Package the OCI images and publish them when an external registry is set")
+    assert space == 0 and precheck == 1 < names.index("Install SELinux policy module before using Podman")
     assert publish > names.index("Merge with existing build_completed_images")
-    for index in (precheck, publish):
-        assert main[index]["when"] == "ext_oci_enabled | bool"
+    assert main[precheck]["when"] == "ext_oci_enabled | bool"
+    # Packaging and the free-space check run in every mode; only the push is external-only.
+    assert "when" not in main[space] and "when" not in main[publish]
 
     texts = {
         name: (ROLE_DIR / "tasks" / name).read_text(encoding="utf-8")
