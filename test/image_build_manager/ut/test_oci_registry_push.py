@@ -270,3 +270,9 @@ def test_imgbm_ut_209_missing_local_image_fails_before_any_copy(monkeypatch, sle
 
     failure = _run_failing(monkeypatch, run)
     assert failure["error_class"] == "not_found"
+
+
+def test_imgbm_ut_221_os_version_tag_is_pushed_last():
+    text = (REPO_ROOT / "src/image_build_manager/roles/build_os_images/tasks/publish_oci_image.yml").read_text()
+    push = text.split("oci_registry_push:", 1)[1].split("- name:", 1)[0]
+    assert 'loop: "{{ _fg_tags | reverse | list }}"' in push
