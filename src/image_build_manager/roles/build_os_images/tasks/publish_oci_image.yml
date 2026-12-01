@@ -156,7 +156,7 @@
                 os_version_tag: "{{ item == _fg_os_tag }}"
                 retry_count: "{{ ext_oci_registry.retry_count | default(2, true) | int }}"
                 timeout_seconds: "{{ ext_oci_registry.timeout_seconds | default(300, true) | int }}"
-              loop: "{{ _fg_tags }}"
+              loop: "{{ _fg_tags | reverse | list }}"
 
             - name: Record the external OCI result
               ansible.builtin.set_fact:
