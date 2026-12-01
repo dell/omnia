@@ -121,8 +121,10 @@ initialization:
       protected = ("/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/media", "/mnt",
                    "/opt", "/opt/omnia", "/proc", "/root", "/run", "/sbin", "/srv", "/sys", "/tmp",
                    "/usr", "/var")
-      if not re.fullmatch(r"/[A-Za-z0-9._/-]+", path) or path in protected:
-          fail("OMNIA_INSTALL_PATH '" + path + "' is not a safe folder of its own (e.g. /root/omnia)")
+      if (not re.fullmatch(r"/[A-Za-z0-9._/-]+", path) or os.path.normpath(path) != path
+              or path in protected):
+          fail("OMNIA_INSTALL_PATH '" + path + "' is not a safe folder of its own (e.g. /root/omnia), "
+               "without .. or //")
       known = os.environ.get("PIPELINE_SSH_KNOWN_HOSTS") or os.environ.get(prefix + "_SSH_KNOWN_HOSTS")
       if known:
           check = ["-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + known]

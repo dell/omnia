@@ -13,13 +13,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Render the cluster pipeline (.gitlab-ci-cluster.yml) of test/pipeline.
+"""Render the generated pipeline files (.gitlab-ci*.yml) of test/pipeline.
 
-    pipeline_render.py --write    regenerate .gitlab-ci-cluster.yml
-    pipeline_render.py --check    exit 1 when the committed file differs from the rendering
+    pipeline_render.py --write    regenerate the files
+    pipeline_render.py --check    exit 1 when a committed file differs from the rendering
 
 The jobs are one-line calls of ci_tools/pipeline_ci.py, which the initialization job takes from
-the Omnia clone on the OIM (nothing but the YAML is uploaded to the GitLab project).  The modes (PIPELINE_MODE), DOMAINS, SKIP_STAGES,
+the Omnia clone on the OIM (nothing but the YAML is uploaded to the GitLab project).  The modes
+(PIPELINE_MODE), DOMAINS, SKIP_STAGES,
 ENABLE_SETUP, ENABLE_DISCOVERY, TEST_MODE, DRY_RUN and VERBOSE keep their meaning.
 
 Failure rules:
@@ -62,7 +63,8 @@ CLEANUP_ORDER = ("build_stream", "utils", "telemetry", "orchestrator", "discover
                  "image_build_manager", "repo_manager")
 DEPLOY_ORDER = ("repo_manager", "image_build_manager", "discovery", "orchestrator", "telemetry")
 RETRY_WHEN = ("runner_system_failure", "api_failure", "scheduler_failure")
-ANY_MODE = '$PIPELINE_MODE == "default" || $PIPELINE_MODE == "cleanup" || $PIPELINE_MODE == "deploy"'
+ANY_MODE = ('$PIPELINE_MODE == "default" || $PIPELINE_MODE == "cleanup" || '
+            '$PIPELINE_MODE == "deploy"')
 CLEANUP_MODE = '($PIPELINE_MODE == "cleanup" || $PIPELINE_MODE == "default")'
 DEPLOY_MODE = '($PIPELINE_MODE == "deploy" || $PIPELINE_MODE == "default")'
 LICENSE = """# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
@@ -205,8 +207,10 @@ if not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", branch):
 protected = ("/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/media", "/mnt",
              "/opt", "/opt/omnia", "/proc", "/root", "/run", "/sbin", "/srv", "/sys", "/tmp",
              "/usr", "/var")
-if not re.fullmatch(r"/[A-Za-z0-9._/-]+", path) or path in protected:
-    fail("OMNIA_INSTALL_PATH '" + path + "' is not a safe folder of its own (e.g. /root/omnia)")
+if (not re.fullmatch(r"/[A-Za-z0-9._/-]+", path) or os.path.normpath(path) != path
+        or path in protected):
+    fail("OMNIA_INSTALL_PATH '" + path + "' is not a safe folder of its own (e.g. /root/omnia), "
+         "without .. or //")
 known = os.environ.get("PIPELINE_SSH_KNOWN_HOSTS") or os.environ.get(prefix + "_SSH_KNOWN_HOSTS")
 if known:
     check = ["-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + known]
@@ -271,7 +275,8 @@ if not os.path.isfile("ci_tools/pipeline_ci.py"):
 print("Checkout (" + mode + ") of " + repo + " (" + branch + ") in " + path + ": took the pipeline helpers from it")
 """
 BOOTSTRAP = BOOTSTRAP.replace(
-    "@@RECREATE@@", '"\\n".join([\n' + "".join(f"    {line!r},\n" for line in RECREATE_DELETE.split("\n")) + "])")
+    "@@RECREATE@@",
+    '"\\n".join([\n' + "".join(f"    {line!r},\n" for line in RECREATE_DELETE.split("\n")) + "])")
 SUMMARY_FALLBACK = r"""
 import glob, json, os, re, shutil, smtplib, ssl, subprocess, sys, tempfile
 from email.message import EmailMessage
@@ -403,7 +408,8 @@ def _job(name: str, stage: str, script: Sequence[str], conditions: Sequence[str]
     if allow_failure is not None:
         lines.append(f"  allow_failure: {str(allow_failure).lower()}")
     if variables:
-        lines += ["  variables:"] + [_scalar(f"    {k}: ", v, "      ") for k, v in variables.items()]
+        lines += ["  variables:"]
+        lines += [_scalar(f"    {k}: ", v, "      ") for k, v in variables.items()]
     if id_tokens:
         lines += ["  id_tokens:", "    VAULT_ID_TOKEN:", "      aud: $BAO_SERVER_URL"]
     if needs or optional:
@@ -412,7 +418,8 @@ def _job(name: str, stage: str, script: Sequence[str], conditions: Sequence[str]
         lines += [f"    - job: {n}\n      artifacts: true\n      optional: true" for n in optional]
     lines.append("  rules:")
     words = "|".join(skip or (name,))
-    lines += [f"    - if: {_q(f'$SKIP_STAGES =~ /(^|[ ,])({words})([ ,]|$)/')}", "      when: never"]
+    skip_rule = f"$SKIP_STAGES =~ /(^|[ ,])({words})([ ,]|$)/"
+    lines += [f"    - if: {_q(skip_rule)}", "      when: never"]
     lines += [_scalar("    - if: ", c, "        ") + f"\n      when: {when}" for c in conditions]
     if artifacts:
         lines += ["  artifacts:", "    when: always", "    expire_in: 1 week", "    paths:"]
@@ -630,7 +637,8 @@ def main(argv: List[str]) -> int:
             with open(OUTPUTS[kind], encoding="utf-8") as handle:
                 if handle.read() != render(kind):
                     stale.append(OUTPUTS[kind])
-        print("up to date" if not stale else f"{', '.join(stale)} differ: run pipeline_render.py --write")
+        print("up to date" if not stale
+              else f"{', '.join(stale)} differ: run pipeline_render.py --write")
         return 1 if stale else 0
     print(__doc__)
     return 2
