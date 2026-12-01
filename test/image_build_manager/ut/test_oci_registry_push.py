@@ -156,6 +156,7 @@ def _run_failing(monkeypatch, fake, **params):
         ("401 Unauthorized", "auth"),
         ("403 Forbidden", "forbidden"),
         ("404 not found", "not_found"),
+        ("failed to send blob post: empty challenge header", "not_found"),
         ("507 Insufficient Storage", "quota"),
         ("412 tag is immutable", "immutable_tag"),
         ("something else", "unknown"),
