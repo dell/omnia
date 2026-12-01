@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Catalog image entries carry an optional `digest` (`sha256:<64 hex>`) next to
+  `tag` (multi-arch manifest list / OCI index digest, or the x86_64 manifest
+  for single-arch images).
+- Documented the image digest update procedure in the Catalog Operations Guide.
+- Catalog input lines accept a `digest=` override on image entries.
+
+### Changed
+- Catalog validation warns on images without a digest and rejects malformed
+  digests; the schema allows `digest` on image packages only.
+- `catalog_add` drops an image's old digest when its tag changes without a new
+  digest.
+- Pulp mirroring is unchanged: images are still synced by tag.
+
 ## [2.3.0] - 2026-09-05
 
 ### Added

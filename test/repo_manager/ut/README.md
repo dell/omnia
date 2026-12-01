@@ -503,6 +503,45 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_337 | `test_tarball_spider_keeps_user_agent_before_end_of_options` | The tarball probe keeps `--user-agent` as an option and the URL positional. |
 | RM_UT_338 | `test_iso_spider_ends_options_before_url` | The remote ISO probe terminates wget options before the URL. |
 
+### Catalog image digest pinning (`test_catalog_digest_pinning.py`) -- 12 tests
+
+#### DigestSchemaTests
+
+| TC ID | Test | Description |
+|-------|------|-------------|
+| RM_UT_349 | `test_shipped_catalogs_pin_every_image_consistently` | Every image in a pinned catalog has a valid digest, and one name:tag has one digest across catalogs. |
+| RM_UT_350 | `test_schema_accepts_pinned_and_unpinned_images` | The schema accepts images with and without a digest. |
+| RM_UT_351 | `test_schema_rejects_malformed_digest` | Wrong algorithm, upper case or short digests fail the schema. |
+| RM_UT_352 | `test_schema_rejects_digest_on_non_image` | A digest on a non-image package fails the schema. |
+
+#### DigestValidatorTests
+
+| TC ID | Test | Description |
+|-------|------|-------------|
+| RM_UT_353 | `test_missing_digest_is_only_a_warning` | An image without a digest is a warning, not an error. |
+| RM_UT_354 | `test_malformed_digest_is_an_error` | A malformed image digest is a validation error. |
+
+#### DigestMergeTests
+
+| TC ID | Test | Description |
+|-------|------|-------------|
+| RM_UT_355 | `test_tag_change_without_digest_drops_stale_digest` | Changing an image tag without a digest drops the old digest. |
+| RM_UT_356 | `test_same_tag_keeps_digest` | Re-adding the same tag keeps the digest. |
+| RM_UT_357 | `test_incoming_digest_wins` | A digest supplied with the update replaces the old one. |
+
+#### DigestParserTests
+
+| TC ID | Test | Description |
+|-------|------|-------------|
+| RM_UT_358 | `test_digest_override_is_parsed` | The `digest=` override sets the image digest alongside other overrides. |
+| RM_UT_359 | `test_line_without_digest_is_unchanged` | Five-field image lines parse exactly as before. |
+
+#### ResolverDigestBoundaryTests
+
+| TC ID | Test | Description |
+|-------|------|-------------|
+| RM_UT_360 | `test_resolver_does_not_forward_digest_to_pulp_tasks` | The catalog resolver drops `digest`, so Pulp keeps syncing images by tag. |
+
 ## Registry summary
 
 | Suite | Count | Coverage |
@@ -512,6 +551,7 @@ explicitly excluded from aggregate FVT execution.
 | `test_catalog_compatibility_warnings.py` | 5 | Image tag and repository identifier compatibility warnings |
 | `test_catalog_component_diff.py` | 10 | Component diff sequences, edits, duplicates and legacy replacement |
 | `test_catalog_diff_cli.py` | 8 | Diff schema requirements and output collision detection |
+| `test_catalog_digest_pinning.py` | 12 | Image digest schema, validation, merge, parser and resolver boundary |
 | `test_catalog_schema_prerequisites.py` | 7 | Schema prerequisites, missing library and unreadable schema handling |
 | `test_catalog_write_boundary.py` | 12 | Path collision detection, write boundary enforcement and atomic writes |
 | `test_cleanup_contract.py` | 27 | Cases 1-6 scope, exact identities, fail-closed state, idempotency and ordering |
@@ -538,4 +578,4 @@ explicitly excluded from aggregate FVT execution.
 | `test_status_contract.py` | 11 | Multi-version aggregation, version-first endpoints and fail-closed publication |
 | `test_vault_in_memory_read.py` | 16 | In-memory vault decryption, error redaction and subprocess safety |
 | `test_wget_argument_contract.py` | 5 | wget end-of-options marker and option-like URL rejection (CWE-88) |
-| **Total** | **340** | |
+| **Total** | **352** | |

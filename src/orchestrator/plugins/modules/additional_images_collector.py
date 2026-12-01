@@ -59,7 +59,8 @@ RETURN = r'''
 additional_images_dict:
   description:
     - Container images grouped by the role derived from each functional layer.
-    - Every image entry contains C(package) and C(pull_ref), plus either C(digest) or C(tag).
+    - Every image entry contains C(package) and C(pull_ref), plus C(tag), C(digest) or both.
+    - When an entry has a C(tag), C(pull_ref) uses the tag; C(digest) is carried for verification.
   type: dict
   returned: success
   sample:
@@ -103,10 +104,11 @@ def collect_images_from_catalog(catalog_data):
                 entry = {'package': name}
                 if digest:
                     entry['digest'] = digest
-                    entry['pull_ref'] = f"{name}@{digest}"
-                else:
+                if pkg_data.get('tag') or not digest:
                     entry['tag'] = tag
                     entry['pull_ref'] = f"{name}:{tag}"
+                else:
+                    entry['pull_ref'] = f"{name}@{digest}"
                 image_packages[pkg_key] = entry
 
     if not image_packages:

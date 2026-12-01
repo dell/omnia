@@ -50,6 +50,11 @@ def merge_package_entry(existing, incoming):
 
     merged = copy.deepcopy(existing)
     merged.update({k: copy.deepcopy(v) for k, v in incoming.items() if k != 'sources'})
+    # A digest pins one specific tag: when the tag changes and no new digest
+    # is supplied, the old digest no longer describes the image.
+    if (merged.get('packagetype') == 'image' and 'digest' not in incoming
+            and incoming.get('tag') not in (None, existing.get('tag'))):
+        merged.pop('digest', None)
     sources = merged.setdefault('sources', [])
 
     for new_src in incoming.get('sources', []):

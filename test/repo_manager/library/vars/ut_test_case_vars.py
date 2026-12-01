@@ -760,6 +760,49 @@ UT_TEST_CASE_IDS = {
         "test_pulp_quadlet_contract.py"
         "::test_pulp_image_is_pinned_by_digest"
     ): "RM_UT_348",
+    # ── Catalog image digest pinning ──────────────────────────────────────
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestSchemaTests",
+        {
+            349: "test_shipped_catalogs_pin_every_image_consistently",
+            350: "test_schema_accepts_pinned_and_unpinned_images",
+            351: "test_schema_rejects_malformed_digest",
+            352: "test_schema_rejects_digest_on_non_image",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestValidatorTests",
+        {
+            353: "test_missing_digest_is_only_a_warning",
+            354: "test_malformed_digest_is_an_error",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestMergeTests",
+        {
+            355: "test_tag_change_without_digest_drops_stale_digest",
+            356: "test_same_tag_keeps_digest",
+            357: "test_incoming_digest_wins",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestParserTests",
+        {
+            358: "test_digest_override_is_parsed",
+            359: "test_line_without_digest_is_unchanged",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "ResolverDigestBoundaryTests",
+        {
+            360: "test_resolver_does_not_forward_digest_to_pulp_tasks",
+        },
+    ),
 }
 
 

@@ -18,6 +18,7 @@ an OIM, calling OpenCHAMI, or executing an Orchestrator playbook.
 | `test_input_validation_fail_closed.py` | Vault-encrypted inputs are decrypted and validated with masked values, or reported unvalidated when no key exists (`ORCH_UT_102`–`104`) |
 | `test_powerscale_mount_options_contract.py` | `csi_powerscale_mount_options` rsize/wsize L2 range checks, schema rsize/wsize pairing, shipped defaults, and `ps_nfsmount_conf.j2` rendering (`ORCH_UT_180`–`186`) |
 | `test_kubernetes_etcd_contracts.py` | Local-etcd boot-script DONE detection, disk-media classification, root-disk exclusion, post-reboot setup-rerun detection, media expectation, and the external-LDAP identity gate |
+| `test_additional_images_collector.py` | Catalog image pre-pull references: tag+digest still pulls by tag and carries the digest, tag-only and digest-only entries are unchanged, untagged images default to `latest` (`ORCH_UT_385`–`388`) |
 
 Parameterized cases count as separate pytest results. Function names and
 docstrings carry `ORCH_UT_*` identifiers where a stable unit contract has been

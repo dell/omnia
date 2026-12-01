@@ -2,6 +2,13 @@
 
 All notable changes to the `omnia.orchestrator` collection will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- `additional_images_collector` keeps pre-pulling catalog images by tag when
+  an entry has both `tag` and `digest`, and carries the digest in the result;
+  digest-only entries still pull by digest.
+
 ## [2.3.0] - 2026-09-05
 
 ### Fixed
