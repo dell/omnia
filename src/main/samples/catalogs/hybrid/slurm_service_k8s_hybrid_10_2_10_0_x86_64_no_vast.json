@@ -829,6 +829,7 @@
         "name": "registry.k8s.io/sig-storage/csi-attacher",
         "packagetype": "image",
         "tag": "v4.13.0",
+        "digest": "sha256:d1a26170efed45491074ca4545c81844eee2b9043fb885ac01fb4aed6f8b72d2",
         "sources": [
           {
             "architecture": "x86_64",
@@ -853,12 +854,14 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v3.32.1"
+        "tag": "v3.32.1",
+        "digest": "sha256:7f874b3f0b540c2b523aea9961ef5e2f43b0af9056a47874c916d6cf348168d3"
       },
       "quay_io/dell/container_storage_modules/csi_isilon": {
         "name": "quay.io/dell/container-storage-modules/csi-isilon",
         "packagetype": "image",
         "tag": "v2.18.0",
+        "digest": "sha256:dfb5e309b4b6bdbd6d74f140db588a0d866fa3cfaa992bdaa1b1c2d2bf04d8a9",
         "sources": [
           {
             "architecture": "x86_64",
@@ -898,7 +901,8 @@
             "registry": "registry.k8s.io"
           }
         ],
-        "tag": "v1.35.1"
+        "tag": "v1.35.1",
+        "digest": "sha256:011838b85f65454b95a013b2b902dd506789fd07f9abc84e52eb2b6a044cd392"
       },
       "docker.io/apache/activemq": {
         "name": "docker.io/apache/activemq",
@@ -913,7 +917,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "6.3.2"
+        "tag": "6.3.2",
+        "digest": "sha256:fb98e5b8bc1ecc67ad19b0b982c00575fa12d54866f3cde9fa5b0ec1241631c2"
       },
       "external_snapshotter_v8_6_0": {
         "name": "external-snapshotter-v8.6.0",
@@ -958,7 +963,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "config-reloader-v0.75.0"
+        "tag": "config-reloader-v0.75.0",
+        "digest": "sha256:11c5d33b2112571e72cdc020b63c8045f2cd523fec4768b67a91f96e36b05c59"
       },
       "docker.io/dellhpcomniaaisolution/idrac_telemetry_receiver": {
         "name": "docker.io/dellhpcomniaaisolution/idrac_telemetry_receiver",
@@ -973,7 +979,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "1.4"
+        "tag": "1.4",
+        "digest": "sha256:ff44bbc43f008c56ac8f7385b4264d87f51bfd1c1e2a9d7de170f53773db8ffd"
       },
       "ucx": {
         "name": "ucx",
@@ -1018,7 +1025,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "3.12-slim"
+        "tag": "3.12-slim",
+        "digest": "sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
       },
       "helm_v3_20_1_amd64": {
         "name": "helm-v3.20.1-amd64",
@@ -1047,7 +1055,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v1.153.0-cluster"
+        "tag": "v1.153.0-cluster",
+        "digest": "sha256:83e67bde1b2aa23b8393b0165c427cbd413696c9398cbdd75a709422786747f4"
       },
       "openmpi": {
         "name": "openmpi",
@@ -1107,7 +1116,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v1.53.0"
+        "tag": "v1.53.0",
+        "digest": "sha256:a82f93ffecc153fb068606903e512368b070272739d823abe99fad0eff6e1849"
       },
       "man_db": {
         "name": "man-db",
@@ -1128,6 +1138,7 @@
         "name": "registry.k8s.io/sig-storage/csi-provisioner",
         "packagetype": "image",
         "tag": "v6.3.0",
+        "digest": "sha256:a4b0b1a37605b7b04a293e136edf7006ec1786a8eb3f4e5a945f81d667dcc371",
         "sources": [
           {
             "architecture": "x86_64",
@@ -1172,6 +1183,7 @@
         "name": "ghcr.io/openchami/image-thrillhouse",
         "packagetype": "image",
         "tag": "v0.0.26",
+        "digest": "sha256:731d00e4f8d0a6ad6ac373d737a9d0d69a03479ed56eb06302d1cf3b8ea9b67b",
         "sources": [
           {
             "architecture": "x86_64",
@@ -1203,6 +1215,7 @@
         "name": "quay.io/dell/container-storage-modules/csm-authorization-sidecar",
         "packagetype": "image",
         "tag": "v2.6.0",
+        "digest": "sha256:11826a16e25962f348dfacd583e35d6e6565147c27cb52868d7d6888d85523af",
         "sources": [
           {
             "architecture": "x86_64",
@@ -1300,7 +1313,8 @@
             "registry": "ghcr.io"
           }
         ],
-        "tag": "0.160.0"
+        "tag": "0.160.0",
+        "digest": "sha256:e495787f07dbe432ce763ebaf5bc3d113850e9eee2250ade7a3da6a882d0d69a"
       },
       "networkmanager": {
         "name": "NetworkManager",
@@ -1345,7 +1359,8 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "1.2.0"
+        "tag": "1.2.0",
+        "digest": "sha256:65b8e957487e35414041c1ef54ae03d1c2a736fce39c5d921bbccadfca282ee6"
       },
       "docker.io/dellhpcomniaaisolution/victoriapump": {
         "name": "docker.io/dellhpcomniaaisolution/victoriapump",
@@ -1360,7 +1375,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "1.4"
+        "tag": "1.4",
+        "digest": "sha256:7d47107fcf21426a1dbe94d75d1b27a1915548fddea84e4b07623496b1c44db4"
       },
       "prometheus_client==0_26_0": {
         "name": "prometheus_client==0.26.0",
@@ -1388,7 +1404,8 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "1.2.0-kafka-4.3.1"
+        "tag": "1.2.0-kafka-4.3.1",
+        "digest": "sha256:fef34b5438e8556cc08c01f3e254e47346f061b53a4e38d4289853777e0ea7f1"
       },
       "registry.k8s.io/kube-scheduler": {
         "name": "registry.k8s.io/kube-scheduler",
@@ -1403,7 +1420,8 @@
             "registry": "registry.k8s.io"
           }
         ],
-        "tag": "v1.35.1"
+        "tag": "v1.35.1",
+        "digest": "sha256:fc251ed4b8a03830bb8f75fb5fe983b3b0b5cc15a9c066d8f6c5d2e547deece8"
       },
       "lvm2": {
         "name": "lvm2",
@@ -1463,7 +1481,8 @@
             "registry": "registry.k8s.io"
           }
         ],
-        "tag": "v1.13.1"
+        "tag": "v1.13.1",
+        "digest": "sha256:9b9128672209474da07c91439bf15ed704ae05ad918dd6454e5b6ae14e35fee6"
       },
       "dracut_live": {
         "name": "dracut-live",
@@ -1584,7 +1603,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v0.75.0"
+        "tag": "v0.75.0",
+        "digest": "sha256:78da26b41a819093707be2ab6a65a5dc19f43d58ec52f30b49a545c2c6b7bd55"
       },
       "docker.io/nginxinc/nginx-unprivileged": {
         "name": "docker.io/nginxinc/nginx-unprivileged",
@@ -1599,12 +1619,14 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "1.30.4"
+        "tag": "1.30.4",
+        "digest": "sha256:a5866218f05961c7651a4a4a18d9bd0e5e5b4b26aafffb334df3423948db3560"
       },
       "registry_k8s_io/sig_storage/snapshot_controller": {
         "name": "registry.k8s.io/sig-storage/snapshot-controller",
         "packagetype": "image",
         "tag": "v8.5.0",
+        "digest": "sha256:74ca61ab13e978f03cf0f336a607281d15f04cda0a38a881306365473b28a3d8",
         "sources": [
           {
             "architecture": "x86_64",
@@ -1629,7 +1651,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "1.35.1"
+        "tag": "1.35.1",
+        "digest": "sha256:0829b6a99156e722033b3cadb441a3768ffb32a388f93695277740c81acd4a7c"
       },
       "doca_ofed": {
         "name": "doca-ofed",
@@ -1750,7 +1773,8 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v1.10.0"
+        "tag": "v1.10.0",
+        "digest": "sha256:2ab7b1370983e99550ae3d7ea5f1c357b5a5f6910a608ac5e441ae727ab3f4ea"
       },
       "gdb": {
         "name": "gdb",
@@ -1786,6 +1810,7 @@
         "name": "registry.k8s.io/sig-storage/csi-snapshotter",
         "packagetype": "image",
         "tag": "v8.6.0",
+        "digest": "sha256:42af0929bcd60a43499825c078a60ff0534e08af8fbeb283aa391be40feb9f3e",
         "sources": [
           {
             "architecture": "x86_64",
@@ -1906,6 +1931,7 @@
         "name": "quay.io/dell/container-storage-modules/podmon",
         "packagetype": "image",
         "tag": "v1.17.0",
+        "digest": "sha256:daa3c94d3e79658dac4db62a63eb5f32b14a3bac04e4f7fab7e4eda6b86b6b55",
         "sources": [
           {
             "architecture": "x86_64",
@@ -1930,7 +1956,8 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v1.10.0"
+        "tag": "v1.10.0",
+        "digest": "sha256:a19dc8e0044e291e8a474e8da20740c4a09770d0011be4cfe001245b9790a87c"
       },
       "quay.io/strimzi/operator": {
         "name": "quay.io/strimzi/operator",
@@ -1945,7 +1972,8 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "1.2.0"
+        "tag": "1.2.0",
+        "digest": "sha256:77f8fa8121a67561c3418de985783d197f51b8931e9a47f793dc0437dc6bb21f"
       },
       "quay.io/metallb/controller": {
         "name": "quay.io/metallb/controller",
@@ -1960,7 +1988,8 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v0.16.1"
+        "tag": "v0.16.1",
+        "digest": "sha256:f51ab515de9ccd20dc3dccb093e48df8adddac019326c456f449e55ba91b6420"
       },
       "slurm": {
         "name": "slurm",
@@ -2080,7 +2109,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v3.32.1"
+        "tag": "v3.32.1",
+        "digest": "sha256:18008f781c869376dbbc4dfb1ffe3afb46f7897887d4f20e080c420ac44a6612"
       },
       "nfs_subdir_external_provisioner": {
         "name": "nfs-subdir-external-provisioner-4.0.18",
@@ -2124,12 +2154,14 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v0.16.1"
+        "tag": "v0.16.1",
+        "digest": "sha256:16561e96531e1852d5c229ad7fae6e994dcfa983ff7f4de6b6208b34a4e2ddbc"
       },
       "quay_io/dell/container_storage_modules/csi_metadata_retriever": {
         "name": "quay.io/dell/container-storage-modules/csi-metadata-retriever",
         "packagetype": "image",
         "tag": "v1.15.0",
+        "digest": "sha256:4c0fae20c8126867fd6339da86c2e941380fe64c2f6d83caa5d043a5f78a84a5",
         "sources": [
           {
             "architecture": "x86_64",
@@ -2227,7 +2259,8 @@
             "registry": "registry.k8s.io"
           }
         ],
-        "tag": "v4.0.2"
+        "tag": "v4.0.2",
+        "digest": "sha256:63d5e04551ec8b5aae83b6f35938ca5ddc50a88d85492d9731810c31591fa4c9"
       },
       "sssd": {
         "name": "sssd",
@@ -2248,6 +2281,7 @@
         "name": "registry.k8s.io/sig-storage/csi-external-health-monitor-controller",
         "packagetype": "image",
         "tag": "v0.18.0",
+        "digest": "sha256:430c1f2267152ce6e4547ebbad225a2b399d03e5894f2f39ba233a38e4750a47",
         "sources": [
           {
             "architecture": "x86_64",
@@ -2375,7 +2409,8 @@
             "registry": "registry.k8s.io"
           }
         ],
-        "tag": "v1.35.1"
+        "tag": "v1.35.1",
+        "digest": "sha256:9fb295baa9d68543d7bbecc23e16fcdf85c8c06680f91e628535aa6fbe180dbd"
       },
       "docker.io/timberio/vector": {
         "name": "docker.io/timberio/vector",
@@ -2390,7 +2425,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "0.59.0-debian"
+        "tag": "0.59.0-debian",
+        "digest": "sha256:98e7b4dfe50750e61470697bbd2fbeca643d12bea97f351005038ef506eab630"
       },
       "fping": {
         "name": "fping",
@@ -2435,7 +2471,8 @@
             "registry": "ghcr.io"
           }
         ],
-        "tag": "v1.2.2"
+        "tag": "v1.2.2",
+        "digest": "sha256:b2e00d870995f9c32f4e87d28a4ddf10d53bf54b50dc4456c3ea8bb94a52b414"
       },
       "registry.k8s.io/pause": {
         "name": "registry.k8s.io/pause",
@@ -2450,7 +2487,8 @@
             "registry": "registry.k8s.io"
           }
         ],
-        "tag": "3.10.1"
+        "tag": "3.10.1",
+        "digest": "sha256:278fb9dbcca9518083ad1e11276933a2e96f23de604a3a08cc3c80002767d24c"
       },
       "docker.io/library/busybox": {
         "name": "docker.io/library/busybox",
@@ -2465,7 +2503,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "1.38"
+        "tag": "1.38",
+        "digest": "sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"
       },
       "ovis_ldms": {
         "name": "ovis-ldms",
@@ -2658,7 +2697,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v1.153.0-cluster"
+        "tag": "v1.153.0-cluster",
+        "digest": "sha256:3a593a1d02f765f366f50712c68d0e9418ab04f07a61517882bdb7ff620b0f38"
       },
       "helm_charts_2_18_0": {
         "name": "helm-charts-2.18.0",
@@ -2732,7 +2772,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "1.4"
+        "tag": "1.4",
+        "digest": "sha256:58ec376fcee7b53785018b63a74e5e88fca13d969b12fdd9b7c7c2938bf4684d"
       },
       "openssl_libs": {
         "name": "openssl-libs",
@@ -3027,7 +3068,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "9.7.2"
+        "tag": "9.7.2",
+        "digest": "sha256:e2fa358a74ac81148e7e27d9433e4c0ab62133de8ea4428b4f39a51a4ba7d07f"
       },
       "tar": {
         "name": "tar",
@@ -3102,7 +3144,8 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v1.10.0"
+        "tag": "v1.10.0",
+        "digest": "sha256:cf44cd83a48e1235eb276658f84d007a64e6f8754db3ae82c40e019dcc9d52cd"
       },
       "docker.io/victoriametrics/vminsert": {
         "name": "docker.io/victoriametrics/vminsert",
@@ -3117,7 +3160,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v1.153.0-cluster"
+        "tag": "v1.153.0-cluster",
+        "digest": "sha256:629d128af12ff951ad3bb2c3b2d45edb77fb561ce6b29ed644b8039e2bf218a7"
       },
       "gedit": {
         "name": "gedit",
@@ -3177,7 +3221,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v1.153.0"
+        "tag": "v1.153.0",
+        "digest": "sha256:5eff7af5341e401471002f58d106d399e614a62f3d240f2dbc21901e49eed5dd"
       },
       "pymysql": {
         "name": "PyMySQL==1.2.3",
@@ -3236,7 +3281,8 @@
             "registry": "registry.k8s.io"
           }
         ],
-        "tag": "3.6.6-0"
+        "tag": "3.6.6-0",
+        "digest": "sha256:60a30b5d81b2217555e2cfb9537f655b7ba97220b99c39ee2e162a7127225890"
       },
       "msr_safe": {
         "name": "msr-safe",
@@ -3266,7 +3312,8 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v1.13.0"
+        "tag": "v1.13.0",
+        "digest": "sha256:3e598ab69e1d7cd091679cac721dae03b0df21cc73b3fab025f620677b9fb1d2"
       },
       "which": {
         "name": "which",
@@ -3310,7 +3357,8 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v1.10.0"
+        "tag": "v1.10.0",
+        "digest": "sha256:bdacfee1ec9bc2b93d46eeb9cac3abc842813b60ba522848c551cb846384c367"
       },
       "fuse_overlayfs": {
         "name": "fuse-overlayfs",
@@ -3384,7 +3432,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v1.53.0"
+        "tag": "v1.53.0",
+        "digest": "sha256:251121fa882af99b95ba0c230a4a2f412ea602d2698c64a96c58dc9842bb755d"
       },
       "systemd": {
         "name": "systemd",
@@ -3414,7 +3463,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v1.153.0"
+        "tag": "v1.153.0",
+        "digest": "sha256:474135388ae700b842007d3e186a8ae60ccf7de3dfd776fb6ed27cf8522d8331"
       },
       "iperf3": {
         "name": "iperf3",
@@ -3450,6 +3500,7 @@
         "name": "registry.k8s.io/sig-storage/csi-resizer",
         "packagetype": "image",
         "tag": "v2.2.1",
+        "digest": "sha256:ea1d25e23479000c7e8eeb92d827df66258df4e482ca054c5e7ce3fc0f5c41a5",
         "sources": [
           {
             "architecture": "x86_64",
@@ -3480,6 +3531,7 @@
         "name": "quay.io/dell/container-storage-modules/dell-csi-replicator",
         "packagetype": "image",
         "tag": "v1.16.0",
+        "digest": "sha256:ce33ea7f5060d9cf58903984467c39c75d283c7f82e087423b8b586477b061b2",
         "sources": [
           {
             "architecture": "x86_64",
@@ -3564,7 +3616,8 @@
             "registry": "registry.k8s.io"
           }
         ],
-        "tag": "v1.35.1"
+        "tag": "v1.35.1",
+        "digest": "sha256:a832f1cece7252b2e52294be5a59b7579ccde35202ad63e09e9f4f04c5676435"
       },
       "squashfs_tools": {
         "name": "squashfs-tools",
@@ -3585,6 +3638,7 @@
         "name": "registry.k8s.io/sig-storage/csi-node-driver-registrar",
         "packagetype": "image",
         "tag": "v2.18.0",
+        "digest": "sha256:b7fefd08651f00ac4df1a196ed4c621c2451fbb899297fe9fad9e36c667af0c0",
         "sources": [
           {
             "architecture": "x86_64",
@@ -3624,7 +3678,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "1.2"
+        "tag": "1.2",
+        "digest": "sha256:09701a81a3ac45eb23e03f7793e5ab6bc3b6ad9674e7751698764e50afb3befb"
       },
       "nvidia_driver_cuda": {
         "name": "nvidia-driver-cuda-580.159.04",
@@ -3685,7 +3740,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v3.32.1"
+        "tag": "v3.32.1",
+        "digest": "sha256:bb1567e3ed81e2e8414e9a68f186e1f7ffd4067a4871a9ae90896793af0190dd"
       },
       "PyMySQL==1_2_3": {
         "name": "PyMySQL==1.2.3",
@@ -3780,6 +3836,7 @@
         "name": "nvcr.io/nvidia/hpc-benchmarks",
         "packagetype": "image",
         "tag": "25.09",
+        "digest": "sha256:5eb5dd9cbcdc5db482ca77f12101a6870d8fb81045e2b27e606acb0a203e594a",
         "sources": [
           {
             "architecture": "x86_64",
@@ -3796,6 +3853,7 @@
         "name": "docker.io/curlimages/curl",
         "packagetype": "image",
         "tag": "8.22.0",
+        "digest": "sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777",
         "sources": [
           {
             "architecture": "x86_64",
