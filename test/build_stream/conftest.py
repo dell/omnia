@@ -99,7 +99,7 @@ _FVT_SUITE_ORDER = {
         "": 0, "gitlab_server": 1, "gitlab_runner": 2, "gitlab_external": 3,
         "gitlab_project": 4, "build_automatic": 5, "build_manual": 6,
         "deploy_automatic": 7, "deploy_manual": 8, "cadence": 9, "auto_cleanup": 10,
-        "pipeline_cleanup": 11, "log_query": 12,
+        "pipeline_cleanup": 11, "log_query": 12, "redaction_policy": 13,
     },
     "cleanup": {"": 0, "gitlab": 1, "gitlab_external": 2, "build_stream": 3},
 }
@@ -170,7 +170,7 @@ def pytest_configure(config):
         "resilience": "Service and pipeline recovery test",
         "security": "Authentication, authorization, and input security test",
         "disruptive": "Explicitly enabled test that changes live service state",
-        "log_observability": "Pipeline log query API and CI console logs (log_query, ER-BSM-003)",
+        "log_observability": "Pipeline log query API, CI console logs and redaction policy (log_query, redaction_policy, ER-BSM-003)",
         "hosted_only": "Verifies gitlab_mode: hosted; skipped when the input selects external",
         "external_only": "Verifies gitlab_mode: external; skipped when the input selects hosted",
     }

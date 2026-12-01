@@ -835,4 +835,30 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "BSM_FVT_EXECUTE_V112",
         "title": "Verify the external GitLab setup journal",
     },
+
+    # --- Execute: configurable redaction policy (ER-BSM-003 FR-3.3, AC-010) ---
+    "redaction_policy_baseline_shipped": {
+        "id": "BSM_FVT_EXECUTE_V113",
+        "title": "Redaction baseline policy is deployed and loads with its documented rules",
+    },
+    "redaction_policy_services_start": {
+        "id": "BSM_FVT_EXECUTE_V114",
+        "title": "API and playbook watcher run with no redaction policy failure",
+    },
+    "redaction_policy_live_policy": {
+        "id": "BSM_FVT_EXECUTE_V115",
+        "title": "Installed config builds a policy that redacts baseline data and additions",
+    },
+    "redaction_policy_invalid_additions": {
+        "id": "BSM_FVT_EXECUTE_V116",
+        "title": "Invalid operator redaction additions are skipped and reported by id only",
+    },
+    "redaction_policy_fail_closed": {
+        "id": "BSM_FVT_EXECUTE_V117",
+        "title": "A broken baseline stops the load; unsafe patterns are refused with a reason",
+    },
+    "redaction_policy_audit_logs": {
+        "id": "BSM_FVT_EXECUTE_V118",
+        "title": "Job and event audit logs are redacted with the shared policy",
+    },
 }

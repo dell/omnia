@@ -49,10 +49,6 @@
 # cacheable localhost fact that import_playbook 'when' guards read via
 # hostvars['localhost'].gitlab_mode. An unreadable or incomplete config leaves
 # the mode empty so GitLab cleanup fails closed.
-- name: Initialise GitLab mode configuration
-  ansible.builtin.set_fact:
-    _bss_config_peek: {}
-
 - name: Peek gitlab_mode from build_stream_config.yml
   ansible.builtin.include_vars:
     file: "{{ input_project_dir }}/build_stream_config.yml"
@@ -61,7 +57,7 @@
 
 - name: Set gitlab_mode fact for cleanup dispatch
   ansible.builtin.set_fact:
-    gitlab_mode: "{{ _bss_config_peek.gitlab_mode | default('') }}"
+    gitlab_mode: "{{ (_bss_config_peek | default({})).gitlab_mode | default('') }}"
     cacheable: true
 
 - name: Require an explicit GitLab mode for GitLab cleanup dispatch

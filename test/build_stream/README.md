@@ -177,7 +177,7 @@ cd datasets/generator
 | `prepare_base` | `readiness` | Prerequisite domains ready for BuildStream |
 | `precheck` | `environment`, `containers`, `credentials` | Environment, prerequisite containers and credential stores |
 | `prepare` | `build_stream` | BuildStream service, API, database, venv, TLS, queue |
-| `execute` | `gitlab_server`, `gitlab_runner`, `gitlab_external`, `gitlab_project`, `build_automatic`, `build_manual`, `deploy_automatic`, `deploy_manual`, `cadence`, `pipeline_cleanup`, `auto_cleanup`, `log_query` | GitLab, then each pipeline as one test case per step, then the pipeline log query API and CI console logs (ER-BSM-003) |
+| `execute` | `gitlab_server`, `gitlab_runner`, `gitlab_external`, `gitlab_project`, `build_automatic`, `build_manual`, `deploy_automatic`, `deploy_manual`, `cadence`, `pipeline_cleanup`, `auto_cleanup`, `log_query`, `redaction_policy` | GitLab, then each pipeline as one test case per step, then the pipeline log query API and CI console logs and the redaction policy (ER-BSM-003) |
 | `cleanup` | `gitlab`, `build_stream` | Removed and intentionally preserved resources |
 
 Every test case, with its order, ID, markers and check, is listed in
@@ -241,7 +241,7 @@ external mode. Generate matching inputs with
 | `cleanup_pipeline` | `PIPELINE_TYPE=cleanup` pipeline: `pipeline_cleanup` |
 | `automatic_cleanup` | Automated cleanup pass on an image the suite builds: `auto_cleanup` |
 | `hosted_only`, `external_only` | Checks of one `gitlab_mode`; the execute tag reads `gitlab_mode` from the input file and skips (with the reason) the tests of the other mode |
-| `log_observability` | Pipeline log query API, write-time redaction and CI console logs: `log_query` (fixture-log cases also carry `security` and need `nft_allow_security_mutation: true`) |
+| `log_observability` | Pipeline log query API, write-time redaction and CI console logs: `log_query` (fixture-log cases also carry `security` and need `nft_allow_security_mutation: true`) and `redaction_policy` (read-only, no job needed) |
 | `nft`, `resilience`, `security`, `disruptive` | NFT selection; `disruptive` also needs its `nft_allow_*` key |
 
 Combine markers with `+` (AND) and `,` (OR), for example

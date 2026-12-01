@@ -153,6 +153,19 @@
 #              Omnia-created project and its resources only; never CE/runner/certs)
 # The combined 'cleanup' tag runs the matching GitLab cleanup FIRST, then
 # BuildStream (which deletes the credentials GitLab cleanup depends on).
+- name: Report GitLab cleanup mode mismatch
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Report that hosted GitLab cleanup does not apply
+      ansible.builtin.debug:
+        msg: "gitlab_mode is set to 'external'; nothing to clean in hosted mode."
+      when: hostvars['localhost']['gitlab_mode'] == 'external'
+      tags:
+        - never
+        - cleanup_hosted_gitlab
+
 - name: Cleanup hosted GitLab deployment
   ansible.builtin.import_playbook: cleanup/cleanup_hosted_gitlab.yml
   when: hostvars['localhost']['gitlab_mode'] == 'hosted'

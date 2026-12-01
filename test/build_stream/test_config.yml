@@ -89,6 +89,10 @@ sync_build_stream_input: false
 #                     console logs of pipeline.build_job_id (else of the
 #                     deploy/build suite run in the same run); no trigger
 #                     marker: log_observability
+#   redaction_policy  configurable redaction policy (baseline, operator
+#                     additions, fail-closed load, audit logs); probes run
+#                     in the BuildStream container; no job, no trigger
+#                     marker: log_observability
 # Every pipeline suite also has "pipeline"; the manual suites have no sanity.
 # =============================================================================
 installation:
