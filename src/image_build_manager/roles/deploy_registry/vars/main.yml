@@ -18,6 +18,9 @@ shared_path: "{{ hostvars['localhost']['shared_path'] }}"
 # Directory paths (image_build_manager domain-specific)
 data_oci_dir: "{{ shared_path }}/oci/data"
 
+# Network addresses (inherited from image_build_setup localhost facts)
+admin_nic_ip: "{{ hostvars['localhost']['admin_nic_ip'] }}"
+
 # Registry container settings
 registry_port: 5000
 registry_storage_dir: "{{ shared_path }}/registry/data"

@@ -90,6 +90,7 @@ readonly LIFECYCLE_PHASES=(
 # values removed from a config cannot leak in from a previously sourced shell.
 readonly OMNIA_ENV_VARIABLES=(
     SYSTEM_ADMIN_NIC_IPV4
+    SYSTEM_ADMIN_NIC_IPV6
     OMNIA_DATA_PATH
     OMNIA_PROJECT_NAME
     SYSTEM_HOSTNAME
@@ -155,8 +156,14 @@ load_env() {
         fi
     done
 
+    # Derive the OIM FQDN from hostname and domain for dual-stack URL construction.
+    # Downstream domains use this as the canonical service hostname in URLs,
+    # TLS certificates, and DNS records instead of raw IP addresses.
+    SYSTEM_OIM_HOSTNAME="${SYSTEM_HOSTNAME}.${SYSTEM_DOMAIN_NAME}"
+
     export OMNIA_DATA_PATH OMNIA_PROJECT_NAME OMNIA_VENV_PATH
-    export SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME
+    export SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME SYSTEM_OIM_HOSTNAME
+    export SYSTEM_ADMIN_NIC_IPV6="${SYSTEM_ADMIN_NIC_IPV6:-}"
 }
 
 validate_env() {
@@ -235,16 +242,140 @@ validate_env() {
         fi
     fi
 
+    # --- Validate admin IPv6 is assigned to the same NIC as IPv4 (when set) ---
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        # Determine which interface carries the IPv4 address
+        local ipv4_iface
+        ipv4_iface="$(ip -o addr show 2>/dev/null | grep "inet ${SYSTEM_ADMIN_NIC_IPV4}/" | awk '{print $2}' | head -1)"
+        if [ -z "$ipv4_iface" ]; then
+            # Fallback: check any interface (original behavior)
+            ipv4_iface=""
+        fi
+
+        local ipv6_found=false
+        if [ -n "$ipv4_iface" ]; then
+            # Check only the interface that carries the IPv4 address
+            local iface_ipv6
+            iface_ipv6="$(ip -6 addr show dev "$ipv4_iface" scope global 2>/dev/null \
+                | grep -oP '(?<=inet6\s)[0-9a-fA-F:]+' || true)"
+            if [ -n "$iface_ipv6" ]; then
+                for ip in $iface_ipv6; do
+                    if [ "$ip" = "$SYSTEM_ADMIN_NIC_IPV6" ]; then
+                        ipv6_found=true
+                        break
+                    fi
+                done
+            fi
+            if [ "$ipv6_found" = false ]; then
+                echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 (${SYSTEM_ADMIN_NIC_IPV6}) is not assigned to interface '${ipv4_iface}'${NC}"
+                echo -e "${YELLOW}  The IPv6 address must be on the same NIC as SYSTEM_ADMIN_NIC_IPV4 (${SYSTEM_ADMIN_NIC_IPV4})${NC}"
+                if [ -n "$iface_ipv6" ]; then
+                    echo -e "${YELLOW}  IPv6 addresses on ${ipv4_iface}: ${iface_ipv6}${NC}"
+                else
+                    echo -e "${YELLOW}  No global IPv6 addresses found on ${ipv4_iface}${NC}"
+                fi
+                echo -e "${YELLOW}  Fix: update SYSTEM_ADMIN_NIC_IPV6 in ${env_file}, or remove it to disable dual-stack${NC}"
+                errors=$((errors + 1))
+            fi
+        else
+            # IPv4 interface not found — fall back to any-interface check
+            local all_ipv6
+            all_ipv6="$(ip -6 addr show scope global 2>/dev/null \
+                | grep -oP '(?<=inet6\s)[0-9a-fA-F:]+' || true)"
+            if [ -n "$all_ipv6" ]; then
+                for ip in $all_ipv6; do
+                    if [ "$ip" = "$SYSTEM_ADMIN_NIC_IPV6" ]; then
+                        ipv6_found=true
+                        break
+                    fi
+                done
+                if [ "$ipv6_found" = false ]; then
+                    echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 (${SYSTEM_ADMIN_NIC_IPV6}) is not assigned to any local interface${NC}"
+                    echo -e "${YELLOW}  Available IPv6 addresses: ${all_ipv6}${NC}"
+                    echo -e "${YELLOW}  Fix: update SYSTEM_ADMIN_NIC_IPV6 in ${env_file}, or remove it to disable dual-stack${NC}"
+                    errors=$((errors + 1))
+                fi
+            else
+                echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 is set but no global IPv6 addresses found on any interface${NC}"
+                echo -e "${YELLOW}  Add an IPv6 address to the admin NIC, or remove SYSTEM_ADMIN_NIC_IPV6 from ${env_file}${NC}"
+                errors=$((errors + 1))
+            fi
+        fi
+    fi
+
     if [ "$errors" -gt 0 ]; then
         echo -e "${RED}Environment validation failed with ${errors} error(s)${NC}"
         exit 1
     fi
 
+    # --- Ensure /etc/hosts has dual-stack entries for the OIM hostname ---
+    local hosts_file="/etc/hosts"
+    local hosts_marker="# Omnia OIM dual-stack hostname"
+    # Remove any previous Omnia-managed entries (idempotent)
+    if grep -q "$hosts_marker" "$hosts_file" 2>/dev/null; then
+        sed -i "/${hosts_marker}/d" "$hosts_file"
+    fi
+    # Remove any pre-existing entries for the OIM hostname (unmarked manual entries)
+    if grep -q "${SYSTEM_OIM_HOSTNAME}" "$hosts_file" 2>/dev/null; then
+        sed -i "/[[:space:]]${SYSTEM_OIM_HOSTNAME}\\b/d" "$hosts_file"
+    fi
+    # Add IPv4 entry
+    echo "${SYSTEM_ADMIN_NIC_IPV4}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
+    # Add IPv6 entry when configured
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        echo "${SYSTEM_ADMIN_NIC_IPV6}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
+    fi
+
+    # --- Enable IPv6 on the default Podman network for dual-stack containers ---
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        local podman_net_conf="/etc/containers/networks/podman.json"
+        local podman_ipv6_enabled
+        podman_ipv6_enabled=$(podman network inspect podman 2>/dev/null \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
+        if [ "$podman_ipv6_enabled" != "True" ]; then
+            echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
+            echo -e "  network does not have IPv6 enabled. Omnia will add an IPv6 subnet (fd00:88::/64)"
+            echo -e "  to the default Podman network so that published container ports are reachable"
+            echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved.${NC}"
+            echo -e "  ${YELLOW}Enabling IPv6 on default Podman network...${NC}"
+            # Read existing config or build from scratch
+            python3 - "$podman_net_conf" <<'PYEOF'
+import json, sys, pathlib
+conf_path = pathlib.Path(sys.argv[1])
+if conf_path.exists():
+    cfg = json.loads(conf_path.read_text())
+else:
+    # Inspect the live network to get current settings
+    import subprocess
+    out = subprocess.check_output(["podman", "network", "inspect", "podman"], text=True)
+    cfg = json.loads(out)[0]
+# Add IPv6 subnet if not already present
+has_ipv6_subnet = any(":" in s.get("subnet", "") for s in cfg.get("subnets", []))
+if not has_ipv6_subnet:
+    cfg.setdefault("subnets", []).append({
+        "subnet": "fd00:88::/64",
+        "gateway": "fd00:88::1"
+    })
+cfg["ipv6_enabled"] = True
+# Remove runtime-only keys that are not valid in the config file
+for key in ("created", "containers"):
+    cfg.pop(key, None)
+conf_path.parent.mkdir(parents=True, exist_ok=True)
+conf_path.write_text(json.dumps(cfg, indent=5) + "\n")
+print("Podman network config updated:", conf_path)
+PYEOF
+        fi
+    fi
+
     echo -e "${GREEN}Environment validated:${NC}"
     echo -e "  Hostname:    ${SYSTEM_HOSTNAME} (actual: ${actual_hostname})"
     echo -e "  Domain:      ${SYSTEM_DOMAIN_NAME}${actual_domain:+ (actual: ${actual_domain})}"
-    echo -e "  FQDN:        ${SYSTEM_HOSTNAME}.${SYSTEM_DOMAIN_NAME}"
-    echo -e "  Admin IP:    ${SYSTEM_ADMIN_NIC_IPV4} (verified on interface)"
+    echo -e "  FQDN:        ${SYSTEM_OIM_HOSTNAME}"
+    echo -e "  Admin IPv4:  ${SYSTEM_ADMIN_NIC_IPV4} (verified on interface)"
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        echo -e "  Admin IPv6:  ${SYSTEM_ADMIN_NIC_IPV6} (verified on interface)"
+        echo -e "  Podman IPv6: enabled (fd00:88::/64)"
+    fi
     echo -e "  Data path:   ${OMNIA_DATA_PATH}"
     echo -e "  Project:     ${OMNIA_PROJECT_NAME}"
     if [ "$warnings" -gt 0 ]; then
@@ -397,8 +528,9 @@ install_system_env() {
 #
 
 if [ -f ${quoted_system_env_file} ]; then
-    unset SYSTEM_ADMIN_NIC_IPV4 OMNIA_DATA_PATH OMNIA_PROJECT_NAME \
-        SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME OMNIA_VENV_PATH OMNIA_VERSION \
+    unset SYSTEM_ADMIN_NIC_IPV4 SYSTEM_ADMIN_NIC_IPV6 OMNIA_DATA_PATH \
+        OMNIA_PROJECT_NAME SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME \
+        SYSTEM_OIM_HOSTNAME OMNIA_VENV_PATH OMNIA_VERSION \
         CATALOG_FILE_PATH IMAGE_BUILD_MANAGER_DATA_PATH REPO_MANAGER_DATA_PATH \
         DISCOVERY_DATA_PATH ORCHESTRATOR_DATA_PATH TELEMETRY_DATA_PATH \
         BUILD_STREAM_DATA_PATH
@@ -408,6 +540,7 @@ if [ -f ${quoted_system_env_file} ]; then
     fi
     set -a
     . ${quoted_system_env_file}
+    SYSTEM_OIM_HOSTNAME="\${SYSTEM_HOSTNAME:-oim}.\${SYSTEM_DOMAIN_NAME:-omnia.cluster}"
     if [ "\$_omnia_allexport_was_set" = false ]; then
         set +a
     fi
@@ -529,8 +662,9 @@ setup_venv() {
 #
 
 if [ -f /etc/omnia/omnia.env ]; then
-    unset SYSTEM_ADMIN_NIC_IPV4 OMNIA_DATA_PATH OMNIA_PROJECT_NAME \
-        SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME OMNIA_VENV_PATH OMNIA_VERSION \
+    unset SYSTEM_ADMIN_NIC_IPV4 SYSTEM_ADMIN_NIC_IPV6 OMNIA_DATA_PATH \
+        OMNIA_PROJECT_NAME SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME \
+        SYSTEM_OIM_HOSTNAME OMNIA_VENV_PATH OMNIA_VERSION \
         CATALOG_FILE_PATH IMAGE_BUILD_MANAGER_DATA_PATH REPO_MANAGER_DATA_PATH \
         DISCOVERY_DATA_PATH ORCHESTRATOR_DATA_PATH TELEMETRY_DATA_PATH \
         BUILD_STREAM_DATA_PATH
@@ -540,6 +674,7 @@ if [ -f /etc/omnia/omnia.env ]; then
     fi
     set -a
     . /etc/omnia/omnia.env
+    SYSTEM_OIM_HOSTNAME="${SYSTEM_HOSTNAME:-oim}.${SYSTEM_DOMAIN_NAME:-omnia.cluster}"
     if [ "$_omnia_allexport_was_set" = false ]; then
         set +a
     fi
@@ -2172,10 +2307,12 @@ SYSTEM ENVIRONMENT:
 
   Variables:
     SYSTEM_ADMIN_NIC_IPV4  Admin NIC IPv4 (REQUIRED)
+    SYSTEM_ADMIN_NIC_IPV6  Admin NIC IPv6 (optional, enables dual-stack)
     OMNIA_DATA_PATH        Root data directory (default: /opt/omnia)
     OMNIA_PROJECT_NAME     Project name (default: project_default)
     SYSTEM_HOSTNAME        OIM hostname (default: oim)
     SYSTEM_DOMAIN_NAME     Domain name (default: omnia.cluster)
+    SYSTEM_OIM_HOSTNAME    Derived FQDN (SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME)
     OMNIA_VENV_PATH        Python venv path (default: /opt/omnia/venv)
 
 EXAMPLES:
