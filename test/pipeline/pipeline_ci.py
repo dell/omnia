@@ -259,9 +259,9 @@ def apply_cluster() -> str:
 
 def install_path() -> str:
     path = _env("OMNIA_INSTALL_PATH", "/root/omnia").rstrip("/")
-    if not SAFE_PATH.match(path) or path in PROTECTED_PATHS:
+    if not SAFE_PATH.match(path) or os.path.normpath(path) != path or path in PROTECTED_PATHS:
         _fail(f"OMNIA_INSTALL_PATH '{path}' is not a safe folder (a folder of its own, "
-              "e.g. /root/omnia or /pipeline)")
+              "e.g. /root/omnia or /pipeline, without .. or //)")
     return path
 
 
