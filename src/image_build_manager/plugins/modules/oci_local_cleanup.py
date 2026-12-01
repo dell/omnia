@@ -115,9 +115,9 @@ def _digest(params, tag):
 
 
 def _tags(params):
-    """Return every tag of the repository."""
+    """Return every tag of the repository, or None when the list cannot be read."""
     code, out = _regctl(params, ["tag", "ls", params["repo"]])
-    return out.split() if code == 0 else []
+    return out.split() if code == 0 else None
 
 
 def run_cleanup(params):
@@ -131,7 +131,12 @@ def run_cleanup(params):
         ``all_removed`` and ``errors``.
     """
     removed, kept, errors, freed = [], [], [], set()
-    targets = _tags(params) if params["all_tags"] else list(params["tags"])
+    targets = list(params["tags"])
+    if params["all_tags"]:
+        targets = _tags(params)
+        if targets is None:
+            return {"removed_tags": [], "kept_tags": [], "manifests_removed": [], "all_removed": False,
+                    "errors": ["tag ls: could not read the tags"]}
     for tag in targets:
         current = _digest(params, tag)
         if not current:
@@ -145,9 +150,12 @@ def run_cleanup(params):
             freed.add(current)
         else:
             errors.append(f"tag rm {tag}: rc={code}")
-    still_used = {_digest(params, tag) for tag in _tags(params)}
+    remaining = _tags(params)
+    if remaining is None:
+        errors.append("tag ls: could not read the tags, manifests are kept")
+    still_used = {_digest(params, tag) for tag in remaining or []}
     manifests = []
-    for digest in sorted(freed - still_used):
+    for digest in sorted(freed - still_used if remaining is not None else set()):
         code, _ = _regctl(params, ["manifest", "rm", f"{params['repo']}@{digest}"])
         if code == 0:
             manifests.append(digest)

@@ -258,3 +258,18 @@ def test_imgbm_ut_240_oci_results_record_retained_push_status_and_local_repo():
         assert needle in text, needle
     template = (ROLE_DIR / "templates/build_status.yml.j2").read_text(encoding="utf-8")
     assert "retained: {{ _oci.retained | to_json }}" in template and "'push_status'" in template
+
+
+def test_imgbm_ut_241_unreadable_tag_list_keeps_every_manifest(monkeypatch):
+    fake = FakeRegistry({"10.0": DIGEST, "2.3.0.0": DIGEST, "other-run": DIGEST})
+    inner = fake.__call__
+
+    def failing(args, **kwargs):
+        if args[1:3] == ["tag", "ls"]:
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr="unavailable")
+        return inner(args, **kwargs)
+
+    result = _run(monkeypatch, failing)
+    assert not fake.manifests and not result["manifests_removed"]
+    assert result["errors"] and result["removed_tags"] == ["10.0", "2.3.0.0"]
+    assert fake.tags == {"other-run": DIGEST}
