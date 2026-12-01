@@ -142,19 +142,35 @@
             - cleanup_k8s_mount_point | default('') | length > 0
             - cleanup_kube_vip | default('') | length > 0
 
+        - name: Kafka Local Storage | Discover Kafka-labelled nodes
+          ansible.builtin.command: >
+            kubectl get nodes -l omnia.dell.com/kafka-storage=true -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
+          delegate_to: "{{ cleanup_kube_vip }}"
+          register: _kafka_labelled_nodes
+          changed_when: false
+          failed_when: false
+          when: cleanup_kube_vip | default('') | length > 0
+
         - name: Kafka Local Storage | Parse Kafka worker nodes from approved map
           ansible.builtin.set_fact:
             _kafka_worker_nodes: >-
               {{
-                (_disk_map_raw.content | b64decode | from_json).rows | default([])
-                | selectattr('purpose', 'equalto', 'kafka')
-                | map(attribute='node')
+                (
+                  (
+                    (_disk_map_raw.content | default('') | b64decode | from_json).rows | default([])
+                    | selectattr('purpose', 'equalto', 'kafka')
+                    | map(attribute='node')
+                    | list
+                  )
+                  if (_disk_map_raw is defined and _disk_map_raw.content is defined and _disk_map_raw.content | length > 0)
+                  else []
+                )
+                + (_kafka_labelled_nodes.stdout | default('') | split)
                 | unique
+                | reject('equalto', '')
                 | list
               }}
-          when:
-            - _disk_map_raw is defined
-            - _disk_map_raw.content is defined
+          when: true
           failed_when: false
 
         - name: Kafka Local Storage | Add worker nodes to in-memory inventory
@@ -171,13 +187,19 @@
           ansible.builtin.shell: |
             vg="{{ _cleanup_kafka_disk_entries[0].volume_group | default('omnia-kafka-vg') }}"
             if vgs "$vg" >/dev/null 2>&1; then
-              for lv in $(lvs --noheadings -o lv_name "$vg" 2>/dev/null); do
+              for lv in $(lvs --noheadings -o lv_name "$vg" 2>/dev/null | xargs); do
+                mp=$(findmnt -n -o TARGET -S "/dev/$vg/$lv" 2>/dev/null || true)
+                [ -n "$mp" ] && umount -f "$mp" || true
                 lvremove -y "$vg/$lv" || true
               done
-              pvs_to_clean=$(pvs --noheadings -o pv_name -S "vg_name=$vg" 2>/dev/null || true)
+              pvs_to_clean=$(pvs --noheadings -o pv_name -S "vg_name=$vg" 2>/dev/null | xargs || true)
+              vgchange -an "$vg" || true
               vgremove -ff -y "$vg" || true
               for pv in $pvs_to_clean; do
-                [ -b "$pv" ] && pvremove -ff -y "$pv" || true
+                if [ -b "$pv" ]; then
+                  pvremove -ff -y "$pv" || true
+                  wipefs -af "$pv" || true
+                fi
               done
             fi
           args:

@@ -498,6 +498,37 @@
       item not in ['kafkatopic', 'kafka', 'kafkanodepool']
   failed_when: false
 
+- name: Kafka | Query Kafka PVCs and bound PVs
+  ansible.builtin.command: >
+    kubectl -n {{ telemetry_namespace | quote }} get pvc -l {{ kafka_pvc_label }}
+    -o jsonpath='{range .items[*]}{.spec.volumeName}{" "}{.spec.storageClassName}{"\n"}{end}'
+  register: _kafka_pvc_pv_mapping
+  changed_when: false
+  failed_when: false
+
+- name: Kafka | Discover Kafka PV names from PVCs
+  ansible.builtin.set_fact:
+    _kafka_pvs_from_pvcs: >-
+      {{
+        _kafka_pvc_pv_mapping.stdout_lines | default([])
+        | map('split')
+        | selectattr('0', 'defined')
+        | map(attribute='0')
+        | reject('equalto', '')
+        | unique
+        | list
+      }}
+
+- name: Kafka | Patch local storage PVs to Delete reclaim policy
+  ansible.builtin.command: >
+    kubectl patch pv {{ item | quote }} -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
+  loop: "{{ _kafka_pvs_from_pvcs | default([]) }}"
+  changed_when: true
+  failed_when: false
+  when:
+    - not (_cleanup_preserve_sink_volumes | bool)
+    - "'omnia-kafka-local' in (_kafka_pvc_pv_mapping.stdout | default(''))"
+
 - name: Kafka | Delete PVCs
   ansible.builtin.command: >
     kubectl -n {{ telemetry_namespace | quote }} delete pvc -l {{ kafka_pvc_label }}
@@ -514,12 +545,35 @@
   when: not (_cleanup_preserve_sink_volumes | bool)
   failed_when: false
 
+- name: Kafka | Wait for Kafka PVCs to terminate
+  ansible.builtin.command: >
+    kubectl -n {{ telemetry_namespace | quote }} get pvc -l {{ kafka_pvc_label }}
+    --output=name --ignore-not-found=true
+  register: _kafka_pvc_wait
+  changed_when: false
+  until: _kafka_pvc_wait.stdout | trim | length == 0
+  retries: "{{ cleanup_custom_resource_retries }}"
+  delay: "{{ cleanup_custom_resource_delay }}"
+  when: not (_cleanup_preserve_sink_volumes | bool)
+  failed_when: false
+
 - name: Kafka | Get Kafka PVs
   ansible.builtin.command: >
     kubectl get pv -l {{ kafka_pvc_label | quote }} --output=name
-  register: _kafka_pvs
+  register: _kafka_pvs_labeled
   changed_when: false
   failed_when: false
+
+- name: Kafka | Consolidate Kafka PVs
+  ansible.builtin.set_fact:
+    _kafka_pvs:
+      stdout_lines: >-
+        {{
+          ((_kafka_pvs_labeled.stdout_lines | default([]))
+          + (_kafka_pvs_from_pvcs | default([]) | map('regex_replace', '^', 'persistentvolume/')))
+          | unique
+          | list
+        }}
 
 - name: Kafka | Check if Kafka PVs use local storage
   ansible.builtin.command: >
@@ -533,6 +587,8 @@
     _kafka_on_local_storage: >-
       {{
         'omnia-kafka-local' in (_kafka_pv_storage_classes.stdout | default(''))
+        or 'omnia-kafka-local' in (_kafka_pvc_pv_mapping.stdout | default(''))
+        or (kafka_on_local_disk | default(false) | bool)
       }}
 
 - name: Kafka | Get Kafka PV details for export cleanup
@@ -634,7 +690,7 @@
 
 - name: Kafka | Wait for PVs to be deleted
   ansible.builtin.command: >
-    kubectl get pv -l {{ kafka_pvc_label | quote }} --output=name --ignore-not-found=true
+    kubectl get {{ _kafka_pvs.stdout_lines | join(' ') }} --output=name --ignore-not-found=true
   register: _kafka_pv_wait
   changed_when: false
   until: _kafka_pv_wait.stdout | trim | length == 0
