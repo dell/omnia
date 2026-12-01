@@ -81,10 +81,28 @@ svt:
     build_deploy: 8
     cadence: 8
     automatic_cleanup: 4
+    # Theme observability (the cluster stages are skipped by default).
+    prepare_base: 4
+    repo_sync: 8
+    image_build: 8
+    cluster_deploy: 8
+    # Telemetry cleanup, VictoriaMetrics sink deploy, export and the SFM checks.
+    observability_sfm_vm_only: 2
+    observability_cleanup: 1
+    observability_precheck: 1
+    observability_deploy: 2
+    observability_idrac: 1
+    observability_ldms: 1
+    # Run whenever their source is on (user_inputs.yml telemetry); no stages: toggle.
+    observability_powerscale: 1
+    observability_ome: 1
+    observability_ufm: 1
+    observability_sfm: 1
     # theme catalog_build: every catalog job (catalog_01, catalog_02 ...) without its
     # own entry.
     catalog_stage: 3
     # Report and email.
+    theme_result: 1
     summary: 1
 
 # -----------------------------------------------------------------------------
@@ -126,7 +144,7 @@ email:
 # for the same OIM never run together, and different clusters run at the same time.
 # Copy a block and rename it to add a cluster.
 clusters:
-  clashcp:
+  oim1:
     # The SVT themes of this cluster, in run order (required; keys of THEMES in
     # ../library/vars/theme_vars.py), comma separated: they run one after another in ONE
     # pipeline, and a theme runs whether the one before passed or failed. It becomes the
@@ -135,7 +153,15 @@ clusters:
     # a new theme or a new order needs --update). preflight, initialization and summary run
     # once; each theme is its own expandable pipeline (its stages, then the result; it starts
     # directly with its first stage), and there is ONE report: an overview and a page per theme.
-    themes: "build_stream,catalog_build"
+    # Default: every theme that has test cases, build_stream last. observability needs a
+    # deployed cluster, so it comes after cluster_lifecycle (which deploys the Slurm and
+    # Kubernetes clusters).
+    # build_stream starts from scratch: its own first job, clean_install, runs the shared
+    # cleanup and omnia.sh -s again. It must therefore be the last theme (--update refuses it
+    # anywhere else); every other theme runs before it and shares the one initialization. Any
+    # subset of the other themes can run alone. The cleanup is one block at the bottom of
+    # user_inputs.yml; a theme file with its own cleanup block fails the preflight job.
+    themes: "catalog_build,cluster_lifecycle,observability,build_stream"
     # theme catalog_build: one job per catalog of ../catalog_build_test_config.yml, resolved
     # when the CI files are rendered; after changing the catalog list run --update --update-inputs.
     # "false": leave this cluster out of the default selection (SVT_CLUSTERS). Its trigger job
@@ -187,21 +213,23 @@ clusters:
     # secret_path of user_inputs.yml, e.g. "secret/data/omnia/oim1". Empty = the common
     # path.
     secret_path: ""
-  multisubnet:
-    themes: "build_stream"
-    enabled: false
-    target:
-      ip: ""
-      user: "root"
-      ssh_skip_host_key: "false"
-    omnia:
-      repo: "https://github.com/dell/omnia.git"
-      branch: "staging"
-      install_path: "/root/omnia"
-      checkout_mode: "update"
-    svt:
-      clean_reinstall: "true"
-      skip_stages: ""
-      user_inputs: "user_inputs.yml"
-    secret_path: ""
-
+  # Theme observability on a deployed cluster: uncomment and fill (target, omnia) like oim1.
+  # Leave clean_reinstall and skip_stages empty for the theme defaults: no clean reinstall,
+  # and prepare_base, repo_sync, image_build and cluster_deploy left out. skip_stages: "none"
+  # runs every stage (build the cluster first, with clean_reinstall: "true" for a reset).
+  # oim2:
+  #   themes: "observability"
+  #   target:
+  #     ip: ""
+  #     user: "root"
+  #     ssh_skip_host_key: "false"
+  #   omnia:
+  #     repo: "https://github.com/dell/omnia.git"
+  #     branch: "staging"
+  #     install_path: "/root/omnia"
+  #     checkout_mode: "update"
+  #   svt:
+  #     clean_reinstall: ""
+  #     skip_stages: ""
+  #     user_inputs: "user_inputs.yml"
+  #   secret_path: ""

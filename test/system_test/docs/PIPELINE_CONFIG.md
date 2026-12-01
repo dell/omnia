@@ -79,7 +79,7 @@ waits. All clusters of the file run at the same time, each on its own OIM.
 
 | Key | Default | Meaning | Where it is used |
 |-----|---------|---------|------------------|
-| `themes` | required | The SVT themes of this cluster in run order, comma separated (keys of `THEMES` in `library/vars/theme_vars.py`), e.g. `"build_stream,catalog_build"`. They run one after another in one pipeline; a theme runs whether the one before passed or failed. It is the value of the cluster's CI/CD variable `<PREFIX>_SVT_THEMES`, which can name a subset at run time. `theme` (single) is no longer accepted | one trigger job per theme in the cluster pipeline file |
+| `themes` | required | The SVT themes of this cluster in run order, comma separated (keys of `THEMES` in `library/vars/theme_vars.py`), e.g. `"catalog_build,build_stream"`; `build_stream` starts from scratch and must be the last theme (`--update` refuses it elsewhere). They run one after another in one pipeline; a theme runs whether the one before passed or failed. It is the value of the cluster's CI/CD variable `<PREFIX>_SVT_THEMES`, which can name a subset at run time. `theme` (single) is no longer accepted | one trigger job per theme in the cluster pipeline file |
 
 ### `clusters.<name>.enabled`
 
@@ -108,8 +108,8 @@ waits. All clusters of the file run at the same time, each on its own OIM.
 
 | Key | Default | Meaning | Becomes |
 |---|---|---|---|
-| `clean_reinstall` | `true` | `true`: the initialization job (once) runs `./setup_env.sh --install --force`: cleanup (including the NFS shares), then a full install and the Omnia environment; a later theme starts its own run without a cleanup. `false`: no cleanup, install only what changed | `<PREFIX>_SVT_CLEAN_REINSTALL` |
-| `skip_stages` | empty | Theme stages to leave out, comma separated, e.g. `cadence,automatic_cleanup` | `<PREFIX>_SVT_SKIP_STAGES` |
+| `clean_reinstall` | empty (theme default) | `true`: the initialization job (once) runs `./setup_env.sh --install --force`: cleanup (including the NFS shares), then a full install and the Omnia environment; a later theme starts its own run without a cleanup. `false`: no cleanup, install only what changed. Empty: the default of the first theme of the run (`default_clean_reinstall`: `true` for build_stream, `false` for observability) | `<PREFIX>_SVT_CLEAN_REINSTALL` |
+| `skip_stages` | empty (theme default) | Theme stages to leave out, comma separated, e.g. `cadence,automatic_cleanup`. Empty: the theme's `default_skip_stages` (none for build_stream; `initialization,prepare_base,repo_sync,image_build,cluster_deploy` for observability, which runs on a deployed cluster). For the shared `initialization` job the default of the first theme of the run applies (after `<PREFIX>_SVT_THEMES` and `theme_<name>` entries are taken into account). `none`: run every stage | `<PREFIX>_SVT_SKIP_STAGES` |
 | `user_inputs` | `user_inputs.yml` | Inputs file of this cluster: a file of `clusters/<cluster>/svt/` in the GitLab project, with the syntax of `user_inputs.yml`. The checkout job copies it to the OIM as `user_inputs.yml`, so one cluster can keep several (`user_inputs_ib.yml`, `user_inputs_small.yml` ...) and choose by changing this variable in GitLab (Settings > CI/CD > Variables) without `--update`. Empty means `user_inputs.yml`. A plain file name only (`.yml`/`.yaml`, no folder); a name that is not in the project fails the checkout before anything on the OIM is touched | `<PREFIX>_SVT_USER_INPUTS` |
 
 ### `clusters.<name>.secret_path`

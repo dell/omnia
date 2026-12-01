@@ -80,7 +80,7 @@ use the system CA store.
 
 ## The pipeline of a cluster with several themes
 
-`clusters.<name>.themes` is a comma separated list (`"build_stream,catalog_build"`). They run one
+`clusters.<name>.themes` is a comma separated list (`"catalog_build,cluster_lifecycle,build_stream"`). They run one
 after another in **one pipeline**; a theme runs whether the one before passed or failed.
 `preflight`, `initialization` and `summary` exist **once**; each theme is its own nested pipeline
 that opens when you click it in the GitLab graph.
@@ -89,17 +89,17 @@ that opens when you click it in the GitLab graph.
  .gitlab-ci.yml (root)          select_clusters ──▶ svt_<cluster>   (one resource group per OIM)
                                                          │
  cluster pipeline  ──────────────────────────────────────▼──────────────────────────────────────
-   ┌───────────┐   ┌────────────────┐   ┌─────────────────┐   ┌──────────────────┐   ┌─────────┐
-   │ preflight │──▶│ initialization │──▶│ ▶ build_stream  │──▶│ ▶ catalog_build  │──▶│ summary │
-   └───────────┘   └────────────────┘   └─────────────────┘   └──────────────────┘   └─────────┘
-     once              once              theme 1 (expand)      theme 2 (expand)         once
-   SSH, OpenBao,     cleanup, omnia.sh    skipped if the        runs even if theme 1    always runs;
-   Omnia checkout    install, Omnia env,  initialization        passed OR failed        red if anything
-                     credentials, ready   failed                                        failed
+   ┌───────────┐   ┌────────────────┐   ┌─────────────────┐   ┌─────────────┐   ┌─────────────┐   ┌─────────┐
+   │ preflight │──▶│ initialization │──▶│ ▶ build_stream  │──▶│ ▶ theme2    │──▶│ ▶ theme3    │──▶│ summary │
+   └───────────┘   └────────────────┘   └─────────────────┘   └─────────────┘   └─────────────┘   └─────────┘
+     once              once              theme 1 (expand)      theme 2 (expand)  theme 3 (expand)    once
+   SSH, OpenBao,     cleanup, omnia.sh    skipped if the        run even if the   run even if the    always runs;
+   Omnia checkout    install, Omnia env,  initialization        themes before     themes before      red if anything
+                     credentials, ready   failed                passed OR failed  passed OR failed   failed
 
- expand "build_stream"                              expand "catalog_build"
-   prepare_build_stream ─▶ build_deploy ─▶            catalog_01 ─▶ catalog_02 ─▶ ... ─▶
-   cadence ─▶ automatic_cleanup ─▶ theme_result        (one job per catalog) theme_result
+ expand "build_stream"                              expand "theme2", "theme3" ...
+   prepare_build_stream ─▶ build_deploy ─▶            the stages of that theme ─▶ theme_result
+   cadence ─▶ automatic_cleanup ─▶ theme_result
 ```
 
 - **preflight** (once): SSH to the OIM, OpenBao reachable, the Omnia checkout on the OIM, the
@@ -115,6 +115,15 @@ that opens when you click it in the GitLab graph.
   initialization started. A theme after the first one starts its own run inside its first stage
   job (`--configure`, `--install --yes`: no cleanup, the installation and the credential stores
   are kept). A retry of that job continues the same run.
+- **build_stream is the last theme and starts from scratch.** `--update` refuses it anywhere
+  else. Its nested pipeline begins with the job `clean_install` (once more the shared cleanup,
+  `omnia.sh -s`, the credentials, the CSI files and the readiness checks, in one job), then
+  `prepare_build_stream`, `build_deploy`, `cadence`, `automatic_cleanup` and `theme_result`. The
+  other themes share the one `initialization`; any of them can run alone. With `build_stream`
+  alone there is no `initialization`, `clean_install` does the work.
+- **One cleanup for every theme.** It is the block at the bottom of `user_inputs.yml`; a
+  `<theme>_test_config.yml` with its own `cleanup:` block fails the `preflight` job before
+  anything is cleaned.
 - **A failed theme does not stop the next one.** If `initialization` fails, no theme runs and only
   the summary runs.
 - **summary** (once): reads every theme's result, builds **one report**,
@@ -150,7 +159,7 @@ Enter to skip a cluster) and stores it as a masked, protected variable. It commi
 | `svt_ci.py`, `svt_report_page.py`, `svt_pipeline_config.yml` | The runner helper and the report page builder; a reference copy of your config |
 | `clusters/<cluster>/svt/secret.yaml`, `values.yaml` | PowerScale CSI; `--create` adds them copied from the product's reference examples, you edit them (never replaced by `--update-inputs`). Copied next to `user_inputs.yml` on the OIM at every checkout; the initialization job then runs `./setup_env.sh --stage-files`, which moves them to the paths of `omnia_config.yml` (default: the orchestrator's project input folder) only when `enable_powerscale_csi` is true, and then both must exist (see SETUP.md, PowerScale CSI) |
 | `clusters/<cluster>/svt/user_inputs.yml` | The cluster values (from `test/system_test`; edit them in GitLab). Other files with the same syntax can sit beside it; the CI/CD variable `<CLUSTER>_SVT_USER_INPUTS` (`svt.user_inputs` in the config) names the one the cluster's pipeline uses, default `user_inputs.yml` |
-| `clusters/<cluster>/svt/<theme>_test_config.yml` | The theme settings of that cluster (catalogs, cleanup flags ...) |
+| `clusters/<cluster>/svt/<theme>_test_config.yml` | The theme settings of that cluster (catalogs, stages ...; the cleanup flags are in the cleanup block of `user_inputs.yml`) |
 
 It also sets the CI/CD variables (see [PIPELINE_CONFIG.md](PIPELINE_CONFIG.md#the-variables-the-script-creates))
 and raises the project CI timeout to the longest job.
@@ -178,7 +187,7 @@ Edit, in the GitLab project (Repository > Files, or a clone of it):
 
 - `clusters/<cluster>/svt/user_inputs.yml`: the cluster values (OIM identity, networks, PXE
   mapping, BuildStream and GitLab hosts ...), the same file as `test/system_test/user_inputs.yml`;
-- `clusters/<cluster>/svt/<theme>_test_config.yml`: catalogs, cleanup flags.
+- `clusters/<cluster>/svt/<theme>_test_config.yml`: catalogs, stages (the cleanup flags are in the cleanup block of `user_inputs.yml`; a theme file with its own `cleanup` block is refused).
 
 The preflight job copies both into the OIM's `test/system_test/` before every run; configure then
 writes them into the Omnia inputs. A commit does not start the pipeline. The files hold cluster
@@ -290,7 +299,7 @@ password, a host key, `BAO_CACERT`, or a variable you added yourself.
 |---|---|
 | New SVT code (`svt_ci.py`, the stages, the CI template), or a value of `svt_pipeline_config.yml` (timeouts, email, a cluster's branch or path, `clean_reinstall`, `skip_stages`) | `--update` |
 | Only a value that is a CI/CD variable: the **email** (`email` block: recipients, SMTP), `poll_seconds`, `log_limit_kb`, a cluster's `skip_stages`, `clean_reinstall`, branch, path or `checkout_mode`, `enabled` | `--set-variables` (rewrites the variables only, commits nothing). Or edit the variable in Settings > CI/CD > Variables for one change; the next `--update` or `--set-variables` writes the config's value again |
-| A cluster's **theme** (`clusters.<name>.theme` in the cluster block) | The theme is the cluster's CI/CD variable `<PREFIX>_SVT_THEME` (for example `CLUSTER1_SVT_THEME`): the pipeline picks the theme from it, so change the variable (Settings > CI/CD > Variables) or give it for one run in Run pipeline; no `--update` is needed. To make the config say the same, edit `clusters.<name>.theme` and run `--set-variables`. The theme is not an SVT input (`user_inputs.yml` is for the cluster's values) and not in the `svt` block. `--update` commits the child pipeline file of every theme and adds each cluster's missing `<theme>_test_config.yml` (an existing file is never replaced). A running pipeline keeps its theme; the first job of a new one fails on a theme that is not known |
+| A cluster's **themes** (`clusters.<name>.themes` in the cluster block) | The themes are the cluster's CI/CD variable `<PREFIX>_SVT_THEMES` (for example `CLUSTER1_SVT_THEMES`): set a subset of the rendered list (in the rendered order) in Settings > CI/CD > Variables or in Run pipeline for one run; no `--update` is needed. A new theme or a new order needs `--update` (run `--set-variables` to make the CI/CD variable match the config). The themes are not an SVT input (`user_inputs.yml` is for the cluster's values) and not in the `svt` block. `--update` commits the cluster pipeline file and the child pipeline file of every theme and adds each cluster's missing `<theme>_test_config.yml` (an existing file is never replaced). A running pipeline keeps its themes; the first job of a new one fails on a theme that is not known |
 | OpenBao's address, path or TLS (`openbao` block of `user_inputs.yml`) | `--update` (it becomes `BAO_SERVER_URL`, `BAO_DATA_PATH`, `BAO_TLS_SKIP_VERIFY`) |
 | The JWT role (`openbao.auth_role`) | `--update` |
 | A cluster's inputs (`user_inputs.yml`, `<theme>_test_config.yml`) | Edit them in the GitLab project (they are used at the next run). To replace them with your local files: `--update --update-inputs` (**replaces the inputs of every cluster**, discarding edits made in GitLab) |
