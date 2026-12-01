@@ -38,6 +38,7 @@ SHIPPED_CATALOGS = sorted(
 PINNED_CATALOGS = sorted(
     list((SAMPLES / "catalogs" / "hybrid").glob("*.json"))
     + list((SAMPLES / "catalogs" / "rhel" / "10.2").glob("*.json"))
+    + list((SAMPLES / "catalogs" / "rhel" / "10.0").glob("*.json"))
 )
 SAMPLE = SAMPLES / "catalogs" / "rhel" / "10.2" / "slurm_service_k8s_x86_64.json"
 DIGEST_A = "sha256:" + "a" * 64
