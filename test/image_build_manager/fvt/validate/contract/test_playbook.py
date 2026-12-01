@@ -186,18 +186,18 @@ def _first_repo_entry(data):
 
 
 def _run_negative_control(tc_key, mutate, expected_task, expected_text):
-    """Stage a mutated repo_status.yml and expect --tags build to fail."""
+    """Stage a mutated repo_status.yml and expect --tags build to fail.
+
+    When the contract was fetched by the ``contract_remote`` stage it already
+    lives in the staging directory; we deep-copy and mutate *that* copy so the
+    negative control always exercises the playbook's rejection logic.
+    """
     tc = TC[tc_key]
     tl = TestLogger(tc["title"], tc["id"])
 
     data, source_path = _load_live_status()
     if data is None:
         _missing(tl, f"Live repo_status.yml not found at {source_path}")
-    # A staged contract already proves the playbook reads the staged file.
-    if source_path.startswith(_STAGING_DIR):
-        msg = "Negative controls skipped for staged contract (Phase 1 flow)"
-        tl.skipped(msg)
-        pytest.skip(msg)
 
     data = copy.deepcopy(data)
     mutate(data)
@@ -259,6 +259,5 @@ def test_deploy_external_contract_invalid_status(host):
     _run_negative_control(
         "deploy_external_contract_invalid_status", mutate,
         expected_task="Validate repo_status.yml contract",
-        expected_text="overall_status",
+        expected_text="'success' was expected",
     )
-    _cleanup_staging()

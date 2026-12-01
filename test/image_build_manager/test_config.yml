@@ -143,6 +143,7 @@ external_oim:
   ssh_user: "root"
   ssh_port: 22
   omnia_path: ""
+  known_hosts: ""
   repo_manager_tags: "prepare,precheck,download,status"
   project_name: "project_default"
 
