@@ -19,15 +19,10 @@
 # ***********************************************************************
 
 #### Discovery Mechanism
-# "ome" (default) — discover via Dell OpenManage Enterprise
+# "ome" — discover via Dell OpenManage Enterprise
 # "magellan" — discover via direct iDRAC Redfish
 discovery_mechanism: "ome"
 
-#### OME Discovery
+#### OME Discovery (required when discovery_mechanism=ome)
 # Example: "192.168.1.100"
 ome_ip: ""
-
-#### Magellan Discovery
-# Path to the sparse admin inventory CSV (used when discovery_mechanism=magellan).
-# Example: "/opt/omnia/discovery/input/project_default/admin_inventory.csv"
-admin_inventory_path: ""

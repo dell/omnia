@@ -32,8 +32,13 @@ def _validate_ome_ip(config_data, errors, logger=None):
     Validate OME IP address logic.
 
     Rules:
+    - Only validated when discovery_mechanism is 'ome' (or unset).
     - ome_ip must be a valid, non-loopback IPv4 address.
     """
+    mechanism = config_data.get("discovery_mechanism", "ome")
+    if mechanism != "ome":
+        return
+
     ome_ip = config_data.get("ome_ip", "")
     if not isinstance(ome_ip, str) or not ome_ip:
         errors.append(OME_IP_REQUIRED_MSG)

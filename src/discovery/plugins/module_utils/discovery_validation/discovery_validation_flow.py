@@ -27,9 +27,14 @@ def validate_ome_ip_reachability(config_data, errors, logger=None):
     Validate OME IP address logic.
 
     Rules:
+    - Only validated when discovery_mechanism is 'ome' (or unset for backward compat).
     - ome_ip must be a valid IPv4 address.
     - Must not be loopback, link-local, reserved, multicast, or unspecified.
     """
+    mechanism = config_data.get("discovery_mechanism", "ome")
+    if mechanism != "ome":
+        return
+
     ome_ip = config_data.get("ome_ip", "")
     if not isinstance(ome_ip, str) or not ome_ip:
         msg = "discovery_config: ome_ip is required."
