@@ -56,6 +56,8 @@
     ib_network_dns: "{{ network_data.ib_network.dns | default([]) }}"
     ib_network_addr_mode: "{{ network_data.ib_network.ib_addr_mode | default('') }}"
     dns: "{{ network_data.admin_network.dns | default([]) }}"
+    admin_ipv6: "{{ network_data.admin_network.primary_oim_admin_ipv6 | default('') }}"
+    admin_ipv6_netmask_bits: "{{ network_data.admin_network.ipv6_netmask_bits | default('64') }}"
   when: >-
     admin_netmask_bits is not defined
     or ib_network_ipv4_netmask_bits is not defined
