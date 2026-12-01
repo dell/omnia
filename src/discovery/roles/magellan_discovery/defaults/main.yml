@@ -18,8 +18,8 @@ admin_inventory_path: >-
      | default('/opt/omnia/discovery/input/project_default') }}/admin_inventory.csv
 
 admin_complete_inventory_path: >-
-  {{ hostvars['localhost']['discovery_input_dir']
-     | default('/opt/omnia/discovery/input/project_default') }}/admin_complete_inventory.csv
+  {{ hostvars['localhost']['discovery_output_dir']
+     | default('/opt/omnia/discovery/output/project_default') }}/admin_complete_inventory.csv
 
 default_functional_group: "slurm_node_rhel_10_0_aarch64"
 
