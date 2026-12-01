@@ -35,7 +35,7 @@ SHIPPED_CATALOGS = sorted(
     + [SAMPLES / "catalog_rhel.json", SAMPLES / "cadence_catalog_rhel.json"]
 )
 # Catalogs whose images must all carry a digest; extend as each set is pinned.
-PINNED_CATALOGS = []
+PINNED_CATALOGS = sorted((SAMPLES / "catalogs" / "hybrid").glob("*.json"))
 SAMPLE = SAMPLES / "catalogs" / "rhel" / "10.2" / "slurm_service_k8s_x86_64.json"
 DIGEST_A = "sha256:" + "a" * 64
 DIGEST_B = "sha256:" + "b" * 64
