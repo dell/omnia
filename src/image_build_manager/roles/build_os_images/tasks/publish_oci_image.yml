@@ -130,7 +130,10 @@
               {{ oci_publish_results | default({}) | combine({_fg: {
                    'registry_mode': 'local',
                    'reference': _fg_local_repo_ref ~ ':' ~ _fg_primary_tag,
+                   'local_repo': _fg_local_repo_ref,
                    'digest': _fg_digest,
+                   'retained': true,
+                   'push_status': 'not_configured',
                    'architecture': ext_oci_arch_map[build_arch],
                    'tags': _fg_tags,
                    'annotations': _fg_annotations
@@ -165,7 +168,11 @@
                        'registry_mode': 'external',
                        'reference': _fg_local_repo_ref ~ ':' ~ _fg_primary_tag,
                        'external_reference': _fg_ext_repo_ref ~ ':' ~ _fg_primary_tag,
+                       'local_repo': _fg_local_repo_ref,
                        'digest': _fg_digest,
+                       'retained': true,
+                       'push_status': 'pushed',
+                       'pushed_at': now(utc=True).strftime('%Y-%m-%dT%H:%M:%SZ'),
                        'architecture': ext_oci_arch_map[build_arch],
                        'tags': _fg_tags,
                        'annotations': _fg_annotations
@@ -188,6 +195,7 @@
         _fg_failed_text: >-
           {{ (ansible_failed_result.stderr | default('', true) | string | trim)
              or ((_fg_failed_items | first | default({})).stderr | default('', true) | string | trim)
+             or ((_fg_failed_items | first | default({})).msg | default('', true) | string | trim)
              or (ansible_failed_result.msg | default('unknown error', true) | string) }}
         _fg_error_text: >-
           {% set ns = namespace(text=(_fg_failed_text | regex_replace('\s+', ' ') | truncate(300, true, ''))) -%}
@@ -201,7 +209,10 @@
         _fg_failure: >-
           {{ ({'registry_mode': 'local',
                'reference': _fg_local_repo_ref ~ ':' ~ _fg_primary_tag,
+               'local_repo': _fg_local_repo_ref,
                'digest': _fg_digest,
+               'retained': true,
+               'push_status': 'failed',
                'architecture': ext_oci_arch_map[build_arch],
                'error': _fg_error_text}
               if (_fg_packaged | bool) else {'error': _fg_error_text}) }}
