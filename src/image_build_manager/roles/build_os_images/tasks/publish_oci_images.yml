@@ -17,13 +17,15 @@
 # ****
 
 ---
-# publish_oci_images.yml — post-build packaging and push to the external registry.
-# Runs only when external_oci_registry is set, after the S3 artifacts are
-# verified. For every functional group image of this run (publish_oci_image.yml):
+# publish_oci_images.yml — post-build OCI packaging, and the push when an external
+# registry is set. Runs in every mode after the S3 artifacts are verified. For every
+# functional group image of this run (publish_oci_image.yml):
 #   1. annotate the local OCI image with provenance (regctl image mod)
 #   2. add the release and catalog-digest tags (regctl image copy, local registry)
 #   3. verify every local tag resolves to one manifest digest
 #   4. copy every tag to the external registry and verify the remote digests
+#      (only when external_oci_registry is set; local-only mode makes no external
+#      call and reads no registry credential)
 # The outcome per functional group is recorded in oci_publish_results and later
 # written to build_status.yml. A failure never fails the build and never touches
 # S3 artifacts or the local images.
@@ -65,7 +67,7 @@
     - name: Warn that the external OCI push could not run
       ansible.builtin.debug:
         msg: >-
-          WARNING: the push to the external OCI registry was not performed
+          WARNING: OCI packaging or the push to the external OCI registry was not performed
           (failed step: {{ ansible_failed_task.name | default('unknown') }}).
           The bootable artifacts and the local OCI images are unaffected.
     - name: Record the failure for functional groups without a result
@@ -73,7 +75,7 @@
         oci_publish_results: >-
           {% set ns = namespace(r={}) -%}
           {% for fg_name in compute_images_dict -%}
-            {% set _ = ns.r.update({fg_name: {'error': 'push to the external OCI registry was not performed'}}) -%}
+            {% set _ = ns.r.update({fg_name: {'error': 'OCI packaging or the push to the external OCI registry was not performed'}}) -%}
           {% endfor -%}
           {{ ns.r | combine(oci_publish_results | default({})) }}
         cacheable: true
