@@ -92,6 +92,11 @@ options:
         required: false
         type: str
         default: ""
+    discovery_mechanism:
+        description: Discovery mechanism (ome or magellan). Controls how FUNCTIONAL_GROUP_NAME and GROUP_NAME are resolved.
+        required: false
+        type: str
+        default: "ome"
 author:
     - Dell Inc.
 '''
@@ -368,6 +373,7 @@ def main() -> None:
         "ib_subnet": {"type": "str", "required": False, "default": ""},
         "ipv6_subnet": {"type": "str", "required": False, "default": ""},
         "admin_subnet": {"type": "str", "required": False, "default": ""},
+        "discovery_mechanism": {"type": "str", "required": False, "default": "ome"},
     }
 
     module = AnsibleModule(
@@ -384,6 +390,7 @@ def main() -> None:
     ib_subnet = module.params['ib_subnet']
     ipv6_subnet = module.params['ipv6_subnet']
     admin_subnet = module.params['admin_subnet']
+    discovery_mechanism = module.params['discovery_mechanism']
 
     # CSV headers as specified
     headers = [
@@ -423,31 +430,38 @@ def main() -> None:
             ib_ipv4 = calculate_ib_ip(ib_subnet, bmc_ip) if ib_nic_name else ""
             ib_ipv6 = calculate_ib_ipv6(ipv6_subnet, bmc_ip) if ib_nic_name else ""
 
-            # Use group_name from OME if available, else fall back to module param default
-            server_group = server.get('group_name', '').strip()
-
-            # Servers with invalid OME groups fall back to default functional group
-            # In Omnia 2.3, functional groups must follow: <prefix>_rhel_<major>_<minor>_<arch>
-            if server_group and not _is_supported_functional_group(server_group):
-                svc_tag = server.get('service_tag', 'unknown')
-                module.warn(
-                    f"Device {svc_tag}: OME static group '{server_group}' "
-                    f"is not a valid Omnia 2.3 functional group. "
-                    f"Required pattern: <prefix>_rhel_<major>_<minor>_(x86_64|aarch64). "
-                    f"Adding to default functional group: {DEFAULT_FUNCTIONAL_GROUP}"
-                )
-                server_group = ""  # Clear to use default functional group
-
-            # Use OME static group if valid, otherwise use fixed default
-            # No catalog dependency - default is always slurm_node_rhel_10_0_aarch64
-            resolved_functional_group = server_group if server_group else DEFAULT_FUNCTIONAL_GROUP
-
-            # Derive GROUP_NAME: try SU from BMC hostname first,
-            # then from OME group name, then fall back to module default (grp0)
-            su_name = extract_su_from_hostname(bmc_hostname)
-            if not su_name:
-                su_name = extract_su_from_hostname(server_group)
-            resolved_group_name = su_name if su_name else group_name
+            if discovery_mechanism == "magellan":
+                # Magellan: functional_group and group_name are separate fields from admin_inventory.csv
+                resolved_functional_group = server.get('functional_group', '').strip()
+                if resolved_functional_group and not _is_supported_functional_group(resolved_functional_group):
+                    svc_tag = server.get('service_tag', 'unknown')
+                    module.warn(
+                        f"Device {svc_tag}: functional group '{resolved_functional_group}' "
+                        f"is not a valid Omnia 2.3 functional group. "
+                        f"Required pattern: <prefix>_rhel_<major>_<minor>_(x86_64|aarch64). "
+                        f"Adding to default functional group: {DEFAULT_FUNCTIONAL_GROUP}"
+                    )
+                    resolved_functional_group = DEFAULT_FUNCTIONAL_GROUP
+                elif not resolved_functional_group:
+                    resolved_functional_group = DEFAULT_FUNCTIONAL_GROUP
+                resolved_group_name = server.get('group_name', '').strip() or group_name
+            else:
+                # OME: group_name IS the functional group (OME static group)
+                server_group = server.get('group_name', '').strip()
+                if server_group and not _is_supported_functional_group(server_group):
+                    svc_tag = server.get('service_tag', 'unknown')
+                    module.warn(
+                        f"Device {svc_tag}: OME static group '{server_group}' "
+                        f"is not a valid Omnia 2.3 functional group. "
+                        f"Required pattern: <prefix>_rhel_<major>_<minor>_(x86_64|aarch64). "
+                        f"Adding to default functional group: {DEFAULT_FUNCTIONAL_GROUP}"
+                    )
+                    server_group = ""
+                resolved_functional_group = server_group if server_group else DEFAULT_FUNCTIONAL_GROUP
+                su_name = extract_su_from_hostname(bmc_hostname)
+                if not su_name:
+                    su_name = extract_su_from_hostname(server_group)
+                resolved_group_name = su_name if su_name else group_name
 
             # Compute XNAME from physical location if available.
             # OME provides aisle/rack/rackslot; Magellan provides row/rack/uslot.

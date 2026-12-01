@@ -64,6 +64,7 @@
     ib_subnet: "{{ ib_subnet }}"
     ipv6_subnet: "{{ ipv6_subnet }}"
     admin_subnet: "{{ admin_subnet }}"
+    discovery_mechanism: "{{ discovery_mechanism }}"
   register: pxe_mapping_result
 
 - name: Create symlink to latest PXE mapping file

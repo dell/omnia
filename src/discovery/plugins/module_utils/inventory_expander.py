@@ -36,6 +36,7 @@ USLOT assignment is independent of IP assignment:
 import csv
 import ipaddress
 import os
+import re
 from typing import Any, Dict, List, Tuple
 
 REQUIRED_COLUMNS = [
@@ -44,6 +45,9 @@ REQUIRED_COLUMNS = [
     "FUNCTIONAL_GROUP_NAME",
     "RANGE",
 ]
+
+# Same pattern as generate_pxe_mapping.py: <prefix>_rhel_<major>_<minor>_<arch>
+_FUNCTIONAL_GROUP_RE = re.compile(r'^.+_rhel_\d+_\d+_(x86_64|aarch64)$')
 
 # CSM xname component limits. The expander validates these up-front so that
 # invalid location data is caught before xnames are generated.
@@ -189,6 +193,14 @@ def parse_csv(csv_path: str) -> List[Dict[str, Any]]:
             if not row.get(col):
                 row_errors.append(f"Row {row_num}: missing required value for {col}")
                 row_valid = False
+
+        fg = row.get("FUNCTIONAL_GROUP_NAME", "").strip()
+        if fg and not _FUNCTIONAL_GROUP_RE.match(fg):
+            row_errors.append(
+                f"Row {row_num}: FUNCTIONAL_GROUP_NAME '{fg}' is not valid. "
+                f"Required pattern: <prefix>_rhel_<major>_<minor>_(x86_64|aarch64)"
+            )
+            row_valid = False
 
         if has_location:
             row_val = row.get("ROW", "")
