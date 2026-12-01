@@ -62,11 +62,14 @@ functional_group_images:
 {% set _oci = _oci_results.get(image.functional_group) %}
 {% if _oci %}
       oci:
-{% for _key in ['registry_mode', 'reference', 'external_reference', 'digest', 'architecture', 'error'] %}
+{% for _key in ['registry_mode', 'reference', 'external_reference', 'digest', 'push_status', 'pushed_at', 'architecture', 'error'] %}
 {% if _oci.get(_key) %}
         {{ _key }}: {{ _oci[_key] | to_json }}
 {% endif %}
 {% endfor %}
+{% if _oci.get('retained') is not none %}
+        retained: {{ _oci.retained | to_json }}
+{% endif %}
 {% if _oci.get('tags') %}
         tags:
 {% for _tag in _oci.tags %}

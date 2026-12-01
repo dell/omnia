@@ -69,8 +69,9 @@ def test_oci_section_is_additive_and_follows_the_contract():
         assert isinstance(oci["annotations"], dict) and oci["annotations"]
         if oci["registry_mode"] == "external":
             assert oci["external_reference"]
-        # retained, push_status and pushed_at are written once the local-image-cleanup
-        # Story lands; they are checked whenever the file carries them.
+        # retained, push_status and pushed_at are written by every build since this
+        # contract; a file from an older build does not carry them, so they are checked
+        # whenever present.
         if "retained" in oci:
             assert isinstance(oci["retained"], bool)
             assert oci["push_status"] in {"pushed", "failed", "not_configured"}
