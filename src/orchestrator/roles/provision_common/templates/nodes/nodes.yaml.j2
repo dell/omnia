@@ -25,4 +25,8 @@ nodes:
     ip_addrs:
     - name: management
       ip_addr: {{ node['ADMIN_IP'] }}
+{% if node['ADMIN_IPV6'] | default('') | trim | length > 0 %}
+    - name: admin_ipv6
+      ip_addr: {{ node['ADMIN_IPV6'] | trim }}
+{% endif %}
 {% endfor %}
