@@ -65,6 +65,11 @@ ldms_sinfo_command:
   - -o
   - "%n"
 
+# sinfo attempts on the selected control node before its compute nodes are
+# reported as sinfo_unavailable (covers a briefly unavailable slurmctld).
+ldms_sinfo_attempts: 3
+ldms_sinfo_retry_delay: 10
+
 # LDMS backup path for PXE change detection
 backup_pxe_mapping_ldms_path: "{{ telemetry_data_path | default('/opt/omnia/telemetry') }}/backup_pxe_mapping_ldms.csv"
 

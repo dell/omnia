@@ -68,6 +68,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `containers/build_images.sh` now builds and pushes the LDMS image as
   `ubuntu-ldms` (previously `ldms`) with default tag `1.2`, matching the image
   consumed by the LDMS deployment.
+- **Output contract change (`telemetry_status.yml`)**: added
+  `deploy_skipped_nodes.ldms` (one object per skipped LDMS node with `node`,
+  `ip`, `reason`, `detail`) and `deploy_warnings` (list of strings).
+  `deploy_unreachable_nodes.ldms` is deprecated and will be removed in the
+  next release. It is now derived from `deploy_skipped_nodes` (sorted unique
+  node names) and also lists nodes skipped by precheck; consumers should read
+  `deploy_skipped_nodes`.
 
 ### Fixed
 - LDMS no longer aborts the whole telemetry run when individual Slurm nodes
@@ -84,6 +91,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   healthy, the LDMS aggregator and store are still deployed.
 - LDMS sampler configuration and `sinfo` now use the selected reachable Slurm
   control node instead of always the first one in the inventory.
+- LDMS `sinfo` is retried before compute nodes are reported as
+  `sinfo_unavailable`, and the precheck SSH port probe is retried once per
+  node. A missing `nc` on the Ansible controller now fails the precheck with a
+  clear message instead of reporting every Slurm node as unreachable.
+- VictoriaMetrics: `victoria-operator-vmscrape.yaml` is applied only when it
+  defines at least one scrape object. With no scrape source enabled (for
+  example an LDMS-only deployment) the rendered manifest contains only `---`
+  separators and `kubectl apply` failed with "no objects passed to apply".
+- `telemetry_registry.host` is now empty instead of the string `"None"` when
+  `container_registry` is unset (online mode), so Helm no longer receives
+  `defaultImageRegistry=None`.
 
 
 ## [2.3.0] - 2026-09-05

@@ -230,11 +230,22 @@
 
 # --- Network reachability validation for all Slurm nodes ---
 # An unreachable node is recorded as a per-node LDMS finding instead of
-# failing the precheck: it only affects LDMS on that node.
+# failing the precheck: it only affects LDMS on that node. The probe is
+# retried inside the command (an exhausted Ansible until/retries loop would
+# mark the task failed despite failed_when: false), so a slow node is not
+# skipped on a single timeout. A missing nc on the controller is reported as
+# NC_MISSING and fails the precheck below, since it would otherwise mark
+# every Slurm node unreachable.
 - name: Check network reachability for all Slurm nodes
   # HPC: run_once: true prevents loop fan-out
   ansible.builtin.shell:
-    cmd: "timeout 5 nc -zv {{ (item.value.ansible_host | default(item.key)) | quote }} 22 2>&1 || echo 'UNREACHABLE'"
+    cmd: >-
+      command -v nc >/dev/null 2>&1 || { echo 'NC_MISSING'; exit 0; };
+      for attempt in {{ range(1, (ldms_reachability_attempts | int) + 1) | join(' ') }}; do
+      timeout 5 nc -zv {{ (item.value.ansible_host | default(item.key)) | quote }} 22 2>&1 && exit 0;
+      [ "$attempt" -lt {{ ldms_reachability_attempts | int }} ] && sleep {{ ldms_reachability_retry_delay | int }};
+      done;
+      echo 'UNREACHABLE'
   delegate_to: localhost
   loop: "{{ all_slurm_node_items }}"
   loop_control:
@@ -243,6 +254,19 @@
   changed_when: false
   failed_when: false
   run_once: true
+
+- name: Fail if nc is not available on the Ansible controller
+  # HPC: run_once: true prevents loop fan-out
+  ansible.builtin.fail:
+    msg: |
+      {{ ldms_error_messages.nc_missing }}
+  when: >-
+    node_reachability_check.results | default([])
+    | selectattr('stdout', 'defined')
+    | selectattr('stdout', 'search', 'NC_MISSING')
+    | list | length > 0
+  delegate_to: localhost
+  run_once: true  # noqa
 
 - name: Collect unreachable Slurm nodes
   # HPC: run_once: true prevents loop fan-out

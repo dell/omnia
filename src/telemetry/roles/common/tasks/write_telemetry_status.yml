@@ -127,6 +127,12 @@
       - "Telemetry Deployment Status: {{ _deployment_status | upper | trim }}"
       - "======================================================"
       - "Output: {{ _output_base }}/telemetry_status.yml"
+      - >-
+        {{
+          'Warnings (non-fatal): ' ~ (_deploy_warnings | join('; '))
+          if _deploy_warnings | length > 0
+          else 'Warnings: none'
+        }}
       - ""
       - "Sinks:"
       - "  kafka:             {{ _sink_results.kafka }}"

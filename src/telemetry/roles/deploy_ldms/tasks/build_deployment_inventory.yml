@@ -299,9 +299,18 @@
   # If Slurm binaries are only available via login shell profile scripts,
   # ensure they are added to the system PATH or use a login shell wrapper.
   # A failing sinfo (e.g. slurmctld down) is not fatal: compute nodes that
-  # cannot be verified are skipped for the sampler and reported.
-  ansible.builtin.command:
-    argv: "{{ ldms_sinfo_command }}"
+  # cannot be verified are skipped for the sampler and reported. It is retried
+  # so that a briefly unavailable slurmctld does not drop every compute node.
+  # The retry runs inside the command: an exhausted Ansible until/retries loop
+  # would mark the task failed despite failed_when: false.
+  ansible.builtin.shell:
+    cmd: >-
+      for attempt in {{ range(1, (ldms_sinfo_attempts | int) + 1) | join(' ') }}; do
+      {{ ldms_sinfo_command | map('quote') | join(' ') }} && exit 0;
+      rc=$?;
+      [ "$attempt" -lt {{ ldms_sinfo_attempts | int }} ] && sleep {{ ldms_sinfo_retry_delay | int }};
+      done;
+      exit $rc
   delegate_to: "{{ _ldms_deploy_aggregator_control_host or inventory_hostname }}"
   register: _ldms_sinfo_output
   changed_when: false
@@ -447,6 +456,12 @@
 # node: producers are added as type=active and ldmsd keeps retrying them, so
 # the aggregator runs cleanly and starts collecting as soon as a sampler is
 # configured on a later run.
+#
+# The host map is rendered before the sampler play, so it can list nodes that
+# the final status reports as skipped: a node whose sampler configuration
+# fails later stays in the map, and the fallback lists every inventory node,
+# including precheck-flagged ones. ldmsd keeps retrying such producers, so
+# this is harmless; deploy_skipped_nodes is the authoritative skip list.
 - name: Select the nodes rendered into the LDMS aggregator host map
   ansible.builtin.set_fact:
     _ldms_host_map_hosts: >-
