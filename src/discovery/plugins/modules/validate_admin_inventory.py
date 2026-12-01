@@ -47,6 +47,25 @@ EXAMPLES = r'''
     output_csv: "/opt/omnia/discovery/output/project_default/admin_complete_inventory.csv"
 '''
 
+RETURN = r'''
+changed:
+  description: Whether the complete inventory CSV was written.
+  type: bool
+  returned: always
+complete:
+  description: List of expanded inventory entry dicts with BMC_IP values.
+  type: list
+  returned: always
+complete_inventory_path:
+  description: Path to the written complete inventory CSV.
+  type: str
+  returned: always
+msg:
+  description: Summary message.
+  type: str
+  returned: always
+'''
+
 
 def main():
     """Validate and expand a sparse admin inventory CSV."""
