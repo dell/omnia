@@ -120,6 +120,37 @@ TEST_CASES = {
         "id": "TEL_FVT_DEPLOY_V003",
         "title": "Verify Kafka bridge pod running",
     },
+    # -- Sinks: Kafka on local disks (ER-ORCH-011-telemetry-kafka-wiring) ---
+    "kafka_local_pvcs_bound": {
+        "id": "TEL_FVT_DEPLOY_V116",
+        "title": "Verify every Kafka PVC is Bound on omnia-kafka-local (TC-FVT-015)",
+    },
+    "kafka_local_placement": {
+        "id": "TEL_FVT_DEPLOY_V117",
+        "title": (
+            "Verify Kafka pods run only on Kafka-labelled nodes with "
+            "per-role anti-affinity (TC-FVT-016)"
+        ),
+    },
+    "kafka_local_security_context": {
+        "id": "TEL_FVT_DEPLOY_V118",
+        "title": "Verify Kafka pods run as UID/GID 1001 with no group 0 or hostPath (TC-FVT-017)",
+    },
+    "kafka_local_non_kafka_pvcs": {
+        "id": "TEL_FVT_DEPLOY_V119",
+        "title": "Verify non-Kafka telemetry PVCs keep the default StorageClass (TC-FVT-024)",
+    },
+    "kafka_local_node_pools_static": {
+        "id": "TEL_FVT_DEPLOY_V120",
+        "title": (
+            "Verify KafkaNodePools carry the class and label affinity but "
+            "no node names (TC-FVT-016)"
+        ),
+    },
+    "kafka_switch_off_node_pools": {
+        "id": "TEL_FVT_DEPLOY_V121",
+        "title": "Verify switch-off KafkaNodePools have no class or affinity (TC-FVT-029)",
+    },
     # -- Sinks: VictoriaMetrics ---------------------------------------------
     "vm_cluster_pods": {
         "id": "TEL_FVT_DEPLOY_V004",

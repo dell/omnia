@@ -694,3 +694,19 @@ def test_label_is_removed_when_the_status_is_disabled(cluster):
 
     assert cluster.run().returncode == 0
     assert cluster.label() == "absent"
+
+
+# IDSDM on USB, as on a Dell server with an internal dual SD module (ROTA 1 -> hdd).
+IDSDM = ("/dev/sda", "disk", "usb", "1", "SER-IDSDM", "", "IDSDM", "0", "", "", "")
+
+
+def test_explicit_disk_id_may_name_a_usb_idsdm_disk(node):
+    """ORCH_UT_485: node_overrides disk_id selects a USB IDSDM disk the type selector would skip."""
+    node.set_disks(IDSDM)
+    node.write_map("kafka_disk", "kafka", "hdd", disk_id="SER-IDSDM")
+
+    result = node.run(*node.args("kafka", disk_type="hdd"))
+
+    assert result.returncode == 0, result.stdout
+    assert "vgcreate omnia-kafka-vg /dev/sda" in node.calls()
+    assert node.status()["result"] == "ok"
