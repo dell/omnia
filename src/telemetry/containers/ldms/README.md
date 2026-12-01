@@ -29,6 +29,13 @@ VictoriaMetrics.
   installed. pip >= 26.2 ships `pip/_vendor/bom.cdx.json`, which exposes its
   vendored certifi/urllib3/msgpack/setuptools to CVE scanners; pip is not needed
   at runtime
+- Runs as the unprivileged `ldms` user (UID/GID `10001`, override with
+  `--build-arg LDMS_UID=... LDMS_GID=...`) instead of root (CWE-250).
+  munged state/log/socket dirs (`/var/lib/munge`, `/var/log/munge`,
+  `/run/nersc-munge-key`) are pre-owned by this user. The `nersc-ldms-aggr`
+  Helm chart runs the pods with a matching `runAsUser`/`fsGroup` and a
+  short-lived root init container that only copies the munge/ovis auth secrets
+  into an in-memory volume owned by this UID with mode `0400`.
 
 ### configure.aggregator.sh
 - Configure script for OVIS LDMS compilation
