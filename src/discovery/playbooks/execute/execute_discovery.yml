@@ -12,12 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 ---
-# execute_discovery.yml -- Execute OME discovery.
-# Runs the BMC discovery pipeline using OME as the discovery mechanism.
-#
-# Standalone usage:
-#   cd src/discovery/playbooks/execute
-#   ansible-playbook execute_discovery.yml
+# execute_discovery.yml -- Execute BMC discovery (OME or Magellan).
+# Routes to the appropriate discovery role based on discovery_mechanism.
 
 # Standalone: run discovery_setup + credentials
 - name: Standalone setup
@@ -35,7 +31,7 @@
         name: discovery_credentials
       when: not (discovery_setup_done | default(false) | bool)
 
-- name: Execute BMC Discovery via OME
+- name: Execute BMC Discovery
   hosts: localhost
   connection: local
   gather_facts: true
@@ -43,3 +39,14 @@
     - name: Include OME discovery role
       ansible.builtin.include_role:
         name: ome_discovery
+      when: (discovery_mechanism | default('ome')) == 'ome'
+
+    - name: Include Magellan discovery role
+      ansible.builtin.include_role:
+        name: magellan_discovery
+      when: (discovery_mechanism | default('ome')) == 'magellan'
+
+    - name: Fail on unsupported discovery mechanism
+      ansible.builtin.fail:
+        msg: "Unsupported discovery_mechanism: '{{ discovery_mechanism | default('ome') }}'. Use 'ome' or 'magellan'."
+      when: (discovery_mechanism | default('ome')) not in ['ome', 'magellan']

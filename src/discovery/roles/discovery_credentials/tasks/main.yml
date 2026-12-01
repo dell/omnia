@@ -25,6 +25,7 @@
 - name: Create missing credential files
   ansible.builtin.include_tasks: create_credentials.yml
 
-# Step 3: Update credentials — prompt for missing OME creds
+# Step 3: Update credentials — prompt for missing OME creds (skip for magellan)
 - name: Update credentials
   ansible.builtin.include_tasks: update_credentials.yml
+  when: (discovery_mechanism | default('ome')) == 'ome'

@@ -27,9 +27,14 @@ def validate_ome_ip_reachability(config_data, errors, logger=None):
     Validate OME IP address logic.
 
     Rules:
+    - Only validated when discovery_mechanism is 'ome' (or unset for backward compat).
     - ome_ip must be a valid IPv4 address.
     - Must not be loopback, link-local, reserved, multicast, or unspecified.
     """
+    mechanism = config_data.get("discovery_mechanism", "ome")
+    if mechanism != "ome":
+        return
+
     ome_ip = config_data.get("ome_ip", "")
     if not isinstance(ome_ip, str) or not ome_ip:
         msg = "discovery_config: ome_ip is required."
@@ -82,6 +87,22 @@ def validate_ome_ip_reachability(config_data, errors, logger=None):
             logger.error(msg)
 
 
+def validate_discovery_mechanism(config_data, errors, logger=None):
+    """Validate discovery_mechanism is present and has a supported value."""
+    mechanism = config_data.get("discovery_mechanism", "")
+    if not mechanism:
+        msg = "discovery_config: discovery_mechanism is required. Use 'ome' or 'magellan'."
+        errors.append(msg)
+        if logger:
+            logger.error(msg)
+    elif mechanism not in ("ome", "magellan"):
+        msg = (f"discovery_config: discovery_mechanism '{mechanism}' is not supported. "
+               "Use 'ome' or 'magellan'.")
+        errors.append(msg)
+        if logger:
+            logger.error(msg)
+
+
 def validate_discovery_config(config_data, logger=None):
     """
     Run all L2 validation rules on discovery_config.yml data.
@@ -94,5 +115,6 @@ def validate_discovery_config(config_data, logger=None):
         list: List of error message strings (empty if valid).
     """
     errors = []
+    validate_discovery_mechanism(config_data, errors, logger)
     validate_ome_ip_reachability(config_data, errors, logger)
     return errors
