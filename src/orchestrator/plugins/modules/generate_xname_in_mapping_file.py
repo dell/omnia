@@ -64,7 +64,7 @@ xnames_from_sequential:
   returned: always
 '''
 
-XNAME_PATTERN = re.compile(r'^x\d+c\d+s\d+b\d+n0$')
+XNAME_PATTERN = re.compile(r'^x[0-9]{1,4}c[0-7]s[0-9]+b[0-9]+n0$')
 
 
 def _generate_sequential_xname(index):

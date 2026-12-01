@@ -24,7 +24,7 @@ import stat
 from collections.abc import Iterable
 from typing import Any
 
-XNAME_RE = re.compile(r"^x(?P<x>[0-9]+)c(?P<c>[0-9]+)s(?P<s>[0-9]+)b(?P<b>[0-9]+)n0$")
+XNAME_RE = re.compile(r"^x(?P<x>[0-9]{1,4})c(?P<c>[0-7])s(?P<s>[0-9]+)b(?P<b>[0-9]+)n0$")
 MAC_RE = re.compile(r"^[0-9a-f]{12}$")
 SERVICE_TAG_RE = re.compile(r"^[A-Z0-9]+$")
 IDENTITY_LOCK_PATH = "/run/lock/omnia-openchami-identity.lock"
