@@ -691,8 +691,26 @@ def _group_dir() -> str:
     return f"{_svt_dir()}/reports/ci/{pipeline}"
 
 
+def _inject_external_oim_pass(payload: bytes) -> bytes:
+    """Inject SVT_EXTERNAL_OIM_PASS into the credential payload for OIM2.
+
+    The external OIM password is a GitLab CI variable (set by --set-password);
+    it must reach test_creds.yml on OIM2 through the domain-credentials path.
+    """
+    ext_pass = _env("SVT_EXTERNAL_OIM_PASS")
+    if not ext_pass:
+        return payload
+    try:
+        data = json.loads(payload) if payload else {}
+    except (ValueError, TypeError):
+        data = {}
+    data.setdefault("image_build_manager", {})["external_oim_password"] = ext_pass
+    return json.dumps(data).encode()
+
+
 def _credentials_and_files(theme: str, payload: bytes) -> int:
     """Store the OpenBao credentials on the OIM and stage the PowerScale CSI files."""
+    payload = _inject_external_oim_pass(payload)
     rc = 0
     if payload:
         _say("on the OIM: ./setup_env.sh --domain-creds-stdin (credentials from OpenBao "

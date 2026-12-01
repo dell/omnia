@@ -517,7 +517,8 @@ TEST_CASES = {
         "step": (_IMG, ("validate", "exec", "--suite", "contract_remote")),
         "env": {name: "" for name in (
             "SVT_EXTERNAL_OIM_IP", "SVT_EXTERNAL_OIM_USER", "SVT_EXTERNAL_OIM_SSH_PORT",
-            "SVT_EXTERNAL_OMNIA_PATH", "SVT_EXTERNAL_PROJECT_NAME", "SVT_EXTERNAL_OIM_PASS")},
+            "SVT_EXTERNAL_OMNIA_PATH", "SVT_EXTERNAL_PROJECT_NAME",
+            "SVT_EXTERNAL_OIM_KNOWN_HOSTS", "SVT_EXTERNAL_OIM_SKIP_HOST_KEY")},
     },
     "external_contract_prepare_exec": {
         "id": "SVT_EXTERNAL_CONTRACT_002", "order": 4010, "stage": "contract_prepare",

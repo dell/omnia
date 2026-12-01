@@ -76,6 +76,7 @@ def external_oim_config(config: Dict[str, Any]) -> Dict[str, Any]:
         "ssh_port": int(pick("ssh_port", "SVT_EXTERNAL_OIM_SSH_PORT", 22)),
         "omnia_path": omnia_path,
         "known_hosts": pick("known_hosts", "SVT_EXTERNAL_OIM_KNOWN_HOSTS"),
+        "skip_host_key": pick("skip_host_key", "SVT_EXTERNAL_OIM_SKIP_HOST_KEY"),
         "repo_manager_tags": str(
             block.get("repo_manager_tags", "prepare,precheck,download,status")),
         "project_name": pick("project_name", "SVT_EXTERNAL_PROJECT_NAME", "project_default"),
@@ -86,12 +87,21 @@ def _connect(oim_cfg: Dict[str, Any], password: str) -> paramiko.SSHClient:
     """Open an SSH connection; use RejectPolicy when known_hosts is set, else AutoAddPolicy."""
     client = paramiko.SSHClient()
     known_hosts = oim_cfg.get("known_hosts", "")
-    if known_hosts and os.path.isfile(known_hosts):
+    skip_host_key = str(oim_cfg.get("skip_host_key", "")).lower() == "true"
+    if known_hosts:
+        if not os.path.isfile(known_hosts):
+            raise FileNotFoundError(
+                f"known_hosts file not found: {known_hosts}; fix the path or set "
+                "skip_host_key=true to opt in to unverified connections")
         client.load_host_keys(known_hosts)
         client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    elif skip_host_key:
+        _log.warning("%s: host key is NOT verified (skip_host_key=true)",
+                     oim_cfg["ip"])
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # nosec B507
     else:
-        _log.warning("%s: host key is NOT verified (known_hosts=%s)",
-                     oim_cfg["ip"], known_hosts or "unset")
+        _log.warning("%s: host key is NOT verified (known_hosts not set); "
+                     "set known_hosts or skip_host_key=true", oim_cfg["ip"])
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # nosec B507
     client.connect(oim_cfg["ip"], port=oim_cfg["ssh_port"], username=oim_cfg["ssh_user"],
                    password=password, timeout=30)
