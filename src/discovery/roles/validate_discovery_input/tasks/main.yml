@@ -17,7 +17,7 @@
 # Validates:
 #   - discovery_config.yml (required)
 #
-# The effective discovery_mechanism (ome or polaris), resolved by
+# The effective discovery_mechanism (ome or omrs), resolved by
 # discovery_setup, is passed to the module so a -e discovery_mechanism=...
 # override is validated the same way it is executed.
 #

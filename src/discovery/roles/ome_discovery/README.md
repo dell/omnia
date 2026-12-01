@@ -1,13 +1,13 @@
 # ome_discovery
 
-Runs the OME or Polaris discovery pipeline and writes the Discovery output artifacts. The console is selected by `discovery_mechanism` (`ome`, the default, or `polaris`); both share one resource model under different REST API prefixes (`/api` and `/api/v1`). The role keeps its original name for compatibility.
+Runs the OME or OMRS discovery pipeline and writes the Discovery output artifacts. The console is selected by `discovery_mechanism` (`ome`, the default, or `omrs`); both share one resource model under different REST API prefixes (`/api` and `/api/v1`). The role keeps its original name for compatibility.
 
 ## What it does
 
 In order:
 
 1. Verifies HTTPS connectivity to the selected console (`discovery_common` / `check_ome_connectivity.yml`).
-2. Loads the credentials of the selected mechanism (`get_ome_credentials.yml`): `ome_username`/`ome_password` or `polaris_username`/`polaris_password`.
+2. Loads the credentials of the selected mechanism (`get_ome_credentials.yml`): `ome_username`/`ome_password` or `omrs_username`/`omrs_password`.
 3. Collects server inventory from the console (`collect_inventory.yml`) through the `ome_server_inventory` module, passing `discovery_mechanism` so it uses the right REST API prefix.
 4. Generates the PXE mapping (`generate_pxe_mapping.yml`).
 5. Generates the BMC discovery report (`generate_discovery_report.yml`).
@@ -19,7 +19,7 @@ Written to `$DISCOVERY_DATA_PATH/output/<project>/`: `bmc_pxe_mapping_file_<time
 
 ## Variables
 
-`defaults/main.yml` sets the hostname generation defaults (`hostname_prefix`, `hostname_start_number`, `hostname_padding`) and the default group name. The default functional group applied to servers without a valid static group is defined in the `generate_pxe_mapping` module (`slurm_node_rhel_10_0_aarch64`); a valid static group (OME or Polaris) follows `<prefix>_rhel_<major>_<minor>_(x86_64|aarch64)`.
+`defaults/main.yml` sets the hostname generation defaults (`hostname_prefix`, `hostname_start_number`, `hostname_padding`) and the default group name. The default functional group applied to servers without a valid static group is defined in the `generate_pxe_mapping` module (`slurm_node_rhel_10_0_aarch64`); a valid static group (OME or OMRS) follows `<prefix>_rhel_<major>_<minor>_(x86_64|aarch64)`.
 
 ## License
 

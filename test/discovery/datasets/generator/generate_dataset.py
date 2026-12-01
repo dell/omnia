@@ -113,8 +113,8 @@ def _list_profiles():
     print(f"  {_CYAN}{'defaults':20s}{_NC} (base profile — use with --from-src)")
     for name, data in _available_profiles():
         ome_ip = data.get("ome_ip", "—")
-        polaris_ip = data.get("polaris_ip", "—")
-        print(f"  {_CYAN}{name:20s}{_NC} ome_ip={ome_ip} polaris_ip={polaris_ip}")
+        omrs_ip = data.get("omrs_ip", "—")
+        print(f"  {_CYAN}{name:20s}{_NC} ome_ip={ome_ip} omrs_ip={omrs_ip}")
     print()
 
 
@@ -205,8 +205,8 @@ def _generate_readme(dataset_name, profile_name, variables, rendered, output_dir
         f"| Dataset | `{dataset_name}` |",
         f"| ome_ip | `{variables.get('ome_ip', '')}` |",
         f"| ome_username | `{variables.get('ome_username', '')}` |",
-        f"| polaris_ip | `{variables.get('polaris_ip', '')}` |",
-        f"| polaris_username | `{variables.get('polaris_username', '')}` |",
+        f"| omrs_ip | `{variables.get('omrs_ip', '')}` |",
+        f"| omrs_username | `{variables.get('omrs_username', '')}` |",
         f"| discovery_mechanism | `{variables.get('discovery_mechanism', '')}` |",
         "",
         "## Generated Files",

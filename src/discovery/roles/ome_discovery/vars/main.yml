@@ -14,8 +14,8 @@
 ---
 
 # Console API endpoints. The REST API prefix is /api for OME and /api/v1 for
-# Polaris; the ome_server_inventory module selects it from discovery_mechanism.
-discovery_api_prefix: "{{ '/api/v1' if discovery_mechanism | default('ome') == 'polaris' else '/api' }}"
+# OMRS; the ome_server_inventory module selects it from discovery_mechanism.
+discovery_api_prefix: "{{ '/api/v1' if discovery_mechanism | default('ome') == 'omrs' else '/api' }}"
 ome_session_url: "https://{{ discovery_console_ip }}{{ discovery_api_prefix }}/SessionService/Sessions"
 ome_devices_url: "https://{{ discovery_console_ip }}{{ discovery_api_prefix }}/DeviceService/Devices"
 ome_device_inventory_url: "https://{{ discovery_console_ip }}{{ discovery_api_prefix }}/DeviceService/Devices({{ device_id }})/InventoryDetails"

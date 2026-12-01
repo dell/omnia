@@ -254,10 +254,10 @@ ansible-playbook orchestrator.yml --tags rollback
 
 | Tag | Description | Infra Required |
 |-----|-------------|----------------|
-| `precheck` | Validate the data path and OME/Polaris HTTPS reachability | OME or Polaris endpoint |
+| `precheck` | Validate the data path and OME/OMRS HTTPS reachability | OME or OMRS endpoint |
 | `validate` | Config validation | None |
-| `credentials` | Load stored or collect missing OME or Polaris credentials | None |
-| `execute` | Full OME or Polaris discovery (per `discovery_mechanism`) | OME or Polaris |
+| `credentials` | Load stored or collect missing OME or OMRS credentials | None |
+| `execute` | Full OME or OMRS discovery (per `discovery_mechanism`) | OME or OMRS |
 | `cleanup` | Cleanup | None |
 
 ### Image Build Tags

@@ -13,7 +13,7 @@
 # limitations under the License.
 ---
 
-# The inventory client (OME and Polaris alike) uses the standard HTTPS endpoint
+# The inventory client (OME and OMRS alike) uses the standard HTTPS endpoint
 # and does not accept a configurable port. Keep the precheck aligned with that
 # runtime contract.
 discovery_ome_https_port: 443
@@ -23,7 +23,7 @@ discovery_ome_config_path: >-
      if discovery_input_dir is defined
      else 'discovery_config.yml' }}
 
-# Messages are written for the selected discovery mechanism (OME or Polaris);
+# Messages are written for the selected discovery mechanism (OME or OMRS);
 # discovery_console_* are resolved by the discovery_setup role.
 discovery_ome_ip_required_msg: |-
   {{ discovery_console_label | default('OME') }} endpoint configuration is incomplete.

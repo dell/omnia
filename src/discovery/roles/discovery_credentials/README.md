@@ -1,6 +1,6 @@
 # discovery_credentials
 
-Collects, validates, encrypts, and stores the credentials that Discovery needs for the selected `discovery_mechanism` (OME or Polaris).
+Collects, validates, encrypts, and stores the credentials that Discovery needs for the selected `discovery_mechanism` (OME or OMRS).
 
 ## What it does
 
@@ -14,7 +14,7 @@ Runs three task files in order:
 
 | Item | Value |
 |------|-------|
-| Mandatory fields | `ome_username`, `ome_password` (mechanism `ome`) or `polaris_username`, `polaris_password` (mechanism `polaris`) |
+| Mandatory fields | `ome_username`, `ome_password` (mechanism `ome`) or `omrs_username`, `omrs_password` (mechanism `omrs`) |
 | Credential file | `<input_project_dir>/discovery_credentials.yml` (mode `0600`, Ansible Vault encrypted) |
 | Vault key | `<input_project_dir>/.discovery_credentials_key` |
 

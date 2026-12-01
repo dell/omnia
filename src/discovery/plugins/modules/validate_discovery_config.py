@@ -64,9 +64,9 @@ options:
     type: str
   discovery_mechanism:
     description:
-      - Effective discovery mechanism (C(ome) or C(polaris)) resolved by the discovery_setup role.
+      - Effective discovery mechanism (C(ome) or C(omrs)) resolved by the discovery_setup role.
       - When set it overrides discovery_mechanism from discovery_config.yml before validation,
-        so an extra-vars override such as C(-e discovery_mechanism=polaris) is validated the
+        so an extra-vars override such as C(-e discovery_mechanism=omrs) is validated the
         same way it is executed.
       - When omitted, discovery_mechanism from discovery_config.yml is used (default C(ome)).
     required: false

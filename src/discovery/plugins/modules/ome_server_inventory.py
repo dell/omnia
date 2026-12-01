@@ -13,7 +13,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Ansible module to collect server inventory from Dell OME or Dell Polaris."""
+"""Ansible module to collect server inventory from OME or OMRS.
+
+OME is Dell OpenManage Enterprise and OMRS is Dell OpenManage Rack Scale.
+"""
 
 import json
 import logging
@@ -52,12 +55,12 @@ except ImportError:
 DOCUMENTATION = r'''
 ---
 module: ome_server_inventory
-short_description: Collect server inventory from Dell OME or Dell Polaris
+short_description: Collect server inventory from Dell OME or Dell OpenManage Rack Scale (OMRS)
 description:
-    - This module connects to Dell OpenManage Enterprise (OME) or Dell Polaris
+    - This module connects to Dell OpenManage Enterprise (OME) or Dell OpenManage Rack Scale (OMRS)
       and collects server inventory information including service tags,
       iDRAC details, and network interface information.
-    - OME serves its REST API under C(/api) and Polaris under C(/api/v1).
+    - OME serves its REST API under C(/api) and OMRS under C(/api/v1).
       The O(discovery_mechanism) option selects the console type and, with it,
       the API prefix. Both consoles expose the same resource model.
 options:
@@ -65,23 +68,23 @@ options:
         description:
             - Console type to query.
             - C(ome) uses the OME REST API prefix C(/api).
-            - C(polaris) uses the Polaris REST API prefix C(/api/v1).
+            - C(omrs) uses the OMRS REST API prefix C(/api/v1).
         required: false
         type: str
-        choices: [ome, polaris]
+        choices: [ome, omrs]
         default: ome
     console_ip:
-        description: IP address or hostname of the OME or Polaris server
+        description: IP address or hostname of the OME or OMRS server
         required: true
         type: str
         aliases: [ome_ip]
     console_username:
-        description: Username for OME or Polaris authentication
+        description: Username for OME or OMRS authentication
         required: true
         type: str
         aliases: [ome_username]
     console_password:
-        description: Password for OME or Polaris authentication
+        description: Password for OME or OMRS authentication
         required: true
         type: str
         no_log: true
@@ -115,9 +118,9 @@ EXAMPLES = r'''
     console_password: "password"
   register: inventory_result
 
-- name: Collect server inventory from Polaris
+- name: Collect server inventory from OMRS
   ome_server_inventory:
-    discovery_mechanism: polaris
+    discovery_mechanism: omrs
     console_ip: "192.168.1.101"
     console_username: "admin"
     console_password: "password"
@@ -153,16 +156,17 @@ devices:
 # Default mechanism, kept in sync with discovery_config.yml and the role vars.
 DEFAULT_DISCOVERY_MECHANISM = "ome"
 
-# Supported discovery mechanisms. ``api_prefix`` is the REST API root served by
+# Supported discovery mechanisms: "ome" is Dell OpenManage Enterprise and "omrs"
+# is Dell OpenManage Rack Scale. ``api_prefix`` is the REST API root served by
 # the console and ``label`` is the console name used in messages.
 DISCOVERY_MECHANISMS = {
     "ome": {"api_prefix": "/api", "label": "OME"},
-    "polaris": {"api_prefix": "/api/v1", "label": "Polaris"},
+    "omrs": {"api_prefix": "/api/v1", "label": "OMRS"},
 }
 
 
 class OMEClient:
-    """Client for the Dell OpenManage Enterprise (OME) and Dell Polaris REST API."""
+    """Client for the Dell OpenManage Enterprise (OME) and Dell OpenManage Rack Scale (OMRS) REST API."""
 
     # Maximum retries for transient HTTP failures (5xx / timeouts)
     MAX_RETRIES = 3
@@ -177,7 +181,7 @@ class OMEClient:
         self.discovery_mechanism = discovery_mechanism
         self.label = profile["label"]
         self.base_url = f"https://{ip}"
-        # REST API root, e.g. https://<ip>/api (OME) or https://<ip>/api/v1 (Polaris)
+        # REST API root, e.g. https://<ip>/api (OME) or https://<ip>/api/v1 (OMRS)
         self.api_url = f"{self.base_url}{profile['api_prefix']}"
         self.username = username
         self.password = password

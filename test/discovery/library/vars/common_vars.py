@@ -236,9 +236,10 @@ ORCHESTRATOR_OPTIONAL_COLUMNS: List[str] = [
 ]
 
 # Discovery mechanisms (discovery_mechanism in discovery_config.yml and
-# test_config.yml). Each entry names the discovery_config.yml key that holds the
+# test_config.yml): "ome" is Dell OpenManage Enterprise and "omrs" is Dell
+# OpenManage Rack Scale. Each entry names the discovery_config.yml key that holds the
 # console IP, the discovery_credentials.yml keys that hold its credentials, and
-# the REST API prefix the console serves (OME: /api, Polaris: /api/v1).
+# the REST API prefix the console serves (OME: /api, OMRS: /api/v1).
 DEFAULT_DISCOVERY_MECHANISM: str = "ome"
 DISCOVERY_MECHANISM_PROFILES: Dict[str, Dict[str, str]] = {
     "ome": {
@@ -248,16 +249,16 @@ DISCOVERY_MECHANISM_PROFILES: Dict[str, Dict[str, str]] = {
         "password_key": "ome_password",
         "api_prefix": "/api",
     },
-    "polaris": {
-        "label": "Polaris",
-        "ip_key": "polaris_ip",
-        "username_key": "polaris_username",
-        "password_key": "polaris_password",
+    "omrs": {
+        "label": "OMRS",
+        "ip_key": "omrs_ip",
+        "username_key": "omrs_username",
+        "password_key": "omrs_password",
         "api_prefix": "/api/v1",
     },
 }
 
-# OME / Polaris API configuration. Endpoints are relative to the REST API
+# OME / OMRS API configuration. Endpoints are relative to the REST API
 # prefix of the selected discovery mechanism.
 OME_API_TIMEOUT: int = 30
 OME_SESSION_ENDPOINT: str = "/SessionService/Sessions"

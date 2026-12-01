@@ -3,7 +3,7 @@
 ## Overview
 
 The Discovery domain (`omnia.discovery`) is responsible for discovering bare-metal
-servers via Dell OpenManage Enterprise (OME) or Dell Polaris and producing mapping artifacts for
+servers via Dell OpenManage Enterprise (OME) or Dell OpenManage Rack Scale (OMRS) and producing mapping artifacts for
 downstream domains. It does **not** provision or register nodes — it produces
 mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 
@@ -30,7 +30,7 @@ mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 │         │                   │                   │                           │
 │         │                   ▼                   │                           │
 │         │         ┌──────────────────┐          │                           │
-│         │         │ OME/Polaris API  │          │                           │
+│         │         │ OME/OMRS API  │          │                           │
 │         └────────▶│   Integration    │◀─────────┘                           │
 │                   │                  │                                      │
 │                   │ - Server list    │                                      │
@@ -59,19 +59,19 @@ mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 
 | Component | Description |
 |-----------|-------------|
-| `discovery_config.yml` | `discovery_mechanism` (`ome` or `polaris`), OME or Polaris IP, project name, hostname settings |
+| `discovery_config.yml` | `discovery_mechanism` (`ome` or `omrs`), OME or OMRS IP, project name, hostname settings |
 | `network_spec.yml` | Network topology (admin, BMC, IB subnets) |
-| `discovery_credentials.yml` | OME or Polaris username/password of the selected mechanism (Ansible Vault encrypted) |
+| `discovery_credentials.yml` | OME or OMRS username/password of the selected mechanism (Ansible Vault encrypted) |
 
 ### 2. Roles
 
 | Role | Purpose |
 |------|---------|
 | `discovery_setup` | Initialize environment, validate tags, set paths |
-| `discovery_credentials` | Collect and encrypt OME or Polaris credentials |
+| `discovery_credentials` | Collect and encrypt OME or OMRS credentials |
 | `precheck_environment` | Validate system environment (hostname, IP, env vars) |
 | `discovery_validate` | Validate input configuration against schemas |
-| `ome_discovery` | Query the OME or Polaris API, generate PXE mapping and report |
+| `ome_discovery` | Query the OME or OMRS API, generate PXE mapping and report |
 | `discovery_cleanup` | Remove outputs, logs, and/or credentials |
 | `discovery_common` | Shared utilities (encrypt/decrypt) |
 
@@ -79,7 +79,7 @@ mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 
 | Module | Purpose |
 |--------|---------|
-| `ome_server_inventory` | Query OME or Polaris for server list and NIC inventory |
+| `ome_server_inventory` | Query OME or OMRS for server list and NIC inventory |
 | `generate_pxe_mapping` | Generate PXE mapping CSV from server data |
 | `generate_discovery_report` | Generate discovery report CSV with NIC status |
 | `validate_discovery_config` | Validate configuration against JSON schemas |
@@ -90,18 +90,18 @@ mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 
 ```
 1. PRECHECK
-   └── Validate: OMNIA_DATA_PATH, hostname, admin IP, OME/Polaris connectivity
+   └── Validate: OMNIA_DATA_PATH, hostname, admin IP, OME/OMRS connectivity
 
 2. VALIDATE
    └── Validate: discovery_config.yml, network_spec.yml against schemas
 
 3. CREDENTIALS
-   └── Collect OME or Polaris credentials → Encrypt with Ansible Vault
+   └── Collect OME or OMRS credentials → Encrypt with Ansible Vault
 
 4. EXECUTE
-   ├── Query OME or Polaris API for server inventory
+   ├── Query OME or OMRS API for server inventory
    ├── Extract NIC information (BMC, Ethernet, InfiniBand)
-   ├── Map servers to functional groups based on OME or Polaris static groups
+   ├── Map servers to functional groups based on OME or OMRS static groups
    ├── Calculate ADMIN_IP, IB_IPV4, and IB_IPV6 from network_spec
    ├── Generate hostnames (nid001, nid002, ...)
    ├── Write bmc_pxe_mapping_file_<timestamp>.csv
@@ -114,7 +114,7 @@ mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 
 ## Functional Group Handling
 
-Discovery determines `FUNCTIONAL_GROUP_NAME` for each server based on OME or Polaris static groups:
+Discovery determines `FUNCTIONAL_GROUP_NAME` for each server based on OME or OMRS static groups:
 
 ### Valid Functional Group Pattern
 
@@ -179,7 +179,7 @@ Contains NIC link status for each server:
 | Dependency | Description |
 |------------|-------------|
 | `omnia.sh --setup-venv` | Environment setup (OMNIA_DATA_PATH, etc.) |
-| OME or Polaris Server | OpenManage Enterprise or Polaris with discovered servers |
+| OME or OMRS Server | OpenManage Enterprise or OMRS with discovered servers |
 
 ### Downstream Consumers
 
@@ -190,7 +190,7 @@ Contains NIC link status for each server:
 
 ## Security Considerations
 
-1. **Credential Protection**: OME and Polaris credentials are stored in Ansible Vault encrypted files
+1. **Credential Protection**: OME and OMRS credentials are stored in Ansible Vault encrypted files
 2. **No Hardcoded Secrets**: All credentials loaded from encrypted files at runtime
 3. **Credential Cleanup**: `--tags cleanup_credentials` removes credential files
 4. **Audit Logging**: All operations logged to `$OMNIA_DATA_PATH/discovery/log/`

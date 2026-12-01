@@ -24,11 +24,12 @@ import ipaddress
 # Mechanism used when discovery_mechanism is absent from discovery_config.yml.
 DEFAULT_DISCOVERY_MECHANISM = "ome"
 
-# Supported discovery mechanisms and the discovery_config.yml key holding the
-# console IP for each. ``label`` is only used in operator-facing messages.
+# Supported discovery mechanisms: "ome" is Dell OpenManage Enterprise and "omrs"
+# is Dell OpenManage Rack Scale. Each maps to the discovery_config.yml key
+# holding its console IP; ``label`` is only used in operator-facing messages.
 DISCOVERY_MECHANISMS = {
     "ome": {"ip_key": "ome_ip", "label": "OME"},
-    "polaris": {"ip_key": "polaris_ip", "label": "Polaris"},
+    "omrs": {"ip_key": "omrs_ip", "label": "OMRS"},
 }
 
 # Address classes that can never be a reachable console, checked in order.
@@ -76,7 +77,7 @@ def validate_console_ip_reachability(config_data, mechanism, errors, logger=None
     Validate the console IP of the selected discovery mechanism.
 
     Rules:
-    - The IP key of the selected mechanism (ome_ip / polaris_ip) is required.
+    - The IP key of the selected mechanism (ome_ip / omrs_ip) is required.
     - It must be a valid IPv4 address.
     - Must not be loopback, link-local, reserved, multicast, or unspecified.
     - The IP of the other mechanism is not required and is not checked here;

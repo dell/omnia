@@ -25,7 +25,7 @@
 #
 # TWO CREDENTIAL FILES:
 #   1. test_creds.yml                — SSH password for OIM server access (local).
-#   2. discovery_credentials.yml     — Domain credentials (OME or Polaris username/password).
+#   2. discovery_credentials.yml     — Domain credentials (OME or OMRS username/password).
 #      Created below DISCOVERY_DATA_PATH when set, otherwise below
 #      $OMNIA_DATA_PATH/discovery/input/$OMNIA_PROJECT_NAME/, and encrypted
 #      with ansible-vault.
@@ -35,8 +35,8 @@
 #   --update-creds       Force-update existing SSH password (2x prompt).
 #   --creds-stdin        Read SSH password from standard input.
 #
-# DOMAIN CREDENTIALS (OME or Polaris, selected by DISCOVERY_MECHANISM, default ome):
-#   --set-domain-creds     Interactive prompt for OME or Polaris username/password.
+# DOMAIN CREDENTIALS (OME or OMRS, selected by DISCOVERY_MECHANISM, default ome):
+#   --set-domain-creds     Interactive prompt for OME or OMRS username/password.
 #   --update-domain-creds  Force-update domain credentials.
 #   --domain-creds-stdin   Read a non-interactive JSON object from stdin.
 #
@@ -49,8 +49,8 @@
 #   ./setup_env.sh --update-creds         # Update existing SSH password
 #   approved-secret-provider | ./setup_env.sh --creds-stdin
 #   ./setup_env.sh --set-domain-creds     # Prompt for OME credentials
-#   DISCOVERY_MECHANISM=polaris ./setup_env.sh --set-domain-creds
-#                                         # Prompt for Polaris credentials
+#   DISCOVERY_MECHANISM=omrs ./setup_env.sh --set-domain-creds
+#                                         # Prompt for OMRS credentials
 #   credential-json-provider | ./setup_env.sh --domain-creds-stdin
 #   ./setup_env.sh --debug                # Verbose pip output
 #   ./setup_env.sh --help                 # Show this help
@@ -74,7 +74,7 @@ DOMAIN_CREDS_KEY_FILENAME=".discovery_credentials_key"
 DOMAIN_NAME="discovery"
 DOMAIN_DATA_PATH_ENV="DISCOVERY_DATA_PATH"
 
-# Discovery mechanism under test (ome or polaris, as discovery_mechanism in
+# Discovery mechanism under test (ome or omrs, as discovery_mechanism in
 # test_config.yml). It selects whose credentials the domain credential file holds.
 DISCOVERY_MECHANISM="${DISCOVERY_MECHANISM:-ome}"
 case "$DISCOVERY_MECHANISM" in
@@ -84,14 +84,14 @@ case "$DISCOVERY_MECHANISM" in
         DOMAIN_CRED_USERNAME_FIELD="ome_username"
         DOMAIN_CRED_PASSWORD_FIELD="ome_password"
         ;;
-    polaris)
-        DOMAIN_CRED_LABEL="Polaris"
-        DOMAIN_CRED_SHORT_LABEL="Polaris"
-        DOMAIN_CRED_USERNAME_FIELD="polaris_username"
-        DOMAIN_CRED_PASSWORD_FIELD="polaris_password"
+    omrs)
+        DOMAIN_CRED_LABEL="OMRS"
+        DOMAIN_CRED_SHORT_LABEL="OMRS"
+        DOMAIN_CRED_USERNAME_FIELD="omrs_username"
+        DOMAIN_CRED_PASSWORD_FIELD="omrs_password"
         ;;
     *)
-        echo "DISCOVERY_MECHANISM must be 'ome' or 'polaris': $DISCOVERY_MECHANISM" >&2
+        echo "DISCOVERY_MECHANISM must be 'ome' or 'omrs': $DISCOVERY_MECHANISM" >&2
         exit 1
         ;;
 esac
@@ -193,10 +193,10 @@ DOMAIN CREDENTIALS (discovery_credentials.yml)
     $DISCOVERY_DATA_PATH/input/$OMNIA_PROJECT_NAME/, when set;
     otherwise $OMNIA_DATA_PATH/discovery/input/$OMNIA_PROJECT_NAME/.
   Fields: ome_username, ome_password (DISCOVERY_MECHANISM=ome, default) or
-          polaris_username, polaris_password (DISCOVERY_MECHANISM=polaris).
+          omrs_username, omrs_password (DISCOVERY_MECHANISM=omrs).
   For remote execution, run this command on the target OIM server.
 
-  --set-domain-creds     Interactive prompt for OME or Polaris credentials.
+  --set-domain-creds     Interactive prompt for OME or OMRS credentials.
   --update-domain-creds  Update an existing valid domain credential store.
   --domain-creds-stdin   Read a JSON object from standard input. Example:
     credential-json-provider | ./setup_env.sh --domain-creds-stdin

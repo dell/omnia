@@ -11,7 +11,7 @@ component override is unset or empty.
 
 ## 1. discovery_config.yml
 
-**Purpose**: Selects the console (Dell OME or Dell Polaris) and configures the
+**Purpose**: Selects the console (Dell OME or Dell OpenManage Rack Scale (OMRS)) and configures the
 connection used for server discovery.
 
 **Location**: `$DISCOVERY_DATA_PATH/input/<project_name>/discovery_config.yml`
@@ -22,9 +22,9 @@ connection used for server discovery.
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `discovery_mechanism` | string | No | `ome` | Console to query: `ome` (Dell OpenManage Enterprise) or `polaris` (Dell Polaris) |
+| `discovery_mechanism` | string | No | `ome` | Console to query: `ome` (Dell OpenManage Enterprise) or `omrs` (Dell OpenManage Rack Scale (OMRS)) |
 | `ome_ip` | string | When `discovery_mechanism` is `ome` | — | IP address of the Dell OME appliance |
-| `polaris_ip` | string | When `discovery_mechanism` is `polaris` | — | IP address of the Dell Polaris appliance |
+| `omrs_ip` | string | When `discovery_mechanism` is `omrs` | — | IP address of the Dell OpenManage Rack Scale (OMRS) appliance |
 
 Each mechanism selects the IP key, the credential keys, and the REST API prefix
 the console serves:
@@ -32,20 +32,20 @@ the console serves:
 | `discovery_mechanism` | IP key | Credential keys | REST API prefix |
 |-----------------------|--------|-----------------|-----------------|
 | `ome` | `ome_ip` | `ome_username`, `ome_password` | `/api` |
-| `polaris` | `polaris_ip` | `polaris_username`, `polaris_password` | `/api/v1` |
+| `omrs` | `omrs_ip` | `omrs_username`, `omrs_password` | `/api/v1` |
 
 ### Validation Rules
 
 - File must exist and be valid YAML
 - `discovery_mechanism` is optional and defaults to `ome`; any other value than
-  `ome` or `polaris` is rejected
+  `ome` or `omrs` is rejected
 - The IP key of the selected mechanism must be a valid, non-loopback IPv4
   address. The IP of the other mechanism may be empty and is ignored.
 - `-e discovery_mechanism=<value>` overrides the file for one run and is
   validated the same way
 - `precheck` verifies TCP connectivity from the OIM host to the selected
   console IP on port 443. It does not authenticate, validate the TLS
-  certificate, or call the OME or Polaris API.
+  certificate, or call the OME or OMRS API.
 - The execute flow repeats the same connectivity check before calling the
   console API and collecting inventory.
 - The mechanism must match the console at the IP; a mismatch fails
@@ -86,7 +86,7 @@ the console serves:
 
 ## 3. discovery_credentials.yml
 
-**Purpose**: Stores the OME and Polaris credentials (vault-encrypted). Only the
+**Purpose**: Stores the OME and OMRS credentials (vault-encrypted). Only the
 credentials of the selected `discovery_mechanism` are required, requested, and
 used.
 
@@ -100,8 +100,8 @@ used.
 |-------|------|----------|-------------|
 | `ome_username` | string | When `discovery_mechanism` is `ome` | OME login username |
 | `ome_password` | string | When `discovery_mechanism` is `ome` | OME login password |
-| `polaris_username` | string | When `discovery_mechanism` is `polaris` | Polaris login username |
-| `polaris_password` | string | When `discovery_mechanism` is `polaris` | Polaris login password |
+| `omrs_username` | string | When `discovery_mechanism` is `omrs` | OMRS login username |
+| `omrs_password` | string | When `discovery_mechanism` is `omrs` | OMRS login password |
 
 ### Vault Key
 

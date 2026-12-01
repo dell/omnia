@@ -13,11 +13,11 @@
 # limitations under the License.
 
 """
-Discovery — OME (OpenManage Enterprise) and Polaris Integration Functions.
+Discovery — OME (OpenManage Enterprise) and OMRS Integration Functions.
 
 Functions for connecting to the discovery console and verifying discovery
 output against live console data. The console is selected by the
-``discovery_mechanism`` test setting (``ome`` or ``polaris``); both expose the
+``discovery_mechanism`` test setting (``ome`` or ``omrs``); both expose the
 same resource model under different REST API prefixes (/api and /api/v1).
 These tests require console connectivity and valid credentials.
 
@@ -56,7 +56,7 @@ OME_SESSION_LOGOUT_ENDPOINT: str = "/SessionService/Sessions('current')"
 
 
 def get_discovery_mechanism() -> str:
-    """Return the discovery mechanism under test (``ome`` or ``polaris``).
+    """Return the discovery mechanism under test (``ome`` or ``omrs``).
 
     Read from ``discovery_mechanism`` in test_config.yml, which the FVT also
     passes to discovery.yml as an extra var, so the live console checks always
@@ -140,17 +140,17 @@ def _ome_api_request(
     auth_token: str = None,
     api_prefix: str = None,
 ) -> Dict[str, Any]:
-    """Make HTTP request to the OME / Polaris REST API via curl.
+    """Make HTTP request to the OME / OMRS REST API via curl.
 
     Args:
         host: Testinfra host object
-        ome_ip: Console IP address (OME or Polaris)
+        ome_ip: Console IP address (OME or OMRS)
         endpoint: API endpoint, relative to the REST API prefix
         method: HTTP method (GET, POST)
         data: JSON data for POST
         auth_token: X-Auth-Token for authenticated requests
         api_prefix: REST API prefix; defaults to the prefix of the
-            discovery mechanism under test (/api for OME, /api/v1 for Polaris)
+            discovery mechanism under test (/api for OME, /api/v1 for OMRS)
 
     Returns:
         Dict with success, status_code, response, headers, error
@@ -241,7 +241,7 @@ def _get_ome_config(host) -> Dict[str, Any]:
 
     Reads the console IP from discovery_config.yml and the credentials from
     discovery_credentials.yml (decrypted using the vault key), using the keys of
-    the discovery mechanism under test (ome_* or polaris_*).
+    the discovery mechanism under test (ome_* or omrs_*).
 
     Args:
         host: Testinfra host object
@@ -404,7 +404,7 @@ def get_ome_session(host) -> Dict[str, Any]:
         result["error"] = f"Failed to create OME session: {resp['error']}"
         return result
 
-    # HTTP/2 consoles (Polaris) send lowercase header names, so match without
+    # HTTP/2 consoles (OMRS) send lowercase header names, so match without
     # regard to case.
     token = next(
         (

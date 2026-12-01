@@ -13,9 +13,9 @@
 # limitations under the License.
 ---
 # discovery.yml -- Top-level entry point for the discovery domain.
-# Discovers BMC endpoints via OME or Polaris and generates PXE mapping files.
+# Discovers BMC endpoints via OME or OMRS and generates PXE mapping files.
 # The console is selected by discovery_mechanism in discovery_config.yml
-# (ome | polaris, default ome).
+# (ome | omrs, default ome).
 #
 # Inputs:  <DISCOVERY_DATA_PATH>/input/<project>/
 #   - discovery_config.yml
@@ -41,11 +41,11 @@
 #
 # Tags (pick one; cleanup + cleanup_credentials is the only supported pair):
 #   (none)       -- Default flow: always + validate + credentials + execute
-#   precheck     -- Validate the data path and console (OME/Polaris) TCP/443 reachability
+#   precheck     -- Validate the data path and console (OME/OMRS) TCP/443 reachability
 #   validate     -- Validate discovery_config.yml input (skips credentials)
 #   credentials  -- Load or collect missing console credentials only (no execution)
 #   prepare      -- Prepare discovery environment (placeholder -- future release)
-#   execute      -- Run BMC discovery via OME or Polaris (with credentials)
+#   execute      -- Run BMC discovery via OME or OMRS (with credentials)
 #   cleanup      -- Cleanup Discovery outputs, logs, and credentials
 #   cleanup_credentials -- Cleanup Discovery credentials only
 #
@@ -117,9 +117,9 @@
     - prepare
 
 # =========================================================================
-# FLOW: execute -- Run BMC discovery via OME or Polaris (default + opt-in)
+# FLOW: execute -- Run BMC discovery via OME or OMRS (default + opt-in)
 # =========================================================================
-- name: Execute BMC Discovery (OME or Polaris)
+- name: Execute BMC Discovery (OME or OMRS)
   ansible.builtin.import_playbook: execute/execute_discovery.yml
   tags:
     - execute

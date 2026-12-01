@@ -31,8 +31,8 @@ cd datasets/generator/
   --profile defaults
 ```
 
-The `defaults` profile contains standard OME and Polaris discovery configuration parameters
-(`discovery_mechanism`, `ome_ip`, `polaris_ip`).
+The `defaults` profile contains standard OME and OMRS discovery configuration parameters
+(`discovery_mechanism`, `ome_ip`, `omrs_ip`).
 Custom profiles can override the console IPs, network settings, and other parameters.
 
 Generated YAML retains applicable source headings and guidance. Environment-specific

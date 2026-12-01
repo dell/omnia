@@ -160,7 +160,7 @@ def test_config_allows_additional_properties(valid_config):
     assert not _validate(config, "discovery_config.json")
 
 
-# ─── discovery_mechanism (ome | polaris) ────────────────────────────────────
+# ─── discovery_mechanism (ome | omrs) ────────────────────────────────────
 
 
 def test_discovery_mechanism_defaults_to_ome(valid_config):
@@ -176,40 +176,40 @@ def test_discovery_mechanism_defaults_to_ome(valid_config):
     "config",
     [
         {"discovery_mechanism": "ome", "ome_ip": "192.168.1.100"},
-        {"discovery_mechanism": "polaris", "polaris_ip": "192.168.1.101"},
+        {"discovery_mechanism": "omrs", "omrs_ip": "192.168.1.101"},
     ],
 )
 def test_discovery_mechanism_accepts_supported_values(config):
     assert not _validate(config, "discovery_config.json")
 
 
-@pytest.mark.parametrize("mechanism", ["", "OME", "Polaris", "oem", None, 1])
+@pytest.mark.parametrize("mechanism", ["", "OME", "OMRS", "oem", None, 1])
 def test_discovery_mechanism_rejects_unsupported_values(valid_config, mechanism):
     config = copy.deepcopy(valid_config)
     config["discovery_mechanism"] = mechanism
     assert _validate(config, "discovery_config.json")
 
 
-def test_polaris_requires_polaris_ip():
-    config = {"discovery_mechanism": "polaris", "ome_ip": "192.168.1.100"}
+def test_omrs_requires_omrs_ip():
+    config = {"discovery_mechanism": "omrs", "ome_ip": "192.168.1.100"}
     errors = _validate(config, "discovery_config.json")
-    assert any("polaris_ip" in e for e in errors)
+    assert any("omrs_ip" in e for e in errors)
 
 
-def test_polaris_does_not_require_ome_ip():
+def test_omrs_does_not_require_ome_ip():
     config = {
-        "discovery_mechanism": "polaris",
-        "polaris_ip": "192.168.1.101",
+        "discovery_mechanism": "omrs",
+        "omrs_ip": "192.168.1.101",
         "ome_ip": "",
     }
     assert not _validate(config, "discovery_config.json")
 
 
-def test_ome_does_not_require_polaris_ip():
+def test_ome_does_not_require_omrs_ip():
     config = {
         "discovery_mechanism": "ome",
         "ome_ip": "192.168.1.100",
-        "polaris_ip": "",
+        "omrs_ip": "",
     }
     assert not _validate(config, "discovery_config.json")
 
@@ -218,16 +218,16 @@ def test_ome_does_not_require_polaris_ip():
     "invalid_ip",
     ["", "not-an-ip", "999.999.999.999", "192.168.1", "abc.def.ghi.jkl"],
 )
-def test_polaris_ip_rejects_invalid_addresses(invalid_ip):
-    config = {"discovery_mechanism": "polaris", "polaris_ip": invalid_ip}
+def test_omrs_ip_rejects_invalid_addresses(invalid_ip):
+    config = {"discovery_mechanism": "omrs", "omrs_ip": invalid_ip}
     assert _validate(config, "discovery_config.json")
 
 
 @pytest.mark.parametrize(
     "valid_ip", ["10.0.0.1", "192.168.1.101", "172.16.0.1", "10.20.30.40"]
 )
-def test_polaris_ip_accepts_valid_addresses(valid_ip):
-    config = {"discovery_mechanism": "polaris", "polaris_ip": valid_ip}
+def test_omrs_ip_accepts_valid_addresses(valid_ip):
+    config = {"discovery_mechanism": "omrs", "omrs_ip": valid_ip}
     assert not _validate(config, "discovery_config.json")
 
 
@@ -249,17 +249,17 @@ class TestCredentialRulesSchema:
         )
         assert "ome_password" in rules
 
-    def test_polaris_username_rule_exists(self):
+    def test_omrs_username_rule_exists(self):
         rules = json.loads(
             (SCHEMA_DIR / "credential_rules.json").read_text(encoding="utf-8")
         )
-        assert "polaris_username" in rules
+        assert "omrs_username" in rules
 
-    def test_polaris_password_rule_exists(self):
+    def test_omrs_password_rule_exists(self):
         rules = json.loads(
             (SCHEMA_DIR / "credential_rules.json").read_text(encoding="utf-8")
         )
-        assert "polaris_password" in rules
+        assert "omrs_password" in rules
 
     def test_each_rule_has_min_length(self):
         rules = json.loads(

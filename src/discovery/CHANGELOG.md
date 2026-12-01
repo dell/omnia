@@ -5,12 +5,12 @@ All notable changes to the `omnia.discovery` collection will be documented in th
 ## [Unreleased]
 
 ### Added
-- Added the `discovery_mechanism` parameter (`ome` or `polaris`, default `ome`)
-  to `discovery_config.yml`, so Discovery can query Dell Polaris as well as
+- Added the `discovery_mechanism` parameter (`ome` or `omrs`, default `ome`)
+  to `discovery_config.yml`, so Discovery can query Dell OpenManage Rack Scale (OMRS) as well as
   Dell OpenManage Enterprise. The mechanism selects the console IP key
-  (`ome_ip` or `polaris_ip`), the credential keys (`ome_*` or `polaris_*`), and
-  the REST API prefix (`/api` for OME, `/api/v1` for Polaris).
-- Added the `polaris_ip` input and the `polaris_username` / `polaris_password`
+  (`ome_ip` or `omrs_ip`), the credential keys (`ome_*` or `omrs_*`), and
+  the REST API prefix (`/api` for OME, `/api/v1` for OMRS).
+- Added the `omrs_ip` input and the `omrs_username` / `omrs_password`
   credentials. Only the credentials of the selected mechanism are requested.
 - `-e discovery_mechanism=<value>` overrides the file for one run and is
   validated the same way it is executed.

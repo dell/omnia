@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for the discovery_mechanism (ome | polaris) parameter.
+"""Unit tests for the discovery_mechanism (ome | omrs) parameter.
 
 Covers the live L2 validation flow, the per-mechanism behavior of the
 inventory client (REST API prefix, labels, session handling), and the
@@ -70,19 +70,19 @@ class TestLiveValidationFlow:
             "discovery_config: ome_ip is required when discovery_mechanism is 'ome'."
         ]
 
-    def test_polaris_mechanism_requires_polaris_ip(self):
+    def test_omrs_mechanism_requires_omrs_ip(self):
         errors = flow.validate_discovery_config(
-            {"discovery_mechanism": "polaris", "ome_ip": "10.0.0.1"}, LOGGER
+            {"discovery_mechanism": "omrs", "ome_ip": "10.0.0.1"}, LOGGER
         )
         assert errors == [
-            "discovery_config: polaris_ip is required when discovery_mechanism "
-            "is 'polaris'."
+            "discovery_config: omrs_ip is required when discovery_mechanism "
+            "is 'omrs'."
         ]
 
-    def test_polaris_mechanism_ignores_ome_ip(self):
+    def test_omrs_mechanism_ignores_ome_ip(self):
         config = {
-            "discovery_mechanism": "polaris",
-            "polaris_ip": "192.168.1.101",
+            "discovery_mechanism": "omrs",
+            "omrs_ip": "192.168.1.101",
             "ome_ip": "",
         }
         assert not flow.validate_discovery_config(config, LOGGER)
@@ -93,11 +93,11 @@ class TestLiveValidationFlow:
         )
         assert len(errors) == 1
         assert "'bogus' is not supported" in errors[0]
-        assert "ome, polaris" in errors[0]
+        assert "ome, omrs" in errors[0]
 
     @pytest.mark.parametrize(
         "target",
-        [("ome", "ome_ip", "OME"), ("polaris", "polaris_ip", "Polaris")],
+        [("ome", "ome_ip", "OME"), ("omrs", "omrs_ip", "OMRS")],
     )
     @pytest.mark.parametrize(
         ("address", "description"),
@@ -140,7 +140,7 @@ class TestInventoryClientMechanism:
 
     def test_api_prefix_per_mechanism(self):
         assert _client("ome").api_url == "https://10.0.0.5/api"
-        assert _client("polaris").api_url == "https://10.0.0.5/api/v1"
+        assert _client("omrs").api_url == "https://10.0.0.5/api/v1"
 
     def test_default_mechanism_is_ome(self):
         client = inventory.OMEClient("10.0.0.5", "admin", "secret")
@@ -156,7 +156,7 @@ class TestInventoryClientMechanism:
         ("mechanism", "expected_url"),
         [
             ("ome", "https://10.0.0.5/api/SessionService/Sessions"),
-            ("polaris", "https://10.0.0.5/api/v1/SessionService/Sessions"),
+            ("omrs", "https://10.0.0.5/api/v1/SessionService/Sessions"),
         ],
     )
     def test_authenticate_uses_mechanism_prefix(self, mechanism, expected_url):
@@ -172,7 +172,7 @@ class TestInventoryClientMechanism:
         assert client.password is None
 
     def test_authenticate_records_status_on_rejection(self):
-        client = _client("polaris")
+        client = _client("omrs")
         client.session.post = mock.MagicMock(return_value=_response(401))
         assert client.authenticate() is False
         assert client.auth_status == 401
@@ -180,7 +180,7 @@ class TestInventoryClientMechanism:
 
     @pytest.mark.parametrize(
         ("mechanism", "root"),
-        [("ome", "/api"), ("polaris", "/api/v1")],
+        [("ome", "/api"), ("omrs", "/api/v1")],
     )
     def test_resource_urls_use_mechanism_prefix(self, mechanism, root):
         client = _client(mechanism)
@@ -210,7 +210,7 @@ class TestInventoryClientMechanism:
         ("mechanism", "expected_url"),
         [
             ("ome", "https://10.0.0.5/api/SessionService/Sessions('current')"),
-            ("polaris", "https://10.0.0.5/api/v1/SessionService/Sessions('current')"),
+            ("omrs", "https://10.0.0.5/api/v1/SessionService/Sessions('current')"),
         ],
     )
     def test_logout_uses_mechanism_prefix(self, mechanism, expected_url):

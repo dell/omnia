@@ -175,7 +175,7 @@
 - name: Include common vars
   ansible.builtin.include_vars: "{{ role_path }}/../../vars/common_vars.yml"
 
-# Step 7a: Resolve the discovery mechanism (ome or polaris) from the loaded
+# Step 7a: Resolve the discovery mechanism (ome or omrs) from the loaded
 # configuration. discovery_mechanism is optional and defaults to ome. Cleanup
 # runs without loading the configuration, so it has no mechanism to resolve.
 - name: Resolve the discovery mechanism

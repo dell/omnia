@@ -13,8 +13,8 @@
 # limitations under the License.
 ---
 
-# The console (OME or Polaris) is resolved from discovery_mechanism by the
-# discovery_setup role: discovery_console_ip holds ome_ip or polaris_ip.
+# The console (OME or OMRS) is resolved from discovery_mechanism by the
+# discovery_setup role: discovery_console_ip holds ome_ip or omrs_ip.
 - name: Validate discovery console endpoint configuration
   ansible.builtin.assert:
     that:

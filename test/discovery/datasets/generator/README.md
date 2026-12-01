@@ -28,13 +28,13 @@ non-empty name, input sync copies only that dataset's non-secret `input/`. An
 empty name selects `src/discovery/input/`.
 
 The `defaults` profile contains standard discovery configuration with example
-OME and Polaris IP addresses and network settings.
+OME and OMRS IP addresses and network settings.
 
 ## Profiles
 
 | Profile | Description |
 |---------|-------------|
-| `defaults` | Base profile with standard OME / Polaris discovery configuration |
+| `defaults` | Base profile with standard OME / OMRS discovery configuration |
 
 Custom profiles can be created to override specific parameters like OME IP,
 network settings, or discovery mechanism.
@@ -53,14 +53,14 @@ grep -R -n 'REPLACE WITH REAL VALUE' \
 ```
 
 Valid defaults are not replaced with fake active settings:
-- OME and Polaris IP addresses remain as example values that should be replaced
+- OME and OMRS IP addresses remain as example values that should be replaced
 - Network configuration uses example subnets that should be adapted
 - Credentials remain external and are managed outside the dataset
 
-### OME / Polaris Configuration
+### OME / OMRS Configuration
 
-`discovery_mechanism` selects the console (`ome`, the default, or `polaris`);
-set the IP of the selected one (`ome_ip` or `polaris_ip`) and keep
+`discovery_mechanism` selects the console (`ome`, the default, or `omrs`);
+set the IP of the selected one (`ome_ip` or `omrs_ip`) and keep
 `discovery_mechanism` in `test_config.yml` in step with it.
 
 The source sample contains placeholder OME IP addresses. The generator keeps
@@ -74,8 +74,8 @@ addresses:
 ```
 
 Replace `192.168.1.100` with the real OME server IP address reachable from the
-execution environment. For Polaris, set `discovery_mechanism: polaris` and
-`polaris_ip` instead.
+execution environment. For OMRS, set `discovery_mechanism: omrs` and
+`omrs_ip` instead.
 
 ### Credentials
 
@@ -84,7 +84,7 @@ or credential backups. Never place real or dummy secrets in a dataset.
 
 The runtime credential contract requires the username and password of the
 selected console for discovery operations: `ome_username` / `ome_password` or
-`polaris_username` / `polaris_password`.
+`omrs_username` / `omrs_password`.
 
 From the generator directory, return to `test/discovery` before configuring
 the separate encrypted runtime store:

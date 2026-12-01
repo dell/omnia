@@ -53,12 +53,12 @@ src/discovery/
 │   ├── prepare/
 │   │   └── prepare_discovery.yml    # Prepare flow (placeholder)
 │   ├── execute/
-│   │   └── execute_discovery.yml    # Discovery execution (OME or Polaris)
+│   │   └── execute_discovery.yml    # Discovery execution (OME or OMRS)
 │   └── cleanup/
 │       └── cleanup_discovery.yml    # Output and credential cleanup flow
 ├── plugins/
 │   ├── modules/                     # Python modules
-│   │   ├── ome_server_inventory.py  # OME / Polaris device inventory collector
+│   │   ├── ome_server_inventory.py  # OME / OMRS device inventory collector
 │   │   ├── generate_pxe_mapping.py  # PXE mapping CSV generator
 │   │   ├── generate_discovery_report.py  # Discovery report generator
 │   │   ├── validate_discovery_config.py  # Domain-specific validation (L1+L2)
@@ -83,7 +83,7 @@ src/discovery/
 │   ├── discovery_credentials/       # Credential management (decrypt/prompt/encrypt)
 │   ├── discovery_cleanup/           # Output and credential cleanup
 │   ├── discovery_common/            # Shared vault and OME endpoint task library
-│   └── ome_discovery/               # OME / Polaris discovery logic
+│   └── ome_discovery/               # OME / OMRS discovery logic
 ├── domain-init.sh
 ├── galaxy.yml
 ├── README.md
@@ -120,7 +120,7 @@ discovery.yml (no --tags)
 │   └── Encrypt credential files
 │
 ├─ [execute] Step 3: execute_discovery.yml
-│   ├── Validate inputs (discovery_mechanism, ome_ip / polaris_ip)
+│   ├── Validate inputs (discovery_mechanism, ome_ip / omrs_ip)
 │   └── Include ome_discovery role
 │       ├── check_ome_connectivity.yml  — wait for OME TCP/443
 │       ├── get_ome_credentials.yml     — decrypt & load OME creds
@@ -189,7 +189,7 @@ Runs the `validate_discovery_config` module (lean, domain-specific).
 ### 5.3 precheck_environment
 
 Performs Discovery-specific prerequisite validation without reading
-credentials or calling the OME or Polaris API:
+credentials or calling the OME or OMRS API:
 
 - reports whether `/etc/omnia/omnia.env` is installed;
 - validates the resolved `DISCOVERY_DATA_PATH`;
@@ -197,7 +197,7 @@ credentials or calling the OME or Polaris API:
   host to `ome_ip` on port 443.
 
 Port 443 is an internal constant rather than a new user input because the
-inventory client (OME and Polaris alike) uses `https://<console ip>` on the
+inventory client (OME and OMRS alike) uses `https://<console ip>` on the
 standard HTTPS port. Only the connection-attempt and overall wait time have
 internal role defaults.
 
@@ -211,7 +211,7 @@ may initialize missing runtime input/output directories.
 **Absorbs**: `../playbooks/utils/credential_utility/get_config_credentials.yml`
 
 Simplified credential flow for discovery — only needs the credentials of the
-selected `discovery_mechanism` (`ome_*` or `polaris_*`) from
+selected `discovery_mechanism` (`ome_*` or `omrs_*`) from
 `discovery_credentials.yml`. The prompt keys are taken from the mechanism
 profile resolved by `discovery_setup`, so only the missing pair of the selected
 console is requested.
@@ -221,12 +221,12 @@ console is requested.
 Task-library role providing shared utilities:
 - `decrypt_include_encrypt.yml` — decrypt/include/re-encrypt credential files
 - `check_ome_connectivity.yml` — require the selected console IP (`ome_ip` or
-  `polaris_ip`) and wait for its TCP/443 endpoint without authenticating or
+  `omrs_ip`) and wait for its TCP/443 endpoint without authenticating or
   making an HTTPS request
 
 ### 5.6 ome_discovery (existing)
 
-Console discovery logic for OME and Polaris, which share one resource model
+Console discovery logic for OME and OMRS, which share one resource model
 under different REST API prefixes. It invokes the shared endpoint check before
 making the inventory call, so the execute flow remains protected even when the
 user does not run precheck separately. The role name is kept for compatibility.
@@ -238,14 +238,14 @@ user does not run precheck separately. The role name is kept for compatibility.
 `discovery_mechanism_profiles` in `vars/common_vars.yml`, which supplies the
 console label, the IP key, and the credential keys. Later roles consume the
 resolved `discovery_console_*` facts instead of hard-coding `ome_*` names. The
-REST API prefix (`/api` for OME, `/api/v1` for Polaris) is owned by the
+REST API prefix (`/api` for OME, `/api/v1` for OMRS) is owned by the
 `ome_server_inventory` module and derived from the same mechanism, so it is
 defined in a single place.
 
 | Mechanism | Console | IP key | Credentials | REST API prefix |
 |-----------|---------|--------|-------------|-----------------|
 | `ome` | Dell OpenManage Enterprise | `ome_ip` | `ome_username`, `ome_password` | `/api` |
-| `polaris` | Dell Polaris | `polaris_ip` | `polaris_username`, `polaris_password` | `/api/v1` |
+| `omrs` | Dell OpenManage Rack Scale (OMRS) | `omrs_ip` | `omrs_username`, `omrs_password` | `/api/v1` |
 
 An `-e discovery_mechanism=<value>` override takes precedence over the file and
 is passed to `validate_discovery_config`, so validation and execution always
@@ -349,11 +349,11 @@ credential deletion explicit. Running without tags executes: setup → validate
 | Tag | Status | Sub-Playbook | Description |
 |-----|--------|--------------|-------------|
 | *(none)* | ✅ Active | — | Default flow (validate + credentials + execute) |
-| `precheck` | ✅ Active | `precheck/precheck_discovery.yml` | Validate data path and OME/Polaris TCP/443 connectivity |
+| `precheck` | ✅ Active | `precheck/precheck_discovery.yml` | Validate data path and OME/OMRS TCP/443 connectivity |
 | `validate` | ✅ Active | `validate/validate_discovery.yml` | Validate config only (skips credentials) |
 | `credentials` | ✅ Active | `credentials/discovery_credentials.yml` | Validate config, then load stored or collect missing OME credentials |
 | `prepare` | Placeholder | `prepare/prepare_discovery.yml` | Prepare discovery environment |
-| `execute` | ✅ Active | `execute/execute_discovery.yml` | Run BMC discovery via OME or Polaris |
+| `execute` | ✅ Active | `execute/execute_discovery.yml` | Run BMC discovery via OME or OMRS |
 | `cleanup` | ✅ Active | `cleanup/cleanup_discovery.yml` | Cleanup project outputs, runtime logs, and credentials |
 | `cleanup_credentials` | ✅ Active | `cleanup/cleanup_discovery.yml` | Cleanup credentials only |
 
@@ -426,11 +426,11 @@ grep -c 'playbooks/utils' src/discovery/**/*.yml              # expect: 0
 ## 12. Compatibility and Migration
 
 - `discovery_config.yml` is **required**. The IP of the selected mechanism
-  (`ome_ip` or `polaris_ip`) must contain a valid, non-loopback IPv4 address.
+  (`ome_ip` or `omrs_ip`) must contain a valid, non-loopback IPv4 address.
 - The legacy `enable_bmc_discovery` switch is no longer part of the input
   contract because execution was never gated by that switch. Existing files
   containing the old key remain readable, but the key has no effect.
-- `discovery_mechanism` (`ome` or `polaris`) selects the Discovery backend and
+- `discovery_mechanism` (`ome` or `omrs`) selects the Discovery backend and
   defaults to `ome`. Configurations written before the parameter existed
   contain only `ome_ip`, behave as `ome`, and need no migration. Use the
   `execute` tag to run discovery.

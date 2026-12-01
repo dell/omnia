@@ -31,9 +31,9 @@ discovery_credentials:
   ome:
     mandatory:
       - {username: ome_username, password: ome_password}
-  polaris:
+  omrs:
     mandatory:
-      - {username: polaris_username, password: polaris_password}
+      - {username: omrs_username, password: omrs_password}
 
 # Error messages
 credential_encrypt_fail_msg: "Failed to encrypt credential file."
