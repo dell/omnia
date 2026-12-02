@@ -13,8 +13,10 @@
 # limitations under the License.
 ---
 
-omnia_config_credentials_file: "{{ hostvars['localhost']['input_project_dir'] }}/omnia_config_credentials.yml"
-omnia_config_credentials_vault_key: "{{ hostvars['localhost']['input_project_dir'] }}/.omnia_config_credentials_key"
+# Shared discovery-scoped credential file (same file OME uses), populated by the
+# discovery_credentials role. For Magellan it holds bmc_username/bmc_password.
+discovery_credentials_file: "{{ hostvars['localhost']['input_project_dir'] }}/discovery_credentials.yml"
+discovery_credentials_vault_key: "{{ hostvars['localhost']['input_project_dir'] }}/.discovery_credentials_key"
 
 discovery_input_dir: "{{ hostvars['localhost']['discovery_input_dir'] }}"
 discovery_output_dir: "{{ hostvars['localhost']['discovery_output_dir'] }}"
@@ -30,4 +32,5 @@ no_servers_found_msg: |
 
 bmc_credentials_not_found_msg: |
   BMC credentials (bmc_username, bmc_password) are not set.
-  Provide them in omnia_config_credentials.yml before running Magellan discovery.
+  Run the discovery credentials step so you are prompted for them, or set them
+  in discovery_credentials.yml before running Magellan discovery.
