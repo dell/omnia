@@ -25,13 +25,18 @@ credential_file:
 # Module utils path for credential validation
 module_utils_path: "{{ role_path }}/../../plugins/module_utils"
 
-# Credential definitions for discovery
-# Discovery only needs OME credentials
-discovery_credentials:
-  discovery:
-    mandatory:
-      - {username: ome_username, password: ome_password}
+# Credential field names for the active discovery mechanism.
+# OME needs ome_username/ome_password; Magellan (direct iDRAC Redfish) needs
+# bmc_username/bmc_password. The prompting flow is otherwise identical.
+cred_is_magellan: "{{ (discovery_mechanism | default('ome')) == 'magellan' }}"
+cred_username_field: "{{ 'bmc_username' if cred_is_magellan | bool else 'ome_username' }}"
+cred_password_field: "{{ 'bmc_password' if cred_is_magellan | bool else 'ome_password' }}"
+cred_label: "{{ 'BMC' if cred_is_magellan | bool else 'OME' }}"
 
 # Error messages
 credential_encrypt_fail_msg: "Failed to encrypt credential file."
 mandatory_credentials_msg: "Failed. Please provide valid credential for mandatory input."
+credential_username_empty_msg: "Failed. {{ cred_label }} username is mandatory and cannot be empty."
+credential_password_empty_msg: "Failed. {{ cred_label }} password is mandatory and cannot be empty."
+credential_password_mismatch_msg: "Failed. Passwords do not match. Please try again."
+credential_update_fail_msg: "Failed to update discovery credentials. Please try again."

@@ -14,8 +14,9 @@
 ---
 
 # Discovery credential management
-# Handles creation, prompting, and encryption of credential files
-# Discovery only needs OME credentials from discovery_credentials.yml
+# Handles creation, prompting, and encryption of credential files.
+# OME uses ome_username/ome_password; Magellan uses bmc_username/bmc_password.
+# The active fields are selected by cred_username_field / cred_password_field (vars).
 
 # Step 1: Validate credential file existence
 - name: Validate credential files
@@ -25,7 +26,8 @@
 - name: Create missing credential files
   ansible.builtin.include_tasks: create_credentials.yml
 
-# Step 3: Update credentials — prompt for missing OME creds (skip for magellan)
+# Step 3: Update credentials — prompt for the active mechanism's missing creds
+#         (OME -> ome_*, Magellan -> bmc_*)
 - name: Update credentials
   ansible.builtin.include_tasks: update_credentials.yml
-  when: (discovery_mechanism | default('ome')) == 'ome'
+  when: (discovery_mechanism | default('ome')) in ['ome', 'magellan']
