@@ -317,11 +317,35 @@ ORCHESTRATOR_OPTIONAL_COLUMNS: List[str] = [
     "ARCHITECTURE",
 ]
 
-# OME API configuration
+# Discovery mechanisms (discovery_mechanism in discovery_config.yml and
+# test_config.yml): "ome" is Dell OpenManage Enterprise and "omrs" is Dell
+# OpenManage Rack Scale. Each entry names the discovery_config.yml key that holds the
+# console IP, the discovery_credentials.yml keys that hold its credentials, and
+# the REST API prefix the console serves (OME: /api, OMRS: /api/v1).
+DEFAULT_DISCOVERY_MECHANISM: str = "ome"
+DISCOVERY_MECHANISM_PROFILES: Dict[str, Dict[str, str]] = {
+    "ome": {
+        "label": "OME",
+        "ip_key": "ome_ip",
+        "username_key": "ome_username",
+        "password_key": "ome_password",
+        "api_prefix": "/api",
+    },
+    "omrs": {
+        "label": "OMRS",
+        "ip_key": "omrs_ip",
+        "username_key": "omrs_username",
+        "password_key": "omrs_password",
+        "api_prefix": "/api/v1",
+    },
+}
+
+# OME / OMRS API configuration. Endpoints are relative to the REST API
+# prefix of the selected discovery mechanism.
 OME_API_TIMEOUT: int = 30
-OME_SESSION_ENDPOINT: str = "/api/SessionService/Sessions"
-OME_GROUPS_ENDPOINT: str = "/api/GroupService/Groups"
-OME_GROUP_DEVICES_ENDPOINT: str = "/api/GroupService/Groups({group_id})/Devices"
+OME_SESSION_ENDPOINT: str = "/SessionService/Sessions"
+OME_GROUPS_ENDPOINT: str = "/GroupService/Groups"
+OME_GROUP_DEVICES_ENDPOINT: str = "/GroupService/Groups({group_id})/Devices"
 
 # =============================================================================
 # Shell commands — all commands MUST be in this dict.
