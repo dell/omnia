@@ -57,10 +57,6 @@ bridges:
   vector_ldms: "deployed"
   vector_ome: "deployed"
 
-# Deprecated: node names from deploy_skipped_nodes; removed in the next release.
-deploy_unreachable_nodes:
-  ldms: []
-
 deploy_skipped_nodes:
   ldms: []
 
@@ -84,8 +80,7 @@ deploy_warnings: []
 | `sources.<name>.metrics` | string | Metrics outcome: `"deployed"`, `"failed"`, or `"skipped"`; iDRAC also reports `"disabled"` when successfully reconciled off |
 | `sources.<name>.logs` | string | Logs outcome when supported: `"deployed"`, `"failed"`, or `"skipped"` |
 | `bridges.<name>` | string | `"deployed"`, `"failed"`, or `"skipped"` |
-| `deploy_unreachable_nodes.ldms` | list | **Deprecated**, removed in the next release. Sorted unique node names taken from `deploy_skipped_nodes.ldms`; read `deploy_skipped_nodes` instead |
-| `deploy_skipped_nodes.ldms` | list | One entry per skipped Slurm node and reason: `node`, `ip`, `reason`, `detail`. The authoritative list of skipped LDMS nodes; a node name can appear more than once if it failed for more than one reason |
+| `deploy_skipped_nodes.ldms` | list | One entry per skipped Slurm node and reason: `node`, `ip`, `reason`, `detail`. The authoritative list of skipped LDMS nodes, with one entry per node |
 | `deploy_warnings` | list | Human-readable non-fatal deployment warnings (empty when there are none) |
 
 ### Deployment reachability warnings

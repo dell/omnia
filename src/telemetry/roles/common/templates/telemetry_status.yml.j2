@@ -100,10 +100,6 @@ bridges:
 {% endif %}
 
 {% if _status_type | default('deploy') == 'deploy' %}
-# Deprecated: node names from deploy_skipped_nodes; removed in the next release.
-deploy_unreachable_nodes:
-  ldms: {{ ((_deploy_skipped_node_details | default({})).ldms | default([])) | map(attribute='node') | unique | sort | list | to_json }}
-
 deploy_skipped_nodes:
   ldms: {{ (_deploy_skipped_node_details | default({})).ldms | default([]) | to_json }}
 

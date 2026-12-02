@@ -68,13 +68,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `containers/build_images.sh` now builds and pushes the LDMS image as
   `ubuntu-ldms` (previously `ldms`) with default tag `1.2`, matching the image
   consumed by the LDMS deployment.
-- **Output contract change (`telemetry_status.yml`)**: added
-  `deploy_skipped_nodes.ldms` (one object per skipped LDMS node with `node`,
-  `ip`, `reason`, `detail`) and `deploy_warnings` (list of strings).
-  `deploy_unreachable_nodes.ldms` is deprecated and will be removed in the
-  next release. It is now derived from `deploy_skipped_nodes` (sorted unique
-  node names) and also lists nodes skipped by precheck; consumers should read
-  `deploy_skipped_nodes`.
+- **Output contract change (`telemetry_status.yml`)**: the
+  `deploy_unreachable_nodes` field (a list of node names) is removed. It was
+  shipped in v2.3.0.0-rc1 to rc3. Read `deploy_skipped_nodes.ldms` instead,
+  which lists one object per skipped LDMS node with `node`, `ip`, `reason`
+  and `detail`. The new `deploy_warnings` field lists non-fatal warnings as
+  strings.
 
 ### Fixed
 - LDMS no longer aborts the whole telemetry run when individual Slurm nodes
