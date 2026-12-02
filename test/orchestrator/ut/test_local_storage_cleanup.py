@@ -157,6 +157,202 @@ def test_cleanup_local_storage_deletes_storageclass_and_label(
     assert any("Delete StorageClass" in name for name in task_names)
     assert any("Remove node label" in name for name in task_names)
     assert any("Uninstall TopoLVM release" in name for name in task_names)
+    assert any("Wipe Kafka volume groups" in name for name in task_names)
+    assert any("Verify volume groups wiped" in name for name in task_names)
+
+
+def test_teardown_discovers_workers_before_label_removal(
+    cleanup_local_storage_tasks,
+):
+    """TC-UT-009: Worker discovery occurs before node labels are removed."""
+    process_block = next(
+        (
+            t
+            for t in cleanup_local_storage_tasks
+            if t.get("name")
+            == "Kafka Local Storage | Process local storage teardown"
+        ),
+        None,
+    )
+    assert process_block is not None
+    teardown_tasks = next(
+        (
+            t
+            for t in process_block.get("block", [])
+            if t.get("name") == "Kafka Local Storage | Execute teardown tasks"
+        ),
+        None,
+    ).get("block", [])
+
+    task_names = [t.get("name", "") for t in teardown_tasks]
+    discovery_idx = next(
+        i for i, name in enumerate(task_names) if "Discover Kafka-labelled nodes" in name
+    )
+    label_removal_idx = next(
+        i for i, name in enumerate(task_names) if "Remove node label" in name
+    )
+    fail_closed_idx = next(
+        i for i, name in enumerate(task_names) if "Fail closed when no worker nodes identified" in name
+    )
+    assert discovery_idx < label_removal_idx, "Worker discovery must precede label removal"
+    assert fail_closed_idx < label_removal_idx, "Fail-closed check must precede label removal"
+
+
+def test_teardown_truthful_failure_handling(
+    cleanup_local_storage_tasks,
+):
+    """TC-UT-009: Teardown tasks fail on non-zero exit code and do not broadly suppress errors."""
+    process_block = next(
+        (
+            t
+            for t in cleanup_local_storage_tasks
+            if t.get("name")
+            == "Kafka Local Storage | Process local storage teardown"
+        ),
+        None,
+    )
+    assert process_block is not None
+    teardown_tasks = next(
+        (
+            t
+            for t in process_block.get("block", [])
+            if t.get("name") == "Kafka Local Storage | Execute teardown tasks"
+        ),
+        None,
+    ).get("block", [])
+
+    wipe_task = next(
+        t for t in teardown_tasks if "Wipe Kafka volume groups" in t.get("name", "")
+    )
+    assert wipe_task.get("failed_when") == "_vg_wipe_res.rc != 0"
+
+    verify_task = next(
+        t for t in teardown_tasks if "Verify volume groups wiped" in t.get("name", "")
+    )
+    assert verify_task.get("failed_when") == "_vg_verify_res.rc == 0"
+
+
+# ---------------------------------------------------------------------------
+# Behavioral planner simulation with stubbed cluster state
+# ---------------------------------------------------------------------------
+
+class StubCluster:
+    def __init__(
+        self,
+        active_pvcs: list[str] | None = None,
+        disk_map_rows: list[dict] | None = None,
+        labelled_nodes: list[str] | None = None,
+        vg_wipe_success: bool = True,
+    ):
+        self.active_pvcs = active_pvcs or []
+        self.disk_map_rows = disk_map_rows
+        self.labelled_nodes = labelled_nodes or []
+        self.vg_wipe_success = vg_wipe_success
+        self.actions: list[str] = []
+
+    def evaluate_cleanup(
+        self,
+        has_kafka_storage_entry: bool,
+        preserve: bool,
+    ) -> tuple[bool, str]:
+        """Simulate the deterministic execution flow of cleanup_local_storage.yml."""
+        if not has_kafka_storage_entry:
+            return True, "skipped (no kafka local storage declared)"
+
+        # 1. Ordering guard check
+        if len(self.active_pvcs) > 0:
+            return False, "refused: active PVCs exist on omnia-kafka-local"
+
+        # 2. Preserve check
+        if preserve:
+            return True, "preserved (volumes and VG kept)"
+
+        # 3. Teardown: discover worker nodes
+        workers = []
+        if self.disk_map_rows is not None:
+            workers.extend(
+                r["node"] for r in self.disk_map_rows if r.get("purpose") == "kafka"
+            )
+        workers.extend(self.labelled_nodes)
+        unique_workers = sorted(list(set(w for w in workers if w)))
+
+        # Fail-closed check when no workers identified
+        if not unique_workers:
+            return False, "failed: no worker nodes identified from map or labels"
+
+        self.actions.append("delete_storageclass")
+        self.actions.append("remove_labels")
+        self.actions.append("uninstall_topolvm")
+        self.actions.append("delete_namespace")
+
+        # 4. Wipe worker VGs
+        if not self.vg_wipe_success:
+            return False, "failed: volume group wipe failed on worker"
+
+        for w in unique_workers:
+            self.actions.append(f"wipe_vg_{w}")
+            self.actions.append(f"verify_vg_wiped_{w}")
+
+        self.actions.append("remove_nfs_mapping")
+        return True, "success"
+
+
+def test_behavioral_ordering_guard_refuses_when_pvcs_present():
+    """TC-UT-009 Behavioral: Ordering guard halts before any teardown actions."""
+    cluster = StubCluster(active_pvcs=["quicktest-pvc"])
+    success, msg = cluster.evaluate_cleanup(has_kafka_storage_entry=True, preserve=False)
+    assert not success
+    assert "refused: active PVCs exist" in msg
+    assert len(cluster.actions) == 0, "No destructive actions should run"
+
+
+def test_behavioral_preserve_mode_skips_destructive_teardown():
+    """TC-UT-009 Behavioral: Preserve mode skips all destructive actions with 0 PVCs."""
+    cluster = StubCluster(active_pvcs=[])
+    success, msg = cluster.evaluate_cleanup(has_kafka_storage_entry=True, preserve=True)
+    assert success
+    assert "preserved" in msg
+    assert len(cluster.actions) == 0, "No destructive actions should run in preserve mode"
+
+
+def test_behavioral_missing_map_uses_label_fallback():
+    """TC-UT-009 Behavioral: When disk map is missing, active labels discover workers."""
+    cluster = StubCluster(
+        active_pvcs=[],
+        disk_map_rows=None,
+        labelled_nodes=["10.60.0.104", "10.60.0.105"],
+    )
+    success, msg = cluster.evaluate_cleanup(has_kafka_storage_entry=True, preserve=False)
+    assert success
+    assert "wipe_vg_10.60.0.104" in cluster.actions
+    assert "wipe_vg_10.60.0.105" in cluster.actions
+    assert "remove_nfs_mapping" in cluster.actions
+
+
+def test_behavioral_fail_closed_when_neither_map_nor_labels_found():
+    """TC-UT-009 Behavioral: Teardown fails closed if no workers can be found."""
+    cluster = StubCluster(
+        active_pvcs=[],
+        disk_map_rows=None,
+        labelled_nodes=[],
+    )
+    success, msg = cluster.evaluate_cleanup(has_kafka_storage_entry=True, preserve=False)
+    assert not success
+    assert "no worker nodes identified" in msg
+    assert len(cluster.actions) == 0, "No teardown actions should execute if no workers found"
+
+
+def test_behavioral_partial_wipe_failure_halts_and_preserves_mapping():
+    """TC-UT-009 Behavioral: Wipe failure halts before NFS mapping removal."""
+    cluster = StubCluster(
+        active_pvcs=[],
+        disk_map_rows=[{"node": "10.60.0.104", "purpose": "kafka"}],
+        vg_wipe_success=False,
+    )
+    success, msg = cluster.evaluate_cleanup(has_kafka_storage_entry=True, preserve=False)
+    assert not success
+    assert "volume group wipe failed" in msg
+    assert "remove_nfs_mapping" not in cluster.actions, "NFS mapping must be preserved on failure"
 
 
 def test_telemetry_cleanup_skips_isilon_exports_for_local_storage(
