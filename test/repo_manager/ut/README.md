@@ -120,7 +120,7 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_049 | `test_transient_failure_stops_after_configured_attempts` | A persistent transient error cannot retry indefinitely. |
 | RM_UT_050 | `test_warning_reports_next_attempt_numbers` | Retry logs expose bounded progress without raw command data. |
 
-### Framework contract (`test_framework_contract.py`) -- 30 tests
+### Framework contract (`test_framework_contract.py`) -- 31 tests
 
 #### FrameworkContractTests
 
@@ -144,6 +144,7 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_066 | `test_playbook_wrapper_uses_supported_verbosity_keyword` | The domain wrapper matches the shared runner API. |
 | RM_UT_067 | `test_pytest_entrypoint_can_import_shared_ut_loader` | ValidationRunner's absolute UT path can resolve source_loader.py. |
 | RM_UT_068 | `test_pytest_reporting_hooks_are_defined_once` | Later definitions cannot silently override result reporting. |
+| RM_UT_339 | `test_repo_sync_is_explicit_only` | repo_sync needs its own playbook run, so no default run selects it. |
 | RM_UT_069 | `test_runner_entrypoint_dependencies_are_importable` | The CLI dependency graph has no missing domain constants. |
 | RM_UT_070 | `test_selected_suite_is_forwarded_to_execution` | A full flow executes only the selected operation suite. |
 | RM_UT_071 | `test_shell_entrypoint_prefers_the_local_virtual_environment` | The public wrapper uses installed local dependencies when available. |
@@ -491,6 +492,18 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_332 | `test_counters_survive_after_the_filter` | Package counters stay integers after the filter. |
 | RM_UT_333 | `test_secrets_are_still_masked` | Tokens, URLs and longer numeric values stay masked. |
 
+### wget argument contract (`test_wget_argument_contract.py`) -- 5 tests
+
+#### WgetArgumentContractTests
+
+| TC ID | Test | Description |
+|-------|------|-------------|
+| RM_UT_334 | `test_every_wget_argv_ends_options_before_url` | Every wget argv in Repo Manager places a single `--` immediately before the URL. |
+| RM_UT_335 | `test_artifact_url_rejects_option_like_values` | Values wget would parse as options fail artifact URL validation. |
+| RM_UT_336 | `test_direct_rpm_wget_calls_end_options_before_url` | The direct RPM probe and transfer both terminate wget options. |
+| RM_UT_337 | `test_tarball_spider_keeps_user_agent_before_end_of_options` | The tarball probe keeps `--user-agent` as an option and the URL positional. |
+| RM_UT_338 | `test_iso_spider_ends_options_before_url` | The remote ISO probe terminates wget options before the URL. |
+
 ## Registry summary
 
 | Suite | Count | Coverage |
@@ -511,7 +524,7 @@ explicitly excluded from aggregate FVT execution.
 | `test_dnf_retry.py` | 7 | Transient-only bounded retries and integrity failures |
 | `test_error_message_redaction.py` | 9 | Schema/vault/CSV error messages do not echo sensitive content |
 | `test_exact_mirror_reconciliation.py` | 13 | Exact mirror sync, safety checks, repomd validation |
-| `test_framework_contract.py` | 30 | Commands, public tags, suites, entrypoint imports, filtering and dispatch |
+| `test_framework_contract.py` | 31 | Commands, public tags, suites, entrypoint imports, filtering and dispatch |
 | `test_fvt_policy_helpers.py` | 9 | Policy config keys, Pulp JSON parsing, selected contexts and HTTPS verification |
 | `test_input_validation_fail_closed.py` | 17 | Unknown/empty tags fail closed; credential file mapped to a schema; tag guard covers public tags |
 | `test_mirror_state.py` | 16 | Rerun/resync selection, checkpoints, ambiguity, corruption and atomic replacement |
@@ -525,4 +538,5 @@ explicitly excluded from aggregate FVT execution.
 | `test_shared_artifact_state.py` | 16 | Integrity-verified reuse, ownership, atomic persistence and Git resolution |
 | `test_status_contract.py` | 11 | Multi-version aggregation, version-first endpoints and fail-closed publication |
 | `test_vault_in_memory_read.py` | 16 | In-memory vault decryption, error redaction and subprocess safety |
-| **Total** | **335** | |
+| `test_wget_argument_contract.py` | 5 | wget end-of-options marker and option-like URL rejection (CWE-88) |
+| **Total** | **341** | |

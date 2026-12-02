@@ -34,6 +34,8 @@ from omnia_auto import (
 )
 
 from .telemetry_func import (
+    get_vmselect_endpoint,
+    query_vm_instant,
     load_telemetry_config_from_target,
     read_remote_env,
     resolve_domain_data_path,
@@ -48,12 +50,9 @@ from ..vars.common_vars import (
     TELEMETRY_CONFIG_FILE,
     TELEMETRY_NAMESPACE,
     LDMS_KAFKA_LATEST_TIMEOUT_SECONDS,
-    LDMS_KAFKA_EARLIEST_TIMEOUT_SECONDS,
     LDMS_KAFKA_CLOCK_SKEW_SECONDS,
     LDMS_KAFKA_LATEST_POLL_INTERVAL_SECONDS,
-    LDMS_KAFKA_EARLIEST_POLL_INTERVAL_SECONDS,
     LDMS_KAFKA_OFFSET_LATEST,
-    LDMS_KAFKA_OFFSET_EARLIEST,
     LDMS_KAFKA_CONSUMER_GROUP_TEMPLATE,
     LDMS_KAFKA_CONSUMER_NAME_TEMPLATE,
 )
@@ -65,6 +64,10 @@ from ..vars.ldms_vars import (
     LDMS_SAMPLER_CONF_PATH,
     LDMS_BINARY_PATH,
     LDMS_CMD_TEMPLATES,
+    LDMS_VM_FRESH_SECONDS,
+    LDMS_VM_LATEST_QUERY,
+    LDMS_VM_POLL_ATTEMPTS,
+    LDMS_VM_POLL_INTERVAL_SECONDS,
 )
 from ..vars.ome_vars import KAFKA_BRIDGE_DEFAULT_PORT
 
@@ -1033,216 +1036,93 @@ def verify_ldms_data_in_kafka(
     }
 
 
-def verify_ldms_earliest_data_in_kafka(
+# =========================================================================
+# LDMS Data in VictoriaMetrics (Vector-LDMS bridge)
+# =========================================================================
+
+def _short_host(name: str) -> str:
+    """Return the host part of a hostname or FQDN (``node1.cluster.local`` -> ``node1``)."""
+    return str(name or "").split(".", 1)[0]
+
+
+def _ldms_vm_latest(host) -> Dict[tuple, float]:
+    """Return {(short host, plugin): newest sample time} of the LDMS series in VictoriaMetrics."""
+    latest: Dict[tuple, float] = {}
+    for item in query_vm_instant(host, LDMS_VM_LATEST_QUERY):
+        labels = item.get("metric", {})
+        value = item.get("value", [])
+        try:
+            stamp = float(value[1]) if len(value) > 1 else 0.0
+        except (TypeError, ValueError):
+            continue
+        key = (_short_host(labels.get("instance", "")), str(labels.get("plugin", "")))
+        latest[key] = max(stamp, latest.get(key, 0.0))
+    return latest
+
+
+def verify_ldms_vm_data(
     host,
-    timeout_seconds: int = LDMS_KAFKA_EARLIEST_TIMEOUT_SECONDS,
+    attempts: int = LDMS_VM_POLL_ATTEMPTS,
+    interval_seconds: int = LDMS_VM_POLL_INTERVAL_SECONDS,
+    fresh_seconds: int = LDMS_VM_FRESH_SECONDS,
 ) -> Dict[str, Any]:
-    """Get earliest LDMS data from Kafka for every expected instance.
+    """Verify fresh LDMS metrics in VictoriaMetrics for every LDMS host and sampler plugin.
 
-    Uses a unique consumer group with the earliest offset. Kafka group
-    subscription assigns all topic partitions dynamically, so this remains
-    correct if the LDMS topic partition count changes.
-
-    Args:
-        host: Testinfra host connection to the OIM.
-        timeout_seconds: Maximum time to search for all instances.
+    Vector-LDMS consumes the Kafka ``ldms`` topic and writes ``ldms_<schema>_<field>``
+    gauges labelled ``source_subsystem="ldms"``, ``instance`` (the node) and ``plugin``.
+    The expected hosts come from the orchestrator inventory and the plugins from
+    telemetry_config.yml, like the Kafka checks. VictoriaMetrics is polled until every
+    host/plugin pair has a sample newer than ``fresh_seconds`` or the attempts run out.
 
     Returns:
-        Dict with keys: success, earliest_records, hostname_results, error.
+        Dict with keys: success, skipped, reason, vmselect_ip, vmselect_port,
+        expected_hostnames, expected_plugins, expected_instance_count, found_instances,
+        found_instance_count, missing_instances, stale_instances, latest, error.
     """
-    # Get expected hostnames
     inv_result = get_ldms_hostnames_from_inventory(host)
     if not inv_result["success"]:
-        return {
-            "success": False,
-            "skipped": True,
-            "reason": inv_result["error"],
-        }
-
-    hostnames = inv_result["hostnames"]
-    by_group = inv_result["by_group"]
-
-    # Get expected plugins
+        return {"success": False, "skipped": True, "reason": inv_result["error"]}
+    hostnames = sorted({_short_host(name) for name in inv_result["hostnames"]})
     plugins = get_ldms_sampler_plugins(host)
     if not plugins:
-        return {
-            "success": False,
-            "skipped": True,
-            "reason": "No LDMS sampler plugins configured",
-        }
-
-    # Get domain name
-    domain_name = get_domain_name_from_config(host)
-    if not domain_name:
-        return {
-            "success": False,
-            "error": "Could not get domain name from environment",
-        }
-
-    # Get Kafka bridge endpoint
-    bridge_ip = get_kafka_bridge_ip(host)
-    if not bridge_ip:
-        return {
-            "success": False,
-            "error": "Kafka bridge IP not found",
-        }
-    port = get_kafka_bridge_port(host)
-
-    expected_instances = {
-        f"{hostname}.{domain_name}/{plugin}"
-        for hostname in hostnames
-        for plugin in plugins
+        return {"success": False, "skipped": True,
+                "reason": "No LDMS sampler plugins configured"}
+    ip, port = get_vmselect_endpoint(host)
+    expected = {(name, plugin) for name in hostnames for plugin in plugins}
+    result: Dict[str, Any] = {
+        "success": False, "skipped": False, "vmselect_ip": ip, "vmselect_port": port,
+        "expected_hostnames": hostnames, "expected_plugins": plugins,
+        "expected_instance_count": len(expected), "found_instances": [],
+        "found_instance_count": 0,
+        "missing_instances": sorted(f"{name}/{plugin}" for name, plugin in expected),
+        "stale_instances": [], "latest": {}, "error": "",
     }
-    consumer_suffix = uuid4().hex
-    consumer_group = LDMS_KAFKA_CONSUMER_GROUP_TEMPLATE.format(
-        offset=LDMS_KAFKA_OFFSET_EARLIEST,
-        suffix=consumer_suffix,
-    )
-    consumer_name = LDMS_KAFKA_CONSUMER_NAME_TEMPLATE.format(
-        consumer_group=consumer_group,
-    )
-
-    found_records = {}  # Store first record per instance
-    total_records = 0
-
-    try:
-        # Step 1: Create a unique group whose uncommitted offsets start earliest.
-        create_result = _create_kafka_consumer_with_retry(
-            host, bridge_ip, port, consumer_group, consumer_name,
-            LDMS_KAFKA_OFFSET_EARLIEST,
-        )
-        if not create_result["success"]:
-            return _build_error_result(
-                bridge_ip, domain_name, hostnames, plugins,
-                expected_instances, create_result["error"],
-            )
-
-        # Step 2: Subscribe so Kafka dynamically assigns every topic partition.
-        sub_result = _subscribe_kafka_consumer_with_retry(
-            host, bridge_ip, port, consumer_group, consumer_name,
-            LDMS_KAFKA_TOPIC,
-        )
-        if not sub_result["success"]:
-            return _build_error_result(
-                bridge_ip, domain_name, hostnames, plugins,
-                expected_instances, sub_result["error"],
-            )
-
-        # Step 3: Consume until every expected hostname/plugin is represented.
-        consume_cmd = LDMS_CMD_TEMPLATES["rest_consume_records"].format(
-            bridge_ip=bridge_ip,
-            port=port,
-            consumer_group=consumer_group,
-            consumer_name=consumer_name,
-        )
-
-        start_time = time.time()
-        while time.time() - start_time < timeout_seconds:
-            result = run_on_kube_vip(host, consume_cmd)
-
-            if result.stdout.strip() and result.stdout.strip().startswith("["):
-                try:
-                    records = json.loads(result.stdout)
-                    for record in records:
-                        total_records += 1
-                        value = record.get("value", {})
-                        instance = value.get("instance", "")
-                        if (
-                            instance in expected_instances
-                            and instance not in found_records
-                        ):
-                            found_records[instance] = record
-                except json.JSONDecodeError:
-                    pass
-
-            # Stop only after all expected hostname/plugin instances are found.
-            if set(found_records) >= expected_instances:
-                break
-
-            time.sleep(LDMS_KAFKA_EARLIEST_POLL_INTERVAL_SECONDS)
-
-    finally:
-        # Cleanup consumer
-        delete_cmd = LDMS_CMD_TEMPLATES["rest_delete_consumer"].format(
-            bridge_ip=bridge_ip,
-            port=port,
-            consumer_group=consumer_group,
-            consumer_name=consumer_name,
-        )
-        run_on_kube_vip(host, delete_cmd)
-
-    found_instances = set(found_records)
-    missing_instances = expected_instances - found_instances
-    found_hostnames = {
-        instance.split("/", maxsplit=1)[0].split(".", maxsplit=1)[0]
-        for instance in found_instances
-    }
-    missing_hostnames = set(hostnames) - found_hostnames
-
-    # Build results per hostname
-    hostname_results = []
-    for hostname in hostnames:
-        host_plugins_found = []
-        host_plugins_missing = []
-        for plugin in plugins:
-            expected_inst = f"{hostname}.{domain_name}/{plugin}"
-            if expected_inst in found_records:
-                host_plugins_found.append({
-                    "plugin": plugin,
-                    "record": found_records[expected_inst],
-                })
-            else:
-                host_plugins_missing.append(plugin)
-
-        # Find which group this hostname belongs to
-        host_group = "unknown"
-        for grp, grp_hosts in by_group.items():
-            if hostname in grp_hosts:
-                host_group = grp
-                break
-
-        hostname_results.append({
-            "hostname": hostname,
-            "functional_group": host_group,
-            "found": len(host_plugins_found) > 0,
-            "all_plugins_found": len(host_plugins_missing) == 0,
-            "plugins_found": host_plugins_found,
-            "plugins_missing": host_plugins_missing,
-            "plugins_expected": plugins,
+    if not ip or not port:
+        result["error"] = "vmselect endpoint not found"
+        return result
+    for attempt in range(1, attempts + 1):
+        latest = _ldms_vm_latest(host)
+        now = time.time()
+        fresh = {key for key in expected if now - latest.get(key, 0.0) <= fresh_seconds}
+        stale = {key for key in expected if key in latest and key not in fresh}
+        result.update({
+            "found_instances": sorted(f"{name}/{plugin}" for name, plugin in fresh),
+            "found_instance_count": len(fresh),
+            "missing_instances": sorted(f"{name}/{plugin}"
+                                        for name, plugin in expected - fresh - stale),
+            "stale_instances": sorted(f"{name}/{plugin}" for name, plugin in stale),
+            "latest": {f"{name}/{plugin}": latest[(name, plugin)]
+                       for name, plugin in sorted(expected) if (name, plugin) in latest},
         })
-
-    # Build results grouped by functional_group
-    results_by_group = {}
-    for hr in hostname_results:
-        fg = hr.get("functional_group", "unknown")
-        if fg not in results_by_group:
-            results_by_group[fg] = []
-        results_by_group[fg].append(hr)
-
-    # Success requires every configured plugin from every expected hostname.
-    success = not missing_instances
-    if success:
-        error_msg = ""
-    elif missing_hostnames:
-        error_msg = f"Missing hostnames: {sorted(missing_hostnames)}"
-    else:
-        error_msg = f"Missing instances: {sorted(missing_instances)}"
-
-    return {
-        "success": success,
-        "skipped": False,
-        "bridge_ip": bridge_ip,
-        "domain_name": domain_name,
-        "expected_hostnames": hostnames,
-        "expected_plugins": plugins,
-        "expected_instance_count": len(expected_instances),
-        "total_records_read": total_records,
-        "found_instances": sorted(found_instances),
-        "found_instance_count": len(found_instances),
-        "missing_instances": sorted(missing_instances),
-        "found_hostnames": sorted(found_hostnames),
-        "missing_hostnames": sorted(missing_hostnames),
-        "hostname_results": hostname_results,
-        "results_by_group": results_by_group,
-        "error": error_msg,
-    }
+        if fresh == expected:
+            result["success"] = True
+            return result
+        if attempt < attempts:
+            time.sleep(interval_seconds)
+    parts = []
+    if result["missing_instances"]:
+        parts.append(f"no LDMS series for {result['missing_instances']}")
+    if result["stale_instances"]:
+        parts.append(f"no sample in the last {fresh_seconds}s for {result['stale_instances']}")
+    result["error"] = "; ".join(parts)
+    return result

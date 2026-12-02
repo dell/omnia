@@ -89,6 +89,18 @@ clone_path: "/omnia"
 dataset: ""
 
 # =============================================================================
+# EXTERNAL REPOSITORY SOURCE
+# =============================================================================
+# Host of an external Repo Manager that serves the repositories of repo_status.yml.
+# Leave empty (default): the external-contract check of the live repo_status.yml
+# (IMGBM_FVT_VALIDATE_V022) then decides from the file. It runs when a repository host is
+# another server than this OIM (a name or address of the OIM, or a name that resolves to
+# one, is this OIM) and is skipped with the reason when every host is this OIM. When set,
+# it always runs and requires every repository host to be this host and not this OIM.
+# REQUIRE_EXTERNAL_REPO=1 also runs it without a host (no host may be this OIM).
+external_repo_host: ""
+
+# =============================================================================
 # SYNC — REPO MANAGER OUTPUT
 # =============================================================================
 # When true, pushes repo_manager_output/ from the selected local source to the
@@ -133,6 +145,21 @@ sync_image_build_input: false
 cleanup_credentials: true
 
 # =============================================================================
+# EXTERNAL OIM (external repo_manager contract)
+# =============================================================================
+# OIM that runs repo_manager; its repo_status.yml is fetched and used by this OIM.
+# An empty ip skips the remote run; omnia_path is the Omnia checkout on that OIM. The SSH password goes in test_creds.yml
+# (external_oim_password), or in SVT_EXTERNAL_OIM_PASS for the SVT.
+external_oim:
+  ip: ""
+  ssh_user: "root"
+  ssh_port: 22
+  omnia_path: ""
+  known_hosts: ""
+  repo_manager_tags: "prepare,precheck,download,status"
+  project_name: "project_default"
+
+# =============================================================================
 # REPORT CONFIGURATION
 # =============================================================================
 # Directory where test reports (JSON + HTML) are saved.
@@ -140,7 +167,7 @@ cleanup_credentials: true
 #   - A folder name (relative to the current working directory): reports
 #   - An absolute path: /var/reports/image_build
 # No spaces allowed in the path.
-report_path: /opt/omnia/reports
+report_path: /automation
 
 # Base name for report files (without extension).
 # Generates: image_test_report.json, image_test_report.html

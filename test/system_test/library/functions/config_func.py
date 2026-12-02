@@ -21,7 +21,9 @@ generator (the rest of the suite's file stays exactly as it was):
 
 * the ``cleanup`` block (whitelisted keys, booleans only);
 * the theme block (``build_stream:`` catalog, cadence_catalog,
-  allow_pipeline_cancel, debug_mode), mapped by THEMES[theme]["fvt_settings"];
+  allow_pipeline_cancel, debug_mode; ``observability:`` configure_ome, ome_ip,
+  configure_sfm, sfm_api_ip ...), mapped by THEMES[theme]["fvt_settings"], plus the
+  theme's fixed_fvt_settings and derived_fvt_settings;
 * the report settings of the run (the FVT results go to <run folder>/fvt/).
 """
 
@@ -32,6 +34,7 @@ import yaml
 
 from dataset_generator.dataset_edit import Change, dump_yaml, load_yaml, set_value, split_header
 
+from .catalog_settings import CatalogSettingsError, load_catalog_settings
 from .fvt_func import domain_dir
 from .svt_report_func import fvt_report_settings
 from ..messages.svt_msgs import CONFIG_MSGS
@@ -40,7 +43,9 @@ from ..vars.common_vars import (
     DEFAULT_SVT_REPORT_NAME,
     DEFAULT_SVT_REPORT_PATH,
     FVT_TEST_CONFIG,
+    HOST_RE,
     INPUTS_FILE,
+    MAX_PORT,
     MODULE_ROOT,
     NFS_CLEANUP_KEY,
     OPENBAO_KEYS,
@@ -104,44 +109,92 @@ def load_svt_config(theme: str) -> Dict[str, Any]:
         raise ConfigError(CONFIG_MSGS["invalid_yaml"].format(path=path, error=exc)) from exc
     if not isinstance(data, dict):
         raise ConfigError(CONFIG_MSGS["not_mapping"].format(path=path, where="the file"))
+    if "cleanup" in data:
+        raise ConfigError(CONFIG_MSGS["cleanup_moved"].format(theme_path=path, path=INPUTS_FILE))
+    if "use_discovery_mapping" in data:
+        _require_bool(data["use_discovery_mapping"], "use_discovery_mapping", path)
     unknown_keys = sorted(set(data) - {*CONFIG_KEYS, theme})
     if unknown_keys:
         raise ConfigError(CONFIG_MSGS["unknown_key"].format(
             path=path, names=", ".join(unknown_keys), known=", ".join((*CONFIG_KEYS, theme))))
-    cleanup_block = data.get("cleanup") or {}
-    if not isinstance(cleanup_block, dict):
-        raise ConfigError(CONFIG_MSGS["not_mapping"].format(path=path, where="cleanup"))
+    cleanup_block, cleanup_path = _cleanup_source(data, path)
     nfs_block = cleanup_block.get(NFS_CLEANUP_KEY) or {}
     unknown = sorted(set(cleanup_block) - set(CLEANUP_FLAGS) - {NFS_CLEANUP_KEY})
     if unknown:
         raise ConfigError(CONFIG_MSGS["unknown_suite"].format(
-            path=path, names=", ".join(unknown),
+            path=cleanup_path, names=", ".join(unknown),
             known=", ".join((*CLEANUP_FLAGS, NFS_CLEANUP_KEY))))
     cleanup: Dict[str, Dict[str, bool]] = {}
     for suite, (_, allowed) in CLEANUP_FLAGS.items():
         block = cleanup_block.get(suite) or {}
         if not isinstance(block, dict):
-            raise ConfigError(CONFIG_MSGS["not_mapping"].format(path=path,
+            raise ConfigError(CONFIG_MSGS["not_mapping"].format(path=cleanup_path,
                                                                 where=f"cleanup.{suite}"))
         bad = sorted(set(block) - {CLEANUP_ENABLED_KEY, *allowed})
         if bad:
             raise ConfigError(CONFIG_MSGS["unknown_flag"].format(
-                path=path, suite=suite, names=", ".join(bad),
+                path=cleanup_path, suite=suite, names=", ".join(bad),
                 known=", ".join((CLEANUP_ENABLED_KEY, *allowed))))
-        cleanup[suite] = {key: _require_bool(value, f"cleanup.{suite}.{key}", path)
+        cleanup[suite] = {key: _require_bool(value, f"cleanup.{suite}.{key}", cleanup_path)
                           for key, value in block.items()}
         cleanup[suite].setdefault(CLEANUP_ENABLED_KEY, True)
     return {"theme": theme, "path": path, "cleanup": cleanup,
-            "nfs": _load_nfs_block(theme, nfs_block, path),
+            "nfs": _load_nfs_block(theme, nfs_block, cleanup_path),
+            "stages": _load_stages_block(theme, data.get("stages") or {}, path),
             "report": _load_report_block(data.get("report") or {}, path),
-            "fvt_settings": _load_theme_block(theme, data.get(theme) or {}, path)}
+            **_load_theme_settings(theme, data.get(theme), path)}
+
+
+def _cleanup_source(data: Dict[str, Any], path: str):
+    """Return (the cleanup block, the file it is in).
+
+    The cleanup is shared by every theme and lives only in the ``cleanup`` block of
+    user_inputs.yml. A theme file with a ``cleanup`` block of its own is refused.
+    """
+    block = _read_inputs_block("cleanup") or {}
+    if not isinstance(block, dict):
+        raise ConfigError(CONFIG_MSGS["not_mapping"].format(path=INPUTS_FILE, where="cleanup"))
+    return block, INPUTS_FILE
+
+
+def _read_inputs_block(name: str, path: str = INPUTS_FILE) -> Any:
+    """Return the top-level block ``name`` of user_inputs.yml, or None when it is absent."""
+    try:
+        with open(path, "r", encoding="utf-8") as stream:
+            data = yaml.safe_load(stream) or {}
+    except OSError as exc:
+        raise ConfigError(CONFIG_MSGS["unreadable"].format(path=path, error=exc.strerror)) from exc
+    except yaml.YAMLError as exc:
+        raise ConfigError(CONFIG_MSGS["invalid_yaml"].format(path=path, error=exc)) from exc
+    return data.get(name) if isinstance(data, dict) else None
+
+
+def _load_theme_settings(theme: str, block: Any, path: str) -> Dict[str, Any]:
+    """Return the checked theme block: FVT settings, plus catalog settings for catalog themes."""
+    if not THEMES[theme].get("catalog_plan"):
+        return {"fvt_settings": _load_theme_block(theme, block or {}, path)}
+    try:
+        return {"fvt_settings": {}, "catalog": load_catalog_settings(block, path)}
+    except CatalogSettingsError as exc:
+        raise ConfigError(str(exc)) from exc
 
 
 def _check_setting(kind: str, value: Any, where: str, path: str) -> Any:
-    """Return a checked theme setting: a bool, or a catalog (number, absolute path or "")."""
+    """Return a checked theme setting: a bool, a host (IP or name, "" = not set), a port
+    (1-65535), or a catalog (number, absolute path or "")."""
     if kind == "bool":
         return _require_bool(value, where, path)
     text = "" if value is None else str(value).strip()
+    if kind == "host":
+        if text and not HOST_RE.fullmatch(text):
+            raise ConfigError(CONFIG_MSGS["invalid_host"].format(path=path, where=where,
+                                                                 value=text))
+        return text
+    if kind == "port":
+        if isinstance(value, bool) or not text.isdigit() or not 0 < int(text) <= MAX_PORT:
+            raise ConfigError(CONFIG_MSGS["invalid_port"].format(path=path, where=where,
+                                                                 value=value))
+        return int(text)
     if text == "" or (text.isdigit() and int(text) > 0):
         return int(text) if text else ""
     if text.startswith("/") and ".." not in text.split("/"):
@@ -150,17 +203,26 @@ def _check_setting(kind: str, value: Any, where: str, path: str) -> Any:
 
 
 def _load_theme_block(theme: str, block: Any, path: str) -> Dict[str, Any]:
-    """Return the checked theme block (only the keys given; the FVT default stays otherwise)."""
+    """Return the checked theme block (only the keys given; the FVT default stays otherwise),
+    plus the theme's fixed_fvt_settings and derived_fvt_settings (the value of the setting
+    they follow, when that one is given). The theme config cannot set those two kinds."""
     if not isinstance(block, dict):
         raise ConfigError(CONFIG_MSGS["not_mapping"].format(path=path, where=theme))
     allowed = THEMES[theme]["fvt_settings"]
-    unknown = sorted(set(block) - set(allowed))
+    fixed = THEMES[theme].get("fixed_fvt_settings") or {}
+    derived = THEMES[theme].get("derived_fvt_settings") or {}
+    settable = [key for key in allowed if key not in fixed and key not in derived]
+    unknown = sorted(set(block) - set(settable))
     if unknown:
         raise ConfigError(CONFIG_MSGS["unknown_key"].format(
             path=path, names=", ".join(f"{theme}.{key}" for key in unknown),
-            known=", ".join(allowed)))
-    return {key: _check_setting(allowed[key][3], value, f"{theme}.{key}", path)
-            for key, value in block.items()}
+            known=", ".join(settable)))
+    settings = {key: _check_setting(allowed[key][3], value, f"{theme}.{key}", path)
+                for key, value in block.items()}
+    settings.update(fixed)
+    settings.update({key: settings[source] for key, source in derived.items()
+                     if source in settings})
+    return settings
 
 
 def _load_report_block(block: Any, path: str) -> Dict[str, str]:
@@ -183,15 +245,32 @@ def _load_report_block(block: Any, path: str) -> Dict[str, str]:
     return report
 
 
+def _load_stages_block(theme: str, block: Any, path: str) -> Dict[str, bool]:
+    """Return the on/off flag of each optional stage of ``theme`` (default off, on for the
+    theme's optional_stages_on)."""
+    optional = tuple(THEMES[theme].get("optional_stages") or ())
+    default_on = set(THEMES[theme].get("optional_stages_on") or ())
+    if not isinstance(block, dict):
+        raise ConfigError(CONFIG_MSGS["not_mapping"].format(path=path, where="stages"))
+    bad = sorted(set(block) - set(optional))
+    if bad:
+        raise ConfigError(CONFIG_MSGS["unknown_flag"].format(
+            path=path, suite="stages", names=", ".join(bad), known=", ".join(optional)))
+    return {stage: _require_bool(block.get(stage, stage in default_on), f"stages.{stage}", path)
+            for stage in optional}
+
+
 def _load_nfs_block(theme: str, block: Any, path: str) -> Dict[str, bool]:
     """Return the checked cleanup.nfs flags (one per NFS share of the theme, default true)."""
     flags = tuple(THEMES[theme].get("nfs_shares") or ())
+    known = tuple(dict.fromkeys(flag for item in THEMES.values()
+                                for flag in (item.get("nfs_shares") or ())))
     if not isinstance(block, dict):
         raise ConfigError(CONFIG_MSGS["not_mapping"].format(path=path, where="cleanup.nfs"))
-    bad = sorted(set(block) - set(flags))
+    bad = sorted(set(block) - set(known))
     if bad:
         raise ConfigError(CONFIG_MSGS["unknown_flag"].format(
-            path=path, suite=NFS_CLEANUP_KEY, names=", ".join(bad), known=", ".join(flags)))
+            path=path, suite=NFS_CLEANUP_KEY, names=", ".join(bad), known=", ".join(known)))
     return {flag: _require_bool(block.get(flag, True), f"cleanup.nfs.{flag}", path)
             for flag in flags}
 

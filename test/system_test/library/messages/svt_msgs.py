@@ -38,6 +38,13 @@ STAGE_MSGS = {
     "skipped": "[{stage}] SKIPPED: {reason}",
     "failed": "[{stage}] FAILED after {duration}: {error}",
     "step": "[{stage}] {label}",
+    "source_off": "source {source} is off in {path} (telemetry_sources.{source}: no "
+                  "metrics_enabled or logs_enabled true); turn it on in the telemetry block "
+                  "of user_inputs.yml (then ./setup_env.sh --configure and --install) to run "
+                  "this stage",
+    "setting_off": "{key} is false in {path}; set observability.{key}: true in "
+                   "observability_test_config.yml (then ./setup_env.sh --configure) to run "
+                   "this stage",
     "tests_failed": "SVT tests of stage {stage} failed (pytest rc={rc}); see the run "
                     "folder {path}",
     "step_failed": "{label} failed (rc={rc})",
@@ -197,6 +204,13 @@ SETUP_MSGS = {
                   "for the FVT and do not apply to the SVT. Next: "
                   "./run_validation.sh svt_{theme} all",
     "creds_failed": "the credential setup failed (rc={rc}); see the output above",
+    "external_creds_unattended": "{settings} is on, but its OME/SFM appliance credentials "
+                                 "cannot be prompted without a terminal: run ./setup_env.sh "
+                                 "--theme {theme} in a terminal (or bash setup_env.sh "
+                                 "--set-external-creds in test/telemetry)",
+    "external_creds_failed": "the OME/SFM appliance credentials were not set (rc={rc}); see "
+                             "the output above",
+    "external_creds_missing": "the OME/SFM appliance credentials file {path} was not written",
     "creds_all_set": "every domain credential store is already set "
                      "(change one with ./setup_env.sh --update-domain-creds --domain <d>)",
     "creds_need_stdin": (
@@ -204,6 +218,9 @@ SETUP_MSGS = {
         "the JSON keyed by domain to stdin, e.g. provider | ./setup_env.sh --yes"
     ),
     "creds_stdin_too_large": "the credential JSON on stdin exceeds {limit} bytes",
+    "creds_stdin_invalid": "the credential JSON on stdin must be one object keyed by domain, "
+                           "each value an object of fields, e.g. {\"telemetry\": "
+                           "{\"bmc_username\": ...}} (values are never printed)",
     "creds_incomplete": "still missing: {domains}. HOW TO FIX: "
                         "./setup_env.sh --set-domain-creds --domain <domain>",
     "creds_after_install": "set after the install (./setup_env.sh)",
@@ -256,6 +273,39 @@ RUN_MSGS = {
                 "replaces it in the report and the earlier one is kept in its history",
     "retry_resume": "--retry resumes at {stage}: the stages before it passed in this run",
     "retry_done": "--retry: every stage of run {run_id} already passed; only summary runs",
+    "skip_stages": "'all' leaves out: {stages} (theme {theme}; --skip-stages none runs every "
+                   "stage, --skip-stages <a,b> leaves out others)",
+    "skip_reason": "left out of 'all' (theme {theme}: its default, --skip-stages, or a stage "
+                   "turned off in {theme}_test_config.yml stages:); run it by name with "
+                   "./run_validation.sh svt_{theme} <stage>",
+    "skip_unknown": "--skip-stages: unknown stage(s) {names}; the theme stages are: {stages} "
+                    "('none' runs every stage)",
+}
+
+CATALOG_MSGS = {
+    "invalid": "{path}: catalog_build.{key}: {problem}",
+    "unknown_catalog": "catalog {selection!r} is not in ./omnia.sh --list-catalogs. "
+                       "HOW TO FIX: use one of the names or numbers it lists",
+    "catalog_file_missing": "catalog file {path} not found",
+    "skip_aarch64": "skipped: contains aarch64 ({layers}); include_aarch64 is false",
+    "aarch64_host_missing": "include_aarch64 is true but "
+                            "image_build_manager.image_build_config.aarch64_inventory_host_ip "
+                            "is empty in user_inputs.yml. HOW TO FIX: set it, then "
+                            "./setup_env.sh --theme catalog_build",
+    "plan_header": "catalog plan ({count} catalog(s), {run} to run) -> {path}:",
+    "plan_line": "  {stage:<12} {mark:<5} {catalog}{reason}",
+    "steps_header": "steps per catalog (exec, then verify): {steps}",
+    "settings": "settings: {settings}",
+    "plan_missing": "no catalog plan for run {run_id} ({path}). HOW TO FIX: "
+                    "./setup_env.sh --theme catalog_build --configure",
+    "plan_other_run": "the catalog plan {path} belongs to run {plan_run}, not {run_id}. "
+                      "HOW TO FIX: ./setup_env.sh --theme catalog_build --configure",
+    "inputs_written": "runtime inputs: {details}",
+    "override_applied": "override: {source} -> {target}",
+    "repo_missing": "repo_policies: {key} is not a repository of {path}",
+    "no_runtime_input": "{path} is missing: run ./setup_env.sh --theme catalog_build first",
+    "leftovers_stopped": "stopped what the failed {domain} step left running "
+                         "(orphaned ansible-playbook and children): pids {pids}",
 }
 
 LOCK_MSGS = {
@@ -280,8 +330,15 @@ CONFIG_MSGS = {
     "invalid_yaml": "{path}: invalid YAML: {error}",
     "not_mapping": "{path}: {where} must be a key: value mapping",
     "not_bool": "{path}: {where} must be true or false, not {value!r}",
+    "invalid_host": "{path}: {where} must be an IP address or host name, or \"\" "
+                    "(got {value!r})",
+    "invalid_port": "{path}: {where} must be a port number 1-65535 (got {value!r})",
     "unknown_theme": "{path}: theme {theme!r} is not supported (supported: {known})",
     "unknown_suite": "{path}: cleanup has unknown suite(s) {names} (known: {known})",
+    "cleanup_moved": (
+        "{theme_path} has a cleanup block. The cleanup is shared by every theme and is set only "
+        "in the cleanup block of {path}: move it there and delete it from the theme file"
+    ),
     "unknown_flag": "{path}: cleanup.{suite} has unknown key(s) {names} (known: {known})",
     "suite_section_missing": "{path}: has no {section!r} section to write the cleanup flags into",
     "suite_key_missing": "{path}: has no {key!r} key; the suite no longer supports this flag",
