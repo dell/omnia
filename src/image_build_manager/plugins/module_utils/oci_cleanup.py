@@ -100,13 +100,13 @@ def plan(flag: bool, ext_enabled: bool, results: dict) -> dict:
         results: ``oci_publish_results`` keyed by functional group.
 
     Returns:
-        A dict with ``decisions`` per group, ``warnings`` and ``delete_base``,
+        A dict with ``decisions`` per group, ``retention_warnings`` and ``delete_base``,
         which is True only when every group of the run is deleted.
     """
     decisions = {fg: decide_group(flag, ext_enabled, res) for fg, res in results.items()}
     warnings = [d["warning"].format(fg=fg) for fg, d in decisions.items() if d["warning"]]
     delete_base = bool(decisions) and all(d["action"] == "delete" for d in decisions.values())
-    return {"decisions": decisions, "warnings": warnings, "delete_base": delete_base}
+    return {"decisions": decisions, "retention_warnings": warnings, "delete_base": delete_base}
 
 
 def register_run(owner_dir: str, run_id: str) -> str:

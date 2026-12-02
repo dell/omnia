@@ -28,7 +28,7 @@ short_description: Decide which local OCI images a run deletes
 version_added: "2.3.0"
 description:
   - Applies the behavior matrix of C(delete_local_registry_images_after_build) to the recorded OCI results.
-  - Without C(outcomes) it returns one decision per functional group, warnings and whether the shared base image may go.
+  - Without C(outcomes) it returns one decision per functional group, retention warnings and whether the shared base image may go.
   - With C(outcomes) it returns the OCI results with C(retained) set and C(reference) removed for deleted images.
 options:
   delete_flag:
@@ -64,8 +64,8 @@ decisions:
   description: Decision per functional group.
   returned: always
   type: dict
-warnings:
-  description: Warnings to show the operator.
+retention_warnings:
+  description: Retention warnings to show the operator. Not named C(warnings), which Ansible reserves for module results.
   returned: always
   type: list
 delete_base:

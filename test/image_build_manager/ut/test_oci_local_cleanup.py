@@ -116,7 +116,7 @@ def test_imgbm_ut_227_base_image_goes_only_when_every_group_is_deleted():
 
 def test_imgbm_ut_228_plan_collects_warnings_per_group():
     planned = oci_cleanup.plan(True, True, {"a": PUSHED, "b": PUSH_FAILED})
-    assert len(planned["warnings"]) == 1 and "b" in planned["warnings"][0]
+    assert len(planned["retention_warnings"]) == 1 and "b" in planned["retention_warnings"][0]
 
 
 class FakeRegistry:
@@ -273,3 +273,11 @@ def test_imgbm_ut_241_unreadable_tag_list_keeps_every_manifest(monkeypatch):
     assert not fake.manifests and not result["manifests_removed"]
     assert result["errors"] and result["removed_tags"] == ["10.0", "2.3.0.0"]
     assert fake.tags == {"other-run": DIGEST}
+
+
+def test_imgbm_ut_242_retention_warnings_avoid_the_ansible_reserved_key():
+    planned = oci_cleanup.plan(True, True, {"a": PUSHED, "b": PUSH_FAILED})
+    assert "warnings" not in planned and len(planned["retention_warnings"]) == 1
+    text = (ROLE_DIR / "tasks/cleanup_local_oci_images.yml").read_text(encoding="utf-8")
+    assert "_oci_cleanup_plan.retention_warnings" in text
+    assert "_oci_cleanup_plan.warnings" not in text

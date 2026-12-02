@@ -37,7 +37,7 @@
     - name: Report the retention warnings
       ansible.builtin.debug:
         msg: "{{ item }}"
-      loop: "{{ _oci_cleanup_plan.warnings }}"
+      loop: "{{ _oci_cleanup_plan.retention_warnings }}"
 
     - name: Read the registry deletion setting
       ansible.builtin.command:
