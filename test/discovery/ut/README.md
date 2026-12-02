@@ -7,7 +7,7 @@ deploying Discovery.
 ## Test identification
 
 Each unit-test method has a stable ID in the range `DISC_UT_001` through
-`DISC_UT_098`. The centralized mapping is maintained in
+`DISC_UT_108`. The centralized mapping is maintained in
 `library/vars/ut_test_case_vars.py`; pytest method names remain descriptive
 and unchanged.
 
@@ -26,6 +26,9 @@ and unchanged.
 | `DISC_UT_081`--`085` | `test_discovery_mechanism.py` | Live validation flow (the validator the Ansible module calls) |
 | `DISC_UT_086`--`092` | `test_discovery_mechanism.py` | Inventory client: REST API prefix, authentication, logout per mechanism |
 | `DISC_UT_093`--`098` | `test_discovery_mechanism.py` | Cross-component contract: profiles, defaults, schema, templates |
+| `DISC_UT_099`--`102` | `test_input_validation_schema.py` | Inactive console address ignored by the schema; selected address still validated |
+| `DISC_UT_103`--`104` | `test_input_validation_fail_closed.py` | Inactive console address ignored, selected address validated, through the real module |
+| `DISC_UT_105`--`108` | `test_discovery_mechanism.py` | Selected-address guard in the connectivity check shared by the full run, precheck and standalone execute |
 
 The runner resolves each ID from the test file, class, and method portion of
 the pytest node ID and displays it in the summary and generated reports.

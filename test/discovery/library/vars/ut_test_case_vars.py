@@ -234,6 +234,34 @@ UT_TEST_CASE_IDS = {
             98: "test_credential_template_has_every_mechanism",
         },
     ),
+    # ── inactive console address is ignored (schema and module) ──────────
+    **_module_cases(
+        "test_input_validation_schema.py",
+        {
+            99: "test_omrs_ignores_malformed_inactive_ome_ip",
+            100: "test_ome_ignores_malformed_inactive_omrs_ip",
+            101: "test_default_mechanism_ignores_malformed_omrs_ip",
+            102: "test_selected_malformed_address_is_still_rejected_when_inactive_is_valid",
+        },
+    ),
+    **_module_cases(
+        "test_input_validation_fail_closed.py",
+        {
+            103: "test_inactive_console_address_is_ignored_by_the_module",
+            104: "test_selected_console_address_is_still_validated_by_the_module",
+        },
+    ),
+    # ── selected address guard in the connectivity check ─────────────────
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestSelectedAddressGuard",
+        {
+            105: "test_usable_address_passes",
+            106: "test_unusable_address_is_rejected",
+            107: "test_address_check_runs_before_the_probe",
+            108: "test_every_entry_point_reaches_the_guard",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

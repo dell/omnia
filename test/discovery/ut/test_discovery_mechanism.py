@@ -284,3 +284,50 @@ class TestMechanismContract:
         for profile in _common_vars()["discovery_mechanism_profiles"].values():
             assert data[profile["username_var"]] == ""
             assert data[profile["password_var"]] == ""
+
+
+# ─── Selected console address guard (connectivity check) ─────────────────────
+
+COMMON_ROLE = SRC_DIR / "roles" / "discovery_common"
+CONNECTIVITY_TASKS = COMMON_ROLE / "tasks" / "check_ome_connectivity.yml"
+
+
+class TestSelectedAddressGuard:
+    """The connectivity check shared by every entry point validates the address."""
+
+    @pytest.fixture(name="patterns")
+    def fixture_patterns(self):
+        data = yaml.safe_load((COMMON_ROLE / "vars" / "main.yml").read_text(encoding="utf-8"))
+        return (
+            data["discovery_console_ipv4_pattern"],
+            data["discovery_console_loopback_pattern"],
+        )
+
+    @pytest.mark.parametrize("address", ["10.0.0.1", "192.168.1.101", "172.16.0.1"])
+    def test_usable_address_passes(self, patterns, address):
+        import re
+        ipv4, loopback = patterns
+        assert re.search(ipv4, address) and not re.search(loopback, address)
+
+    @pytest.mark.parametrize(
+        "address",
+        ["127.0.0.1", "127.1.2.3", "not-an-ip", "999.1.1.1", "192.168.1", "::1", ""],
+    )
+    def test_unusable_address_is_rejected(self, patterns, address):
+        import re
+        ipv4, loopback = patterns
+        assert not re.search(ipv4, address) or re.search(loopback, address)
+
+    def test_address_check_runs_before_the_probe(self):
+        tasks = yaml.safe_load(CONNECTIVITY_TASKS.read_text(encoding="utf-8"))
+        names = [task["name"] for task in tasks]
+        guard = names.index("Validate the selected discovery console address is a usable IPv4 address")
+        assert guard < names.index("Probe discovery console HTTPS port")
+
+    @pytest.mark.parametrize(
+        "caller",
+        ["roles/ome_discovery/tasks/main.yml", "roles/precheck_environment/tasks/main.yml"],
+    )
+    def test_every_entry_point_reaches_the_guard(self, caller):
+        text = (SRC_DIR / caller).read_text(encoding="utf-8")
+        assert "check_ome_connectivity.yml" in text

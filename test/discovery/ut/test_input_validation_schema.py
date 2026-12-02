@@ -214,6 +214,41 @@ def test_ome_does_not_require_omrs_ip():
     assert not _validate(config, "discovery_config.json")
 
 
+INACTIVE_MALFORMED_VALUES = ["not-an-ip", "999.999.999.999", "192.168.1", "::1", 12345]
+
+
+@pytest.mark.parametrize("stale_ome_ip", INACTIVE_MALFORMED_VALUES)
+def test_omrs_ignores_malformed_inactive_ome_ip(stale_ome_ip):
+    config = {
+        "discovery_mechanism": "omrs",
+        "omrs_ip": "192.168.1.101",
+        "ome_ip": stale_ome_ip,
+    }
+    assert not _validate(config, "discovery_config.json")
+
+
+@pytest.mark.parametrize("stale_omrs_ip", INACTIVE_MALFORMED_VALUES)
+def test_ome_ignores_malformed_inactive_omrs_ip(stale_omrs_ip):
+    config = {
+        "discovery_mechanism": "ome",
+        "ome_ip": "192.168.1.100",
+        "omrs_ip": stale_omrs_ip,
+    }
+    assert not _validate(config, "discovery_config.json")
+
+
+def test_default_mechanism_ignores_malformed_omrs_ip():
+    config = {"ome_ip": "192.168.1.100", "omrs_ip": "not-an-ip"}
+    assert not _validate(config, "discovery_config.json")
+
+
+def test_selected_malformed_address_is_still_rejected_when_inactive_is_valid():
+    omrs = {"discovery_mechanism": "omrs", "omrs_ip": "not-an-ip", "ome_ip": "192.168.1.100"}
+    ome = {"discovery_mechanism": "ome", "ome_ip": "not-an-ip", "omrs_ip": "192.168.1.101"}
+    assert any("omrs_ip" in e or "not-an-ip" in e for e in _validate(omrs, "discovery_config.json"))
+    assert any("ome_ip" in e or "not-an-ip" in e for e in _validate(ome, "discovery_config.json"))
+
+
 @pytest.mark.parametrize(
     "invalid_ip",
     ["", "not-an-ip", "999.999.999.999", "192.168.1", "abc.def.ghi.jkl"],

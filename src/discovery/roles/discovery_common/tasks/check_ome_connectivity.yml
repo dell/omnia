@@ -25,6 +25,18 @@
     fail_msg: "{{ discovery_ome_ip_required_msg }}"
     quiet: true
 
+# The full run, the precheck tag and the standalone execute playbook all reach
+# this task file, and the precheck and standalone paths skip the validation flow,
+# so the selected console address gets the same rule as validation (usable,
+# non-loopback IPv4) here, before any connection is attempted.
+- name: Validate the selected discovery console address is a usable IPv4 address
+  ansible.builtin.assert:
+    that:
+      - discovery_console_ip | trim is regex(discovery_console_ipv4_pattern)
+      - not (discovery_console_ip | trim is regex(discovery_console_loopback_pattern))
+    fail_msg: "{{ discovery_console_ip_invalid_msg }}"
+    quiet: true
+
 - name: Probe discovery console HTTPS port
   ansible.builtin.wait_for:
     host: "{{ discovery_console_ip | trim }}"

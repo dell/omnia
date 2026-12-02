@@ -11,16 +11,10 @@
       "errorMessage": "discovery_mechanism must be 'ome' or 'omrs'."
     },
     "ome_ip": {
-      "type": "string",
-      "pattern": "^$|^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
-      "description": "IP address of the Dell OpenManage Enterprise (OME) instance. Required when discovery_mechanism is 'ome'.",
-      "errorMessage": "ome_ip must be a valid IPv4 address. Example: 192.168.1.100"
+      "description": "IP address of the Dell OpenManage Enterprise (OME) instance. Required and validated only when discovery_mechanism is 'ome'; ignored otherwise."
     },
     "omrs_ip": {
-      "type": "string",
-      "pattern": "^$|^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
-      "description": "IP address of the Dell OpenManage Rack Scale (OMRS) instance. Required when discovery_mechanism is 'omrs'.",
-      "errorMessage": "omrs_ip must be a valid IPv4 address. Example: 192.168.1.101"
+      "description": "IP address of the Dell OpenManage Rack Scale (OMRS) instance. Required and validated only when discovery_mechanism is 'omrs'; ignored otherwise."
     }
   },
   "allOf": [
@@ -33,7 +27,13 @@
       },
       "then": {
         "required": ["ome_ip"],
-        "properties": {"ome_ip": {"minLength": 7}}
+        "properties": {
+          "ome_ip": {
+            "type": "string",
+            "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
+            "errorMessage": "ome_ip must be a valid IPv4 address. Example: 192.168.1.100"
+          }
+        }
       }
     },
     {
@@ -43,7 +43,13 @@
       },
       "then": {
         "required": ["omrs_ip"],
-        "properties": {"omrs_ip": {"minLength": 7}}
+        "properties": {
+          "omrs_ip": {
+            "type": "string",
+            "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
+            "errorMessage": "omrs_ip must be a valid IPv4 address. Example: 192.168.1.101"
+          }
+        }
       }
     }
   ]
