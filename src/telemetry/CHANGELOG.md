@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Removed hardcoded TLS verification bypasses from internal Victoria traffic:
+  vlselect -> vlstorage (`storageNode.tlsInsecureSkipVerify`) now verifies
+  against the internal Victoria CA, and the VMAgent single-node remote write
+  no longer sets `insecureSkipVerify: true`.
+- The Victoria server certificate now includes a SAN for every vmstorage,
+  vlstorage and vlagent pod based on the replica counts in
+  `telemetry_storage_config.yml` (previously fixed to pods 0-2 / pod 0). An
+  existing certificate missing any required SAN (e.g. after scaling up) is
+  regenerated; the CA is preserved.
+- LDMS aggregator and store containers now drop all Linux capabilities and add
+  back only `CHOWN`, `FOWNER` and `DAC_OVERRIDE`, the set required by the munge
+  start-up script (verified with the shipped image: munge starts and `ldmsd`
+  accepts munge-authenticated clients). The image still runs as root (UID 0).
+- Pinned the OVIS source used by `rpm_build/build_rpm.sh` to the commit of
+  tag `v4.5.3` (`196d2ceff628ccd122da99875a4448dfa9fb74dc`) instead of
+  trusting the movable tag.
 - Rebuilt the `dellhpcomniaaisolution/ubuntu-ldms` container image as tag `1.2`
   with updated Python dependencies:
   - pip 26.1.1 -> 26.2.0 (CVE-2026-13346, CVE-2026-8643)

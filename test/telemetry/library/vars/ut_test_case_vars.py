@@ -158,6 +158,15 @@ UT_TEST_CASE_IDS = {
             77: "test_nft_bmc_ip_config",
         },
     ),
+    **_module_cases(
+        "test_victoria_tls_verification.py",
+        {
+            82: "test_vmagent_remote_write_never_skips_tls_verification",
+            83: "test_vlcluster_storage_node_tls_is_verified_against_internal_ca",
+            84: "test_cert_covers_every_statefulset_pod_for_configured_replicas",
+            85: "test_cert_is_regenerated_when_replicas_increase_and_ca_is_preserved",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

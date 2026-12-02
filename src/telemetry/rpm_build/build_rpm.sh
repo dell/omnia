@@ -93,14 +93,15 @@ cd "$DEST_DIR"
 if [ ! -d "$OVIS_DIR" ]; then
     echo "Cloning OVIS repository (version $LDMS_VERSION)..."
     git clone --branch "v$LDMS_VERSION" --depth 1 "$REPO_URL" "$OVIS_DIR"
+    git -C "$OVIS_DIR" checkout 196d2ceff628ccd122da99875a4448dfa9fb74dc
 else
-    CHECKED_OUT_TAG="$(git -C "$OVIS_DIR" describe --tags --exact-match 2>/dev/null || true)"
-    if [[ "$CHECKED_OUT_TAG" != "v$LDMS_VERSION" ]]; then
-        echo "Error: $DEST_DIR/$OVIS_DIR is at '${CHECKED_OUT_TAG:-unknown}', expected v$LDMS_VERSION." >&2
-        echo "Remove it or check out v$LDMS_VERSION, then re-run." >&2
+    CHECKED_OUT_COMMIT="$(git -C "$OVIS_DIR" rev-parse HEAD 2>/dev/null || true)"
+    if [[ "$CHECKED_OUT_COMMIT" != "196d2ceff628ccd122da99875a4448dfa9fb74dc" ]]; then
+        echo "Error: $DEST_DIR/$OVIS_DIR is at '${CHECKED_OUT_COMMIT:-unknown}', expected 196d2ceff628ccd122da99875a4448dfa9fb74dc (v4.5.3)." >&2
+        echo "Remove it or check out 196d2ceff628ccd122da99875a4448dfa9fb74dc, then re-run." >&2
         exit 1
     fi
-    echo "Repository already exists at $DEST_DIR/$OVIS_DIR (v$LDMS_VERSION). Skipping clone."
+    echo "Repository already exists at $DEST_DIR/$OVIS_DIR (196d2ceff628ccd122da99875a4448dfa9fb74dc, v4.5.3). Skipping clone."
 fi
 
 # === Step 2: Export LDMS_REPO path ===
