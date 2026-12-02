@@ -84,7 +84,7 @@ def _environment(native=True):
         "difference": lambda a, b: [x for x in _unique(a) if x not in b],
         "intersect": lambda a, b: [x for x in _unique(a) if x in b],
         "union": lambda a, b: _unique(list(a) + list(b)),
-        "unique": lambda a: _unique(a),
+        "unique": _unique,
         "combine": lambda a, *b: {**a, **{k: v for d in b for k, v in d.items()}},
         "to_json": json.dumps,
     })
@@ -126,10 +126,12 @@ class Vars(dict):
         return value
 
     def set(self, key, value):
+        """Set a value that is already rendered."""
         super().__setitem__(key, value)
         self.rendered.add(key)
 
     def child(self, extra):
+        """Return a scope with extra task variables layered on top."""
         child = Vars(dict.items(self))
         child.rendered = set(self.rendered)
         for key, value in dict.items(self):
@@ -183,7 +185,9 @@ def _module(task):
     )
 
 
-def run_tasks(tasks, context, results=None, start=None):
+def run_tasks(  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
+    tasks, context, results=None, start=None,
+):
     """Run task dicts against context; return emitted debug/pause messages."""
     results = results or {}
     events = []
@@ -513,7 +517,7 @@ def test_deploy_skips_precheck_flagged_node_even_if_sinfo_reports_it_healthy():
     assert _skipped_by_node(context) == {"c2": "slurmd_inactive"}
     assert localhost["_ldms_deploy_skip_reason"] == ""
     # Precheck already warned and paused for c2; deploy must not repeat it.
-    assert events == []
+    assert not events
 
 
 def test_deploy_keeps_aggregator_when_all_compute_nodes_are_down():
@@ -801,7 +805,8 @@ def test_status_reports_skipped_ldms_nodes_and_warnings():
     for name in ("Normalize skipped deployment nodes", "Build deployment warnings"):
         run_tasks([_task_by_name(tasks, name)], context)
     assert context["_deploy_warnings"] == [
-        "LDMS sampler skipped on 2 Slurm node(s); fix them and re-run telemetry.yml to add them to LDMS"
+        "LDMS sampler skipped on 2 Slurm node(s); "
+        "fix them and re-run telemetry.yml to add them to LDMS"
     ]
     events = run_tasks([_task_by_name(tasks, "Display LDMS skipped node details")], context)
     assert events[0][2]["msg"][1:] == [
