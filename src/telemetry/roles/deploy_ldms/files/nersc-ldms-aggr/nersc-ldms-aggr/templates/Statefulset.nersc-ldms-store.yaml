@@ -25,9 +25,11 @@ spec:
       {{- end }}
       {{- if $.Values.authVolMountOption }}
       initContainers:
-        # Kubernetes mounts secrets owned by root; munged and ldms_auth_ovis
-        # require the secret to be owned by the (non-root) runtime UID with no
-        # group/other bits, so copy them into an in-memory emptyDir first.
+        # Kubernetes mounts secrets owned by root. munged and ldms_auth_ovis
+        # require the secret to be owned by the runtime UID with no group/other
+        # bits, so copy them into an in-memory emptyDir first. The secrets are
+        # mounted 0440 with group fsGroup, so this runs as the same non-root
+        # UID and the copies are owned by it without any chown.
         - name: ldms-auth-init
           {{- with $.Values.image }}
           image: {{ .registry }}{{ .repository }}:{{ .tag }}
@@ -38,6 +40,7 @@ spec:
             - -c
             - |
               set -euo pipefail
+              shopt -s nullglob
               for src in /ldms_auth_src/*/; do
                 dst="/ldms_auth/$(basename "$src")"
                 mkdir -p "$dst"
@@ -45,20 +48,16 @@ spec:
                 for f in "$src"*; do
                   cp -L "$f" "$dst/"
                   chmod 0400 "$dst/$(basename "$f")"
-                  chown {{ $ldmsUid }}:{{ $ldmsGid }} "$dst/$(basename "$f")"
                 done
-                chown {{ $ldmsUid }}:{{ $ldmsGid }} "$dst"
               done
           securityContext:
-            runAsUser: 0
-            runAsGroup: 0
-            runAsNonRoot: false
+            runAsNonRoot: true
+            runAsUser: {{ $ldmsUid }}
+            runAsGroup: {{ $ldmsGid }}
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
-              add:
-                - CHOWN
           volumeMounts:
             - name: ldms-auth
               mountPath: /ldms_auth
@@ -141,10 +140,12 @@ spec:
           configMap:
             name: nersc-ldms-bin
             defaultMode: 0550
+        {{- if $.Values.authVolMountOption }}
         - name: ldms-auth
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
+        {{- end }}
         - name: kafkapump-certs
           projected:
             sources:
