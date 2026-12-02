@@ -40,6 +40,7 @@ _OIM_CFG = {
     "ssh_port": 22,
     "omnia_path": "/root/main/omnia",
     "known_hosts": "",
+    "skip_host_key": "",
     "repo_manager_tags": "status",
     "project_name": "project_default",
 }
@@ -146,22 +147,33 @@ class TestExternalOimConfig:
         assert cfg["known_hosts"] == ""
 
     def test_known_hosts_passthrough(self):
-        """The known_hosts value is passed through from config."""
+        """The known_hosts and skip_host_key values are passed through from config."""
         cfg = external_oim_config({"external_oim": {
             "ip": "1.2.3.4", "omnia_path": "/opt/omnia",
-            "known_hosts": "/tmp/known_hosts"}})
+            "known_hosts": "/tmp/known_hosts",
+            "skip_host_key": "true"}})
         assert cfg["known_hosts"] == "/tmp/known_hosts"
+        assert cfg["skip_host_key"] == "true"
 
 
 class TestConnect:
     """_connect host-key policy selection."""
 
     @mock.patch("library.functions.contract_remote_func.paramiko")
-    def test_auto_add_without_known_hosts(self, mock_paramiko):
-        """Without known_hosts, AutoAddPolicy is used."""
+    def test_auto_add_without_known_hosts_no_skip(self, mock_paramiko):
+        """Without known_hosts and without skip_host_key, AutoAddPolicy with warning."""
         client = mock.MagicMock()
         mock_paramiko.SSHClient.return_value = client
         _connect(_OIM_CFG, "secret")
+        client.set_missing_host_key_policy.assert_called_once()
+
+    @mock.patch("library.functions.contract_remote_func.paramiko")
+    def test_auto_add_with_skip_host_key(self, mock_paramiko):
+        """With skip_host_key=true and no known_hosts, AutoAddPolicy is used."""
+        client = mock.MagicMock()
+        mock_paramiko.SSHClient.return_value = client
+        cfg = {**_OIM_CFG, "skip_host_key": "true"}
+        _connect(cfg, "secret")
         client.set_missing_host_key_policy.assert_called_once()
         arg = client.set_missing_host_key_policy.call_args[0][0]
         assert isinstance(arg, type(mock_paramiko.AutoAddPolicy.return_value))
@@ -176,6 +188,14 @@ class TestConnect:
         cfg = {**_OIM_CFG, "known_hosts": str(kh)}
         _connect(cfg, "secret")
         client.load_host_keys.assert_called_once_with(str(kh))
+
+    @mock.patch("library.functions.contract_remote_func.paramiko")
+    def test_known_hosts_missing_file_raises(self, mock_paramiko):
+        """When known_hosts is set but file is missing, FileNotFoundError is raised."""
+        mock_paramiko.SSHClient.return_value = mock.MagicMock()
+        cfg = {**_OIM_CFG, "known_hosts": "/nonexistent/known_hosts"}
+        with pytest.raises(FileNotFoundError, match="known_hosts file not found"):
+            _connect(cfg, "secret")
 
 
 class TestRemoteEnv:

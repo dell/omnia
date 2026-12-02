@@ -535,36 +535,36 @@ THEMES: Dict[str, Dict] = {
     },
     "external_contract": {
         "title": "External Contract",
-        "description": "Repo Manager runs on an external OIM (OIM1); its repo_status.yml is "
-                       "fetched and image_build_manager builds on this OIM (OIM2) with it. "
-                       "Needs the external_oim block of test_config.yml (or the pipeline "
-                       "external_oim) and the external OIM password.",
+        "description": "Phase 1: Repo Manager on OIM1, fetch and build on OIM2.  "
+                       "Phase 2: cleanup on both OIMs.  "
+                       "Phase 3: Repo Manager + Image Build Manager on OIM1, fetch both "
+                       "contracts, Orchestrator on OIM2.  "
+                       "Needs the external_oim block, orchestrator credentials, and "
+                       "bare-metal nodes reachable from OIM2.",
         "profile": "external_contract",
         "cleanup_steps": CLEANUP_STEPS,
-        "nfs_shares": {},
-        "fvt_domains": ("image_build_manager",),
-        "credential_domains": ("image_build_manager",),
+        "nfs_shares": {"slurm_share": "nfs_slurm", "k8s_share": "nfs_k8s"},
+        "fvt_domains": ("image_build_manager", "orchestrator"),
+        "credential_domains": ("image_build_manager", "orchestrator"),
         "creds_suite": "build_stream",
         "cleanup_requires": {},
         "cleanup_when_deployed": (),
-        "stages": ("contract_remote", "contract_prepare", "contract_validate", "contract_build"),
-        "soft_stages": ("contract_validate",),
+        "stages": ("image_build_manager", "cleanup", "orchestrator"),
+        "soft_stages": (),
+        "run_domains": ("orchestrator",),
         "stage_info": {
-            "contract_remote": (
-                "Remote Repo Manager Fetch",
-                "Run repo_manager on the external OIM (OIM1) and fetch its repo_status.yml "
-                "and Pulp certificate to this OIM (OIM2)"),
-            "contract_prepare": (
-                "Prepare Infrastructure",
-                "image_build_manager --tags prepare: container registry and MinIO S3"),
-            "contract_validate": (
-                "Contract Verification",
-                "20 contract tests: schema, semantics, external host, parsing, "
-                "extensibility, accepted and rejected inputs"),
-            "contract_build": (
-                "Contract Build",
-                "Build images on this OIM with the contract fetched from OIM1, then two "
-                "negative controls (sentinel URL, invalid status)"),
+            "image_build_manager": (
+                "Phase 1: Image Build Manager",
+                "Run repo_manager on OIM1, fetch repo_status.yml and certificate to "
+                "OIM2, prepare infrastructure, validate the contract, and build images"),
+            "cleanup": (
+                "Phase 2: Cleanup",
+                "Clean image_build_manager and repo_manager on OIM1 over SSH and verify "
+                "the contracts are removed, then clean image_build_manager on OIM2"),
+            "orchestrator": (
+                "Phase 3: Orchestrator",
+                "Run repo_manager and image_build_manager on OIM1, fetch both contracts "
+                "to OIM2, then orchestrator precheck, provision and PXE boot on OIM2"),
         },
         "state_probe": None,
         "fvt_settings": {
@@ -575,6 +575,22 @@ THEMES: Dict[str, Dict] = {
                 "image_build_manager", "external_oim", "omnia_path", "text"),
             "external_oim_project_name": (
                 "image_build_manager", "external_oim", "project_name", "text"),
+            "orch_external_oim_ip": ("orchestrator", "external_oim", "ip", "text"),
+            "orch_external_oim_ssh_user": (
+                "orchestrator", "external_oim", "ssh_user", "text"),
+            "orch_external_oim_ssh_port": (
+                "orchestrator", "external_oim", "ssh_port", "text"),
+            "orch_external_oim_omnia_path": (
+                "orchestrator", "external_oim", "omnia_path", "text"),
+            "orch_external_oim_project_name": (
+                "orchestrator", "external_oim", "project_name", "text"),
+        },
+        "derived_fvt_settings": {
+            "orch_external_oim_ip": "external_oim_ip",
+            "orch_external_oim_ssh_user": "external_oim_ssh_user",
+            "orch_external_oim_ssh_port": "external_oim_ssh_port",
+            "orch_external_oim_omnia_path": "external_oim_omnia_path",
+            "orch_external_oim_project_name": "external_oim_project_name",
         },
     },
 }
