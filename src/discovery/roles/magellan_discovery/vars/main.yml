@@ -27,3 +27,7 @@ admin_inventory_not_found_msg: |
 no_servers_found_msg: |
   No servers could be discovered from the admin inventory.
   Please verify that the iDRAC IPs, credentials, and network connectivity are correct.
+
+bmc_credentials_not_found_msg: |
+  BMC credentials (bmc_username, bmc_password) are not set.
+  Provide them in omnia_config_credentials.yml before running Magellan discovery.

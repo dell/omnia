@@ -163,6 +163,8 @@ def redfish_get(session, base_url, path, auth, verify_ssl, timeout, max_retries)
                 return response
             logger.warning("Redfish GET %s returned HTTP %s (attempt %d/%d)",
                            url, response.status_code, attempt, max_retries)
+            if attempt < max_retries:
+                time.sleep(2 ** attempt)
         except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
             logger.warning("Redfish GET %s failed (attempt %d/%d): %s",
                            url, attempt, max_retries, type(exc).__name__)
@@ -219,10 +221,14 @@ def is_infiniBand_function(func_data, adapter_data):
     func_id = func_data.get("Id", "")
     if "infiniband" in func_id.lower():
         return True
+    # Only an explicit InfiniBand signal classifies an adapter as IB.
+    # The vendor name alone (e.g. "Mellanox"/"NVIDIA") is not sufficient:
+    # ConnectX cards ship in both InfiniBand and Ethernet variants, so keying on
+    # the manufacturer misclassifies Ethernet NICs as IB and assigns them bogus
+    # IB addresses. NetDevFuncType (checked above) is the authoritative signal.
     adapter_name = (adapter_data.get("Name") or adapter_data.get("Id") or "").lower()
     adapter_model = (adapter_data.get("Model") or "").lower()
-    adapter_manufacturer = (adapter_data.get("Manufacturer") or "").lower()
-    if "infiniband" in adapter_name or "mellanox" in adapter_model or "mellanox" in adapter_manufacturer:
+    if "infiniband" in adapter_name or "infiniband" in adapter_model:
         return True
     return False
 
@@ -234,7 +240,9 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
                              manager_ethernet_interfaces_endpoint="",
                              systems_collection_endpoint="/redfish/v1/Systems",
                              system_network_adapters_endpoint="",
-                             system_ethernet_interfaces_endpoint=""):
+                             system_ethernet_interfaces_endpoint="",
+                             default_functional_group="slurm_node_aarch64",
+                             default_group_name="grp0"):
     """Collect inventory for a single server from its BMC."""
     bmc_ip = _get_value(admin_server, "BMC_IP")
     if not bmc_ip:
@@ -254,8 +262,8 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
         "first_nic_name": "",
         "first_nic_mac": "",
         "first_nic_link_status": "",
-        "group_name": _get_value(admin_server, "GROUP_NAME") or "grp0",
-        "functional_group": _get_value(admin_server, "FUNCTIONAL_GROUP_NAME") or "slurm_node_aarch64",
+        "group_name": _get_value(admin_server, "GROUP_NAME") or default_group_name,
+        "functional_group": _get_value(admin_server, "FUNCTIONAL_GROUP_NAME") or default_functional_group,
         "ib_nic_name": "",
         "ib_nic_link_status": "",
         "row": _get_value(admin_server, "ROW") or "",
@@ -359,7 +367,9 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
             try:
                 adapter_data = redfish_get(session, base_url, adapter_path,
                                            auth, verify_ssl, timeout, max_retries).json()
-            except Exception:
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.warning("BMC %s: failed to fetch network adapter %s: %s",
+                               bmc_ip, adapter_path, exc)
                 continue
 
             funcs_path = adapter_data.get("NetworkDeviceFunctions", {}).get("@odata.id")
@@ -379,7 +389,9 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
                 try:
                     func_data = redfish_get(session, base_url, func_path,
                                             auth, verify_ssl, timeout, max_retries).json()
-                except Exception:
+                except Exception as exc:  # pylint: disable=broad-except
+                    logger.warning("BMC %s: failed to fetch network function %s: %s",
+                                   bmc_ip, func_path, exc)
                     continue
 
                 func_id = func_data.get("Id", "")
@@ -481,6 +493,8 @@ def main():
     admin_inventory = module.params["admin_inventory"]
     bmc_username = module.params["bmc_username"]
     bmc_password = module.params["bmc_password"]
+    default_functional_group = module.params["default_functional_group"]
+    default_group_name = module.params["default_group_name"]
     ib_subnet = module.params["ib_subnet"]
     verify_ssl = module.params["verify_ssl"]
     timeout = module.params["timeout"]
@@ -510,6 +524,8 @@ def main():
             systems_collection_endpoint,
             system_network_adapters_endpoint,
             system_ethernet_interfaces_endpoint,
+            default_functional_group,
+            default_group_name,
         )
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=50) as executor:
