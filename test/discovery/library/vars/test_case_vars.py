@@ -237,4 +237,15 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "DISCOVERY_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy discovery (complete playbook, no tags)",
     },
+
+    # ── Flexible Group Mapping Compatibility (ER-ORCH-009 / AC-009) ────────
+    "discovery_flexible_group_mapping": {
+        "id": (
+            "TC_FVT_discovery_012"
+        ),
+        "title": (
+            "Verify Discovery flexible group mapping compatibility "
+            "(exact fg_ identity and rejection evidence)"
+        ),
+    },
 }
