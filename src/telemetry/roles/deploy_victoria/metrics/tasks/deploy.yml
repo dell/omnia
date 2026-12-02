@@ -204,9 +204,22 @@
   changed_when: "'created' in vmagent_apply.stdout or 'configured' in vmagent_apply.stdout"
   when: _vm_manifests['victoria-operator-vmagent.yaml'] | default(false)
 
+- name: Read the rendered VMPodScrape manifest
+  ansible.builtin.slurp:
+    src: "{{ telemetry_deployments_dir }}/victoria-operator-vmscrape.yaml"
+  register: _vmscrape_manifest
+  when: _vm_manifests['victoria-operator-vmscrape.yaml'] | default(false)
+
+# The template renders one object per enabled scrape source. With none enabled
+# (for example an LDMS-only deployment) it contains only "---" separators and
+# kubectl apply fails with "no objects passed to apply", so the manifest is
+# applied only when it defines at least one object. Checking the rendered
+# content keeps the template the single place that decides the scrape sources.
 - name: Apply VMPodScrape CR
   ansible.builtin.command: >
     kubectl apply -f {{ telemetry_deployments_dir | quote }}/victoria-operator-vmscrape.yaml
   register: vmscrape_apply
   changed_when: "'created' in vmscrape_apply.stdout or 'configured' in vmscrape_apply.stdout"
-  when: _vm_manifests['victoria-operator-vmscrape.yaml'] | default(false)
+  when:
+    - _vm_manifests['victoria-operator-vmscrape.yaml'] | default(false)
+    - (_vmscrape_manifest.content | default('') | b64decode) is search('(?m)^kind:')

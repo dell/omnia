@@ -68,6 +68,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `containers/build_images.sh` now builds and pushes the LDMS image as
   `ubuntu-ldms` (previously `ldms`) with default tag `1.2`, matching the image
   consumed by the LDMS deployment.
+- **Output contract change (`telemetry_status.yml`)**: the
+  `deploy_unreachable_nodes` field (a list of node names) is removed. It was
+  shipped in v2.3.0.0-rc1 to rc3. Read `deploy_skipped_nodes.ldms` instead,
+  which lists one object per skipped LDMS node with `node`, `ip`, `reason`
+  and `detail`. The new `deploy_warnings` field lists non-fatal warnings as
+  strings.
+
+### Fixed
+- LDMS no longer aborts the whole telemetry run when individual Slurm nodes
+  are unhealthy (Omnia_Spec #1786). Precheck and the LDMS deployment now skip
+  nodes that are SSH-unreachable, have `slurmd`/`slurmctld` inactive, are not
+  responsive in `sinfo`, or fail sampler configuration, show a warning with
+  the same 30 second pause as the iDRAC invalid-BMC warning, and report the
+  nodes with a reason in `telemetry_status.yml` (`deploy_skipped_nodes`,
+  `deploy_warnings`). All other telemetry sources and sinks deploy normally,
+  and re-running `telemetry.yml` adds fixed nodes to LDMS.
+- When no Slurm control node is reachable with a readable munge key, LDMS is
+  skipped for the run with a warning (`sources.ldms.metrics: skipped`)
+  instead of failing. When a control node is usable but no sampler node is
+  healthy, the LDMS aggregator and store are still deployed.
+- LDMS sampler configuration and `sinfo` now use the selected reachable Slurm
+  control node instead of always the first one in the inventory.
+- LDMS `sinfo` is retried before compute nodes are reported as
+  `sinfo_unavailable`, and the precheck SSH port probe is retried once per
+  node. A missing `nc` on the Ansible controller now fails the precheck with a
+  clear message instead of reporting every Slurm node as unreachable.
+- VictoriaMetrics: `victoria-operator-vmscrape.yaml` is applied only when it
+  defines at least one scrape object. With no scrape source enabled (for
+  example an LDMS-only deployment) the rendered manifest contains only `---`
+  separators and `kubectl apply` failed with "no objects passed to apply".
+- `telemetry_registry.host` is now empty instead of the string `"None"` when
+  `container_registry` is unset (online mode), so Helm no longer receives
+  `defaultImageRegistry=None`.
 
 
 ## [2.3.0] - 2026-09-05

@@ -383,22 +383,22 @@ PROVISION_TEST_CASES: dict[str, dict[str, str]] = {
         "component": "Boot image architecture",
     },
     "flexible_group_identity": {
-        "id": "TC_FVT_identity_001",
+        "id": "ORCH_FVT_PROVISION_V011",
         "title": "Validate flexible-group identity and platform boundary",
         "component": "Flexible group identity",
     },
     "flexible_group_routing": {
-        "id": "TC_FVT_routing_011",
+        "id": "ORCH_FVT_PROVISION_V012",
         "title": "Catalog flexible group classification, routing, and bolt-on isolation",
         "component": "Flexible group routing",
     },
     "flexible_group_integrated_fixtures": {
-        "id": "TC_FVT_integrated_016",
+        "id": "ORCH_FVT_PROVISION_V013",
         "title": "Integrated flexible group catalog contract verification",
         "component": "Flexible group catalog fixtures",
     },
     "flexible_group_image_fallback": {
-        "id": "TC_FVT_image_005",
+        "id": "ORCH_FVT_PROVISION_V014",
         "title": (
             "Verify Image Build Manager fallback contracts preserve valid "
             "fg_ identity and artifacts"
@@ -406,7 +406,7 @@ PROVISION_TEST_CASES: dict[str, dict[str, str]] = {
         "component": "Flexible group image fallback",
     },
     "flexible_group_standard_regression": {
-        "id": "TC_FVT_standard_regression_014",
+        "id": "ORCH_FVT_PROVISION_V015",
         "title": (
             "Verify standard functional group fallback contracts remain "
             "compatible alongside flexible groups"
@@ -414,7 +414,7 @@ PROVISION_TEST_CASES: dict[str, dict[str, str]] = {
         "component": "Standard group contract regression",
     },
     "flexible_group_add": {
-        "id": "TC_FVT_add_006",
+        "id": "ORCH_FVT_PROVISION_V016",
         "title": (
             "Verify flexible functional group add operation proceeds "
             "without repo_status.yml"
@@ -422,11 +422,16 @@ PROVISION_TEST_CASES: dict[str, dict[str, str]] = {
         "component": "Flexible group lifecycle",
     },
     "flexible_group_configure": {
-        "id": "TC_FVT_configure_008",
+        "id": "ORCH_FVT_PROVISION_V017",
         "title": (
             "Verify flexible functional group configure operation proceeds "
             "without repo_status.yml"
         ),
+        "component": "Flexible group lifecycle",
+    },
+    "flexible_group_lifecycle_integration": {
+        "id": "ORCH_FVT_PROVISION_V018",
+        "title": "Publish flexible groups in lifecycle runs",
         "component": "Flexible group lifecycle",
     },
 }
@@ -1336,6 +1341,16 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify Slurm compute node re-addition lifecycle",
         "component": "Slurm node re-addition",
     },
+    "k8s_node_remove": {
+        "id": "ORCH_FVT_PXEBOOT_V531",
+        "title": "Verify Kubernetes worker node removal lifecycle",
+        "component": "Kubernetes node removal",
+    },
+    "k8s_node_add": {
+        "id": "ORCH_FVT_PXEBOOT_V532",
+        "title": "Verify Kubernetes worker node re-addition lifecycle",
+        "component": "Kubernetes node re-addition",
+    },
     # ── DCGM / CUDA verification (ORCH_FVT_PXEBOOT_V501-V518) ─────────
     "dcgm_cuda_validation": {
         "id": "ORCH_FVT_PXEBOOT_V522",
@@ -1862,6 +1877,17 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify IB addresses assigned on each node match ib_addr_mode",
         "component": "IPoIB mode address assignment",
     },
+    # ── Ordered reboot scenarios (V900 series) ─────────────────────────
+    "slurm_ordered_reboot": {
+        "id": "ORCH_FVT_PXEBOOT_V900",
+        "title": "Verify ordered Slurm cluster shutdown and power-on",
+        "component": "Slurm ordered cluster reboot",
+    },
+    "k8s_ordered_reboot": {
+        "id": "ORCH_FVT_PXEBOOT_V901",
+        "title": "Verify ordered Kubernetes cluster shutdown and power-on",
+        "component": "Kubernetes ordered cluster reboot",
+    },
 }
 
 CLEANUP_TEST_CASES: dict[str, dict[str, str]] = {
@@ -1892,6 +1918,22 @@ CLEANUP_TEST_CASES: dict[str, dict[str, str]] = {
     "cleanup_credentials": {
         "id": "ORCH_FVT_CLEANUP_V006",
         "title": "Verify cleanup credential policy",
+    },
+    "cleanup_nfs_slurm": {
+        "id": "ORCH_FVT_CLEANUP_V007",
+        "title": "Empty the Slurm NFS share when cleanup_slurm is true",
+    },
+    "cleanup_nfs_k8s": {
+        "id": "ORCH_FVT_CLEANUP_V008",
+        "title": "Empty the Kubernetes NFS share when cleanup_k8s is true",
+    },
+    "cleanup_nfs_slurm_detached": {
+        "id": "ORCH_FVT_CLEANUP_V009",
+        "title": "Verify the Slurm NFS share is unmounted and not in fstab",
+    },
+    "cleanup_nfs_k8s_detached": {
+        "id": "ORCH_FVT_CLEANUP_V010",
+        "title": "Verify the Kubernetes NFS share is unmounted and not in fstab",
     },
 }
 
@@ -1968,6 +2010,10 @@ TEST_CASES: dict[str, dict[str, str]] = {
     **PXEBOOT_TEST_CASES,
     **CLEANUP_TEST_CASES,
     **NFT_TEST_CASES,
+    "deploy_full_playbook": {
+        "id": "ORCH_FVT_FULL_PLAYBOOK_E001",
+        "title": "Deploy orchestrator (complete playbook, no tags)",
+    },
 }
 
 
@@ -2033,6 +2079,8 @@ TEST_ORDER_BLOCKS: dict[str, dict[str, int]] = {
         "vast_storage": 42100,
         "kubernetes_recovery": 42200,
         "slurm_recovery": 42300,
+        "slurm_ordered_reboot": 42350,
+        "k8s_ordered_reboot": 42360,
         "slurm_lifecycle": 42400,
         "ipoib_network": 42500,
         "ipoib_resilience": 42600,

@@ -93,6 +93,7 @@ from omnia_auto import (  # noqa: E402
     clear_test_context,
     encrypt_test_credentials,
     build_report_name,
+    report_module_name,
     log,
     set_verbose_mode,
     add_session_result,
@@ -546,6 +547,7 @@ def pytest_sessionstart(session):
                 module_name = part
                 break
 
+    module_name = report_module_name("telemetry", module_name)
     configured_id = str(config.get("run_id") or "").strip()
     run_id = configured_id or datetime.now().strftime("%Y%m%d_%H%M%S")
     os.environ["RUN_ID"] = run_id
@@ -647,6 +649,7 @@ def pytest_runtest_makereport(item, call):
         status=status,
         duration=getattr(result, "duration", 0),
         tc_id=tc_id,
+        reason=skip_reason,
     )
 
     report = get_current_report()
