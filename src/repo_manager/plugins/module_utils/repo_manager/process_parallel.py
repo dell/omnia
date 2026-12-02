@@ -257,8 +257,8 @@ def execute_task(task, determine_function, user_data, version_variables, arc,
         package_display = task.get("package", "")
         if task.get("type") == "image" and "tag" in task:
             package_display = f"{package_display}:{task['tag']}"
-        elif task.get("type") == "image" and "digest" in task:
-            package_display = f"{package_display}:{task['digest']}"
+        if task.get("type") == "image" and task.get("digest"):
+            package_display = f"{package_display}@{task['digest']}"
 
         # Determine the function and its arguments using the provided `determine_function`
         function, args = determine_function(task, repo_store_path, csv_file_path, user_data,

@@ -364,7 +364,8 @@ def save_global_package_index(global_index_path, global_index, logger):
 
 
 def update_mirror_index_entry(mirror_data, package_name, pkg_type, version, arch,
-                               composite_hash, source, catalogs, status, error="", repo_name=""):
+                               composite_hash, source, catalogs, status, error="", repo_name="",
+                               digest=None):
     """Update or create an entry in the mirror index.
 
     Args:
@@ -379,6 +380,8 @@ def update_mirror_index_entry(mirror_data, package_name, pkg_type, version, arch
         status (str): Status (mirrored/failed/pending).
         error (str): Error message if failed.
         repo_name (str): Repository name where package is sourced from.
+        digest (str): Pinned image digest tracked by this entry. ``None``
+            keeps the digest already recorded on an existing entry.
     """
     packages = mirror_data["MirrorIndex"].setdefault("packages", {})
     if not composite_hash:
@@ -404,6 +407,10 @@ def update_mirror_index_entry(mirror_data, package_name, pkg_type, version, arch
                 "%Y-%m-%dT%H:%M:%SZ"
             )
         entry["error"] = error
+        if digest:
+            entry["digest"] = digest
+        elif digest is not None:
+            entry.pop("digest", None)
         # Merge catalogs
         existing_catalogs = set(entry.get("catalogs", []))
         existing_catalogs.update(catalogs)
@@ -426,6 +433,8 @@ def update_mirror_index_entry(mirror_data, package_name, pkg_type, version, arch
             "catalogs": sorted(set(catalogs)),
             "error": error
         }
+        if digest:
+            packages[composite_hash]["digest"] = digest
 
 
 def find_mirror_entry(mirror_data, package_name, pkg_type, arch):
@@ -462,6 +471,14 @@ def find_mirror_entry(mirror_data, package_name, pkg_type, arch):
 # ---------------------------------------------------------------------------
 # Incremental Mirroring: Hash-Based Change Detection
 # ---------------------------------------------------------------------------
+
+def image_digest_changed(existing, pkg_info):
+    """Return True when an image entry tracks a different pinned digest."""
+    return (
+        pkg_info.get("type") == "image"
+        and existing.get("digest", "") != pkg_info.get("digest", "")
+    )
+
 
 def detect_package_changes(global_index, mirror_data, arch, logger):
     """Detect which packages need to be mirrored, re-mirrored, or skipped.
@@ -506,8 +523,9 @@ def detect_package_changes(global_index, mirror_data, arch, logger):
             result["retry"].append(pkg_info)
             logger.info("RETRY (pending): %s (%s) for arch %s",
                          pkg_name, pkg_info["type"], arch)
-        elif existing.get("hash") != composite_hash:
-            # Composite key changed - re-mirror
+        elif existing.get("hash") != composite_hash or image_digest_changed(
+                existing, pkg_info):
+            # Composite key or pinned image digest changed - re-mirror
             result["re_mirror"].append(pkg_info)
             logger.info("RE-MIRROR (changed): %s (%s) for arch %s, "
                          "old_hash=%s, new_hash=%s",

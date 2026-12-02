@@ -19,7 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   digests; the schema allows `digest` on image packages only.
 - `catalog_add` drops an image's old digest when its tag changes without a new
   digest.
-- Pulp mirroring is unchanged: images are still synced by tag.
+- Pulp mirroring verifies pinned image digests: images are still synced by
+  tag, reused only when the pinned digest is served for the target
+  architecture, and reported as failed when the tag no longer serves the
+  pinned digest. The distribution is not published on a mismatch.
+- `pulp_mirror_index.json` records the digest of pinned images; a changed
+  digest for the same tag re-mirrors that image.
+- Catalog resolution rejects one image `name:tag` pinned to different digests.
+
+### Removed
+- Digest-only image mirroring. Pulp remotes filter by tag only, so a
+  digest-only remote mirrored every upstream tag; image entries without a
+  `tag` are now reported as failed before any Pulp object is created.
 
 ## [2.3.0] - 2026-09-05
 

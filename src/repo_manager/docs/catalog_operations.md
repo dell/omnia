@@ -237,8 +237,28 @@ Update procedure for an image:
    pinned catalog has no digest or one `name:tag` has different digests in
    different catalogs).
 
-The digest is catalog data in this release: Repo Manager still mirrors images
-into Pulp by tag, and nodes still pre-pull by tag.
+#### How Repo Manager uses the digest
+
+Repo Manager still mirrors each image into Pulp by its `tag` (Pulp container
+remotes can filter by tag only), and then verifies the pinned `digest`:
+
+- An image is reused from Pulp only when the pinned digest is served for the
+  target architecture; a present tag alone is not enough.
+- After a sync, the pinned digest must be present for the target architecture
+  before the Pulp distribution is published. If it is absent, the upstream tag
+  has moved: the image is reported `Failed`, the other packages of the context
+  continue, and `repo_manager.yml` fails at the end. Re-pin the catalog with
+  the procedure above and rerun; only that image is processed again.
+- `pulp_mirror_index.json` records the digest of each pinned image, so changing
+  only the digest of an existing tag re-mirrors that image on the next run.
+- One `name:tag` with different digests in the selected catalogs fails before
+  any Pulp work.
+- Image entries without a `tag` are rejected; a digest-only Pulp remote would
+  mirror every upstream tag.
+
+Pulp stores manifests unchanged, so `<image>@<digest>` pulled through the Pulp
+mirror resolves to the same digest. Nodes still pre-pull by tag in this
+release.
 
 ---
 

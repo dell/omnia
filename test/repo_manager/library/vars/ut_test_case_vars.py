@@ -297,7 +297,7 @@ UT_TEST_CASE_IDS = {
             153: "test_direct_manifest_requires_target_architecture",
             154: "test_wrong_container_architecture_is_incomplete",
             155: "test_multiarch_index_supports_arm64_context",
-            156: "test_digest_image_is_synced_and_architecture_verified",
+            156: "test_digest_only_image_is_rejected_before_pulp_mutation",
             157: "test_ready_public_image_skips_upstream_tag_validation",
             158: "test_ready_configured_image_reconciles_without_tag_validation",
             159: "test_incomplete_public_image_validates_and_synchronizes",
@@ -800,7 +800,31 @@ UT_TEST_CASE_IDS = {
         "test_catalog_digest_pinning.py",
         "ResolverDigestBoundaryTests",
         {
-            360: "test_resolver_does_not_forward_digest_to_pulp_tasks",
+            360: "test_resolver_forwards_digest_to_pulp_tasks",
+            361: "test_global_index_records_image_digest",
+            362: "test_conflicting_digests_for_one_tag_are_rejected",
+            363: "test_image_dedup_keeps_tag_and_digest_identity",
+        },
+    ),
+    **_class_cases(
+        "test_mirror_state.py",
+        "ImageDigestMirrorTests",
+        {
+            364: "test_repinned_image_digest_is_re_mirrored",
+            365: "test_unchanged_image_digest_is_skipped",
+            366: "test_status_update_keeps_recorded_digest",
+            367: "test_digest_field_is_ignored_for_non_images",
+        },
+    ),
+    **_class_cases(
+        "test_container_reconciliation.py",
+        "ContainerReconciliationTests",
+        {
+            368: "test_pinned_public_image_ready_check_requires_tag_and_digest",
+            369: "test_pinned_public_image_sync_verifies_digest",
+            370: "test_pinned_configured_image_sync_verifies_digest",
+            371: "test_sync_fails_when_pinned_digest_is_absent",
+            372: "test_sync_distributes_when_pinned_digest_is_present",
         },
     ),
 }

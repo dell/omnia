@@ -15,6 +15,16 @@ import source_loader  # noqa: F401  # pylint: disable=unused-import
 from ansible.module_utils.repo_manager import container_repo_utils, download_image
 
 
+DIGEST = "sha256:" + ("a" * 64)
+PINNED_PUBLIC = {
+    "type": "image",
+    "package": "docker.io/library/example",
+    "tag": "1.0",
+    "digest": DIGEST,
+    "source_registry": "docker.io",
+}
+
+
 class ContainerReconciliationTests(unittest.TestCase):
     """Model ready, incomplete and unknown Pulp container states."""
 
@@ -193,42 +203,174 @@ class ContainerReconciliationTests(unittest.TestCase):
             )
         self.assertTrue(ready)
 
-    def test_digest_image_is_synced_and_architecture_verified(self):
-        """Digest-based public images execute sync with the target CPU."""
-        digest = "sha256:" + ("a" * 64)
+    def test_digest_only_image_is_rejected_before_pulp_mutation(self):
+        """A digest without a tag cannot mirror every upstream tag."""
         package = {
             "type": "image",
             "package": "docker.io/library/example",
-            "digest": digest,
+            "digest": DIGEST,
         }
         with patch(
             "ansible.module_utils.repo_manager.repo_settings."
             "get_container_sync_policy",
             return_value="on_demand",
         ), patch.object(
+            download_image, "create_container_repository"
+        ) as create_repository, patch.object(
+            download_image, "sync_container_repository"
+        ) as sync, patch.object(
+            download_image, "write_status_to_file"
+        ) as write_status:
+            result = download_image.process_image(
+                package, "/tmp/status.csv", {}, {}, "", "", "aarch64",
+                self.logger,
+            )
+        self.assertEqual(result, "Failed")
+        create_repository.assert_not_called()
+        sync.assert_not_called()
+        self.assertEqual(write_status.call_args.args[3], "Failed")
+
+    def test_pinned_public_image_ready_check_requires_tag_and_digest(self):
+        """Ready state of a pinned image is decided by its digest, not its tag."""
+        with patch(
+            "ansible.module_utils.repo_manager.repo_settings."
+            "get_container_sync_policy",
+            return_value="on_demand",
+        ), patch.object(
+            download_image, "_image_already_synced", return_value=True
+        ) as ready, patch.object(
+            download_image, "validate_tag_via_pulp_sync"
+        ) as validate_tag, patch.object(
+            download_image, "write_status_to_file"
+        ) as write_status:
+            result = download_image.process_image(
+                dict(PINNED_PUBLIC), "/tmp/status.csv", {}, {}, "", "",
+                "x86_64", self.logger,
+            )
+        self.assertEqual(result, "Success")
+        self.assertEqual(
+            [call.args[1] for call in ready.call_args_list], ["1.0", DIGEST]
+        )
+        validate_tag.assert_not_called()
+        self.assertEqual(
+            write_status.call_args.args[1], "docker.io/library/example:1.0"
+        )
+
+    def test_pinned_public_image_sync_verifies_digest(self):
+        """A pinned public image syncs by tag and verifies its digest."""
+        with patch(
+            "ansible.module_utils.repo_manager.repo_settings."
+            "get_container_sync_policy",
+            return_value="on_demand",
+        ), patch.object(
+            download_image, "_image_already_synced", side_effect=[False, False]
+        ) as ready, patch.object(
+            download_image, "validate_tag_via_pulp_sync", return_value=True
+        ), patch.object(
             download_image, "create_container_repository", return_value=True
         ), patch.object(
-            download_image, "_image_already_synced", return_value=False
-        ), patch.object(
-            download_image, "create_container_remote_digest", return_value=True
-        ), patch.object(
+            download_image, "create_container_remote", return_value=True
+        ) as create_remote, patch.object(
             download_image, "sync_container_repository", return_value=True
         ) as sync, patch.object(
             download_image, "write_status_to_file"
         ):
             result = download_image.process_image(
-                package,
-                "/tmp/status.csv",
-                {},
-                {},
-                "",
-                "",
-                "aarch64",
-                self.logger,
+                dict(PINNED_PUBLIC), "/tmp/status.csv", {}, {}, "", "",
+                "aarch64", self.logger,
             )
         self.assertEqual(result, "Success")
-        self.assertEqual(sync.call_args.kwargs["tag"], digest)
+        self.assertEqual(
+            [call.args[1] for call in ready.call_args_list], ["1.0", "1.0"]
+        )
+        self.assertEqual(create_remote.call_args.args[4], "1.0")
+        self.assertEqual(sync.call_args.kwargs["tag"], "1.0")
+        self.assertEqual(sync.call_args.kwargs["digest"], DIGEST)
         self.assertEqual(sync.call_args.kwargs["architecture"], "aarch64")
+
+    def test_pinned_configured_image_sync_verifies_digest(self):
+        """A pinned configured-registry image syncs by tag and verifies its digest."""
+        package = {
+            "type": "image",
+            "package": "registry.example/team/example",
+            "tag": "1.0",
+            "digest": DIGEST,
+            "source_registry": "private",
+        }
+        registry_context = {
+            "name": "private",
+            "base_url": "https://registry.example",
+            "auth_type": "none",
+            "tls": {},
+        }
+        with patch.object(
+            download_image, "_image_already_synced", side_effect=[False, False]
+        ) as ready, patch.object(
+            download_image, "validate_tag_via_pulp_sync", return_value=True
+        ), patch.object(
+            download_image, "create_container_repository", return_value=True
+        ), patch.object(
+            download_image, "create_or_update_configured_remote", return_value=True
+        ) as reconcile_remote, patch.object(
+            download_image, "sync_container_repository", return_value=True
+        ) as sync:
+            result = download_image._process_configured_registry_image(
+                package, {}, registry_context, "on_demand", "x86_64",
+                self.logger,
+            )
+        self.assertEqual(
+            result, ("Success", "registry.example/team/example:1.0")
+        )
+        self.assertEqual(
+            [call.args[1] for call in ready.call_args_list], ["1.0", "1.0"]
+        )
+        self.assertEqual(reconcile_remote.call_args.kwargs["tag"], "1.0")
+        self.assertEqual(sync.call_args.kwargs["tag"], "1.0")
+        self.assertEqual(sync.call_args.kwargs["digest"], DIGEST)
+
+    def _sync_with_reference_states(self, states):
+        with patch.object(
+            container_repo_utils, "execute_command",
+            return_value={
+                "returncode": 0,
+                "stdout": {"latest_version_href": "/repos/1/versions/1/"},
+            },
+        ), patch.object(
+            container_repo_utils, "query_pulp_object",
+            return_value=(True, {"latest_version_href": "/repos/1/versions/2/"}),
+        ), patch.object(
+            container_repo_utils, "verify_container_reference",
+            side_effect=states,
+        ) as verify, patch.object(
+            container_repo_utils, "create_container_distribution",
+            return_value=True,
+        ) as distribute:
+            result = container_repo_utils.sync_container_repository(
+                "repo", "remote", "library/example", self.logger,
+                tag="1.0", architecture="x86_64", digest=DIGEST,
+            )
+        return result, verify, distribute
+
+    def test_sync_fails_when_pinned_digest_is_absent(self):
+        """A moved upstream tag fails the sync and is not distributed."""
+        result, verify, distribute = self._sync_with_reference_states(
+            [True, False]
+        )
+        self.assertFalse(result)
+        self.assertEqual(verify.call_args.args[1], DIGEST)
+        self.assertEqual(verify.call_args.args[2], "x86_64")
+        distribute.assert_not_called()
+
+    def test_sync_distributes_when_pinned_digest_is_present(self):
+        """The tag and its pinned digest must both be served before publication."""
+        result, verify, distribute = self._sync_with_reference_states(
+            [True, True]
+        )
+        self.assertTrue(result)
+        self.assertEqual(
+            [call.args[1] for call in verify.call_args_list], ["1.0", DIGEST]
+        )
+        distribute.assert_called_once()
 
     def test_ready_public_image_skips_upstream_tag_validation(self):
         """A later context reuses ready public content without upstream I/O."""

@@ -198,7 +198,7 @@ def create_container_distribution(repo_name, package_content, logger):
 
 def sync_container_repository(
         repo_name, remote_name, package_content, logger, tag=None,
-        architecture=None):
+        architecture=None, digest=None):
     """
     Synchronizes and distribute container repository with a remote.
     Args:
@@ -207,6 +207,8 @@ def sync_container_repository(
         package_content (str): Upstream name.
         logger: Logger instance.
         tag (str, optional): The tag to validate in repository content.
+        digest (str, optional): The pinned digest that must be present for
+            the target architecture before the repository is distributed.
     Returns:
         bool: True if the synchronization is successful, False otherwise.
     """
@@ -219,6 +221,8 @@ def sync_container_repository(
                 tag = validate_container_digest(tag)
             else:
                 tag = validate_container_tag(tag)
+        if digest is not None:
+            digest = validate_container_digest(digest)
         logger.info(f"Getting repository version before sync for {repo_name}")
         verify_command = (
             pulp_container_commands["show_repository"] % repo_name
@@ -267,6 +271,19 @@ def sync_container_repository(
                     "Container reference '%s' is %s after sync",
                     tag,
                     "unknown" if reference_state is None else "absent or incompatible",
+                )
+                return False
+        if digest is not None:
+            digest_state = verify_container_reference(
+                version_after, digest, architecture, logger, execute_command
+            )
+            if digest_state is not True:
+                logger.error(
+                    "Pinned digest '%s' is %s after syncing tag '%s'; the "
+                    "upstream tag may have moved. Re-pin the catalog digest.",
+                    digest,
+                    "unknown" if digest_state is None else "absent or incompatible",
+                    tag,
                 )
                 return False
         logger.info(
