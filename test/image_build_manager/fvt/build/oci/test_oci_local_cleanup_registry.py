@@ -23,6 +23,7 @@ referenced by a tag is kept, and that garbage collection reclaims the blobs of t
 image while the untouched image stays pullable. It skips without podman and regctl.
 """
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -149,3 +150,83 @@ def test_manifest_shared_with_another_tag_is_kept(registry, tmp_path, monkeypatc
 
     assert result["removed_tags"] == ["run-a"] and not result["manifests_removed"]
     assert _digest(registry, f"{repo}:run-b") == digest
+
+
+def _gc(registry):
+    result = _run("podman", "exec", registry["name"], "registry", "garbage-collect", "--delete-untagged",
+                  "/etc/distribution/config.yml")
+    assert result.returncode == 0, result.stderr
+
+
+def _manifest_blobs(registry, ref):
+    doc = json.loads(_run("regctl", "manifest", "get", ref, "--format", "{{json .}}", env=_env(registry)).stdout)
+    return [doc["config"]["digest"], *(layer["digest"] for layer in doc["layers"])]
+
+
+def _blob_readable(registry, repo, digest):
+    """True when the registry returns the blob and its bytes hash to the digest it is named after."""
+    out = subprocess.run(["regctl", "blob", "get", f"{registry['host']}/{repo}", digest],
+                         capture_output=True, env=_env(registry), check=False)
+    return out.returncode == 0 and f"sha256:{hashlib.sha256(out.stdout).hexdigest()}" == digest
+
+
+def _cleanup(registry, repo, tags, digest):
+    return _cleanup_module().run_cleanup({"regctl_bin": "/usr/local/bin/regctl", "repo": repo, "tags": tags,
+                                          "digest": digest, "all_tags": False, "timeout_seconds": 60})
+
+
+def test_repository_reused_after_cleanup_and_gc_has_complete_blobs(registry, tmp_path, monkeypatch):
+    """A later push into a repository whose image was deleted must write every blob (no stale links)."""
+    for key, value in _env(registry).items():
+        monkeypatch.setenv(key, value)
+    image = _build(tmp_path, "reuse")
+    repo = f"{registry['host']}/node/reuse"
+    _push(registry, image, "node/reuse:10.0")
+    _push(registry, image, "node/reuse:2.3.0.0")
+    digest = _digest(registry, f"{repo}:10.0")
+    blobs = _manifest_blobs(registry, f"{repo}@{digest}")
+
+    result = _cleanup(registry, repo, ["10.0", "2.3.0.0"], digest)
+    assert result["all_removed"] and sorted(result["links_removed"]) == sorted(blobs)
+    _gc(registry)
+    _push(registry, image, "node/reuse:10.0")
+
+    assert _digest(registry, f"{repo}:10.0") == digest
+    assert all(_blob_readable(registry, "node/reuse", blob) for blob in blobs)
+
+
+def test_other_repository_keeps_shared_blobs_after_cleanup_and_gc(registry, tmp_path, monkeypatch):
+    """Removing one repository's link must not remove the data another repository still uses."""
+    for key, value in _env(registry).items():
+        monkeypatch.setenv(key, value)
+    image = _build(tmp_path, "shared-repos")
+    _push(registry, image, "node/shared-a:10.0")
+    _push(registry, image, "node/shared-b:10.0")
+    digest = _digest(registry, f"{registry['host']}/node/shared-a:10.0")
+    blobs = _manifest_blobs(registry, f"{registry['host']}/node/shared-b:10.0")
+
+    _cleanup(registry, f"{registry['host']}/node/shared-a", ["10.0"], digest)
+    _gc(registry)
+
+    assert all(_blob_readable(registry, "node/shared-b", blob) for blob in blobs)
+
+
+def test_repository_with_another_image_keeps_its_blobs_and_reuses_the_deleted_image(registry, tmp_path, monkeypatch):
+    """Deleting one image of a repository keeps the other image readable and lets the deleted one be pushed again."""
+    for key, value in _env(registry).items():
+        monkeypatch.setenv(key, value)
+    gone, kept = _build(tmp_path, "gone"), _build(tmp_path, "kept")
+    repo = f"{registry['host']}/node/mixed"
+    _push(registry, gone, "node/mixed:10.0")
+    _push(registry, kept, "node/mixed:other-run")
+    digest = _digest(registry, f"{repo}:10.0")
+    gone_blobs = _manifest_blobs(registry, f"{repo}@{digest}")
+    kept_blobs = _manifest_blobs(registry, f"{repo}:other-run")
+
+    result = _cleanup(registry, repo, ["10.0"], digest)
+    assert result["manifests_removed"] == [digest] and set(gone_blobs) - set(kept_blobs) == set(result["links_removed"])
+    _gc(registry)
+    _push(registry, gone, "node/mixed:10.0")
+
+    assert all(_blob_readable(registry, "node/mixed", blob) for blob in gone_blobs)
+    assert all(_blob_readable(registry, "node/mixed", blob) for blob in kept_blobs)

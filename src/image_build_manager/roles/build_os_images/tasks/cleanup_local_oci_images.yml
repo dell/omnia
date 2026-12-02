@@ -80,7 +80,7 @@
 
     - name: Report failed deletions
       ansible.builtin.debug:
-        msg: "Local OCI cleanup of {{ item.item }} reported: {{ item.errors | join('; ') }}. The images stay retained."
+        msg: "Local OCI cleanup of {{ item.item }} reported: {{ item.errors | join('; ') }}."
       loop: "{{ _oci_deleted.results | default([]) | rejectattr('skipped', 'defined') | selectattr('errors') | list }}"
       loop_control:
         label: "{{ item.item }}"
