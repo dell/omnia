@@ -74,6 +74,11 @@ network_spec_file: "network_spec.yml"
 input_dir_missing_msg: >-
   Discovery input directory does not exist.
   Please create it and populate with discovery_config.yml and network_spec.yml.
+discovery_mechanism_unsupported_msg: |-
+  Unsupported discovery_mechanism '{{ discovery_mechanism }}'.
+  Supported values: {{ discovery_mechanism_profiles.keys() | list | join(', ') }}
+  Configuration file: {{ discovery_input_dir }}/{{ discovery_config_file }}
+  Action: Set discovery_mechanism to one of the supported values, or remove it to use '{{ discovery_mechanism_default }}'.
 config_load_fail_msg: |-
   Discovery configuration file is missing or is not a regular file.
   Configuration file: {{ discovery_input_dir }}/{{ discovery_config_file }}
