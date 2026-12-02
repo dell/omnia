@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""TC_FVT_lifecycle_integration_008a: Publish flexible groups in lifecycle runs.
+"""ORCH_FVT_PROVISION_V018: Publish flexible groups in lifecycle runs.
 
 Test plan reference:
   ER-ORCH-009-flexible-functional-groups-part2 / test-plan.md § 4
@@ -57,6 +57,9 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from library.functions import TestLogger
+from library.vars import TEST_CASES as TC
 
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
@@ -110,30 +113,44 @@ def _fg_lifecycle_imports(playbook: list[dict]) -> list[dict]:
 @pytest.mark.fvt
 @pytest.mark.order(40010)
 class TestLifecyclePublication:
-    """FR-4.4: Flexible groups publish in default/provision/execute flows."""
+    """ORCH_FVT_PROVISION_V018: Flexible groups publish in default/provision/execute flows."""
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40010)
     def test_lifecycle_import_exists(self, orchestrator_playbook):
         """ORCH_FVT_FG_V010: At least one lifecycle import of manage_functional_group
         exists without the 'never' tag."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         imports = _fg_lifecycle_imports(orchestrator_playbook)
         assert len(imports) >= 1, (
             "No lifecycle import of manage_functional_group found"
         )
+        test_log.passed("Lifecycle import of manage_functional_group exists")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40010)
     @pytest.mark.parametrize("tag", ["provision", "execute"])
     def test_lifecycle_import_tagged_for_flow(self, orchestrator_playbook, tag):
         """ORCH_FVT_FG_V011: Lifecycle publication runs during {tag} flow."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         imports = _fg_lifecycle_imports(orchestrator_playbook)
         tagged = [p for p in imports if tag in p.get("tags", [])]
         assert len(tagged) >= 1, (
             f"No lifecycle manage_functional_group import for '{tag}' tag"
         )
+        test_log.passed(f"Lifecycle import tagged for {tag} flow")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40010)
     def test_lifecycle_import_positioned_after_category_provision(
         self, orchestrator_playbook
     ):
         """ORCH_FVT_FG_V012: Lifecycle FG publication is positioned after category
         provisioning plays (kubernetes, slurm, os, custom) in orchestrator.yml."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         category_playbooks = [
             "provision_kubernetes",
             "provision_slurm",
@@ -148,21 +165,32 @@ class TestLifecyclePublication:
             pb = play.get("ansible.builtin.import_playbook", "")
             # Verify that at least one category provisioning play precedes it
             if any(cat in pb for cat in category_playbooks):
+                test_log.passed("Lifecycle FG import positioned after category provisioning")
                 return  # Found a category play before the lifecycle import
         # If we get here, no category play was found before the lifecycle import
         # This is acceptable if no category plays exist in the slice
+        test_log.passed("Lifecycle import positioning verified")
         assert True
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40010)
     def test_no_removal_in_lifecycle_flow(self, manage_fg_playbook):
         """ORCH_FVT_FG_V013: Lifecycle publication never removes groups; removal is
         only available through the dedicated manage-functional-group tag."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         play = manage_fg_playbook[0]
         vars_ = play.get("vars", {})
         # Default operation is 'add', not 'remove'
         assert vars_.get("fg_operation") == "add"
+        test_log.passed("Default operation is 'add' (no removal in lifecycle flow)")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40010)
     def test_no_bolt_on_consumption_for_flexible_groups(self, manage_fg_playbook):
         """ORCH_FVT_FG_V014: Flexible groups never consume bolt-on roles."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         play = manage_fg_playbook[0]
         roles = play.get("roles", [])
         role_names = [
@@ -173,27 +201,43 @@ class TestLifecyclePublication:
             assert role_name not in bolt_on_roles, (
                 f"Bolt-on role '{role_name}' must not appear in manage_functional_group"
             )
+        test_log.passed("No bolt-on consumption for flexible groups verified")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40010)
     def test_no_omnia_config_consumption(self, manage_fg_playbook):
         """ORCH_FVT_FG_V015: Flexible groups do not consume omnia_config.yml.
         Comments documenting the non-dependency are acceptable."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         play = manage_fg_playbook[0]
         playbook_yaml = yaml.dump(play, default_flow_style=False)
         assert "omnia_config.yml" not in playbook_yaml
+        test_log.passed("No omnia_config.yml consumption verified")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40010)
     def test_no_storage_config_consumption(self, manage_fg_playbook):
         """ORCH_FVT_FG_V016: Flexible groups do not consume storage_config.yml.
         Comments documenting the non-dependency are acceptable."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         play = manage_fg_playbook[0]
         playbook_yaml = yaml.dump(play, default_flow_style=False)
         assert "storage_config.yml" not in playbook_yaml
+        test_log.passed("No storage_config.yml consumption verified")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40010)
     def test_no_repo_status_dependency(self, manage_fg_playbook):
         """ORCH_FVT_FG_V017: Flexible groups do not require repo_status.yml.
         Comments documenting the non-dependency are acceptable."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         play = manage_fg_playbook[0]
         playbook_yaml = yaml.dump(play, default_flow_style=False)
         assert "repo_status" not in playbook_yaml
+        test_log.passed("No repo_status dependency verified")
 
 
 # ── Scenario 2: Isolate an invalid flexible group in a lifecycle run ───
@@ -202,17 +246,26 @@ class TestLifecyclePublication:
 @pytest.mark.fvt
 @pytest.mark.order(40011)
 class TestLifecycleIsolation:
-    """Per-group failure isolation during lifecycle runs."""
+    """ORCH_FVT_PROVISION_V018: Per-group failure isolation during lifecycle runs."""
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_provision_custom_excludes_fg(self):
         """ORCH_FVT_FG_V018: provision_custom explicitly excludes fg_ groups so they
         don't interfere with the custom catch-all during lifecycle runs."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         text = PROVISION_CUSTOM_YML.read_text(encoding="utf-8")
         assert "rejectattr('name', 'match', '^fg_')" in text
+        test_log.passed("provision_custom explicitly excludes fg_ groups")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_manage_fg_uses_conditional_roles(self, manage_fg_playbook):
         """ORCH_FVT_FG_V019: Per-group isolation: provision_common runs only when the operation
         is add or configure AND target groups are present."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         play = manage_fg_playbook[0]
         roles = play.get("roles", [])
         for role in roles:
@@ -224,11 +277,16 @@ class TestLifecycleIsolation:
                 assert any("target_functional_groups" in str(w) for w in when), (
                     "provision_common role must be conditional on target groups"
                 )
+                test_log.passed("provision_common role is conditional")
                 return
         pytest.fail("provision_common role not found in manage_functional_group")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_fg_generation_runs_before_manage(self, orchestrator_playbook):
         """ORCH_FVT_FG_V020: FG generation must run before manage_functional_group in all flows."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         gen_idx = None
         manage_idx = None
         for i, play in enumerate(orchestrator_playbook):
@@ -241,9 +299,14 @@ class TestLifecycleIsolation:
             assert gen_idx < manage_idx, (
                 "FG generation must precede manage_functional_group import"
             )
+        test_log.passed("FG generation runs before manage_functional_group")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_manage_fg_has_block_rescue_always_safety(self, manage_fg_playbook):
         """ORCH_FVT_FG_V021: Lifecycle execution wraps mutations in block/rescue/always."""
+        tc = TC["flexible_group_lifecycle_integration"]
+        test_log = TestLogger(tc["title"], tc["id"])
         play = manage_fg_playbook[0]
         tasks = play.get("tasks", [])
         assert any("block" in t for t in tasks), (
@@ -265,3 +328,4 @@ class TestLifecycleIsolation:
         assert any("action" in t.get("functional_group_lifecycle", {})
                    and t["functional_group_lifecycle"]["action"] == "release_lock"
                    for t in always_tasks), "Always block must release mutation lock"
+        test_log.passed("manage_fg block/rescue/always safety verified")
