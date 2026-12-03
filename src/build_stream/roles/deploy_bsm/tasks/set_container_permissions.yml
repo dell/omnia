@@ -23,13 +23,14 @@
 # 1) Runtime state written by the API (job logs, artifacts, shared inputs)
 # -------------------------------------------------------------------
 - name: Grant container group access to existing runtime data
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    group: "{{ build_stream_container_gid }}"
-    mode: "u=rwX,g=rwX,o=rX"
-    recurse: true
-  loop: "{{ build_stream_container_rw_dirs }}"
+  ansible.builtin.script: >-
+    safe_grant_group_access.py
+    --gid {{ build_stream_container_gid | quote }}
+    {{ build_stream_container_rw_dirs | map('quote') | join(' ') }}
+  args:
+    executable: "{{ ansible_python.executable | default('/usr/bin/python3') }}"
+  register: bs_safe_grant
+  changed_when: "'CHANGED' in bs_safe_grant.stdout"
 
 - name: Make runtime data directories group-writable with inherited group
   ansible.builtin.file:

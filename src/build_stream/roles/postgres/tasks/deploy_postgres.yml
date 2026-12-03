@@ -90,9 +90,12 @@
         group: root
         mode: "{{ bs_network_quadlet_file_mode }}"
       register: network_quadlet_out
-      notify:
-        - Reload systemd daemon
-        - Restart postgres container
+      notify: Restart postgres container
+
+    - name: Reload systemd so the generated network unit exists
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: network_quadlet_out.changed # noqa: no-handler
 
     - name: Check if the dedicated Podman network exists
       ansible.builtin.command: podman network exists {{ bs_network_name | quote }}

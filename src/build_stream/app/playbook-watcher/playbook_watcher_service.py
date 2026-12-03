@@ -2642,6 +2642,52 @@ def build_rejected_result(
     }
 
 
+def _write_result_atomically(results_dir: Path, filename: str, result_data: Dict[str, Any]) -> None:
+    """Write a result file without ever following attacker-planted links.
+
+    The results directory is shared with the unprivileged API container, so the
+    destination name may be a planted symlink. The JSON is written to an
+    exclusively-created temporary file inside the directory, ownership and mode
+    are applied through the open descriptor, and the file is renamed over the
+    destination (rename replaces a symlink itself, never its target).
+    """
+    dir_fd = os.open(results_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    tmp_name = f".{filename}.{os.getpid()}.{os.urandom(8).hex()}.tmp"
+    try:
+        try:
+            dest_stat = os.stat(filename, dir_fd=dir_fd, follow_symlinks=False)
+            if stat.S_ISDIR(dest_stat.st_mode):
+                raise OSError("Result destination is a directory")
+        except FileNotFoundError:
+            pass
+        fd = os.open(
+            tmp_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            QUEUE_FILE_MODE,
+            dir_fd=dir_fd,
+        )
+        try:
+            os.fchmod(fd, QUEUE_FILE_MODE)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                fd = -1
+                json.dump(result_data, f, indent=2)
+                f.flush()
+                if QUEUE_SHARED_GID is not None:
+                    os.fchown(f.fileno(), -1, QUEUE_SHARED_GID)
+                    os.fchmod(f.fileno(), QUEUE_SHARED_RESULT_FILE_MODE)
+            os.rename(tmp_name, filename, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        except BaseException:
+            if fd != -1:
+                os.close(fd)
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except OSError:
+                pass
+            raise
+    finally:
+        os.close(dir_fd)
+
+
 def write_result_file(
     result_data: Dict[str, Any], original_filename: str
 ) -> bool:
@@ -2655,17 +2701,9 @@ def write_result_file(
     job_id = result_data["job_id"]
     try:
         result_filename = original_filename
-        result_path = RESULTS_DIR / result_filename
-
-        fd = os.open(
-            result_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, QUEUE_FILE_MODE
-        )
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(result_data, f, indent=2)
-        os.chmod(result_path, QUEUE_FILE_MODE)
-        if QUEUE_SHARED_GID is not None:
-            os.chown(result_path, -1, QUEUE_SHARED_GID)
-            os.chmod(result_path, QUEUE_SHARED_RESULT_FILE_MODE)
+        if not result_filename or result_filename != os.path.basename(result_filename):
+            raise OSError("Unsafe result filename")
+        _write_result_atomically(RESULTS_DIR, result_filename, result_data)
 
         log_secure_info(
             "info",
