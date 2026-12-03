@@ -13,6 +13,16 @@
 #  limitations under the License.
 ---
 
+- name: Set the identifier of this run
+  ansible.builtin.set_fact:
+    _ibm_run_id: "{{ lookup('ansible.builtin.password', '/dev/null length=16 chars=ascii_lowercase,digits') }}"
+
+- name: Register this run so other runs defer garbage collection
+  oci_run_guard:
+    state: present
+    owner_dir: "{{ local_run_guard_dir }}"
+    run_id: "{{ _ibm_run_id }}"
+
 - name: Check the free space of the local registry volume
   ansible.builtin.include_tasks: precheck_registry_free_space.yml
 
@@ -272,3 +282,14 @@
 # build_status.yml and never fails the build.
 - name: Package the OCI images and publish them when an external registry is set
   ansible.builtin.include_tasks: publish_oci_images.yml
+
+# Delete this run's local OCI images when delete_local_registry_images_after_build
+# is true, then release this run's owner file.
+- name: Delete the local OCI images of this run when requested
+  ansible.builtin.include_tasks: cleanup_local_oci_images.yml
+
+- name: Release this run
+  oci_run_guard:
+    state: absent
+    owner_dir: "{{ local_run_guard_dir }}"
+    run_id: "{{ _ibm_run_id }}"

@@ -157,6 +157,8 @@ s3_anonymous_access_disabled_msg: >-
 # image_build_config.yml. Without it nothing below is used: no network call is
 # made and no registry credential is read.
 local_registry_data_dir: "{{ shared_path }}/oci/data"
+local_run_guard_dir: "{{ shared_path }}/runs"
+local_run_guard_max_age: "{{ ((hostvars['localhost']['build_image'] | default({})).build_timeout | default(7200)) + 600 }}"
 local_registry_min_free_gib: "{{ hostvars['localhost']['local_registry_min_free_gib'] | default(20, true) | int }}"
 ext_oci_registry: "{{ hostvars['localhost']['external_oci_registry'] | default({}, true) }}"
 ext_oci_enabled: "{{ (ext_oci_registry | length) > 0 }}"
@@ -206,3 +208,12 @@ ext_oci_tag_digest_mismatch_msg: >-
 ext_oci_image_missing_msg: >-
   OCI image {{ _fg_local_ref }} was not found in the local registry for functional group {{ _fg }}
   (reused image group). It is not pushed in this run.
+local_cleanup_delete_disabled_msg: >-
+  WARNING: the local registry does not run with REGISTRY_STORAGE_DELETE_ENABLED=true, so the
+  local OCI images of this run are retained. Redeploy the registry with deletion enabled.
+local_cleanup_gc_failed_msg: >-
+  WARNING: registry garbage collection failed (rc={{ _oci_gc.rc | default('n/a') }}). The images were
+  deleted and their blob space is reclaimed by the next successful run.
+local_cleanup_busy_msg: >-
+  WARNING: another Image Build Manager run is active ({{ _oci_other_runs.active_runs | join(', ') }}).
+  The shared base image is not deleted and garbage collection is skipped. They run after a later build.

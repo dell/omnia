@@ -25,7 +25,7 @@ import secrets
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Union
 
 import yaml
 
@@ -69,7 +69,7 @@ def remove_run(repo: str) -> None:
             regctl("manifest", "delete", f"{LOCAL}/{repo}@{value}", check=False)
 
 
-def run_tasks(task_file: str, run: Dict[str, str], extra: Dict[str, object], workdir: Path) -> Dict[str, object]:
+def run_tasks(task_files: Union[str, List[str]], run: Dict[str, str], extra: Dict[str, object], workdir: Path) -> Dict[str, object]:
     """Run a role task file and return the return code, output and recorded results."""
     results = workdir / "results.json"
     variables = {
@@ -83,7 +83,8 @@ def run_tasks(task_file: str, run: Dict[str, str], extra: Dict[str, object], wor
         "hosts": "localhost", "connection": "local", "gather_facts": False,
         "vars_files": [str(ROLE / "vars/main.yml")],
         "tasks": [
-            {"ansible.builtin.include_tasks": str(ROLE / "tasks" / task_file)},
+            *[{"ansible.builtin.include_tasks": str(ROLE / "tasks" / name)}
+              for name in ([task_files] if isinstance(task_files, str) else task_files)],
             {"ansible.builtin.copy": {"content": "{{ oci_publish_results | default({}) | to_json }}", "dest": str(results)}},
         ],
     }]
