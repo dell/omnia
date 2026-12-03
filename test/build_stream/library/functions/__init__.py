@@ -179,6 +179,14 @@ from library.functions.prepare_func import (
     check_prepare_services,
     check_prepare_status_file,
 )
+from library.functions.hardening_func import (
+    check_api_least_privilege,
+    check_api_runs_non_root,
+    check_database_by_container_name,
+    check_images_pinned_by_digest,
+    check_no_host_networking,
+    check_shared_path_permissions,
+)
 
 # --- Execute: build/deploy (automatic + manual), cadence, image cleanup ---
 from library.functions.cadence_toggle_func import (

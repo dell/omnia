@@ -409,6 +409,30 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "Verify BuildStream runtime directories exist (ssl, build_stream_root, "
                  "playbook_queue, postgres)",
     },
+    "api_runs_non_root": {
+        "id": "BSM_FVT_PREPARE_V012",
+        "title": "Verify the BuildStream API container runs as a non-root user",
+    },
+    "no_host_networking": {
+        "id": "BSM_FVT_PREPARE_V013",
+        "title": "Verify no container uses host networking and only the API port is published",
+    },
+    "images_pinned_by_digest": {
+        "id": "BSM_FVT_PREPARE_V014",
+        "title": "Verify the BuildStream and Postgres images are pinned by digest",
+    },
+    "database_by_container_name": {
+        "id": "BSM_FVT_PREPARE_V015",
+        "title": "Verify the API reaches Postgres by container name",
+    },
+    "api_least_privilege": {
+        "id": "BSM_FVT_PREPARE_V016",
+        "title": "Verify the non-root API user has only the access it needs",
+    },
+    "shared_path_permissions": {
+        "id": "BSM_FVT_PREPARE_V017",
+        "title": "Verify host permissions of the paths shared with the API container",
+    },
 
     # =========================================================================
     # Execute (build_stream.yml --tags execute)
