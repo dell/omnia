@@ -146,6 +146,14 @@ SETUP_MSGS = {
     "omnia_setup_failed": "omnia.sh -s failed (rc={rc}). HOW TO FIX: read its output above "
                           "(also in the log), fix the cause, run ./setup_env.sh again",
     "setup_incomplete": "omnia.sh -s finished but the setup is incomplete:",
+    "pulp_cli_missing": "pulp-cli is not importable in {venv}: installing the pinned product "
+                        "requirements ({requirements})",
+    "pulp_cli_install_failed": "pip install of the pinned product requirements failed (rc={rc}). "
+                               "HOW TO FIX: read its output above, fix the cause, run "
+                               "./setup_env.sh again",
+    "pulp_cli_still_missing": "pulp-cli is still not importable in {venv} after the install. "
+                              "HOW TO FIX: check {requirements} and the venv, then run "
+                              "./setup_env.sh again",
     "refresh_inputs": "unattended: domain-init.sh --force for {domain} (its runtime inputs "
                       "differ from src)",
     "stale_input": (
