@@ -63,6 +63,7 @@ A symlink `bmc_pxe_mapping_file.csv` always points to the latest timestamped fil
 
 **Purpose**: Records the latest Discovery execution outcome, mechanism, output
 mapping path, discovered-server count, and failure details when applicable.
+`discovery_mechanism` is the mechanism used by the run (`ome` or `omrs`).
 
 **Location**: `$DISCOVERY_DATA_PATH/output/<project_name>/discovery_status.yml`
 

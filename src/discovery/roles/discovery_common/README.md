@@ -8,21 +8,22 @@ invoke this role as a standalone workflow.
 
 - `decrypt_include_encrypt.yml`: decrypt, load, and re-encrypt a Discovery
   credential file.
-- `check_ome_connectivity.yml`: validate that `ome_ip` is configured and wait
-  for its HTTPS TCP endpoint. This performs no authentication, TLS certificate
-  validation, or OME API request.
+- `check_ome_connectivity.yml`: validate that the IP of the selected
+  `discovery_mechanism` (`ome_ip` or `omrs_ip`) is configured and wait for its
+  HTTPS TCP endpoint. This performs no authentication, TLS certificate
+  validation, or OME/OMRS API request.
 
 ## Role Variables
 
-Connection timeouts have role defaults in `defaults/main.yml`. The fixed OME
+Connection timeouts have role defaults in `defaults/main.yml`. The fixed
 HTTPS port, internal status, and error messages are defined in `vars/main.yml`.
-The port is not a user input because the OME inventory client uses the standard
-HTTPS endpoint on port 443.
+The port is not a user input because the inventory client (OME and OMRS)
+uses the standard HTTPS endpoint on port 443.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `discovery_ome_connect_timeout` | `5` | Timeout for each TCP connection attempt, in seconds |
-| `discovery_ome_connectivity_timeout` | `30` | Maximum time to wait for the OME endpoint, in seconds |
+| `discovery_ome_connectivity_timeout` | `30` | Maximum time to wait for the OME or OMRS endpoint, in seconds |
 
 ## License
 
