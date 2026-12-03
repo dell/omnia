@@ -353,7 +353,8 @@ def test_cleanup_stops_the_network_unit_before_removing_the_network():
     names = [t["name"] for t in _yaml(path)]
     stop = _task(path, "Stop the dedicated omnia_build_stream Podman network unit")
     remove = _task(path, "Remove the dedicated omnia_build_stream Podman network")
-    assert stop["ansible.builtin.command"] == "systemctl stop omnia_build_stream-network.service"
+    assert stop["ansible.builtin.systemd_service"]["name"] == "omnia_build_stream-network.service"
+    assert stop["ansible.builtin.systemd_service"]["state"] == "stopped"
     assert names.index(stop["name"]) < names.index(remove["name"])
     assert "podman network rm" in remove["ansible.builtin.command"]["cmd"]
     network = _yaml(CLEANUP / "vars" / "main.yml")["build_stream_network_name"]
