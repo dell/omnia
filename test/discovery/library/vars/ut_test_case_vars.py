@@ -161,6 +161,107 @@ UT_TEST_CASE_IDS = {
             62: "test_no_credentials_appear_in_mapping_output_or_evidence",
         },
     ),
+    # ── discovery_mechanism schema (test_input_validation_schema.py) ─────
+    **_module_cases(
+        "test_input_validation_schema.py",
+        {
+            63: "test_discovery_mechanism_defaults_to_ome",
+            64: "test_discovery_mechanism_accepts_supported_values",
+            65: "test_discovery_mechanism_rejects_unsupported_values",
+            66: "test_omrs_requires_omrs_ip",
+            67: "test_omrs_does_not_require_ome_ip",
+            68: "test_ome_does_not_require_omrs_ip",
+            69: "test_omrs_ip_rejects_invalid_addresses",
+            70: "test_omrs_ip_accepts_valid_addresses",
+        },
+    ),
+    **_class_cases(
+        "test_input_validation_schema.py",
+        "TestCredentialRulesSchema",
+        {
+            71: "test_omrs_username_rule_exists",
+            72: "test_omrs_password_rule_exists",
+        },
+    ),
+    # ── discovery_mechanism L2 library validator ─────────────────────────
+    **_module_cases(
+        "test_discovery_config_validator.py",
+        {
+            73: "test_missing_discovery_mechanism_defaults_to_ome",
+            74: "test_omrs_config_passes_l2",
+            75: "test_omrs_missing_omrs_ip_fails",
+            76: "test_omrs_does_not_require_ome_ip_l2",
+            77: "test_ome_does_not_require_omrs_ip_l2",
+            78: "test_unsupported_discovery_mechanism_fails",
+            79: "test_omrs_loopback_ip_fails",
+            80: "test_omrs_ipv6_address_fails",
+        },
+    ),
+    # ── discovery_mechanism flow, client and contract ────────────────────
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestLiveValidationFlow",
+        {
+            81: "test_default_mechanism_requires_ome_ip",
+            82: "test_omrs_mechanism_requires_omrs_ip",
+            83: "test_omrs_mechanism_ignores_ome_ip",
+            84: "test_unsupported_mechanism_is_reported",
+            85: "test_unusable_addresses_are_rejected",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestInventoryClientMechanism",
+        {
+            86: "test_api_prefix_per_mechanism",
+            87: "test_default_mechanism_is_ome",
+            88: "test_unsupported_mechanism_raises",
+            89: "test_authenticate_uses_mechanism_prefix",
+            90: "test_authenticate_records_status_on_rejection",
+            91: "test_resource_urls_use_mechanism_prefix",
+            92: "test_logout_uses_mechanism_prefix",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestMechanismContract",
+        {
+            93: "test_profiles_match_across_components",
+            94: "test_default_mechanism_is_ome_everywhere",
+            95: "test_credential_rules_exist_for_every_mechanism",
+            96: "test_schema_declares_every_mechanism",
+            97: "test_input_template_defaults_to_ome",
+            98: "test_credential_template_has_every_mechanism",
+        },
+    ),
+    # ── inactive console address is ignored (schema and module) ──────────
+    **_module_cases(
+        "test_input_validation_schema.py",
+        {
+            99: "test_omrs_ignores_malformed_inactive_ome_ip",
+            100: "test_ome_ignores_malformed_inactive_omrs_ip",
+            101: "test_default_mechanism_ignores_malformed_omrs_ip",
+            102: "test_selected_malformed_address_is_still_rejected_when_inactive_is_valid",
+        },
+    ),
+    **_module_cases(
+        "test_input_validation_fail_closed.py",
+        {
+            103: "test_inactive_console_address_is_ignored_by_the_module",
+            104: "test_selected_console_address_is_still_validated_by_the_module",
+        },
+    ),
+    # ── selected address guard in the connectivity check ─────────────────
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestSelectedAddressGuard",
+        {
+            105: "test_usable_address_passes",
+            106: "test_unusable_address_is_rejected",
+            107: "test_address_check_runs_before_the_probe",
+            108: "test_every_entry_point_reaches_the_guard",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
