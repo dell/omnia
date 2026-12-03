@@ -291,6 +291,7 @@ class ProjectLock:
                 try:
                     self.lock_path.unlink()
                 except OSError:
+                    # Best-effort removal of stale lock file before re-creating
                     pass
                 fd = os.open(str(self.lock_path), flags, 0o600)
                 try:
@@ -314,6 +315,7 @@ class ProjectLock:
                     # Do not release someone else's lock
                     return False
             except (json.JSONDecodeError, OSError):
+                # Unreadable or corrupt lock metadata does not block release attempt
                 pass
 
         try:
