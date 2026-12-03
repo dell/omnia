@@ -90,11 +90,9 @@
         group: root
         mode: "{{ bs_network_quadlet_file_mode }}"
       register: network_quadlet_out
-
-    - name: Reload systemd daemon for network Quadlet
-      ansible.builtin.systemd_service:
-        daemon_reload: true
-      when: network_quadlet_out.changed
+      notify:
+        - Reload systemd daemon
+        - Restart postgres container
 
     - name: Check if the dedicated Podman network exists
       ansible.builtin.command: podman network exists {{ bs_network_name | quote }}
@@ -118,25 +116,15 @@
         mode: "{{ postgres_quadlet_file_mode }}"
       no_log: true
       register: quadlet_out
-
-    - name: Reload systemd if Quadlet changed
-      ansible.builtin.systemd_service:
-        daemon_reload: true
-      when: quadlet_out.changed or network_quadlet_out.changed # noqa: no-handler
+      notify:
+        - Reload systemd daemon
+        - Restart postgres container
 
     - name: Enable and start postgres service
       ansible.builtin.systemd_service:
         name: "{{ postgres_container_name }}.service"
         enabled: true
         state: started
-      no_log: true
-      changed_when: false
-
-    - name: Restart postgres container if Quadlet changed
-      ansible.builtin.systemd_service:
-        state: restarted
-        name: "{{ postgres_container_name }}.service"
-      when: quadlet_out.changed or network_quadlet_out.changed # noqa: no-handler
       no_log: true
       changed_when: false
 
