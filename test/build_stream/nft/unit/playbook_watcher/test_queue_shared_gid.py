@@ -72,6 +72,7 @@ def queue(tmp_path, monkeypatch):
         monkeypatch.setattr(watcher, "HOST_LOG_BASE_DIR", tmp_path / "log")
         chowned = []
         monkeypatch.setattr(os, "chown", lambda p, u, g: chowned.append((Path(p), u, g)))
+        monkeypatch.setattr(os, "fchown", lambda fd, u, g: chowned.append((fd, u, g)))
         return watcher, base, chowned
 
     return build
@@ -154,6 +155,6 @@ def test_result_file_mode_follows_shared_gid(queue, gid_value, mode):
     result = base / "results" / "r.json"
     assert _mode(result) == mode
     assert json.loads(result.read_text())["job_id"] == "job-1"
-    result_chowns = [c for c in chowned if c[0] == result]
+    result_chowns = [c for c in chowned if isinstance(c[0], int)]
     assert bool(result_chowns) == (gid_value is not None)
     assert all(gid == GID for _, _, gid in result_chowns)
