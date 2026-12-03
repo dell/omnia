@@ -29,6 +29,8 @@ active-run guard. regctl is replaced by a scripted fake, so no registry is neede
 import importlib.util
 import json
 import subprocess
+import sys
+import threading
 from pathlib import Path
 
 import ansible.module_utils
@@ -122,12 +124,27 @@ def test_imgbm_ut_228_plan_collects_warnings_per_group():
 class FakeRegistry:
     """Scripted regctl: a repository of tag to digest, with command recording."""
 
-    def __init__(self, tags, fail=()):
+    def __init__(self, tags, fail=(), blobs=None, unreadable=()):
         self.tags, self.fail, self.calls, self.manifests = dict(tags), set(fail), [], []
+        self.blobs, self.unreadable, self.blob_deletes = dict(blobs or {}), set(unreadable), []
 
-    def __call__(self, args, **_kwargs):
+    def manifest_blobs(self, digest):
+        """Config and layer digests of a manifest; derived from the digest unless given."""
+        return self.blobs.get(digest, {f"{digest}.config", f"{digest}.layer"})
+
+    def __call__(self, args, **_kwargs):  # pylint: disable=too-many-return-statements
         self.calls.append(args[1:])
         verb, ref = args[1:3], args[-1]
+        if verb == ["manifest", "get"]:
+            digest = args[3].split("@")[-1]
+            if digest in self.unreadable:
+                return subprocess.CompletedProcess(args, 1, stdout="", stderr="unavailable")
+            config, *layers = sorted(self.manifest_blobs(digest))
+            doc = {"config": {"digest": config}, "layers": [{"digest": layer} for layer in layers]}
+            return subprocess.CompletedProcess(args, 0, stdout=json.dumps(doc), stderr="")
+        if verb == ["blob", "delete"]:
+            self.blob_deletes.append(args[-1])
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
         if verb == ["image", "digest"]:
             digest = self.tags.get(ref.rsplit(":", 1)[-1])
             code = 0 if digest else 1
@@ -281,3 +298,104 @@ def test_imgbm_ut_242_retention_warnings_avoid_the_ansible_reserved_key():
     text = (ROLE_DIR / "tasks/cleanup_local_oci_images.yml").read_text(encoding="utf-8")
     assert "_oci_cleanup_plan.retention_warnings" in text
     assert "_oci_cleanup_plan.warnings" not in text
+
+
+def test_imgbm_ut_243_only_links_no_remaining_manifest_uses_are_removed(monkeypatch):
+    fake = FakeRegistry({"10.0": DIGEST, "2.3.0.0": DIGEST, "other-run": "sha256:other"},
+                        blobs={DIGEST: {"shared", "own"}, "sha256:other": {"shared", "kept"}})
+    result = _run(monkeypatch, fake)
+    assert result["manifests_removed"] == [DIGEST]
+    assert fake.blob_deletes == ["own"] and result["links_removed"] == ["own"]
+    assert result["all_removed"] is True
+
+
+def test_imgbm_ut_244_empty_repository_loses_the_links_of_every_removed_blob(monkeypatch):
+    fake = FakeRegistry({"10.0": DIGEST, "2.3.0.0": DIGEST},
+                        blobs={DIGEST: {"cfg", "layer1", "layer2"}})
+    result = _run(monkeypatch, fake)
+    assert result["manifests_removed"] == [DIGEST]
+    assert sorted(fake.blob_deletes) == ["cfg", "layer1", "layer2"]
+    assert result["all_removed"] is True
+
+
+def test_imgbm_ut_245_unreadable_remaining_manifest_removes_nothing(monkeypatch):
+    fake = FakeRegistry({"10.0": DIGEST, "2.3.0.0": DIGEST, "other-run": "sha256:other"},
+                        unreadable={"sha256:other"})
+    result = _run(monkeypatch, fake)
+    assert not fake.manifests and not fake.blob_deletes and not result["links_removed"]
+    assert result["errors"] and result["all_removed"] is False
+
+
+class RejectingManifestRm(FakeRegistry):
+    """A registry that refuses manifest deletion."""
+
+    def __call__(self, args, **kwargs):
+        if args[1:3] == ["manifest", "rm"]:
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr="denied")
+        return super().__call__(args, **kwargs)
+
+
+def test_imgbm_ut_246_manifest_that_stays_keeps_its_links(monkeypatch):
+    fake = RejectingManifestRm({"10.0": DIGEST, "2.3.0.0": DIGEST},
+                               blobs={DIGEST: {"cfg", "layer1"}})
+    result = _run(monkeypatch, fake)
+    assert not fake.blob_deletes and not result["links_removed"]
+    assert result["errors"] and result["all_removed"] is False
+
+
+class RejectingBlobDelete(FakeRegistry):
+    """A registry that refuses to remove repository links."""
+
+    def __call__(self, args, **kwargs):
+        if args[1:3] == ["blob", "delete"]:
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr="denied")
+        return super().__call__(args, **kwargs)
+
+
+def test_imgbm_ut_247_failed_link_removal_is_reported_without_keeping_the_images(monkeypatch):
+    fake = RejectingBlobDelete({"10.0": DIGEST, "2.3.0.0": DIGEST}, blobs={DIGEST: {"cfg", "layer1"}})
+    result = _run(monkeypatch, fake)
+    assert result["manifests_removed"] == [DIGEST] and result["links_removed"] == []
+    assert result["all_removed"] is True
+    assert result["errors"] and all(error.startswith("blob delete") for error in result["errors"])
+
+
+def test_imgbm_ut_248_registration_waits_while_a_collection_holds_the_lock(tmp_path):
+    owner_dir = str(tmp_path / "runs")
+    holding, release, done = threading.Event(), threading.Event(), threading.Event()
+
+    def hold():
+        with oci_cleanup.owner_lock(owner_dir):
+            holding.set()
+            release.wait(5)
+
+    def register():
+        oci_cleanup.register_run(owner_dir, "runc")
+        done.set()
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    holding.wait(5)
+    waiter = threading.Thread(target=register)
+    waiter.start()
+    assert not done.wait(0.3)
+    release.set()
+    holder.join(5)
+    waiter.join(5)
+    assert done.is_set() and (tmp_path / "runs" / "runc.json").exists()
+
+
+def test_imgbm_ut_249_collection_is_skipped_while_another_run_is_active(tmp_path):
+    oci_cleanup.register_run(str(tmp_path), "other")
+    ran, rc, _ = oci_cleanup.collect_when_idle(str(tmp_path), "me", 7800,
+                                               [sys.executable, "-c", "raise SystemExit(3)"])
+    assert ran is False and rc is None
+
+
+def test_imgbm_ut_250_collection_runs_when_idle_and_releases_the_lock(tmp_path):
+    ran, rc, _ = oci_cleanup.collect_when_idle(str(tmp_path), "me", 7800,
+                                               [sys.executable, "-c", "raise SystemExit(3)"])
+    assert ran is True and rc == 3
+    oci_cleanup.register_run(str(tmp_path), "next")
+    assert (tmp_path / "next.json").exists()
+

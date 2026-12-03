@@ -13,11 +13,13 @@
 #  limitations under the License.
 # ****
 # Secure code generated utilizing Code Guardian.
-# Applicable rules used: CG-CONFIG-001.5, CG-INPUT-001.5
+# Applicable rules used: CG-CONFIG-001.5, CG-INPUT-001.5, CG-INPUT-001.3,
+# CG-DESER-001.1, CG-SECRETS-001.5
 # ****
 
 """Delete the tags a run wrote from the local registry, never by digest alone."""
 
+import json
 import subprocess
 
 from ansible.module_utils.basic import AnsibleModule
@@ -31,6 +33,9 @@ description:
   - Removes each tag by name with C(regctl tag rm), only while it still resolves to the digest the run recorded.
     A tag that another run repointed is kept.
   - Removes a manifest with C(regctl manifest rm) only when no remaining tag of the repository resolves to it.
+  - Then removes the repository's links to the config and layers that only the removed manifest used, with
+    C(regctl blob delete). Garbage collection removes the data but not the links, and a later push would
+    then skip those blobs. Links still used by a remaining manifest are kept.
   - With C(all_tags) every tag of the repository is removed, which is used for the shared base image.
   - Errors are reported in C(errors) and never fail the module.
 options:
@@ -85,6 +90,10 @@ manifests_removed:
   description: Digests whose manifest was removed.
   returned: always
   type: list
+links_removed:
+  description: Config and layer digests whose link to the repository was removed.
+  returned: always
+  type: list
 all_removed:
   description: True when every requested tag is gone and no error occurred.
   returned: always
@@ -120,23 +129,36 @@ def _tags(params):
     return out.split() if code == 0 else None
 
 
-def run_cleanup(params):
-    """Remove the requested tags and the manifests nothing references any more.
+def _manifest_blobs(params, digest):
+    """Return the config and layer digests of a manifest, or None when it cannot be read."""
+    ref = f"{params['repo']}@{digest}"
+    code, out = _regctl(params, ["manifest", "get", ref, "--format", "{{json .}}"])
+    if code != 0:
+        return None
+    try:
+        doc = json.loads(out)
+        return {doc["config"]["digest"], *(layer["digest"] for layer in doc["layers"])}
+    except (ValueError, KeyError, TypeError):
+        return None
 
-    Args:
-        params: The module parameters.
 
-    Returns:
-        A dict with ``removed_tags``, ``kept_tags``, ``manifests_removed``,
-        ``all_removed`` and ``errors``.
+def _read_blobs(params, digests):
+    """Map each manifest digest to its blobs, or return None when any manifest cannot be read."""
+    blobs = {}
+    for digest in digests:
+        found = _manifest_blobs(params, digest)
+        if found is None:
+            return None
+        blobs[digest] = found
+    return blobs
+
+
+def _remove_tags(params, targets):
+    """Remove the tags that still resolve to the recorded digest.
+
+    Return the removed tags, the kept tags, the errors and the digests the removed tags freed.
     """
     removed, kept, errors, freed = [], [], [], set()
-    targets = list(params["tags"])
-    if params["all_tags"]:
-        targets = _tags(params)
-        if targets is None:
-            return {"removed_tags": [], "kept_tags": [], "manifests_removed": [], "all_removed": False,
-                    "errors": ["tag ls: could not read the tags"]}
     for tag in targets:
         current = _digest(params, tag)
         if not current:
@@ -150,20 +172,72 @@ def run_cleanup(params):
             freed.add(current)
         else:
             errors.append(f"tag rm {tag}: rc={code}")
-    remaining = _tags(params)
-    if remaining is None:
-        errors.append("tag ls: could not read the tags, manifests are kept")
-    still_used = {_digest(params, tag) for tag in remaining or []}
-    manifests = []
-    for digest in sorted(freed - still_used if remaining is not None else set()):
+    return removed, kept, errors, freed
+
+
+def _unlink_blobs(params, blobs):
+    """Remove the repository's links to the given blobs. Return the removed links and errors."""
+    removed, errors = [], []
+    for blob in sorted(blobs):
+        code, _ = _regctl(params, ["blob", "delete", params["repo"], blob])
+        if code == 0:
+            removed.append(blob)
+        else:
+            errors.append(f"blob delete {blob[:19]}: rc={code}")
+    return removed, errors
+
+
+def _remove_manifests(params, freed):
+    """Remove manifests nothing references any more, then the repository's links only they used.
+
+    Links that a remaining manifest still uses are kept. Nothing is removed when a manifest
+    cannot be read. Return the removed manifests, the removed links, the errors that leave the
+    images in place, and the link errors.
+    """
+    if (remaining := _tags(params)) is None:
+        return [], [], ["tag ls: could not read the tags, manifests are kept"], []
+    still_used = {_digest(params, tag) for tag in remaining} - {""}
+    candidates = sorted(freed - still_used)
+    blobs = _read_blobs(params, sorted(still_used | set(candidates)))
+    if blobs is None:
+        return [], [], ["manifest get: a manifest could not be read, nothing removed"], []
+    keep = set().union(*(blobs[digest] for digest in still_used))
+    manifests, unlink, errors = [], set(), []
+    for digest in candidates:
         code, _ = _regctl(params, ["manifest", "rm", f"{params['repo']}@{digest}"])
         if code == 0:
             manifests.append(digest)
+            unlink |= blobs[digest]
         else:
             errors.append(f"manifest rm {digest}: rc={code}")
+            keep |= blobs[digest]
+    links, link_errors = _unlink_blobs(params, unlink - keep)
+    return manifests, links, errors, link_errors
+
+
+def run_cleanup(params):
+    """Remove the requested tags, the manifests nothing references any more, and their unused links.
+
+    Args:
+        params: The module parameters.
+
+    Returns:
+        A dict with ``removed_tags``, ``kept_tags``, ``manifests_removed``, ``links_removed``,
+        ``all_removed`` and ``errors``.
+    """
+    targets = list(params["tags"])
+    if params["all_tags"]:
+        targets = _tags(params)
+        if targets is None:
+            return {"removed_tags": [], "kept_tags": [], "manifests_removed": [],
+                    "links_removed": [], "all_removed": False,
+                    "errors": ["tag ls: could not read the tags"]}
+    removed, kept, errors, freed = _remove_tags(params, targets)
+    manifests, links, image_errors, link_errors = _remove_manifests(params, freed)
     return {
         "removed_tags": removed, "kept_tags": kept, "manifests_removed": manifests,
-        "all_removed": not errors and not kept, "errors": errors,
+        "links_removed": links, "all_removed": not errors and not image_errors and not kept,
+        "errors": errors + image_errors + link_errors,
     }
 
 

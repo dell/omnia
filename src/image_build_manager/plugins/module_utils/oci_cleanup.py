@@ -13,7 +13,7 @@
 #  limitations under the License.
 # ****
 # Secure code generated utilizing Code Guardian.
-# Applicable rules used: CG-CONFIG-001.5, CG-INPUT-001.5
+# Applicable rules used: CG-CONFIG-001.5, CG-INPUT-001.5, CG-INPUT-001.3
 # ****
 
 """Decisions for deleting a run's local OCI images, and the active-run owner files.
@@ -26,9 +26,12 @@ when no remaining tag resolves to it.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import re
+import subprocess
 import time
 
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -124,12 +127,50 @@ def register_run(owner_dir: str, run_id: str) -> str:
     """
     if not RUN_ID_PATTERN.match(run_id):
         raise ValueError("run_id must match [A-Za-z0-9._-]{1,64}")
-    os.makedirs(owner_dir, mode=0o700, exist_ok=True)
     path = os.path.join(owner_dir, run_id + ".json")
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        json.dump({"run_id": run_id, "started": time.time()}, handle)
+    with owner_lock(owner_dir):
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump({"run_id": run_id, "started": time.time()}, handle)
     return path
+
+
+@contextlib.contextmanager
+def owner_lock(owner_dir: str):
+    """Hold the lock that serialises run registration and garbage collection.
+
+    A run cannot register while a collection holds the lock, so no run can start pushing
+    between the check that no other run is active and the garbage collection itself.
+    """
+    os.makedirs(owner_dir, mode=0o700, exist_ok=True)
+    descriptor = os.open(os.path.join(owner_dir, ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+
+
+def collect_when_idle(owner_dir: str, run_id: str, max_age_seconds: int, command: list):
+    """Run a garbage-collection command only when no other run is active.
+
+    The check and the command run under the owner lock, so no run can register in between.
+
+    Args:
+        owner_dir: Directory holding the owner files.
+        run_id: This run, excluded from the check.
+        max_age_seconds: Age after which a leftover owner file is stale.
+        command: The command as an argument list, run without a shell.
+
+    Returns:
+        A tuple of (ran, return code or None when skipped, last 300 characters of stderr).
+    """
+    with owner_lock(owner_dir):
+        if other_active_runs(owner_dir, run_id, max_age_seconds):
+            return False, None, ""
+        proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    return True, proc.returncode, proc.stderr.strip()[-300:]
 
 
 def unregister_run(owner_dir: str, run_id: str) -> bool:

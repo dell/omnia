@@ -80,7 +80,7 @@
 
     - name: Report failed deletions
       ansible.builtin.debug:
-        msg: "Local OCI cleanup of {{ item.item }} reported: {{ item.errors | join('; ') }}. The images stay retained."
+        msg: "Local OCI cleanup of {{ item.item }} reported: {{ item.errors | join('; ') }}."
       loop: "{{ _oci_deleted.results | default([]) | rejectattr('skipped', 'defined') | selectattr('errors') | list }}"
       loop_control:
         label: "{{ item.item }}"
@@ -116,17 +116,21 @@
             all_tags: true
           when: _oci_cleanup_plan.delete_base | bool
 
-        - name: Run registry garbage collection
-          ansible.builtin.command:
-            argv: [podman, exec, registry, registry, garbage-collect, --delete-untagged, /etc/distribution/config.yml]
+        - name: Run registry garbage collection while no other run is active
+          oci_run_guard:
+            state: collect
+            owner_dir: "{{ local_run_guard_dir }}"
+            run_id: "{{ _ibm_run_id }}"
+            max_age_seconds: "{{ local_run_guard_max_age }}"
+            gc_command: [timeout, "1800", podman, exec, registry, registry, garbage-collect, --delete-untagged, /etc/distribution/config.yml]
           register: _oci_gc
-          changed_when: _oci_gc.rc == 0
-          failed_when: false
 
         - name: Warn when garbage collection failed
           ansible.builtin.debug:
             msg: "{{ local_cleanup_gc_failed_msg }}"
-          when: _oci_gc.rc != 0
+          when:
+            - _oci_gc.ran | default(false) | bool
+            - _oci_gc.gc_rc != 0
 
     - name: Warn that base image deletion and garbage collection were skipped
       ansible.builtin.debug:
