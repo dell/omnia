@@ -511,8 +511,9 @@ TEST_CASES = {
                          "--marker", "token_renew")),
     },
     # ============================================================ theme external_contract
+    # Phase 1 — image_build_manager stage
     "external_contract_remote_exec": {
-        "id": "SVT_EXTERNAL_CONTRACT_001", "order": 4000, "stage": "contract_remote",
+        "id": "SVT_EXTERNAL_CONTRACT_001", "order": 4000, "stage": "image_build_manager",
         "title": "Remote: run repo_manager on OIM1, fetch contract and certificate",
         "step": (_IMG, ("validate", "exec", "--suite", "contract_remote")),
         "env": {name: "" for name in (
@@ -521,27 +522,91 @@ TEST_CASES = {
             "SVT_EXTERNAL_OIM_KNOWN_HOSTS", "SVT_EXTERNAL_OIM_SKIP_HOST_KEY")},
     },
     "external_contract_prepare_exec": {
-        "id": "SVT_EXTERNAL_CONTRACT_002", "order": 4010, "stage": "contract_prepare",
+        "id": "SVT_EXTERNAL_CONTRACT_002", "order": 4010, "stage": "image_build_manager",
         "title": "Prepare: image_build_manager --tags prepare (registry and MinIO)",
         "step": (_IMG, ("prepare", "exec")),
     },
     "external_contract_prepare_verify": {
-        "id": "SVT_EXTERNAL_CONTRACT_003", "order": 4011, "stage": "contract_prepare",
+        "id": "SVT_EXTERNAL_CONTRACT_003", "order": 4011, "stage": "image_build_manager",
         "title": "Prepare: verification (registry, MinIO, S3 connectivity)",
         "step": (_IMG, ("prepare", "verify")),
     },
     "external_contract_validate_verify": {
-        "id": "SVT_EXTERNAL_CONTRACT_004", "order": 4020, "stage": "contract_validate",
+        "id": "SVT_EXTERNAL_CONTRACT_004", "order": 4020, "stage": "image_build_manager",
         "title": "Contract verification: schema, semantic, parse, extensibility (20 tests)",
         "step": (_IMG, ("validate", "verify", "--suite", "contract")),
     },
     "external_contract_build_exec": {
-        "id": "SVT_EXTERNAL_CONTRACT_005", "order": 4030, "stage": "contract_build",
+        "id": "SVT_EXTERNAL_CONTRACT_005", "order": 4030, "stage": "image_build_manager",
         "title": "Contract build: build images on OIM2 using fetched contract, "
                  "plus negative controls",
         "step": (_IMG, ("validate", "exec", "--suite", "contract")),
         # A missing contract fails (not skips) here: contract_remote must have fetched it.
         "env": {"REQUIRE_LIVE_REPO_STATUS": "1"},
+    },
+    # Phase 2 — cleanup stage. "always": runs even after an earlier step in this stage failed.
+    "external_contract_cleanup_remote": {
+        "id": "SVT_EXTERNAL_CONTRACT_006", "order": 4040, "stage": "cleanup",
+        "title": "Phase 2: clean image_build_manager and repo_manager on OIM1, verify removal",
+        "step": (_IMG, ("validate", "exec", "--suite", "contract_cleanup")),
+        # A missing OIM1 setting fails (not skips): the cleanup must not pass without OIM1.
+        "env": {"REQUIRE_EXTERNAL_OIM": "1"},
+        "always": True,
+    },
+    "external_contract_cleanup_local_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_007", "order": 4041, "stage": "cleanup",
+        "title": "Phase 2: clean image_build_manager on OIM2 (--tags cleanup)",
+        "step": (_IMG, ("cleanup", "exec")),
+        "always": True,
+    },
+    "external_contract_cleanup_local_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_008", "order": 4042, "stage": "cleanup",
+        "title": "Phase 2: verify the OIM2 cleanup (containers, services, S3, build_status)",
+        "step": (_IMG, ("cleanup", "verify")),
+        "always": True,
+    },
+    # Phase 3 — orchestrator stage
+    "external_contract_orch_remote_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_009", "order": 4050, "stage": "orchestrator",
+        "title": "Phase 3: run repo_manager and image_build_manager on OIM1, fetch contracts, configure orchestrator",
+        "step": (_ORCH, ("validate", "exec", "--suite", "contract_external")),
+        # A missing OIM1 setting or password fails (not skips): later steps need the contracts.
+        "env": {"REQUIRE_EXTERNAL_OIM": "1"},
+    },
+    "external_contract_orch_prepare_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_010", "order": 4058, "stage": "orchestrator",
+        "title": "Phase 3: image_build_manager --tags prepare on OIM2 (registry and MinIO)",
+        "step": (_IMG, ("prepare", "exec")),
+    },
+    "external_contract_orch_prepare_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_011", "order": 4059, "stage": "orchestrator",
+        "title": "Phase 3: prepare verification on OIM2 (registry, MinIO, S3)",
+        "step": (_IMG, ("prepare", "verify")),
+    },
+    "external_contract_orch_precheck_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_012", "order": 4060, "stage": "orchestrator",
+        "title": "Phase 3: orchestrator precheck on OIM2",
+        "step": (_ORCH, ("precheck", "exec")),
+    },
+    "external_contract_orch_precheck_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_013", "order": 4061, "stage": "orchestrator",
+        "title": "Phase 3: orchestrator precheck verification",
+        "step": (_ORCH, ("precheck", "verify")),
+    },
+    "external_contract_orch_deploy_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_014", "order": 4070, "stage": "orchestrator",
+        "title": "Phase 3: orchestrator provision on OIM2 with external contracts",
+        "run": ("-r", "orchestrator", "--tags", "provision"),
+    },
+    "external_contract_orch_pxeboot_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_015", "order": 4071, "stage": "orchestrator",
+        "title": "Phase 3: PXE boot nodes provisioned by orchestrator",
+        "run": ("-r", "orchestrator", "--tags", "pxeboot"),
+    },
+    "external_contract_orch_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_016", "order": 4080, "stage": "orchestrator",
+        "title": "Phase 3: verify provisioned cluster health",
+        "step": (_ORCH, ("pxeboot", "verify")),
     },
 }
 # ------------------------------------------------------ theme catalog_build

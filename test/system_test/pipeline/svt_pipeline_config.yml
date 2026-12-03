@@ -101,6 +101,10 @@ svt:
     # theme catalog_build: every catalog job (catalog_01, catalog_02 ...) without its
     # own entry.
     catalog_stage: 3
+    # Theme external_contract
+    image_build_manager: 8
+    cleanup: 1
+    orchestrator: 8
     # Report and email.
     theme_result: 1
     summary: 1
