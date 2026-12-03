@@ -35,17 +35,19 @@
     path: "{{ build_stream_watcher_playbook_queue_base }}"
     state: directory
     owner: root
-    group: root
-    mode: "{{ build_stream_queue_dir_mode }}"
+    group: "{{ build_stream_container_gid }}"
+    mode: "{{ build_stream_queue_base_mode }}"
 
 - name: Create playbook_queue subdirectories
   ansible.builtin.file:
-    path: "{{ build_stream_watcher_playbook_queue_base }}/{{ item }}"
+    path: "{{ build_stream_watcher_playbook_queue_base }}/{{ item.path }}"
     state: directory
     owner: root
-    group: root
-    mode: "{{ build_stream_queue_dir_mode }}"
+    group: "{{ build_stream_container_gid if item.shared else 'root' }}"
+    mode: "{{ item.mode }}"
   loop: "{{ build_stream_queue_subdirs }}"
+  loop_control:
+    label: "{{ item.path }}"
 
 - name: Deploy playbook watcher systemd unit
   ansible.builtin.template:

@@ -30,6 +30,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -198,6 +199,16 @@ PROCESSING_DIR = QUEUE_BASE / "processing"
 ARCHIVE_DIR = QUEUE_BASE / "archive"
 QUEUE_DIR_MODE = 0o700
 QUEUE_FILE_MODE = 0o600
+# GID of the unprivileged API container. When set, only the queue directories
+# the container must use are opened to that group; all files stay owner/group
+# restricted and the processing directory remains root-only.
+_QUEUE_SHARED_GID_RAW = os.getenv("QUEUE_SHARED_GID", "").strip()
+QUEUE_SHARED_GID: Optional[int] = (
+    int(_QUEUE_SHARED_GID_RAW) if _QUEUE_SHARED_GID_RAW.isdigit() else None
+)
+QUEUE_SHARED_DIR_MODE = 0o2770
+QUEUE_TRAVERSE_DIR_MODE = 0o710
+QUEUE_SHARED_RESULT_FILE_MODE = 0o640
 
 # Environment configuration (sourced from omnia.env)
 OMNIA_DATA_PATH = os.getenv("OMNIA_DATA_PATH", "/opt/omnia")
@@ -384,7 +395,10 @@ def ensure_directories() -> None:
     """Ensure all required directories exist with proper permissions.
 
     Queue directories are restricted to the owner (root) because their
-    contents drive privileged playbook execution.
+    contents drive privileged playbook execution. When QUEUE_SHARED_GID is
+    set, the requests, results and archive/results directories are shared
+    with that group (the unprivileged API container) and the base and
+    archive directories become traversable by it.
     """
     queue_directories = [QUEUE_BASE] if QUEUE_BASE.is_absolute() else []
     queue_directories += [
@@ -398,11 +412,20 @@ def ensure_directories() -> None:
     directories = queue_directories + [
         HOST_LOG_BASE_DIR,  # NFS log directory
     ]
+    shared_dirs = {REQUESTS_DIR, RESULTS_DIR, ARCHIVE_DIR / "results"}
+    traverse_dirs = {QUEUE_BASE, ARCHIVE_DIR}
     for directory in directories:
         try:
             directory.mkdir(parents=True, exist_ok=True)
             if directory in queue_directories:
-                os.chmod(directory, QUEUE_DIR_MODE)
+                mode = QUEUE_DIR_MODE
+                if QUEUE_SHARED_GID is not None and directory in shared_dirs | traverse_dirs:
+                    os.chown(directory, -1, QUEUE_SHARED_GID)
+                    mode = (
+                        QUEUE_SHARED_DIR_MODE if directory in shared_dirs
+                        else QUEUE_TRAVERSE_DIR_MODE
+                    )
+                os.chmod(directory, mode)
             log_secure_info(
                 "debug",
                 "Ensured directory exists"
@@ -1462,6 +1485,55 @@ def _log_suppressed_lines(count: int) -> None:
         )
 
 
+# Directories (below OMNIA_DATA_PATH) that the API container uploads playbook
+# inputs into. Playbooks run as root and trust these files, so they must not
+# stay owned or writable by the unprivileged API user.
+_UPLOAD_INPUT_DOMAINS = ("repo_manager", "image_build_manager", "orchestrator")
+_INPUT_FILE_KEEP_MODE = 0o740
+
+
+def _secure_input_file(path: Path) -> None:
+    """Make one uploaded input root-owned with no group-write or other access.
+
+    Opens with O_NOFOLLOW and works on the descriptor, so a symlink or hard link
+    planted by the container cannot redirect the chown/chmod to another file.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return
+        if info.st_uid != 0:
+            os.fchown(fd, 0, -1)
+        mode = stat.S_IMODE(info.st_mode)
+        if mode & ~_INPUT_FILE_KEEP_MODE:
+            os.fchmod(fd, mode & _INPUT_FILE_KEEP_MODE)
+    except OSError:
+        log_secure_info("warning", "Could not secure an uploaded playbook input")
+    finally:
+        os.close(fd)
+
+
+def secure_uploaded_inputs() -> None:
+    """Secure every file in the API upload directories before a playbook runs."""
+    project = os.getenv("OMNIA_PROJECT_NAME", "project_default")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}", project):
+        project = "project_default"
+    base = Path(OMNIA_DATA_PATH)
+    directories = [base / "catalog", base / "build_stream" / "build_stream_root" / "input" / project]
+    directories += [base / domain / "input" / project for domain in _UPLOAD_INPUT_DOMAINS]
+    for directory in directories:
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            continue
+        for name in names:
+            _secure_input_file(directory / name)
+
+
 def execute_playbook(request_data: Dict[str, Any]) -> Dict[str, Any]:
     """Execute Ansible playbook directly on the host via the shared venv.
 
@@ -1487,6 +1559,7 @@ def execute_playbook(request_data: Dict[str, Any]) -> Dict[str, Any]:
     # alphabet so no taint edge survives to the subprocess.run() call.
 
     validate_request_contract(request_data)
+    secure_uploaded_inputs()
 
     if not validate_job_id(str(request_data["job_id"])):
         raise ValueError("Invalid job_id format")
@@ -2590,6 +2663,9 @@ def write_result_file(
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             json.dump(result_data, f, indent=2)
         os.chmod(result_path, QUEUE_FILE_MODE)
+        if QUEUE_SHARED_GID is not None:
+            os.chown(result_path, -1, QUEUE_SHARED_GID)
+            os.chmod(result_path, QUEUE_SHARED_RESULT_FILE_MODE)
 
         log_secure_info(
             "info",
