@@ -332,6 +332,15 @@ TEST_CASES = {
         "id": "IMGBM_FVT_VALIDATE_V024",
         "title": "External contract: repo host differing from external_repo_host is rejected",
     },
+    # ── Validate — Phase 2: cleanup ──────────────────────────────────────
+    "cleanup_remote_repo_manager": {
+        "id": "IMGBM_FVT_VALIDATE_E007",
+        "title": "Phase 2: clean repo_manager on external OIM and verify removal",
+    },
+    "cleanup_local_staging": {
+        "id": "IMGBM_FVT_VALIDATE_E008",
+        "title": "Phase 2: remove local contract staging directory",
+    },
     # ── Cleanup ───────────────────────────────────────────────────────────
     "deploy_cleanup_images": {
         "id": "IMGBM_FVT_CLEANUP_IMAGES_E001",

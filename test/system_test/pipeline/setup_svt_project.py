@@ -138,6 +138,8 @@ CLUSTER_VARIABLES = {
     ("external_oim", "ssh_port"): "SVT_EXTERNAL_OIM_SSH_PORT",
     ("external_oim", "omnia_path"): "SVT_EXTERNAL_OMNIA_PATH",
     ("external_oim", "project_name"): "SVT_EXTERNAL_PROJECT_NAME",
+    ("external_oim", "known_hosts"): "SVT_EXTERNAL_OIM_KNOWN_HOSTS",
+    ("external_oim", "skip_host_key"): "SVT_EXTERNAL_OIM_SKIP_HOST_KEY",
     ("", "themes"): "SVT_THEMES",
     ("", "secret_path"): "BAO_DATA_PATH",
 }
