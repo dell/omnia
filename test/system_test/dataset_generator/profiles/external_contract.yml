@@ -15,14 +15,15 @@
 # ==============================================================================
 # Profile: external_contract
 # ==============================================================================
-# The inputs the external_contract theme needs: omnia.env, repo_manager and
-# image_build_manager. The orchestrator and build_stream blocks of
-# user_inputs.yml are not used. See build_stream.yml for the field meanings.
+# The inputs the external_contract theme needs: omnia.env, repo_manager,
+# image_build_manager and orchestrator. Phase 1 and 2 use repo_manager and
+# image_build_manager; Phase 3 adds orchestrator. See build_stream.yml for
+# the field meanings.
 # ==============================================================================
 name: external_contract
 description: >-
-  Inputs of the external_contract system test: omnia.env, repo_manager and
-  image_build_manager.
+  Inputs of the external_contract system test: omnia.env, repo_manager,
+  image_build_manager and orchestrator.
 
 targets:
   - section: main.omnia_env
@@ -37,10 +38,15 @@ targets:
     file: src/image_build_manager/input/image_build_config.yml
     format: yaml
     out: image_build_manager/input/image_build_config.yml
+  - section: orchestrator.orchestrator_config
+    file: src/orchestrator/input/orchestrator_config.yml
+    format: yaml
+    out: orchestrator/input/orchestrator_config.yml
 
 input_dirs:
   - src/repo_manager/input
   - src/image_build_manager/input
+  - src/orchestrator/input
 
 mandatory:
   - main.omnia_env.SYSTEM_ADMIN_NIC_IPV4

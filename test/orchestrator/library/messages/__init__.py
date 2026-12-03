@@ -45,6 +45,12 @@ from .pxeboot_msgs import (
 from .pxeboot_msgs import (
     TEST_LOG_MSGS as PXEBOOT_TEST_LOG_MSGS,
 )
+from .contract_msgs import (
+    TEST_ASSERT_MSGS as CONTRACT_TEST_ASSERT_MSGS,
+)
+from .contract_msgs import (
+    TEST_LOG_MSGS as CONTRACT_TEST_LOG_MSGS,
+)
 
 __all__ = [
     "NFS_MSGS",
@@ -58,4 +64,6 @@ __all__ = [
     "PROVISION_TEST_LOG_MSGS",
     "PXEBOOT_TEST_ASSERT_MSGS",
     "PXEBOOT_TEST_LOG_MSGS",
+    "CONTRACT_TEST_ASSERT_MSGS",
+    "CONTRACT_TEST_LOG_MSGS",
 ]

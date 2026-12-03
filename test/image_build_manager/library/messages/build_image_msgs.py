@@ -355,6 +355,14 @@ TEST_LOG_MSGS = {
         "Playbook did not reject the staged repo_status as expected (rc={rc})"
     ),
 
+    # Phase 2: cleanup
+    "contract_cleanup_remote_ok": "repo_manager cleanup completed on external OIM {ip}",
+    "contract_cleanup_remote_failed": "repo_manager cleanup failed on external OIM: {error}",
+    "contract_cleanup_verify_ok": "External OIM cleanup verified: {details}",
+    "contract_cleanup_verify_failed": "External OIM cleanup verification failed: {details}",
+    "contract_cleanup_staging_ok": "Local staging directory removed: {path}",
+    "contract_cleanup_staging_failed": "Failed to remove local staging directory: {path}",
+    "contract_cleanup_staging_absent": "Local staging directory already absent: {path}",
     # cleanup_images
     "cleanup_images_s3_ok": (
         "All S3 images deleted after cleanup_images"
@@ -704,6 +712,25 @@ TEST_ASSERT_MSGS = {
         "\u255a" + _BORDER + "\u255d\n"
     ),
 
+    # Phase 2: cleanup assertions
+    "contract_cleanup_remote_failed": (
+        "repo_manager cleanup failed on external OIM: {error}\n"
+        "HOW TO FIX:\n"
+        "  1. SSH to the external OIM and run repo_manager --tags cleanup manually\n"
+        "  2. Check repo_manager logs on the external OIM"
+    ),
+    "contract_cleanup_verify_failed": (
+        "External OIM cleanup verification failed: {details}\n"
+        "HOW TO FIX:\n"
+        "  1. SSH to the external OIM and check if repo_status.yml still exists\n"
+        "  2. Run repo_manager --tags cleanup again"
+    ),
+    "contract_cleanup_staging_failed": (
+        "Failed to remove local staging directory: {path}\n"
+        "HOW TO FIX:\n"
+        "  1. Remove it manually: rm -rf {path}\n"
+        "  2. Check file permissions"
+    ),
     # Phase 1: remote repo_manager assertions
     "contract_remote_oim_not_ready": (
         "\n\u2554" + _BORDER + "\u2557\n"

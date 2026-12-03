@@ -188,9 +188,9 @@ def _first_repo_entry(data):
 def _run_negative_control(tc_key, mutate, expected_task, expected_text):
     """Stage a mutated repo_status.yml and expect --tags build to fail.
 
-    When the contract was fetched by the ``contract_remote`` stage it already
-    lives in the staging directory; we deep-copy and mutate *that* copy so the
-    negative control always exercises the playbook's rejection logic.
+    The tampered copy is written to a separate temp file so the original
+    fetched contract and Pulp certificate in ``_STAGING_DIR`` are preserved
+    for subsequent tests.
     """
     tc = TC[tc_key]
     tl = TestLogger(tc["title"], tc["id"])
@@ -201,13 +201,17 @@ def _run_negative_control(tc_key, mutate, expected_task, expected_text):
 
     data = copy.deepcopy(data)
     mutate(data)
-    staged_path = _stage_external_status(data)
-    tl.info(f"Staged tampered repo_status at {staged_path}")
+    # Write to a separate file so the fetched contract is not overwritten.
+    neg_path = os.path.join(_STAGING_DIR, f"repo_status_neg_{tc_key}.yml")
+    os.makedirs(_STAGING_DIR, exist_ok=True)
+    with open(neg_path, "w", encoding="utf-8") as fh:
+        yaml.dump(data, fh, default_flow_style=False)
+    tl.info(f"Staged tampered repo_status at {neg_path}")
 
     try:
         result = run_playbook(
             playbook=PLAYBOOK_ENTRY_POINT, tag="build",
-            extra_vars={"repo_manager_output_path": staged_path})
+            extra_vars={"repo_manager_output_path": neg_path})
         output = result.get("output", "")
         failed_here = (not result["success"] and expected_task in output
                        and expected_text in output)
@@ -218,9 +222,10 @@ def _run_negative_control(tc_key, mutate, expected_task, expected_text):
             tl.failed(LOG["contract_negative_failed"].format(rc=result["rc"]),
                       "Playbook did not fail on the staged file as expected")
         assert failed_here, ASSERT["contract_negative_failed"].format(
-            task=expected_task, text=expected_text, rc=result["rc"], path=staged_path)
+            task=expected_task, text=expected_text, rc=result["rc"], path=neg_path)
     finally:
-        _cleanup_staging()
+        if os.path.isfile(neg_path):
+            os.remove(neg_path)
 
 
 @pytest.mark.deploy
