@@ -28,7 +28,7 @@ build_stream_image_tag: "1.4"
 # Index digest of the published image. MUST be updated to the digest of the
 # rebuilt non-root image whenever a new build is pushed (skopeo inspect --raw
 # <image>:<tag> | sha256sum).
-build_stream_image_digest: "sha256:44c0b48ad6c7aa758668c967f00b423b1f1f6c63e16cb3baabdf762090514b4b"
+build_stream_image_digest: "sha256:4f956cc422d1ec0891cc2bab912fc70133ae0f8541f3bbe81b7f34c2f97a326f"
 build_stream_image_ref: "{{ build_stream_image_name }}:{{ build_stream_image_tag }}@{{ build_stream_image_digest }}"
 
 # Dedicated Podman network shared with omnia_postgres (no host networking).
