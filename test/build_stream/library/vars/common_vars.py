@@ -110,6 +110,13 @@ BSM_CONTAINERS: List[str] = [
     BSM_CONTAINER_NAME,
     POSTGRES_CONTAINER_NAME,
 ]
+# Unprivileged API identity (BS_UID/BS_GID in the omnia_build_stream
+# Containerfile and build_stream_container_uid/gid in the deploy_bsm role),
+# the Podman network shared with Postgres, and the in-container data mount.
+BSM_CONTAINER_UID = 10001
+BSM_CONTAINER_GID = 10001
+BSM_NETWORK_NAME = "omnia_build_stream_net"
+BSM_CONTAINER_OMNIA_PATH = "/opt/omnia"
 
 # =============================================================================
 # DATABASE CONFIGURATION

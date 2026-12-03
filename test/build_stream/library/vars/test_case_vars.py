@@ -194,6 +194,26 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     },
 
     # =================================================================
+    # Cleanup: External GitLab (gitlab_mode: external)
+    # =================================================================
+    "external_cleanup_project_removed": {
+        "id": "BSM_FVT_CLEANUP_V031",
+        "title": "Verify the Omnia project is deleted from the external GitLab",
+    },
+    "external_cleanup_namespace_preserved": {
+        "id": "BSM_FVT_CLEANUP_V032",
+        "title": "Verify the external GitLab group/namespace is preserved",
+    },
+    "external_cleanup_ci_resources_removed": {
+        "id": "BSM_FVT_CLEANUP_V033",
+        "title": "Verify the omnia-ci token, trigger and CI/CD variables are removed",
+    },
+    "external_cleanup_local_state_removed": {
+        "id": "BSM_FVT_CLEANUP_V034",
+        "title": "Verify the external setup journal, lock and trigger token are removed",
+    },
+
+    # =================================================================
     # Cleanup: BuildStream service and data
     # =================================================================
     "buildstream_container_stopped": {
@@ -389,6 +409,30 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "Verify BuildStream runtime directories exist (ssl, build_stream_root, "
                  "playbook_queue, postgres)",
     },
+    "api_runs_non_root": {
+        "id": "BSM_FVT_PREPARE_V012",
+        "title": "Verify the BuildStream API container runs as a non-root user",
+    },
+    "no_host_networking": {
+        "id": "BSM_FVT_PREPARE_V013",
+        "title": "Verify no container uses host networking and only the API port is published",
+    },
+    "images_pinned_by_digest": {
+        "id": "BSM_FVT_PREPARE_V014",
+        "title": "Verify the BuildStream and Postgres images are pinned by digest",
+    },
+    "database_by_container_name": {
+        "id": "BSM_FVT_PREPARE_V015",
+        "title": "Verify the API reaches Postgres by container name",
+    },
+    "api_least_privilege": {
+        "id": "BSM_FVT_PREPARE_V016",
+        "title": "Verify the non-root API user has only the access it needs",
+    },
+    "shared_path_permissions": {
+        "id": "BSM_FVT_PREPARE_V017",
+        "title": "Verify host permissions of the paths shared with the API container",
+    },
 
     # =========================================================================
     # Execute (build_stream.yml --tags execute)
@@ -396,6 +440,11 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     "deploy_execute": {
         "id": "BSM_FVT_EXECUTE_E001",
         "title": "Deploy build_stream.yml --tags execute",
+    },
+    # --- Execute: GitLab mode (hosted / external) ---
+    "gitlab_mode_detected": {
+        "id": "BSM_FVT_EXECUTE_V104",
+        "title": "Verify gitlab_mode and its inputs in the build_stream input file",
     },
     # --- Execute: build/deploy (automatic + manual), cadence, image cleanup ---
     "build_trigger_pipeline": {
@@ -777,6 +826,65 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "TC-FVT-017: Log query above log_query_rate_limit returns 429 with Retry-After",
     },
 
+    # --- Execute: external (customer-managed) GitLab ---
+    "external_credentials": {
+        "id": "BSM_FVT_EXECUTE_V105",
+        "title": "Verify external GitLab credentials in the credential store",
+    },
+    "external_ca_bundle": {
+        "id": "BSM_FVT_EXECUTE_V106",
+        "title": "Verify the external GitLab CA bundle",
+    },
+    "external_gitlab_api": {
+        "id": "BSM_FVT_EXECUTE_V107",
+        "title": "Verify external GitLab version, token and group role over verified TLS",
+    },
+    "external_project": {
+        "id": "BSM_FVT_EXECUTE_V108",
+        "title": "Verify the Omnia project in the external GitLab namespace",
+    },
+    "external_runner": {
+        "id": "BSM_FVT_EXECUTE_V109",
+        "title": "Verify an operator-provided runner is online for the project",
+    },
+    "external_ci_token": {
+        "id": "BSM_FVT_EXECUTE_V110",
+        "title": "Verify the omnia-ci project access token",
+    },
+    "external_trigger_variables": {
+        "id": "BSM_FVT_EXECUTE_V111",
+        "title": "Verify the pipeline trigger and CI/CD variables",
+    },
+    "external_journal": {
+        "id": "BSM_FVT_EXECUTE_V112",
+        "title": "Verify the external GitLab setup journal",
+    },
+
+    # --- Execute: configurable redaction policy (ER-BSM-003 FR-3.3, AC-010) ---
+    "redaction_policy_baseline_shipped": {
+        "id": "BSM_FVT_EXECUTE_V113",
+        "title": "Redaction baseline policy is deployed and loads with its documented rules",
+    },
+    "redaction_policy_services_start": {
+        "id": "BSM_FVT_EXECUTE_V114",
+        "title": "API and playbook watcher run with no redaction policy failure",
+    },
+    "redaction_policy_live_policy": {
+        "id": "BSM_FVT_EXECUTE_V115",
+        "title": "Installed config builds a policy that redacts baseline data and additions",
+    },
+    "redaction_policy_invalid_additions": {
+        "id": "BSM_FVT_EXECUTE_V116",
+        "title": "Invalid operator redaction additions are skipped and reported by id only",
+    },
+    "redaction_policy_fail_closed": {
+        "id": "BSM_FVT_EXECUTE_V117",
+        "title": "A broken baseline stops the load; unsafe patterns are refused with a reason",
+    },
+    "redaction_policy_audit_logs": {
+        "id": "BSM_FVT_EXECUTE_V118",
+        "title": "Job and event audit logs are redacted with the shared policy",
+    },
     "deploy_full_playbook": {
         "id": "BSM_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy build_stream (complete playbook, no tags)",
