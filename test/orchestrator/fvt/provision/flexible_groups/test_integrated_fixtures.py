@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""TC_FVT_integrated_016: Integrated flexible group catalog contract verification.
+"""ORCH_FVT_PROVISION_V013: Integrated flexible group catalog contract verification.
 
 Test plan reference:
   ER-ORCH-009-flexible-functional-groups-part2 / test-plan.md
@@ -41,6 +41,9 @@ from pathlib import Path
 import jsonschema
 import pytest
 import yaml
+
+from library.functions import TestLogger
+from library.vars import TEST_CASES as TC
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 FIXTURES_DIR = REPO_ROOT / "test" / "fixtures" / "catalogs" / "flexible_groups"
@@ -88,12 +91,16 @@ def ibm_schema():
 @pytest.mark.fvt
 @pytest.mark.order(40016)
 class TestIntegratedCatalogFixtures:
-    """TC_FVT_integrated_016: Comprehensive validation of all catalog fixtures."""
+    """ORCH_FVT_PROVISION_V013: Comprehensive validation of all catalog fixtures."""
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40016)
     def test_positive_manual_catalog_satisfies_all_contracts(
         self, rm_schema, ibm_schema
     ):
         """AC-001, AC-008, AC-012: Manual valid catalog passes all schema/business validation."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         path = FIXTURES_DIR / "manual_valid_fg_catalog.json"
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -120,11 +127,16 @@ class TestIntegratedCatalogFixtures:
         ]
         assert len(fg_layers) == 10
         assert len(std_layers) >= 3
+        test_log.passed("Manual valid catalog satisfies all contracts")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40016)
     def test_positive_reviewed_generated_catalog_satisfies_all_contracts(
         self, rm_schema, ibm_schema
     ):
         """FR-1.1, AC-001, ER-BSM-001: Reviewed generated catalog satisfies all contracts."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         path = FIXTURES_DIR / "reviewed_generated_fg_catalog.json"
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -146,7 +158,10 @@ class TestIntegratedCatalogFixtures:
             cat.get("operator_review", {}).get("authoring_contract")
             == "ER-BSM-001-nersc-ai-skills-catalog-authoring"
         )
+        test_log.passed("Reviewed generated catalog satisfies all contracts")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40016)
     @pytest.mark.parametrize(
         ("fixture_name", "expected_snippet"),
         [
@@ -163,6 +178,8 @@ class TestIntegratedCatalogFixtures:
     )
     def test_negative_catalog_fixtures_rejected(self, fixture_name, expected_snippet):
         """FR-1.1, AC-001, AC-003: Negative fixtures fail with the expected boundary error."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         path = FIXTURES_DIR / fixture_name
         assert path.is_file(), f"Fixture missing: {path}"
         with open(path, encoding="utf-8") as fh:
@@ -174,9 +191,14 @@ class TestIntegratedCatalogFixtures:
         assert any(expected_snippet in e for e in errors), (
             f"Fixture '{fixture_name}' expected snippet '{expected_snippet}' in errors: {errors}"
         )
+        test_log.passed(f"Negative catalog fixture '{fixture_name}' rejected as expected")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40016)
     def test_warning_os_version_fixture_produces_warning_without_error(self):
         """AC-003: Non-RHEL 10.0/10.2 valid OS version warns without blocking."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         path = FIXTURES_DIR / "warning_os_version_catalog.json"
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -189,9 +211,14 @@ class TestIntegratedCatalogFixtures:
         assert any("only RHEL 10.0 and 10.2 are qualified" in w for w in warnings), (
             f"Expected OS qualification warning, got: {warnings}"
         )
+        test_log.passed("Warning OS version produced expected non-blocking warning")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40016)
     def test_all_bundled_standard_catalogs_backward_compatible(self):
         """AC-008: All existing bundled catalogs under src/main/samples/ remain valid."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         bundled_catalogs = list(SAMPLES_DIR.rglob("*.json"))
         assert len(bundled_catalogs) > 0, f"No bundled catalogs found in {SAMPLES_DIR}"
 
@@ -202,9 +229,14 @@ class TestIntegratedCatalogFixtures:
             issues = validate_catalog(data, schema_path)
             errors = [i["message"] for i in issues if i["severity"] == "error"]
             assert not errors, f"Bundled catalog '{cat_file.name}' failed: {errors}"
+        test_log.passed("All bundled standard catalogs are backward compatible")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40016)
     def test_image_build_manager_parse_catalog_compatibility(self):
         """FR-3.1, AC-004: IBM parse_catalog filters and resolves flexible layers."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         parse_catalog_path = IBM_ROOT / "plugins" / "modules" / "parse_catalog.py"
         spec = importlib.util.spec_from_file_location("parse_catalog", parse_catalog_path)
         module = importlib.util.module_from_spec(spec)
@@ -229,9 +261,14 @@ class TestIntegratedCatalogFixtures:
         assert "fg_compute_worker_rhel_10_0_aarch64" in aarch64_names
         assert "fg_mpi_worker_rhel_10_0_aarch64" in aarch64_names
         assert "fg_webserver_rhel_10_2_x86_64" not in aarch64_names
+        test_log.passed("Image Build Manager parse_catalog resolved flexible layers")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40016)
     def test_flexible_catalog_layers_fallback_contract_compatibility(self):
         """FR-3.1, AC-004: All flexible layers in positive fixtures align with fallback contract."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         status_path = (
             REPO_ROOT
             / "test"
@@ -255,3 +292,4 @@ class TestIntegratedCatalogFixtures:
         )
         assert usable is True, f"Failed fallback resolution: {err}"
         assert art["kernel"] and art["initrd"] and art["rootfs"]
+        test_log.passed("Flexible catalog layers aligned with fallback contract")

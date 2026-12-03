@@ -383,22 +383,22 @@ PROVISION_TEST_CASES: dict[str, dict[str, str]] = {
         "component": "Boot image architecture",
     },
     "flexible_group_identity": {
-        "id": "TC_FVT_identity_001",
+        "id": "ORCH_FVT_PROVISION_V011",
         "title": "Validate flexible-group identity and platform boundary",
         "component": "Flexible group identity",
     },
     "flexible_group_routing": {
-        "id": "TC_FVT_routing_011",
+        "id": "ORCH_FVT_PROVISION_V012",
         "title": "Catalog flexible group classification, routing, and bolt-on isolation",
         "component": "Flexible group routing",
     },
     "flexible_group_integrated_fixtures": {
-        "id": "TC_FVT_integrated_016",
+        "id": "ORCH_FVT_PROVISION_V013",
         "title": "Integrated flexible group catalog contract verification",
         "component": "Flexible group catalog fixtures",
     },
     "flexible_group_image_fallback": {
-        "id": "TC_FVT_image_005",
+        "id": "ORCH_FVT_PROVISION_V014",
         "title": (
             "Verify Image Build Manager fallback contracts preserve valid "
             "fg_ identity and artifacts"
@@ -406,7 +406,7 @@ PROVISION_TEST_CASES: dict[str, dict[str, str]] = {
         "component": "Flexible group image fallback",
     },
     "flexible_group_standard_regression": {
-        "id": "TC_FVT_standard_regression_014",
+        "id": "ORCH_FVT_PROVISION_V015",
         "title": (
             "Verify standard functional group fallback contracts remain "
             "compatible alongside flexible groups"
@@ -414,7 +414,7 @@ PROVISION_TEST_CASES: dict[str, dict[str, str]] = {
         "component": "Standard group contract regression",
     },
     "flexible_group_add": {
-        "id": "TC_FVT_add_006",
+        "id": "ORCH_FVT_PROVISION_V016",
         "title": (
             "Verify flexible functional group add operation proceeds "
             "without repo_status.yml"
@@ -422,11 +422,16 @@ PROVISION_TEST_CASES: dict[str, dict[str, str]] = {
         "component": "Flexible group lifecycle",
     },
     "flexible_group_configure": {
-        "id": "TC_FVT_configure_008",
+        "id": "ORCH_FVT_PROVISION_V017",
         "title": (
             "Verify flexible functional group configure operation proceeds "
             "without repo_status.yml"
         ),
+        "component": "Flexible group lifecycle",
+    },
+    "flexible_group_lifecycle_integration": {
+        "id": "ORCH_FVT_PROVISION_V018",
+        "title": "Publish flexible groups in lifecycle runs",
         "component": "Flexible group lifecycle",
     },
 }

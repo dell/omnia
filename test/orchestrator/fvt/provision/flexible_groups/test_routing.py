@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""TC_FVT_routing_011: Catalog flexible group classification, routing, and bolt-on isolation.
+"""ORCH_FVT_PROVISION_V012: Catalog flexible group classification, routing, and bolt-on isolation.
 
 Test plan reference:
   ER-ORCH-009-flexible-functional-groups-part2 / test-plan.md
@@ -37,6 +37,9 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from library.functions import TestLogger
+from library.vars import TEST_CASES as TC
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 ORCHESTRATOR_ROOT = REPO_ROOT / "src" / "orchestrator"
@@ -91,10 +94,14 @@ def valid_catalog():
 @pytest.mark.fvt
 @pytest.mark.order(40011)
 class TestFlexibleGroupRoutingClassification:
-    """TC_FVT_routing_011: Verify classification rules and routing for flexible groups."""
+    """ORCH_FVT_PROVISION_V012: Verify classification rules and routing for flexible groups."""
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_flexible_category_exists_and_precedes_custom(self, classification_data):
         """AC-012, FR-1.1: Category 'flexible' is defined and evaluated before 'custom'."""
+        tc = TC["flexible_group_routing"]
+        test_log = TestLogger(tc["title"], tc["id"])
         categories = classification_data.get("functional_group_categories", {})
         assert "flexible" in categories, "Category 'flexible' must exist"
         assert "custom" in categories, "Category 'custom' must exist"
@@ -103,18 +110,28 @@ class TestFlexibleGroupRoutingClassification:
         assert keys.index("flexible") < keys.index("custom"), (
             "Category 'flexible' must precede 'custom'"
         )
+        test_log.passed("Category 'flexible' exists and precedes 'custom'")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_flexible_category_properties(self, categories, default_bolt_ons):
         """AC-011, AC-012: Flexible category uses fg_ pattern, compute layer, and empty bolt-ons."""
+        tc = TC["flexible_group_routing"]
+        test_log = TestLogger(tc["title"], tc["id"])
         flex_cfg = categories["flexible"]
         assert flex_cfg.get("patterns") == ["^fg_"]
         assert flex_cfg.get("default_layer") == "compute"
 
         # AC-011: Flexible groups have NO bolt-ons
         assert default_bolt_ons.get("flexible") == []
+        test_log.passed("Flexible category properties verified")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_catalog_fixture_flexible_groups_classify_as_flexible(self, valid_catalog, categories):
         """AC-012: Every fg_ group in the catalog fixture classifies as category 'flexible'."""
+        tc = TC["flexible_group_routing"]
+        test_log = TestLogger(tc["title"], tc["id"])
         fg_layers = [
             layer["name"] for layer in valid_catalog["functionallayer"]
             if layer["name"].startswith("fg_")
@@ -125,11 +142,16 @@ class TestFlexibleGroupRoutingClassification:
             cat_name, layer, _ = fg_module.classify_functional_group(fg_name, categories)
             assert cat_name == "flexible", f"Group '{fg_name}' expected 'flexible'"
             assert layer == "compute", f"Group '{fg_name}' expected 'compute'"
+        test_log.passed("All catalog fixture flexible groups classify as flexible")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_standard_groups_in_catalog_preserve_classification_and_bolt_ons(
         self, valid_catalog, categories, default_bolt_ons
     ):
         """AC-008, AC-011: Standard groups in the same catalog retain category and bolt-ons."""
+        tc = TC["flexible_group_routing"]
+        test_log = TestLogger(tc["title"], tc["id"])
         std_layers = [
             layer["name"] for layer in valid_catalog["functionallayer"]
             if not layer["name"].startswith("fg_")
@@ -152,9 +174,14 @@ class TestFlexibleGroupRoutingClassification:
         # Standard categories retain their defined bolt-ons
         assert "slurm_config" in default_bolt_ons.get("slurm", [])
         assert "mount_config" in default_bolt_ons.get("slurm", [])
+        test_log.passed("Standard groups preserved classification and bolt-ons")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_non_fg_custom_groups_fall_through_to_custom(self, categories):
         """FR-1.1: Groups without fg_ or standard prefixes fall through to 'custom'."""
+        tc = TC["flexible_group_routing"]
+        test_log = TestLogger(tc["title"], tc["id"])
         custom_names = [
             "custom_worker_x86_64",
             "batch_job_runner_x86_64",
@@ -164,9 +191,14 @@ class TestFlexibleGroupRoutingClassification:
             cat_name, layer, _ = fg_module.classify_functional_group(name, categories)
             assert cat_name == "custom", f"Group '{name}' classified as '{cat_name}'"
             assert layer == "compute", f"Group '{name}' layer is '{layer}'"
+        test_log.passed("Non-fg custom groups fell through to 'custom'")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_pxe_mapping_routing_matches_catalog_flexible_groups(self, tmp_path, valid_catalog):
         """AC-001, AC-009: PXE mapping rows for catalog flexible groups correlate successfully."""
+        tc = TC["flexible_group_routing"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_path = tmp_path / "catalog_rhel.json"
         catalog_path.write_text(json.dumps({"catalog": valid_catalog}), encoding="utf-8")
 
@@ -199,11 +231,16 @@ class TestFlexibleGroupRoutingClassification:
             rows, config_data, str(tmp_path), errors, logger=None
         )
         assert not errors, f"Unexpected mapping-to-catalog correlation errors: {errors}"
+        test_log.passed("PXE mapping routing matched catalog flexible groups")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40011)
     def test_pxe_mapping_rejects_uncataloged_flexible_group(
         self, tmp_path, valid_catalog
     ):
         """AC-001, FR-1.1: A flexible group not in catalog is rejected in PXE mapping."""
+        tc = TC["flexible_group_routing"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_path = tmp_path / "catalog_rhel.json"
         catalog_path.write_text(json.dumps({"catalog": valid_catalog}), encoding="utf-8")
 
@@ -224,3 +261,4 @@ class TestFlexibleGroupRoutingClassification:
         )
         assert errors, "Expected error for uncataloged flexible group"
         assert any("fg_nonexistent_group_rhel_10_2_x86_64" in e for e in errors)
+        test_log.passed("PXE mapping rejected uncataloged flexible group")

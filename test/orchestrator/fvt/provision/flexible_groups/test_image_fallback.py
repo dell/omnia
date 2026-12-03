@@ -16,9 +16,9 @@
 Tests for Image Build Manager Flexible Group Fallback Contract Compatibility.
 
 Test Cases:
-- TC_FVT_image_005: Verify Image Build Manager fallback contracts preserve valid
+- ORCH_FVT_PROVISION_V014: Verify Image Build Manager fallback contracts preserve valid
   fg_ identity and complete architecture-specific kernel, initrd, and rootfs artifacts.
-- TC_FVT_standard_regression_014: Verify standard functional group fallback contracts
+- ORCH_FVT_PROVISION_V015: Verify standard functional group fallback contracts
   remain compatible and coexist with flexible groups without regression.
 """
 
@@ -28,6 +28,9 @@ import sys
 from pathlib import Path
 import pytest
 import yaml
+
+from library.functions import TestLogger
+from library.vars import TEST_CASES as TC
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 SOURCE_PLUGIN_ROOT = REPO_ROOT / "src" / "orchestrator" / "plugins"
@@ -58,8 +61,10 @@ def valid_build_status():
 @pytest.mark.fvt
 @pytest.mark.order(40005)
 class TestFlexibleGroupImageFallback:
-    """TC_FVT_image_005: Verify flexible functional group fallback contracts."""
+    """ORCH_FVT_PROVISION_V014: Verify flexible functional group fallback contracts."""
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40005)
     @pytest.mark.parametrize(
         ("fg_name", "arch"),
         [
@@ -72,6 +77,8 @@ class TestFlexibleGroupImageFallback:
         self, valid_build_status, fg_name, arch
     ):
         """FR-3.1: Valid fg_ layers preserve full identity and complete artifacts."""
+        tc = TC["flexible_group_image_fallback"]
+        test_log = TestLogger(tc["title"], tc["id"])
         usable, artifacts, error = resolve_boot_image_fallback(
             valid_build_status, fg_name, arch
         )
@@ -88,9 +95,14 @@ class TestFlexibleGroupImageFallback:
         assert fg_name in artifacts["kernel"]
         assert fg_name in artifacts["initrd"]
         assert fg_name in artifacts["rootfs"]
+        test_log.passed(f"Flexible group artifacts published completely for {fg_name}")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40005)
     def test_architecture_extraction_isolation(self, valid_build_status):
         """FR-3.1: Architecture blocks isolate x86_64 and aarch64 image entries."""
+        tc = TC["flexible_group_image_fallback"]
+        test_log = TestLogger(tc["title"], tc["id"])
         x86_entries = extract_architecture_entries(valid_build_status, "x86_64")
         x86_fgs = [e["functional_group"] for e in x86_entries]
         assert "fg_webserver_rhel_10_0_x86_64" in x86_fgs
@@ -100,7 +112,10 @@ class TestFlexibleGroupImageFallback:
         arm_fgs = [e["functional_group"] for e in arm_entries]
         assert "fg_ai_worker_rhel_10_2_aarch64" in arm_fgs
         assert "fg_webserver_rhel_10_0_x86_64" not in arm_fgs
+        test_log.passed("Architecture extraction isolated x86_64 and aarch64")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40005)
     @pytest.mark.parametrize(
         ("fixture_file", "expected_error_phrase"),
         [
@@ -119,6 +134,8 @@ class TestFlexibleGroupImageFallback:
         self, fixture_file, expected_error_phrase
     ):
         """FR-3.1: Unusable fallback metadata fails safely before mutation."""
+        tc = TC["flexible_group_image_fallback"]
+        test_log = TestLogger(tc["title"], tc["id"])
         status_data = _load_status_fixture(fixture_file)
         usable, artifacts, error = resolve_boot_image_fallback(
             status_data, "fg_webserver_rhel_10_0_x86_64", "x86_64"
@@ -126,13 +143,16 @@ class TestFlexibleGroupImageFallback:
         assert usable is False
         assert artifacts == {}
         assert expected_error_phrase.lower() in error.lower()
+        test_log.passed(f"Unusable fallback metadata rejected for {fixture_file}")
 
 
 @pytest.mark.fvt
 @pytest.mark.order(40014)
 class TestStandardGroupContractRegression:
-    """TC_FVT_standard_regression_014: Verify standard functional group fallback regression."""
+    """ORCH_FVT_PROVISION_V015: Verify standard functional group fallback regression."""
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40014)
     @pytest.mark.parametrize(
         ("fg_name", "arch"),
         [
@@ -146,6 +166,8 @@ class TestStandardGroupContractRegression:
         self, valid_build_status, fg_name, arch
     ):
         """AC-008: Standard functional groups retain complete kernel, initrd, and rootfs."""
+        tc = TC["flexible_group_standard_regression"]
+        test_log = TestLogger(tc["title"], tc["id"])
         usable, artifacts, error = resolve_boot_image_fallback(
             valid_build_status, fg_name, arch
         )
@@ -155,9 +177,14 @@ class TestStandardGroupContractRegression:
         assert len(artifacts["initrd"]) > 0
         assert len(artifacts["rootfs"]) > 0
         assert fg_name in artifacts["kernel"]
+        test_log.passed(f"Standard group preserved fallback contracts for {fg_name}")
 
+    @pytest.mark.fvt
+    @pytest.mark.order(40014)
     def test_coexistence_without_interference(self, valid_build_status):
         """AC-008: Standard and flexible groups coexist in same manifest without conflict."""
+        tc = TC["flexible_group_standard_regression"]
+        test_log = TestLogger(tc["title"], tc["id"])
         x86_entries = extract_architecture_entries(valid_build_status, "x86_64")
         all_fgs = {e["functional_group"] for e in x86_entries}
 
@@ -172,3 +199,4 @@ class TestStandardGroupContractRegression:
 
         # Total entries in x86_64 block is exactly 5
         assert len(x86_entries) == 5
+        test_log.passed("Standard and flexible groups coexisted without conflict")
