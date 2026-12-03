@@ -284,7 +284,7 @@ def update_manifest(manifest, aggs, store_stateful_replicas, replicas_exporter, 
                                     "name": auth_secret,
                                     "secret": {
                                         "secretName": auth_secret,
-                                        "defaultMode": "0o400"
+                                        "defaultMode": "0o440"
                                     }
                                 }
                             )
@@ -302,7 +302,7 @@ def update_manifest(manifest, aggs, store_stateful_replicas, replicas_exporter, 
                                     "name": auth_secret,
                                     "secret": {
                                         "secretName": auth_secret,
-                                        "defaultMode": "0o400"
+                                        "defaultMode": "0o440"
                                     }
                                 }
                             )
