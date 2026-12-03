@@ -29,6 +29,8 @@ active-run guard. regctl is replaced by a scripted fake, so no registry is neede
 import importlib.util
 import json
 import subprocess
+import sys
+import threading
 from pathlib import Path
 
 import ansible.module_utils
@@ -356,3 +358,44 @@ def test_imgbm_ut_247_failed_link_removal_is_reported_without_keeping_the_images
     assert result["manifests_removed"] == [DIGEST] and result["links_removed"] == []
     assert result["all_removed"] is True
     assert result["errors"] and all(error.startswith("blob delete") for error in result["errors"])
+
+
+def test_imgbm_ut_248_registration_waits_while_a_collection_holds_the_lock(tmp_path):
+    owner_dir = str(tmp_path / "runs")
+    holding, release, done = threading.Event(), threading.Event(), threading.Event()
+
+    def hold():
+        with oci_cleanup.owner_lock(owner_dir):
+            holding.set()
+            release.wait(5)
+
+    def register():
+        oci_cleanup.register_run(owner_dir, "runc")
+        done.set()
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    holding.wait(5)
+    waiter = threading.Thread(target=register)
+    waiter.start()
+    assert not done.wait(0.3)
+    release.set()
+    holder.join(5)
+    waiter.join(5)
+    assert done.is_set() and (tmp_path / "runs" / "runc.json").exists()
+
+
+def test_imgbm_ut_249_collection_is_skipped_while_another_run_is_active(tmp_path):
+    oci_cleanup.register_run(str(tmp_path), "other")
+    ran, rc, _ = oci_cleanup.collect_when_idle(str(tmp_path), "me", 7800,
+                                               [sys.executable, "-c", "raise SystemExit(3)"])
+    assert ran is False and rc is None
+
+
+def test_imgbm_ut_250_collection_runs_when_idle_and_releases_the_lock(tmp_path):
+    ran, rc, _ = oci_cleanup.collect_when_idle(str(tmp_path), "me", 7800,
+                                               [sys.executable, "-c", "raise SystemExit(3)"])
+    assert ran is True and rc == 3
+    oci_cleanup.register_run(str(tmp_path), "next")
+    assert (tmp_path / "next.json").exists()
+
