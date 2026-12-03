@@ -188,3 +188,19 @@
     - never
     - cleanup
     - cleanup_build_stream
+
+# =========================================================================
+# FINAL: keep the vault files accessible to the non-root API container.
+# Every flow above can rewrite them as root (ansible-vault encrypt/decrypt),
+# which resets their owner, so re-apply it at the end of every invocation.
+# =========================================================================
+- name: Keep Build Stream credential files accessible to the API container
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tags: always
+  tasks:
+    - name: Re-apply credential file ownership for the API container
+      ansible.builtin.include_role:
+        name: deploy_bsm
+        tasks_from: fix_credential_ownership.yml
