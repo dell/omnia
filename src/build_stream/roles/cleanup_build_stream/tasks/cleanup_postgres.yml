@@ -270,3 +270,17 @@
     regexp: "{{ postgres_container_name }}.service"
     replace: ''
   when: omnia_target_stat.stat.exists
+
+- name: Stop the dedicated omnia_build_stream Podman network unit
+  ansible.builtin.systemd_service:
+    name: omnia_build_stream-network.service
+    state: stopped
+  changed_when: false
+  failed_when: false
+
+- name: Remove the dedicated omnia_build_stream Podman network
+  ansible.builtin.command:
+    cmd: podman network rm {{ build_stream_network_name | quote }}
+  register: build_stream_network_removal
+  changed_when: build_stream_network_removal.rc == 0
+  failed_when: false
