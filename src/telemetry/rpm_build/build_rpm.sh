@@ -93,7 +93,13 @@ cd "$DEST_DIR"
 if [ ! -d "$OVIS_DIR" ]; then
     echo "Cloning OVIS repository (version $LDMS_VERSION)..."
     git clone --branch "v$LDMS_VERSION" --depth 1 "$REPO_URL" "$OVIS_DIR"
-    git -C "$OVIS_DIR" checkout 196d2ceff628ccd122da99875a4448dfa9fb74dc
+    EXPECTED_COMMIT="196d2ceff628ccd122da99875a4448dfa9fb74dc"
+    ACTUAL_COMMIT="$(git -C "$OVIS_DIR" rev-parse HEAD 2>/dev/null || true)"
+    if [[ "$ACTUAL_COMMIT" != "$EXPECTED_COMMIT" ]]; then
+        echo "Error: Tag v$LDMS_VERSION does not point to expected commit $EXPECTED_COMMIT (got $ACTUAL_COMMIT)." >&2
+        echo "Possible tag tampering. The tag may have been moved to a different commit." >&2
+        exit 1
+    fi
 else
     CHECKED_OUT_COMMIT="$(git -C "$OVIS_DIR" rev-parse HEAD 2>/dev/null || true)"
     if [[ "$CHECKED_OUT_COMMIT" != "196d2ceff628ccd122da99875a4448dfa9fb74dc" ]]; then
