@@ -8,6 +8,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Removed hardcoded TLS verification bypasses from internal Victoria traffic:
+  vlselect -> vlstorage (`storageNode.tlsInsecureSkipVerify`) now verifies
+  against the internal Victoria CA, and the VMAgent single-node remote write
+  no longer sets `insecureSkipVerify: true`.
+- The Victoria server certificate now includes a SAN for every vmstorage,
+  vlstorage and vlagent pod based on the replica counts in
+  `telemetry_storage_config.yml` (previously fixed to pods 0-2 / pod 0). An
+  existing certificate missing any required SAN (e.g. after scaling up) is
+  regenerated; the CA is preserved.
+- LDMS aggregator and store containers now run as non-root UID/GID 10001 with
+  the full pod security baseline (runAsNonRoot, allowPrivilegeEscalation: false,
+  capabilities.drop: [ALL], seccompProfile: RuntimeDefault). The ubuntu-ldms
+  image (tag 1.3) runs as USER 10001:10001 with pre-owned munge state/log/run
+  directories. A non-root init container copies auth secrets into an in-memory
+  emptyDir with mode 0400 owned by UID 10001 (required by munged and OVIS auth).
+- Pinned the OVIS source used by `rpm_build/build_rpm.sh` to the commit of
+  tag `v4.5.3` (`196d2ceff628ccd122da99875a4448dfa9fb74dc`) instead of
+  trusting the movable tag.
+- Rebuilt the `dellhpcomniaaisolution/ubuntu-ldms` container image as tag `1.3`
+  to run as non-root UID/GID 10001 (CWE-250). The image no longer runs as root;
+  munge state/log/run directories are pre-owned by the ldms user.
+- LDMS sampler metric sets now use `perm=0444` (world-readable) to allow the
+  non-root aggregator to connect to samplers on compute nodes.
 - Rebuilt the `dellhpcomniaaisolution/ubuntu-ldms` container image as tag `1.2`
   with updated Python dependencies:
   - pip 26.1.1 -> 26.2.0 (CVE-2026-13346, CVE-2026-8643)
@@ -58,7 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.idrac-telemetry-tools/` clone is now moved to the pinned commit instead of
   being reused at a stale commit.
 - LDMS deployment (`deploy_ldms` values template, `telemetry_packages.yml`,
-  sample catalogs) now uses `docker.io/dellhpcomniaaisolution/ubuntu-ldms:1.2`.
+  sample catalogs) now uses `docker.io/dellhpcomniaaisolution/ubuntu-ldms:1.3`
+  with non-root UID/GID 10001 and the full pod security baseline.
 - `rpm_build/build_rpm.sh` clones each OVIS version into
   `~/ovis-code/ovis-<version>` (previously a shared `~/ovis-code/ovis`, so
   `-v` with a new version silently rebuilt the old checkout), refuses a
