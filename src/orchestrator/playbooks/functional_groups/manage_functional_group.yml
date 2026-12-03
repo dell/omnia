@@ -74,7 +74,7 @@
   pre_tasks:
     - name: Set run_id for flexible functional group lifecycle
       ansible.builtin.set_fact:
-        fg_run_id: "{{ now(utc=true, fmt='%s') | default(lookup('pipe', 'date +%s')) }}"
+        fg_run_id: "{{ now(utc=true, fmt='%s') }}"
 
     - name: Load orchestrator state
       ansible.builtin.include_vars:

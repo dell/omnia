@@ -48,7 +48,7 @@ def _load_source_module(name, relative_path):
     return module
 
 
-_errors_module = _load_source_module(
+_load_source_module(
     "errors",
     "plugins/module_utils/orchestrator_status/errors.py",
 )
