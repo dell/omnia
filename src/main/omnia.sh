@@ -58,6 +58,14 @@ readonly NC='\033[0m'
 # Omnia release metadata
 readonly OMNIA_RELEASE="2.3.0.0"
 
+# Reserved Podman internal subnets — must not overlap with admin or IPoIB networks.
+# The IPv4 subnet is Podman's built-in default; the IPv6 subnet is added by Omnia
+# when dual-stack is enabled.  Both are host-local (podman0 bridge) and never
+# appear on the wire, but a collision with the admin network causes routing
+# ambiguity that silently breaks container or cluster connectivity.
+readonly PODMAN_IPV4_SUBNET="10.88.0.0/16"
+readonly PODMAN_IPV6_SUBNET="fd00:88::/64"
+
 # Known domain directories (each must provide domain-init.sh)
 # Cleanup order: reverse of dependency (telemetry depends on orchestrator, orchestrator depends on discovery)
 readonly DOMAINS=(
@@ -303,6 +311,67 @@ validate_env() {
         fi
     fi
 
+    # --- Validate admin/IPoIB subnets do not collide with reserved Podman subnets ---
+    # The default Podman network uses 10.88.0.0/16 (IPv4) and fd00:88::/64 (IPv6).
+    # These are host-local bridge subnets; a collision with admin or IPoIB networks
+    # causes routing ambiguity that silently breaks container or cluster connectivity.
+    local _collision_errors
+    _collision_errors=$(python3 - \
+        "${SYSTEM_ADMIN_NIC_IPV4:-}" \
+        "${SYSTEM_ADMIN_NIC_IPV6:-}" \
+        "${PODMAN_IPV4_SUBNET}" \
+        "${PODMAN_IPV6_SUBNET}" <<'PYEOF'
+import ipaddress, sys
+
+admin_ipv4   = sys.argv[1]  # e.g. "10.41.13.150"
+admin_ipv6   = sys.argv[2]  # e.g. "fd00:41:13::150" or ""
+podman_ipv4  = sys.argv[3]  # "10.88.0.0/16"
+podman_ipv6  = sys.argv[4]  # "fd00:88::/64"
+
+errors = []
+podman4 = ipaddress.ip_network(podman_ipv4, strict=False)
+podman6 = ipaddress.ip_network(podman_ipv6, strict=False)
+
+# Check admin IPv4: derive a /24 (typical admin subnet) containing the OIM IP
+if admin_ipv4:
+    try:
+        host4 = ipaddress.ip_address(admin_ipv4)
+        # Use a /24 — the smallest admin subnet Omnia supports
+        admin4_net = ipaddress.ip_network(f"{admin_ipv4}/24", strict=False)
+        if podman4.overlaps(admin4_net):
+            errors.append(
+                f"SYSTEM_ADMIN_NIC_IPV4 ({admin_ipv4}) is in subnet {admin4_net} "
+                f"which overlaps Podman reserved subnet {podman_ipv4}"
+            )
+    except ValueError:
+        pass  # Invalid IP — caught by earlier validation
+
+# Check admin IPv6: derive a /64 containing the OIM IPv6 address
+if admin_ipv6:
+    try:
+        host6 = ipaddress.ip_address(admin_ipv6)
+        admin6_net = ipaddress.ip_network(f"{admin_ipv6}/64", strict=False)
+        if podman6.overlaps(admin6_net):
+            errors.append(
+                f"SYSTEM_ADMIN_NIC_IPV6 ({admin_ipv6}) is in subnet {admin6_net} "
+                f"which overlaps Podman reserved subnet {podman_ipv6}"
+            )
+    except ValueError:
+        pass  # Invalid IP — caught by earlier validation
+
+for e in errors:
+    print(e)
+PYEOF
+    )
+    if [ -n "$_collision_errors" ]; then
+        while IFS= read -r _line; do
+            echo -e "${RED}ERROR: Subnet collision — ${_line}${NC}"
+        done <<< "$_collision_errors"
+        echo -e "${YELLOW}  The Podman container bridge uses ${PODMAN_IPV4_SUBNET} (IPv4) and ${PODMAN_IPV6_SUBNET} (IPv6).${NC}"
+        echo -e "${YELLOW}  Choose an admin subnet that does not overlap with these reserved ranges.${NC}"
+        errors=$((errors + 1))
+    fi
+
     if [ "$errors" -gt 0 ]; then
         echo -e "${RED}Environment validation failed with ${errors} error(s)${NC}"
         exit 1
@@ -334,14 +403,18 @@ validate_env() {
             | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
         if [ "$podman_ipv6_enabled" != "True" ]; then
             echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
-            echo -e "  network does not have IPv6 enabled. Omnia will add an IPv6 subnet (fd00:88::/64)"
+            echo -e "  network does not have IPv6 enabled. Omnia will add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
             echo -e "  to the default Podman network so that published container ports are reachable"
             echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved.${NC}"
             echo -e "  ${YELLOW}Enabling IPv6 on default Podman network...${NC}"
-            # Read existing config or build from scratch
-            python3 - "$podman_net_conf" <<'PYEOF'
-import json, sys, pathlib
+            # Read existing config or build from scratch.
+            # The subnet constant is passed as argv[2] so the heredoc can remain
+            # single-quoted (no shell expansion inside the Python block).
+            python3 - "$podman_net_conf" "${PODMAN_IPV6_SUBNET}" <<'PYEOF'
+import json, sys, pathlib, ipaddress
 conf_path = pathlib.Path(sys.argv[1])
+ipv6_subnet = sys.argv[2]                           # e.g. "fd00:88::/64"
+ipv6_gateway = str(ipaddress.ip_network(ipv6_subnet, strict=False).network_address + 1)
 if conf_path.exists():
     cfg = json.loads(conf_path.read_text())
 else:
@@ -353,8 +426,8 @@ else:
 has_ipv6_subnet = any(":" in s.get("subnet", "") for s in cfg.get("subnets", []))
 if not has_ipv6_subnet:
     cfg.setdefault("subnets", []).append({
-        "subnet": "fd00:88::/64",
-        "gateway": "fd00:88::1"
+        "subnet": ipv6_subnet,
+        "gateway": ipv6_gateway
     })
 cfg["ipv6_enabled"] = True
 # Remove runtime-only keys that are not valid in the config file
@@ -374,7 +447,7 @@ PYEOF
     echo -e "  Admin IPv4:  ${SYSTEM_ADMIN_NIC_IPV4} (verified on interface)"
     if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
         echo -e "  Admin IPv6:  ${SYSTEM_ADMIN_NIC_IPV6} (verified on interface)"
-        echo -e "  Podman IPv6: enabled (fd00:88::/64)"
+        echo -e "  Podman IPv6: enabled (${PODMAN_IPV6_SUBNET})"
     fi
     echo -e "  Data path:   ${OMNIA_DATA_PATH}"
     echo -e "  Project:     ${OMNIA_PROJECT_NAME}"
