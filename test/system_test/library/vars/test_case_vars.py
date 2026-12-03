@@ -516,6 +516,10 @@ TEST_CASES = {
         "id": "SVT_EXTERNAL_CONTRACT_001", "order": 4000, "stage": "image_build_manager",
         "title": "Remote: run repo_manager on OIM1, fetch contract and certificate",
         "step": (_IMG, ("validate", "exec", "--suite", "contract_remote")),
+        "env": {name: "" for name in (
+            "SVT_EXTERNAL_OIM_IP", "SVT_EXTERNAL_OIM_USER", "SVT_EXTERNAL_OIM_SSH_PORT",
+            "SVT_EXTERNAL_OMNIA_PATH", "SVT_EXTERNAL_PROJECT_NAME",
+            "SVT_EXTERNAL_OIM_KNOWN_HOSTS", "SVT_EXTERNAL_OIM_SKIP_HOST_KEY")},
     },
     "external_contract_prepare_exec": {
         "id": "SVT_EXTERNAL_CONTRACT_002", "order": 4010, "stage": "image_build_manager",
