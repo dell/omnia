@@ -413,6 +413,19 @@ PXEBOOT_COMMANDS: dict[str, str] = {
         '-o jsonpath=\'{.status.conditions[?(@.type=="Ready")].status}\')" '
         "= True"
     ),
+    "kubernetes_cluster_config": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get configmap -n kube-system kubeadm-config "
+        "-o jsonpath='{.data.ClusterConfiguration}'"
+    ),
+    "kubernetes_services": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl get svc -A -o json"
+    ),
+    "calico_ippools": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get ippools.crd.projectcalico.org -o json 2>/dev/null || "
+        "echo '{\"items\":[]}'"
+    ),
     "ip_addresses": "ip -j address show",
     "etcd_mount": "findmnt -J /var/lib/etcd",
     "etcd_mount_identity": "findmnt -n -o SOURCE,UUID,FSTYPE /var/lib/etcd",

@@ -155,22 +155,30 @@ slurm_cluster:
 # Set to 'true' to enable, 'false' to disable.
 
 # - virtual_ip_address: (Mandatory on the deployed entry when Kubernetes nodes are mapped)
-# The virtual IP address for the K8s service node setup. It is used by kube-vip
-# even when enable_k8s_ha is false.
-# It must sit in the control-plane subnet, and must not collide with an address
+# The cluster API endpoint or virtual IP address for the K8s service node setup.
+# Takes a hostname, IPv4 address, or IPv6 address. Validation checks the form and reachability
+# and fails before any change; no separate IPv6 endpoint field.
+# When an IP address is given, it must sit in the control-plane subnet, and must not collide with an address
 # assigned to a mapped node, a DHCP range, an OIM address, or pod_external_ip_range.
+#
+# - k8s_vip_hostname: (Optional) Custom hostname for the Kubernetes VIP to support dual-stack resolution.
+# When set, validation verifies that it is reachable via DNS (IPv6 first when resolving to both families).
 
 # - Kubernetes SDN network.K8s_cni (Mandatory) - It can either be "calico" or "flannel".Default value assigned is "calico".
 # While setting up Kubernetes plugin for RoCE NIC, ensure that this value is set to "flannel"
 
-# - pod_external_ip_range: (Mandatory) These addresses will be used by Loadbalancer for assigning External IPs to K8s services
+# - pod_external_ip_range: (Mandatory) These addresses will be used by Loadbalancer (MetalLB) for assigning External IPs to K8s services.
+# External access uses a common cluster hostname and a load balancer; define the load-balancer pool range with enough
+# reserved external IPs to avoid overlap and allow extension.
 # Make sure the IP range is not assigned to any node in the cluster.
-# Acceptable formats: "10.11.0.100-10.11.0.150" , "10.11.0.0/16"
+# Acceptable formats: "10.11.0.100-10.11.0.150" , "10.11.0.0/16" or comma-separated dual-stack ranges.
 
-# - k8s_service_addresses: Kubernetes internal network for services.This network must be unused in your network infrastructure.
+# - k8s_service_addresses: Kubernetes internal network for services. This network must be unused in your network infrastructure.
+# For dual-stack clusters, provide comma-separated IPv4 and IPv6 CIDRs (IPv4 first, e.g. "10.233.0.0/18,fd00:233::/108").
 # Default value is "10.233.0.0/18"
 
 # - k8s_pod_network_cidr: Kubernetes pod network CIDR for internal network. When used, it will assign IP addresses from this range to individual pods.
+# For dual-stack clusters, provide comma-separated IPv4 and IPv6 CIDRs (IPv4 first, e.g. "10.233.64.0/18,fd00:233:64::/64").
 # This network must be unused in your network infrastructure.
 # Default value is "10.233.64.0/18"
 
