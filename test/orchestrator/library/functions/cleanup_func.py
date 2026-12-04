@@ -402,9 +402,19 @@ def check_cleanup_credentials(host) -> dict[str, Any]:
 
 
 def check_cleanup_kafka_local_storage(host) -> dict[str, Any]:
-    """Verify Kafka local storage resources are removed when teardown runs."""
+    """Verify Kafka local storage cleanup postconditions.
+
+    Supports two modes driven by ``delete_sinks_volume`` in test_config.yml:
+    - **Wipe mode** (true): all resources must be removed.
+    - **Preserve mode** (false, default): StorageClass, TopoLVM, node labels,
+      and volume groups are expected to remain intact.
+    """
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
+
+    wipe_mode = load_test_config().get("delete_sinks_volume", False)
+    mode_label = "wipe" if wipe_mode else "preserve"
+    fields.append(("Cleanup mode (delete_sinks_volume)", mode_label))
 
     input_path = resolve_target_input_project_path(host)
     storage_config = {}
@@ -438,113 +448,199 @@ def check_cleanup_kafka_local_storage(host) -> dict[str, Any]:
             return host.run(f"ssh -o StrictHostKeyChecking=no root@{k8s_vip} {cmd!r} 2>&1")
         return host.run(f"{cmd} 2>&1")
 
-    # 1. StorageClass omnia-kafka-local must be absent (distinguish NotFound from command error)
+    # ── Probe cluster resources ─────────────────────────────────────────
     sc_check = _cluster_cmd("kubectl get sc omnia-kafka-local")
+    sc_exists = sc_check.rc == 0
     sc_absent = (
         sc_check.rc != 0
         and ("NotFound" in sc_check.stdout or "not found" in sc_check.stdout.lower())
     )
-    if sc_check.rc == 0:
-        fields.append(("StorageClass omnia-kafka-local", "STILL EXISTS"))
-        failures.append("StorageClass omnia-kafka-local still exists")
-    elif sc_absent:
-        fields.append(("StorageClass omnia-kafka-local", "removed (NotFound)"))
-    else:
-        fields.append(("StorageClass omnia-kafka-local", f"ERROR (rc={sc_check.rc})"))
-        failures.append(f"Failed to query StorageClass omnia-kafka-local: {sc_check.stdout.strip()}")
 
-    # 2. Node labels omnia.dell.com/kafka-storage must be absent
-    label_check = _cluster_cmd("kubectl get nodes -l omnia.dell.com/kafka-storage=true -o jsonpath='{.items[*].metadata.name}'")
-    if label_check.rc == 0:
-        labelled_nodes = label_check.stdout.strip()
-        if not labelled_nodes:
-            fields.append(("Node label omnia.dell.com/kafka-storage", "removed (0 nodes)"))
-        else:
-            fields.append(("Node label omnia.dell.com/kafka-storage", f"STILL EXISTS on {labelled_nodes}"))
-            failures.append(f"Nodes still have omnia.dell.com/kafka-storage label: {labelled_nodes}")
-    else:
-        fields.append(("Node label omnia.dell.com/kafka-storage", f"ERROR (rc={label_check.rc})"))
-        failures.append(f"Failed to query node labels: {label_check.stdout.strip()}")
+    label_check = _cluster_cmd(
+        "kubectl get nodes -l omnia.dell.com/kafka-storage=true "
+        "-o jsonpath='{.items[*].metadata.name}'"
+    )
+    labelled_nodes = label_check.stdout.strip() if label_check.rc == 0 else ""
 
-    # 3. TopoLVM helm release must be uninstalled (distinguish not found from error)
     helm_check = _cluster_cmd("helm status topolvm -n topolvm-system")
+    helm_exists = helm_check.rc == 0
     helm_absent = (
         helm_check.rc != 0
-        and ("not found" in helm_check.stdout.lower() or "release: not found" in helm_check.stdout.lower())
+        and ("not found" in helm_check.stdout.lower()
+             or "release: not found" in helm_check.stdout.lower())
     )
-    if helm_check.rc == 0:
-        fields.append(("TopoLVM release", "STILL EXISTS"))
-        failures.append("TopoLVM helm release still exists")
-    elif helm_absent:
-        fields.append(("TopoLVM release", "removed (release not found)"))
-    else:
-        fields.append(("TopoLVM release", f"ERROR (rc={helm_check.rc})"))
-        failures.append(f"Failed to query TopoLVM helm release: {helm_check.stdout.strip()}")
 
-    # 4. TopoLVM namespace must be absent
     ns_check = _cluster_cmd("kubectl get ns topolvm-system")
+    ns_exists = ns_check.rc == 0
     ns_absent = (
         ns_check.rc != 0
         and ("NotFound" in ns_check.stdout or "not found" in ns_check.stdout.lower())
     )
-    if ns_check.rc == 0:
-        fields.append(("TopoLVM namespace", "STILL EXISTS"))
-        failures.append("TopoLVM namespace topolvm-system still exists")
-    elif ns_absent:
-        fields.append(("TopoLVM namespace", "removed (NotFound)"))
-    else:
-        fields.append(("TopoLVM namespace", f"ERROR (rc={ns_check.rc})"))
-        failures.append(f"Failed to query TopoLVM namespace: {ns_check.stdout.strip()}")
 
-    # 5. Kafka PVCs using omnia-kafka-local must be absent cluster-wide
-    pvc_check = _cluster_cmd(
-        "kubectl get pvc -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,SC:.spec.storageClassName --no-headers | grep ' omnia-kafka-local' || true"
-    )
-    if pvc_check.rc == 0:
-        remaining_pvcs = pvc_check.stdout.strip()
-        if not remaining_pvcs:
-            fields.append(("Kafka local PVCs", "none (0 found)"))
-        else:
-            fields.append(("Kafka local PVCs", f"STILL EXISTS ({remaining_pvcs})"))
-            failures.append(f"Kafka local PVCs still exist: {remaining_pvcs}")
-    else:
-        fields.append(("Kafka local PVCs", f"ERROR (rc={pvc_check.rc})"))
-        failures.append(f"Failed to query Kafka local PVCs: {pvc_check.stdout.strip()}")
-
-    # 6. Kafka PVs using omnia-kafka-local must be absent
-    pv_check = _cluster_cmd(
-        "kubectl get pv -o custom-columns=NAME:.metadata.name,SC:.spec.storageClassName --no-headers | grep ' omnia-kafka-local' || true"
-    )
-    if pv_check.rc == 0:
-        remaining_pvs = pv_check.stdout.strip()
-        if not remaining_pvs:
-            fields.append(("Kafka local PVs", "none (0 found)"))
-        else:
-            fields.append(("Kafka local PVs", f"STILL EXISTS ({remaining_pvs})"))
-            failures.append(f"Kafka local PVs still exist: {remaining_pvs}")
-    else:
-        fields.append(("Kafka local PVs", f"ERROR (rc={pv_check.rc})"))
-        failures.append(f"Failed to query Kafka local PVs: {pv_check.stdout.strip()}")
-
-    # 7. Worker nodes volume groups (omnia-kafka-vg) must be absent
     vg_name = kafka_local_entries[0].get("volume_group", "omnia-kafka-vg")
-    for entry in kafka_local_entries:
-        for override in entry.get("node_overrides", []):
-            node_target = override.get("node")
-            if node_target:
-                vg_probe = host.run(f"ssh -o StrictHostKeyChecking=no root@{node_target} 'vgs {vg_name}' 2>&1")
-                vg_absent = vg_probe.rc != 0 and ("not found" in vg_probe.stdout.lower() or "not found" in vg_probe.stderr.lower())
-                if vg_probe.rc == 0:
-                    fields.append((f"Volume group {vg_name} on {node_target}", "STILL EXISTS"))
-                    failures.append(f"Volume group {vg_name} still exists on {node_target}")
-                elif vg_absent:
-                    fields.append((f"Volume group {vg_name} on {node_target}", "removed"))
-                else:
-                    fields.append((f"Volume group {vg_name} on {node_target}", f"ERROR (rc={vg_probe.rc})"))
+
+    if not wipe_mode:
+        # ── Preserve mode: resources should still exist ─────────────────
+        if sc_exists:
+            fields.append(("StorageClass omnia-kafka-local", "preserved (expected)"))
+        else:
+            fields.append(("StorageClass omnia-kafka-local", "MISSING (unexpected in preserve mode)"))
+            failures.append("StorageClass omnia-kafka-local missing in preserve mode")
+
+        if labelled_nodes:
+            fields.append(("Node label omnia.dell.com/kafka-storage",
+                           f"preserved on {labelled_nodes} (expected)"))
+        elif label_check.rc == 0:
+            fields.append(("Node label omnia.dell.com/kafka-storage",
+                           "MISSING (unexpected in preserve mode)"))
+            failures.append("Node labels missing in preserve mode")
+        else:
+            fields.append(("Node label omnia.dell.com/kafka-storage",
+                           f"ERROR (rc={label_check.rc})"))
+            failures.append(f"Failed to query node labels: {label_check.stdout.strip()}")
+
+        if helm_exists:
+            fields.append(("TopoLVM release", "preserved (expected)"))
+        else:
+            fields.append(("TopoLVM release", "MISSING (unexpected in preserve mode)"))
+            failures.append("TopoLVM helm release missing in preserve mode")
+
+        if ns_exists:
+            fields.append(("TopoLVM namespace", "preserved (expected)"))
+        else:
+            fields.append(("TopoLVM namespace", "MISSING (unexpected in preserve mode)"))
+            failures.append("TopoLVM namespace missing in preserve mode")
+
+        for entry in kafka_local_entries:
+            for override in entry.get("node_overrides", []):
+                node_target = override.get("node")
+                if node_target:
+                    vg_probe = host.run(
+                        f"ssh -o StrictHostKeyChecking=no root@{node_target} "
+                        f"'vgs {vg_name}' 2>&1"
+                    )
+                    if vg_probe.rc == 0:
+                        fields.append((f"Volume group {vg_name} on {node_target}",
+                                       "preserved (expected)"))
+                    else:
+                        fields.append((f"Volume group {vg_name} on {node_target}",
+                                       "MISSING (unexpected in preserve mode)"))
+                        failures.append(
+                            f"Volume group {vg_name} missing on {node_target} in preserve mode"
+                        )
+    else:
+        # ── Wipe mode: resources must be removed ────────────────────────
+        if sc_exists:
+            fields.append(("StorageClass omnia-kafka-local", "STILL EXISTS"))
+            failures.append("StorageClass omnia-kafka-local still exists")
+        elif sc_absent:
+            fields.append(("StorageClass omnia-kafka-local", "removed (NotFound)"))
+        else:
+            fields.append(("StorageClass omnia-kafka-local", f"ERROR (rc={sc_check.rc})"))
+            failures.append(
+                f"Failed to query StorageClass omnia-kafka-local: {sc_check.stdout.strip()}"
+            )
+
+        if label_check.rc == 0:
+            if not labelled_nodes:
+                fields.append(("Node label omnia.dell.com/kafka-storage", "removed (0 nodes)"))
+            else:
+                fields.append(("Node label omnia.dell.com/kafka-storage",
+                               f"STILL EXISTS on {labelled_nodes}"))
+                failures.append(
+                    f"Nodes still have omnia.dell.com/kafka-storage label: {labelled_nodes}"
+                )
+        else:
+            fields.append(("Node label omnia.dell.com/kafka-storage",
+                           f"ERROR (rc={label_check.rc})"))
+            failures.append(f"Failed to query node labels: {label_check.stdout.strip()}")
+
+        if helm_exists:
+            fields.append(("TopoLVM release", "STILL EXISTS"))
+            failures.append("TopoLVM helm release still exists")
+        elif helm_absent:
+            fields.append(("TopoLVM release", "removed (release not found)"))
+        else:
+            fields.append(("TopoLVM release", f"ERROR (rc={helm_check.rc})"))
+            failures.append(
+                f"Failed to query TopoLVM helm release: {helm_check.stdout.strip()}"
+            )
+
+        if ns_exists:
+            fields.append(("TopoLVM namespace", "STILL EXISTS"))
+            failures.append("TopoLVM namespace topolvm-system still exists")
+        elif ns_absent:
+            fields.append(("TopoLVM namespace", "removed (NotFound)"))
+        else:
+            fields.append(("TopoLVM namespace", f"ERROR (rc={ns_check.rc})"))
+            failures.append(
+                f"Failed to query TopoLVM namespace: {ns_check.stdout.strip()}"
+            )
+
+        pvc_check = _cluster_cmd(
+            "kubectl get pvc -A -o custom-columns="
+            "NS:.metadata.namespace,NAME:.metadata.name,"
+            "SC:.spec.storageClassName --no-headers"
+            " | grep ' omnia-kafka-local' || true"
+        )
+        if pvc_check.rc == 0:
+            remaining_pvcs = pvc_check.stdout.strip()
+            if not remaining_pvcs:
+                fields.append(("Kafka local PVCs", "none (0 found)"))
+            else:
+                fields.append(("Kafka local PVCs", f"STILL EXISTS ({remaining_pvcs})"))
+                failures.append(f"Kafka local PVCs still exist: {remaining_pvcs}")
+        else:
+            fields.append(("Kafka local PVCs", f"ERROR (rc={pvc_check.rc})"))
+            failures.append(
+                f"Failed to query Kafka local PVCs: {pvc_check.stdout.strip()}"
+            )
+
+        pv_check = _cluster_cmd(
+            "kubectl get pv -o custom-columns="
+            "NAME:.metadata.name,SC:.spec.storageClassName --no-headers"
+            " | grep ' omnia-kafka-local' || true"
+        )
+        if pv_check.rc == 0:
+            remaining_pvs = pv_check.stdout.strip()
+            if not remaining_pvs:
+                fields.append(("Kafka local PVs", "none (0 found)"))
+            else:
+                fields.append(("Kafka local PVs", f"STILL EXISTS ({remaining_pvs})"))
+                failures.append(f"Kafka local PVs still exist: {remaining_pvs}")
+        else:
+            fields.append(("Kafka local PVs", f"ERROR (rc={pv_check.rc})"))
+            failures.append(
+                f"Failed to query Kafka local PVs: {pv_check.stdout.strip()}"
+            )
+
+        for entry in kafka_local_entries:
+            for override in entry.get("node_overrides", []):
+                node_target = override.get("node")
+                if node_target:
+                    vg_probe = host.run(
+                        f"ssh -o StrictHostKeyChecking=no root@{node_target} "
+                        f"'vgs {vg_name}' 2>&1"
+                    )
+                    vg_absent = vg_probe.rc != 0 and (
+                        "not found" in vg_probe.stdout.lower()
+                        or "not found" in vg_probe.stderr.lower()
+                    )
+                    if vg_probe.rc == 0:
+                        fields.append((f"Volume group {vg_name} on {node_target}",
+                                       "STILL EXISTS"))
+                        failures.append(
+                            f"Volume group {vg_name} still exists on {node_target}"
+                        )
+                    elif vg_absent:
+                        fields.append((f"Volume group {vg_name} on {node_target}", "removed"))
+                    else:
+                        fields.append((f"Volume group {vg_name} on {node_target}",
+                                       f"ERROR (rc={vg_probe.rc})"))
 
     return _result(
         not failures,
-        "Kafka local storage cleanup postconditions checked",
+        f"Kafka local storage cleanup postconditions checked (mode={mode_label})",
         fields,
         "; ".join(failures),
     )

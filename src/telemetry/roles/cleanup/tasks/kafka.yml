@@ -588,7 +588,12 @@
       {{
         'omnia-kafka-local' in (_kafka_pv_storage_classes.stdout | default(''))
         or 'omnia-kafka-local' in (_kafka_pvc_pv_mapping.stdout | default(''))
-        or (kafka_on_local_disk | default(false) | bool)
+        or (
+          (
+            (hostvars['localhost'] | default({})).telemetry_config.telemetry_sinks.kafka.kafka_on_local_disk
+            | default(false)
+          ) | bool
+        )
       }}
 
 - name: Kafka | Get Kafka PV details for export cleanup

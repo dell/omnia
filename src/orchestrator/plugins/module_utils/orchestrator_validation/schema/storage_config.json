@@ -461,8 +461,17 @@
         }
       },
       "else": {
-        "required": [
-          "disk_id"
+        "anyOf": [
+          {
+            "required": [
+              "disk_id"
+            ]
+          },
+          {
+            "required": [
+              "disk_type"
+            ]
+          }
         ]
       },
       "additionalProperties": false

@@ -253,13 +253,16 @@ def test_every_declaration_error_is_listed_together(project_dir):
         ({"node": "10.60.0.11", "enabled": False, "disk_type": "ssd"}, False),
         ({"node": "10.60.0.11", "enabled": True}, False),
         ({"node": "10.60.0.11"}, False),
+        ({"node": "10.60.0.11", "disk_type": "ssd"}, True),
+        ({"node": "10.60.0.11", "enabled": True, "disk_type": "ssd"}, True),
         ({"node": "10.60.0.11", "enabled": "no"}, False),
     ],
     ids=["disabled", "disabled-range", "enabled-true-with-disk", "disabled-with-disk-id",
-         "disabled-with-disk-type", "enabled-true-without-disk", "no-disk-id", "enabled-not-bool"],
+         "disabled-with-disk-type", "enabled-true-without-disk", "no-disk-id",
+         "selector-with-disk-type-only", "enabled-true-with-disk-type", "enabled-not-bool"],
 )
 def test_node_override_schema_for_enabled(override, valid):
-    """ORCH_UT_482: enabled false needs no disk fields and allows none; otherwise disk_id is required."""
+    """ORCH_UT_482: enabled false needs no disk fields; active overrides need disk_id or disk_type."""
     assert (_schema_errors([_kafka(node_overrides=[override])]) == []) is valid
 
 
