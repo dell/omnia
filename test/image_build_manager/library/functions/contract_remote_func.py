@@ -12,12 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""External OIM helpers for the external repo_manager contract (paramiko SSH and SFTP).
+"""External OIM helpers (paramiko SSH and SFTP).
 
-Run ``repo_manager`` on an external OIM (OIM1), fetch its ``repo_status.yml`` and Pulp
-certificate to this OIM (OIM2), and check that the external OIM is ready. Connection
-details come from the ``external_oim`` block of ``test_config.yml`` (or the
-``SVT_EXTERNAL_*`` variables) and ``external_oim_password`` of ``test_creds.yml``.
+Run ``repo_manager`` and ``image_build_manager`` on an external OIM (OIM1), fetch their
+output contracts (``repo_status.yml``, ``build_status.yml``) and certificates to this
+OIM (OIM2), clean up the external OIM, and check readiness.  Connection details come
+from the ``external_oim`` block of ``test_config.yml`` (or ``SVT_EXTERNAL_*`` variables)
+and ``external_oim_password`` of ``test_creds.yml``.
 """
 
 import logging
@@ -32,8 +33,10 @@ import yaml
 
 _REPO_STATUS_FILENAME = "repo_status.yml"
 _CERT_LOCAL_NAME = "pulp_certificate.pem"
+_BUILD_STATUS_FILENAME = "build_status.yml"
 _DEFAULT_TIMEOUT = 3600  # full repo_manager run
 _STATUS_ONLY_TIMEOUT = 120  # --tags status only
+_CLEANUP_TIMEOUT = 600  # cleanup tags
 _SYSTEM_ENV_FILE = "/etc/omnia/omnia.env"
 _SSH_ERRORS = (paramiko.SSHException, OSError)
 _SENSITIVE_RE = re.compile(
@@ -45,7 +48,7 @@ _log = logging.getLogger(__name__)
 
 def external_oim_secret() -> str:
     """Return the external OIM SSH secret from test_creds.yml or SVT_EXTERNAL_OIM_PASS."""
-    from library.functions import load_test_credentials  # pylint: disable=import-outside-toplevel
+    from omnia_auto import load_test_credentials  # pylint: disable=import-outside-toplevel
     return (load_test_credentials().get("external_oim_password") or
             os.environ.get("SVT_EXTERNAL_OIM_PASS", ""))
 
@@ -76,6 +79,7 @@ def external_oim_config(config: Dict[str, Any]) -> Dict[str, Any]:
         "ssh_port": int(pick("ssh_port", "SVT_EXTERNAL_OIM_SSH_PORT", 22)),
         "omnia_path": omnia_path,
         "known_hosts": pick("known_hosts", "SVT_EXTERNAL_OIM_KNOWN_HOSTS"),
+        "skip_host_key": pick("skip_host_key", "SVT_EXTERNAL_OIM_SKIP_HOST_KEY"),
         "repo_manager_tags": str(
             block.get("repo_manager_tags", "prepare,precheck,download,status")),
         "project_name": pick("project_name", "SVT_EXTERNAL_PROJECT_NAME", "project_default"),
@@ -86,12 +90,21 @@ def _connect(oim_cfg: Dict[str, Any], password: str) -> paramiko.SSHClient:
     """Open an SSH connection; use RejectPolicy when known_hosts is set, else AutoAddPolicy."""
     client = paramiko.SSHClient()
     known_hosts = oim_cfg.get("known_hosts", "")
-    if known_hosts and os.path.isfile(known_hosts):
+    skip_host_key = str(oim_cfg.get("skip_host_key", "")).lower() == "true"
+    if known_hosts:
+        if not os.path.isfile(known_hosts):
+            raise FileNotFoundError(
+                f"known_hosts file not found: {known_hosts}; fix the path or set "
+                "skip_host_key=true to opt in to unverified connections")
         client.load_host_keys(known_hosts)
         client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    elif skip_host_key:
+        _log.warning("%s: host key is NOT verified (skip_host_key=true)",
+                     oim_cfg["ip"])
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # nosec B507
     else:
-        _log.warning("%s: host key is NOT verified (known_hosts=%s)",
-                     oim_cfg["ip"], known_hosts or "unset")
+        _log.warning("%s: host key is NOT verified (known_hosts not set); "
+                     "set known_hosts or skip_host_key=true", oim_cfg["ip"])
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # nosec B507
     client.connect(oim_cfg["ip"], port=oim_cfg["ssh_port"], username=oim_cfg["ssh_user"],
                    password=password, timeout=30)
@@ -132,7 +145,7 @@ def _drain_channel(channel, timeout: int, emit) -> Optional[str]:
     while not channel.exit_status_ready():
         if time.time() > deadline:
             channel.close()
-            return f"Timed out after {timeout}s waiting for repo_manager"
+            return f"Timed out after {timeout}s waiting for the remote playbook"
         for ready, recv in ((channel.recv_ready, channel.recv),
                             (channel.recv_stderr_ready, channel.recv_stderr)):
             if ready():
@@ -145,12 +158,15 @@ def _drain_channel(channel, timeout: int, emit) -> Optional[str]:
     return None
 
 
-def run_remote_repo_manager(oim_cfg: Dict[str, Any], password: str,
-                            timeout: Optional[int] = None, log_callback=None) -> Dict[str, Any]:
-    """Run ``repo_manager.yml --tags <tags>`` on the external OIM over SSH."""
-    if timeout is None:
-        timeout = (_STATUS_ONLY_TIMEOUT
-                   if oim_cfg["repo_manager_tags"].strip() == "status" else _DEFAULT_TIMEOUT)
+def _run_remote_playbook(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
+    oim_cfg: Dict[str, Any], password: str, domain: str, playbook: str,
+    tags: str, timeout: int, log_callback=None,
+) -> Dict[str, Any]:
+    """Run ``<playbook> --tags <tags>`` on the external OIM via SSH.
+
+    Returns ``{success, rc, output, duration[, error]}``.
+    """
+    pb_dir = os.path.join(oim_cfg["omnia_path"], "src", domain, "playbooks")
     start, lines = time.time(), []
 
     def outcome(rc: int, error: str = "") -> Dict[str, Any]:
@@ -172,13 +188,11 @@ def run_remote_repo_manager(oim_cfg: Dict[str, Any], password: str,
         env = _remote_env(client, oim_cfg)
         if not env.get("OMNIA_DATA_PATH") and not env.get("OMNIA_VENV_PATH"):
             return outcome(-1, "no OMNIA_DATA_PATH or OMNIA_VENV_PATH in omnia.env")
-        pb_dir = os.path.join(oim_cfg["omnia_path"], "src", "repo_manager", "playbooks")
-        cmd = (f"source {shlex.quote(_venv_activate(env))} && "
-               f"cd {shlex.quote(pb_dir)} && "
-               f"ansible-playbook repo_manager.yml "
-               f"--tags {shlex.quote(oim_cfg['repo_manager_tags'])}")
+        cmd = (f"source {shlex.quote(_venv_activate(env))} && cd {shlex.quote(pb_dir)} && "
+               f"ansible-playbook {shlex.quote(playbook)} --tags {shlex.quote(tags)}")
         channel = client.get_transport().open_session()
-        channel.exec_command(f"bash -lc {shlex.quote(cmd)}")  # nosec B601
+        channel.exec_command(  # nosec B601  # inputs quoted with shlex
+            f"bash -lc {shlex.quote(cmd)}")
         err = _drain_channel(channel, timeout, emit)
         return outcome(-1, err) if err else outcome(channel.recv_exit_status())
     except _SSH_ERRORS as exc:
@@ -187,9 +201,28 @@ def run_remote_repo_manager(oim_cfg: Dict[str, Any], password: str,
         client.close()
 
 
-def fetch_repo_status(oim_cfg: Dict[str, Any], password: str,
-                      local_dest: str) -> Dict[str, Any]:
-    """Fetch repo_status.yml and its Pulp certificate from the external OIM by SFTP."""
+def run_remote_repo_manager(
+    oim_cfg: Dict[str, Any], password: str,
+    timeout: Optional[int] = None, log_callback=None,
+) -> Dict[str, Any]:
+    """Run ``repo_manager.yml --tags <tags>`` on the external OIM."""
+    tags = oim_cfg["repo_manager_tags"]
+    if timeout is None:
+        timeout = _STATUS_ONLY_TIMEOUT if tags.strip() == "status" else _DEFAULT_TIMEOUT
+    return _run_remote_playbook(oim_cfg, password, "repo_manager", "repo_manager.yml",
+                                tags, timeout, log_callback)
+
+
+def fetch_repo_status(
+    oim_cfg: Dict[str, Any],
+    password: str,
+    local_dest: str,
+) -> Dict[str, Any]:
+    """Fetch repo_status.yml and its Pulp certificate from the external OIM by SFTP.
+
+    The local repo_status.yml is rewritten to name the local copy of the certificate.
+    Returns ``{success, path, remote_path[, error]}``.
+    """
     remote_path = ""
 
     def outcome(error="", path=""):
@@ -263,3 +296,55 @@ def verify_remote_oim_ready(oim_cfg: Dict[str, Any], password: str) -> Dict[str,
     ok = pb_ok and venv_ok and bool(env.get("OMNIA_DATA_PATH"))
     return {"success": ok, "hostname": hostname, "details": details,
             "error": "" if ok else f"External OIM not ready: {details}"}
+
+
+# ── Phase 2: cleanup ──────────────────────────────────────────────────
+
+def cleanup_remote_repo_manager(
+    oim_cfg: Dict[str, Any], password: str, log_callback=None,
+) -> Dict[str, Any]:
+    """Run ``repo_manager.yml --tags cleanup`` on the external OIM (OIM1)."""
+    return _run_remote_playbook(oim_cfg, password, "repo_manager", "repo_manager.yml",
+                                "cleanup", _CLEANUP_TIMEOUT, log_callback)
+
+
+def cleanup_remote_image_build_manager(
+    oim_cfg: Dict[str, Any], password: str, log_callback=None,
+) -> Dict[str, Any]:
+    """Run ``image_build_manager.yml --tags cleanup`` on the external OIM (OIM1)."""
+    return _run_remote_playbook(oim_cfg, password, "image_build_manager",
+                                "image_build_manager.yml", "cleanup",
+                                _CLEANUP_TIMEOUT, log_callback)
+
+
+def verify_remote_cleanup(
+    oim_cfg: Dict[str, Any], password: str,
+) -> Dict[str, Any]:
+    """Check that the external OIM's repo_status.yml and build_status.yml are gone.
+
+    Returns ``{success, details, error}``.
+    """
+    try:
+        client = _connect(oim_cfg, password)
+    except _SSH_ERRORS as exc:
+        return {"success": False, "details": "", "error": str(exc)}
+    try:
+        data_path = _remote_env(client, oim_cfg).get("OMNIA_DATA_PATH", "")
+        if not data_path:
+            return {"success": False, "details": "",
+                    "error": "no OMNIA_DATA_PATH in omnia.env"}
+        project = oim_cfg["project_name"]
+        leftovers = [
+            path for path in (
+                os.path.join(data_path, "repo_manager", "output", project, _REPO_STATUS_FILENAME),
+                os.path.join(data_path, "image_build_manager", "output", project,
+                             _BUILD_STATUS_FILENAME))
+            if _run(client, f"test -f {shlex.quote(path)} && echo yes") == "yes"]
+    finally:
+        client.close()
+    if leftovers:
+        return {"success": False, "details": ", ".join(leftovers),
+                "error": f"contract file(s) still exist on OIM1: {', '.join(leftovers)}"}
+    return {"success": True, "details": "repo_status.yml and build_status.yml removed",
+            "error": ""}
+

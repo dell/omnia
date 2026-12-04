@@ -487,7 +487,7 @@ test/telemetry/
     ├── test_resilience.py    # Resilience tests (pod recovery, reboot, lifecycle)
     ├── test_powerscale_channels.py  # PowerScale metrics/logs channel transitions (TEL_NFT_025)
     ├── test_idrac_bmc_inventory.py  # iDRAC BMC delete/re-add in bmc_group_data.csv (TEL_NFT_026)
-    └── test_ldms_config_transitions.py  # LDMS configuration transitions (TEL_NFT_LDMS_001)
+    └── test_ldms_config_transitions.py  # LDMS configuration transitions (TEL_NFT_027)
 ```
 
 ## Test Case Summary

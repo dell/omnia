@@ -58,12 +58,18 @@
     mode: "{{ postgres_dir_mode }}"
 
 # Pull container image
+- name: Check if omnia_postgres image is already present locally
+  ansible.builtin.command: podman image exists {{ (postgres_image ~ ':' ~ postgres_image_tag) | quote }}
+  register: postgres_image_local
+  changed_when: false
+  failed_when: postgres_image_local.rc not in [0, 1]
+
 - name: Pull omnia_postgres image from Docker Hub
   containers.podman.podman_image:
-    name: "{{ postgres_image }}"
-    tag: "{{ postgres_image_tag }}"
+    name: "{{ postgres_image }}:{{ postgres_image_tag }}"
     state: present
   register: image_pull_result
+  when: postgres_image_local.rc != 0
 
 - name: Display image pull result
   ansible.builtin.debug:
@@ -74,6 +80,36 @@
 # Deploy container using Quadlet and check deployment status
 - name: Deploy postgres container and check deployment status
   block:
+    - name: Create dedicated Podman network Quadlet
+      ansible.builtin.copy:
+        dest: "{{ bs_network_quadlet_path }}"
+        content: |
+          [Network]
+          NetworkName={{ bs_network_name }}
+        owner: root
+        group: root
+        mode: "{{ bs_network_quadlet_file_mode }}"
+      register: network_quadlet_out
+      notify: Restart postgres container
+
+    - name: Reload systemd so the generated network unit exists
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: network_quadlet_out.changed # noqa: no-handler
+
+    - name: Check if the dedicated Podman network exists
+      ansible.builtin.command: podman network exists {{ bs_network_name | quote }}
+      register: bs_network_exists
+      changed_when: false
+      failed_when: bs_network_exists.rc not in [0, 1]
+
+    # The Quadlet network unit is a oneshot that stays "active" after its
+    # network is removed, so restart it whenever the network itself is missing.
+    - name: Ensure the dedicated Podman network exists
+      ansible.builtin.systemd_service:
+        name: omnia_build_stream-network.service
+        state: "{{ 'started' if bs_network_exists.rc == 0 else 'restarted' }}"
+
     - name: Create Quadlet service file
       ansible.builtin.template:
         src: postgres.j2
@@ -83,25 +119,15 @@
         mode: "{{ postgres_quadlet_file_mode }}"
       no_log: true
       register: quadlet_out
-
-    - name: Reload systemd if Quadlet changed
-      ansible.builtin.systemd_service:
-        daemon_reload: true
-      when: quadlet_out.changed # noqa: no-handler
+      notify:
+        - Reload systemd daemon
+        - Restart postgres container
 
     - name: Enable and start postgres service
       ansible.builtin.systemd_service:
         name: "{{ postgres_container_name }}.service"
         enabled: true
         state: started
-      no_log: true
-      changed_when: false
-
-    - name: Restart postgres container if Quadlet changed
-      ansible.builtin.systemd_service:
-        state: restarted
-        name: "{{ postgres_container_name }}.service"
-      when: quadlet_out.changed # noqa: no-handler
       no_log: true
       changed_when: false
 

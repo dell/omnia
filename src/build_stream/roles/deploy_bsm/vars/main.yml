@@ -24,7 +24,18 @@ build_stream_container_omnia_path: "/opt/omnia"  # opt-omnia-waiver: container-i
 # Build Stream Image (Docker Hub)
 build_stream_dockerhub_registry: "docker.io/dellhpcomniaaisolution"
 build_stream_image_name: "{{ build_stream_dockerhub_registry }}/omnia_build_stream"
-build_stream_image_tag: "1.3"
+build_stream_image_tag: "1.4"
+# Index digest of the published image. MUST be updated to the digest of the
+# rebuilt non-root image whenever a new build is pushed (skopeo inspect --raw
+# <image>:<tag> | sha256sum).
+build_stream_image_digest: "sha256:4f956cc422d1ec0891cc2bab912fc70133ae0f8541f3bbe81b7f34c2f97a326f"
+build_stream_image_ref: "{{ build_stream_image_name }}:{{ build_stream_image_tag }}@{{ build_stream_image_digest }}"
+
+# Dedicated Podman network shared with omnia_postgres (no host networking).
+# The database is reached by container name; only the API port is published.
+# Network is created by the postgres role; build_stream only references it.
+build_stream_db_host: "omnia_postgres"
+build_stream_container_listen_host: "0.0.0.0"
 
 # Ports & Logs — passed as host vars from prepare_build_stream.yml
 build_stream_log_dir: "{{ omnia_path }}/build_stream/log"
@@ -55,14 +66,52 @@ watcher_limit_nofile: 16384
 watcher_memory_max: "2G"
 watcher_cpu_quota: "100%"
 build_stream_watcher_playbook_queue_base: "{{ omnia_path }}/build_stream/playbook_queue"
+# Unprivileged identity of the API container. Must match BS_UID/BS_GID in
+# containers/omnia_build_stream/Containerfile. Only the numeric GID is used on
+# the host; no host account is created, so cleanup has nothing to remove.
+build_stream_container_uid: 10001
+build_stream_container_gid: 10001
+# Queue layout. "shared" dirs are written by the container and the root watcher
+# (root:<gid> 2770); "traverse" dirs only let the container reach shared
+# children (root:<gid> 0710); everything else stays root-only.
+build_stream_queue_base_mode: "0710"
 build_stream_queue_subdirs:
-  - requests
-  - results
-  - processing
-  - archive
-  - archive/requests
-  - archive/results
-build_stream_queue_dir_mode: "0700"
+  - {path: requests, mode: "2770", shared: true}
+  - {path: results, mode: "2770", shared: true}
+  - {path: processing, mode: "0700", shared: false}
+  - {path: archive, mode: "0710", shared: true}
+  - {path: archive/requests, mode: "0700", shared: false}
+  - {path: archive/results, mode: "2770", shared: true}
+# Files the API may upload (mirror of ALLOWED_CONFIG_FILES in
+# app/orchestrator/upload/use_cases/upload_files.py). Existing copies are made
+# root-owned and group-readable (0640); the API replaces them atomically, which
+# needs only write access to the directory. The playbook watcher re-secures
+# every uploaded input before a playbook runs.
+build_stream_upload_files:
+  - local_repo_config.yml
+  - provision_config.yml
+  - telemetry_config.yml
+  - telemetry_storage_config.yml
+  - build_stream_config.yml
+  - failed_nodes.json
+  - catalog_rhel.json
+  - repo_manager_config.yml
+  - repo_manager_endpoint_config.yml
+  - image_build_config.yml
+  - package_groups.yml
+  - orchestrator_config.yml
+  - additional_cloud_init.yml
+  - omnia_config.yml
+  - network_spec.yml
+  - security_config.yml
+  - storage_config.yml
+  - pxe_mapping_file.csv
+  - set_pxe_boot_config.yml
+# Runtime state written by the API under the build_stream domain dir.
+build_stream_container_rw_dirs:
+  - "{{ build_stream_log_dir }}"
+  - "{{ build_stream_root_dir }}"
+build_stream_container_input_dir: "{{ omnia_path | default(hostvars['localhost']['oim_shared_path']) }}/build_stream/input/{{ project_name }}"
 # Upload destinations written by the API (PUT /jobs/{id}/upload). Relative to
 # omnia_path; mounted at the same relative path inside the API container.
 build_stream_upload_dirs:
@@ -130,7 +179,7 @@ build_stream_cert_file_mode: '0644'
 # User messages
 build_stream_image_pull_success_msg:
   - "Successfully pulled image from Docker Hub"
-  - "Image: {{ build_stream_image_name }}:{{ build_stream_image_tag }}"
+  - "Image: {{ build_stream_image_ref }}"
 
 build_stream_container_failure_msg: |
   The deployment of the {{ build_stream_container_name }} container has failed. To resolve this issue,

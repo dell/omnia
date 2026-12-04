@@ -73,6 +73,8 @@ MARKERS: List[str] = [
     "security",
     "disruptive",
     "log_observability",
+    "hosted_only",
+    "external_only",
 ]
 
 # =====================================================================
@@ -86,6 +88,7 @@ SUITES: Dict[str, List[str]] = {
     "execute": [
         "gitlab_server",
         "gitlab_runner",
+        "gitlab_external",
         "gitlab_project",
         "build_automatic",
         "build_manual",
@@ -95,6 +98,7 @@ SUITES: Dict[str, List[str]] = {
         "auto_cleanup",
         "pipeline_cleanup",
         "log_query",
+        "redaction_policy",
     ],
     "cleanup": ["gitlab", "build_stream"],
 }

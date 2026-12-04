@@ -17,7 +17,9 @@ Prepare BuildStream — Postgres, BuildStream API and playbook-watcher.
 
 Validates what build_stream.yml --tags prepare deploys: enable flag,
 containers, services, API health, database tables, venv, TLS
-certificate, playbook queue and build_stream_status.yml.
+certificate, playbook queue and build_stream_status.yml, plus the
+container hardening: non-root API user, no host networking, digest-pinned
+images, database by container name and least-privilege shared paths.
 """
 
 import pytest
@@ -25,9 +27,14 @@ import pytest
 from library.functions import (
     TestLogger,
     check_bsm_tls_certificate,
+    check_api_least_privilege,
+    check_api_runs_non_root,
     check_build_stream_enabled,
     check_build_stream_health,
     check_buildstream_directories_present,
+    check_database_by_container_name,
+    check_images_pinned_by_digest,
+    check_no_host_networking,
     check_nfs_queue_directory,
     check_omnia_venv,
     check_playbook_watcher,
@@ -35,6 +42,7 @@ from library.functions import (
     check_prepare_containers,
     check_prepare_services,
     check_prepare_status_file,
+    check_shared_path_permissions,
     report_check,
 )
 from library.vars import TEST_CASES as TC
@@ -194,4 +202,82 @@ def test_buildstream_directories_present(host):
     report_check(tl, result)
     assert result["success"], ASSERT["prepare_check_failed"].format(
         component="runtime directories", error=result["error"],
+    )
+
+
+@pytest.mark.sanity
+@pytest.mark.order(30112)
+def test_api_runs_non_root(host):
+    """Verify the API container runs as an unprivileged user, never root."""
+    tc = TC["api_runs_non_root"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_api_runs_non_root(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["prepare_check_failed"].format(
+        component="API container user", error=result["error"],
+    )
+
+
+@pytest.mark.sanity
+@pytest.mark.order(30113)
+def test_no_host_networking(host):
+    """Verify no host networking and that only the API port is published."""
+    tc = TC["no_host_networking"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_no_host_networking(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["prepare_check_failed"].format(
+        component="container networking", error=result["error"],
+    )
+
+
+@pytest.mark.sanity
+@pytest.mark.order(30114)
+def test_images_pinned_by_digest(host):
+    """Verify both images are pinned by digest and the running images match."""
+    tc = TC["images_pinned_by_digest"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_images_pinned_by_digest(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["prepare_check_failed"].format(
+        component="image digests", error=result["error"],
+    )
+
+
+@pytest.mark.sanity
+@pytest.mark.order(30115)
+def test_database_reached_by_container_name(host):
+    """Verify the API reaches Postgres by container name on the shared network."""
+    tc = TC["database_by_container_name"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_database_by_container_name(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["prepare_check_failed"].format(
+        component="database connectivity", error=result["error"],
+    )
+
+
+@pytest.mark.sanity
+@pytest.mark.order(30116)
+def test_api_least_privilege_access(host):
+    """Verify the non-root API user can use its shared paths and nothing more."""
+    tc = TC["api_least_privilege"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_api_least_privilege(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["prepare_check_failed"].format(
+        component="API least-privilege access", error=result["error"],
+    )
+
+
+@pytest.mark.sanity
+@pytest.mark.order(30117)
+def test_shared_path_permissions_on_host(host):
+    """Verify host modes and owners of the paths shared with the API container."""
+    tc = TC["shared_path_permissions"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_shared_path_permissions(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["prepare_check_failed"].format(
+        component="shared path permissions", error=result["error"],
     )

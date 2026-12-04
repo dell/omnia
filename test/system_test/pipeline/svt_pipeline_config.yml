@@ -101,6 +101,10 @@ svt:
     # theme catalog_build: every catalog job (catalog_01, catalog_02 ...) without its
     # own entry.
     catalog_stage: 3
+    # Theme external_contract
+    image_build_manager: 8
+    cleanup: 1
+    orchestrator: 8
     # Report and email.
     theme_result: 1
     summary: 1
@@ -222,6 +226,7 @@ clusters:
       ssh_port: 22
       omnia_path: ""
       known_hosts: ""
+      skip_host_key: ""
       project_name: "project_default"
   # Theme observability on a deployed cluster: uncomment and fill (target, omnia) like oim1.
   # Leave clean_reinstall and skip_stages empty for the theme defaults: no clean reinstall,
