@@ -480,6 +480,10 @@ except FileNotFoundError:
 conflicts = []       # lines that conflict with expected addresses
 matching_v4 = False  # unmarked line already maps fqdn to the correct IPv4
 matching_v6 = False  # unmarked line already maps fqdn to the correct IPv6
+short_host = fqdn.split('.')[0] if '.' in fqdn else fqdn
+expected_ips = {expected_v4}
+if expected_v6:
+    expected_ips.add(expected_v6)
 
 for i, raw in enumerate(lines, 1):
     line = raw.strip()
@@ -493,16 +497,27 @@ for i, raw in enumerate(lines, 1):
         continue
     ip = parts[0]
     names = parts[1:]
-    # Check if this line maps the canonical FQDN
-    if fqdn not in names:
+
+    # Case 1: unmarked line maps the FQDN — check the address
+    if fqdn in names:
+        if ip == expected_v4:
+            matching_v4 = True
+        elif ip == expected_v6 and expected_v6:
+            matching_v6 = True
+        else:
+            conflicts.append(f"  line {i}: {raw.rstrip()}  (wrong IP for {fqdn})")
         continue
-    # Unmarked line maps the FQDN — check the address
-    if ip == expected_v4:
-        matching_v4 = True
-    elif ip == expected_v6 and expected_v6:
-        matching_v6 = True
-    else:
-        conflicts.append(f"  line {i}: {raw.rstrip()}")
+
+    # Case 2: admin IP maps to a different hostname (reverse conflict)
+    if ip in expected_ips:
+        # The admin IP points to names that do NOT include the FQDN.
+        # This creates ambiguous reverse resolution.
+        conflicts.append(f"  line {i}: {raw.rstrip()}  (admin IP {ip} maps to wrong name)")
+        continue
+
+    # Case 3: short hostname on a different IP (ambiguous resolution)
+    if short_host in names and ip not in expected_ips:
+        conflicts.append(f"  line {i}: {raw.rstrip()}  (short hostname '{short_host}' on wrong IP)")
 
 if conflicts:
     print("CONFLICT")
@@ -562,9 +577,12 @@ PYEOF
             | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
         if [ "$podman_ipv6_enabled" != "True" ]; then
             echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
-            echo -e "  network does not have IPv6 enabled. Omnia will add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
+            echo -e "  network does not have IPv6 enabled. Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
             echo -e "  to the default Podman network so that published container ports are reachable"
             echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved.${NC}"
+            echo ""
+            read -r -p "  Enable IPv6 on the default Podman network? [y/N]: " _podman_ipv6_confirm
+            if [[ "${_podman_ipv6_confirm:-}" =~ ^[Yy]$ ]]; then
             echo -e "  ${YELLOW}Enabling IPv6 on default Podman network...${NC}"
             # Read existing config or build from scratch.
             # The subnet constant is passed as argv[2] so the heredoc can remain
@@ -596,7 +614,15 @@ conf_path.parent.mkdir(parents=True, exist_ok=True)
 conf_path.write_text(json.dumps(cfg, indent=5) + "\n")
 print("Podman network config updated:", conf_path)
 PYEOF
+            else
+                echo -e "  ${YELLOW}Skipped: Podman IPv6 subnet not added. Containers will not be reachable over IPv6.${NC}"
+            fi
         fi
+    fi
+
+    if [ "$errors" -gt 0 ]; then
+        echo -e "${RED}Environment validation failed with ${errors} error(s)${NC}"
+        exit 1
     fi
 
     echo -e "${GREEN}Environment validated:${NC}"
@@ -606,7 +632,24 @@ PYEOF
     echo -e "  Admin IPv4:  ${SYSTEM_ADMIN_NIC_IPV4} (verified on interface)"
     if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
         echo -e "  Admin IPv6:  ${SYSTEM_ADMIN_NIC_IPV6} (verified on interface)"
-        echo -e "  Podman IPv6: enabled (${PODMAN_IPV6_SUBNET})"
+        local _podman_v6_state _podman_v6_actual
+        _podman_v6_state=$(podman network inspect podman 2>/dev/null \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
+        if [ "$_podman_v6_state" = "True" ]; then
+            _podman_v6_actual=$(podman network inspect podman 2>/dev/null \
+                | python3 -c "
+import sys, json
+data = json.load(sys.stdin)[0]
+for s in data.get('subnets', []):
+    gw = s.get('gateway', '')
+    if ':' in gw:
+        print(s.get('subnet', ''))
+        break
+" 2>/dev/null || echo "unknown")
+            echo -e "  Podman IPv6: enabled (${_podman_v6_actual:-unknown})"
+        else
+            echo -e "  Podman IPv6: ${YELLOW}not enabled (operator declined)${NC}"
+        fi
     fi
     echo -e "  Data path:   ${OMNIA_DATA_PATH}"
     echo -e "  Project:     ${OMNIA_PROJECT_NAME}"
@@ -760,8 +803,9 @@ install_system_env() {
 #
 
 if [ -f ${quoted_system_env_file} ]; then
-    unset SYSTEM_ADMIN_NIC_IPV4 OMNIA_DATA_PATH OMNIA_PROJECT_NAME \
-        SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME OMNIA_VENV_PATH OMNIA_VERSION \
+    unset SYSTEM_ADMIN_NIC_IPV4 SYSTEM_ADMIN_NIC_IPV6 OMNIA_DATA_PATH \
+        OMNIA_PROJECT_NAME SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME \
+        SYSTEM_OIM_HOSTNAME OMNIA_VENV_PATH OMNIA_VERSION \
         CATALOG_FILE_PATH IMAGE_BUILD_MANAGER_DATA_PATH REPO_MANAGER_DATA_PATH \
         DISCOVERY_DATA_PATH ORCHESTRATOR_DATA_PATH TELEMETRY_DATA_PATH \
         BUILD_STREAM_DATA_PATH
@@ -771,6 +815,7 @@ if [ -f ${quoted_system_env_file} ]; then
     fi
     set -a
     . ${quoted_system_env_file}
+    SYSTEM_OIM_HOSTNAME="\${SYSTEM_HOSTNAME:-oim}.\${SYSTEM_DOMAIN_NAME:-omnia.cluster}"
     if [ "\$_omnia_allexport_was_set" = false ]; then
         set +a
     fi
@@ -892,8 +937,9 @@ setup_venv() {
 #
 
 if [ -f /etc/omnia/omnia.env ]; then
-    unset SYSTEM_ADMIN_NIC_IPV4 OMNIA_DATA_PATH OMNIA_PROJECT_NAME \
-        SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME OMNIA_VENV_PATH OMNIA_VERSION \
+    unset SYSTEM_ADMIN_NIC_IPV4 SYSTEM_ADMIN_NIC_IPV6 OMNIA_DATA_PATH \
+        OMNIA_PROJECT_NAME SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME \
+        SYSTEM_OIM_HOSTNAME OMNIA_VENV_PATH OMNIA_VERSION \
         CATALOG_FILE_PATH IMAGE_BUILD_MANAGER_DATA_PATH REPO_MANAGER_DATA_PATH \
         DISCOVERY_DATA_PATH ORCHESTRATOR_DATA_PATH TELEMETRY_DATA_PATH \
         BUILD_STREAM_DATA_PATH
@@ -903,6 +949,7 @@ if [ -f /etc/omnia/omnia.env ]; then
     fi
     set -a
     . /etc/omnia/omnia.env
+    SYSTEM_OIM_HOSTNAME="${SYSTEM_HOSTNAME:-oim}.${SYSTEM_DOMAIN_NAME:-omnia.cluster}"
     if [ "$_omnia_allexport_was_set" = false ]; then
         set +a
     fi
@@ -2539,10 +2586,12 @@ SYSTEM ENVIRONMENT:
 
   Variables:
     SYSTEM_ADMIN_NIC_IPV4  Admin NIC IPv4 (REQUIRED)
+    SYSTEM_ADMIN_NIC_IPV6  Admin NIC IPv6 (optional, enables dual-stack)
     OMNIA_DATA_PATH        Root data directory (default: /opt/omnia)
     OMNIA_PROJECT_NAME     Project name (default: project_default)
     SYSTEM_HOSTNAME        OIM hostname (default: oim)
     SYSTEM_DOMAIN_NAME     Domain name (default: omnia.cluster)
+    SYSTEM_OIM_HOSTNAME    Derived FQDN (SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME)
     OMNIA_VENV_PATH        Python venv path (default: /opt/omnia/venv)
 
 EXAMPLES:
