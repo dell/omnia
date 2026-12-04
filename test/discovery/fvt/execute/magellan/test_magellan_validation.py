@@ -64,13 +64,13 @@ from library.messages import (
 from library.vars.test_case_vars import TEST_CASES as TC
 
 
-def _skip_unless_magellan():
-    """Skip the test if discovery_mechanism is not magellan."""
+def _skip_unless_magellan(tl):
+    """Log skip and raise pytest.skip if mechanism is not magellan."""
     mechanism = get_discovery_mechanism()
     if mechanism != "magellan":
-        pytest.skip(
-            LOG["magellan_skipped"].format(mechanism=mechanism)
-        )
+        msg = LOG["magellan_skipped"].format(mechanism=mechanism)
+        tl.skipped(msg, f"Current mechanism: {mechanism}")
+        pytest.skip(msg)
 
 
 # ── Admin Inventory (FR-2.1, FR-2.2) ───────────────────────────────────────
@@ -81,11 +81,11 @@ def _skip_unless_magellan():
 @pytest.mark.order(20)
 def test_admin_inventory_validated(host):
     """DISCOVERY_FVT_EXECUTE_V025: Verify expanded admin inventory written."""
-    _skip_unless_magellan()
     tc = TC["magellan_admin_inventory_validated"]
     tl = TestLogger(
         TEST_NAMES["magellan_admin_inventory_validated"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_admin_inventory_validated(host)
 
     if result["success"]:
@@ -109,11 +109,11 @@ def test_admin_inventory_validated(host):
 @pytest.mark.order(21)
 def test_admin_inventory_carryforward(host):
     """DISCOVERY_FVT_EXECUTE_V026: Verify blank cells carry forward."""
-    _skip_unless_magellan()
     tc = TC["magellan_admin_inventory_carryforward"]
     tl = TestLogger(
         TEST_NAMES["magellan_admin_inventory_carryforward"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_admin_inventory_carryforward(host)
 
     if result["success"]:
@@ -137,11 +137,11 @@ def test_admin_inventory_carryforward(host):
 @pytest.mark.order(22)
 def test_inventory_expansion_ips(host):
     """DISCOVERY_FVT_EXECUTE_V027: Verify each entry receives distinct IP."""
-    _skip_unless_magellan()
     tc = TC["magellan_inventory_expansion_ips"]
     tl = TestLogger(
         TEST_NAMES["magellan_inventory_expansion_ips"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_inventory_expansion_ips(host)
 
     if result["success"]:
@@ -167,11 +167,11 @@ def test_inventory_expansion_ips(host):
 @pytest.mark.order(23)
 def test_inventory_expansion_slots(host):
     """DISCOVERY_FVT_EXECUTE_V028: Verify slots assigned per (ROW, RACK)."""
-    _skip_unless_magellan()
     tc = TC["magellan_inventory_expansion_slots"]
     tl = TestLogger(
         TEST_NAMES["magellan_inventory_expansion_slots"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_inventory_expansion_slots(host)
 
     if result.get("skipped"):
@@ -203,11 +203,11 @@ def test_inventory_expansion_slots(host):
 @pytest.mark.order(24)
 def test_redfish_config_loaded(host):
     """DISCOVERY_FVT_EXECUTE_V029: Verify bmc_redfish_config.csv parsed."""
-    _skip_unless_magellan()
     tc = TC["magellan_redfish_config_loaded"]
     tl = TestLogger(
         TEST_NAMES["magellan_redfish_config_loaded"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_redfish_config_loaded(host)
 
     if result["success"]:
@@ -236,11 +236,11 @@ def test_redfish_config_loaded(host):
 @pytest.mark.order(25)
 def test_idrac_collection_service_tags(host):
     """DISCOVERY_FVT_EXECUTE_V030: Verify each server has correct service tag."""
-    _skip_unless_magellan()
     tc = TC["magellan_idrac_collection_service_tags"]
     tl = TestLogger(
         TEST_NAMES["magellan_idrac_collection_service_tags"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_idrac_collection_service_tags(host)
 
     if result["success"]:
@@ -266,11 +266,11 @@ def test_idrac_collection_service_tags(host):
 @pytest.mark.order(26)
 def test_idrac_collection_mac_addresses(host):
     """DISCOVERY_FVT_EXECUTE_V031: Verify MAC addresses populated."""
-    _skip_unless_magellan()
     tc = TC["magellan_idrac_collection_mac_addresses"]
     tl = TestLogger(
         TEST_NAMES["magellan_idrac_collection_mac_addresses"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_idrac_collection_mac_addresses(host)
 
     if result["success"]:
@@ -299,11 +299,11 @@ def test_idrac_collection_mac_addresses(host):
 @pytest.mark.order(27)
 def test_credential_no_leak(host):
     """DISCOVERY_FVT_EXECUTE_V032: Verify no credentials in output files."""
-    _skip_unless_magellan()
     tc = TC["magellan_credential_no_leak"]
     tl = TestLogger(
         TEST_NAMES["magellan_credential_no_leak"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_credential_no_leak(host)
 
     if result["success"]:
@@ -329,11 +329,11 @@ def test_credential_no_leak(host):
 @pytest.mark.order(28)
 def test_credential_re_encrypted(host):
     """DISCOVERY_FVT_EXECUTE_V033: Verify credential file encrypted after run."""
-    _skip_unless_magellan()
     tc = TC["magellan_credential_re_encrypted"]
     tl = TestLogger(
         TEST_NAMES["magellan_credential_re_encrypted"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_credential_re_encrypted(host)
 
     if result["success"]:
@@ -358,11 +358,11 @@ def test_credential_re_encrypted(host):
 @pytest.mark.order(29)
 def test_magellan_group_from_inventory(host):
     """DISCOVERY_FVT_EXECUTE_V034: Verify GROUP_NAME from admin inventory."""
-    _skip_unless_magellan()
     tc = TC["magellan_group_from_inventory"]
     tl = TestLogger(
         TEST_NAMES["magellan_group_from_inventory"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_group_from_inventory(host)
 
     if result["success"]:
@@ -391,11 +391,11 @@ def test_magellan_group_from_inventory(host):
 @pytest.mark.order(30)
 def test_magellan_xname_location_based(host):
     """DISCOVERY_FVT_EXECUTE_V035: Verify XNAMEs derived from location data."""
-    _skip_unless_magellan()
     tc = TC["magellan_xname_location_based"]
     tl = TestLogger(
         TEST_NAMES["magellan_xname_location_based"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_magellan_xname_location_based(host)
 
     if result.get("skipped"):
@@ -428,11 +428,11 @@ def test_magellan_xname_location_based(host):
 @pytest.mark.order(31)
 def test_magellan_status_mechanism(host):
     """DISCOVERY_FVT_EXECUTE_V036: Verify status records magellan mechanism."""
-    _skip_unless_magellan()
     tc = TC["magellan_status_mechanism"]
     tl = TestLogger(
         TEST_NAMES["magellan_status_mechanism"], tc["id"]
     )
+    _skip_unless_magellan(tl)
     result = check_discovery_status_mechanism(host)
 
     if result["success"]:
