@@ -20,8 +20,17 @@ postgres_container_name: "omnia_postgres"
 # Docker Hub configuration
 postgres_dockerhub_registry: "docker.io/library"
 postgres_image: "{{ postgres_dockerhub_registry }}/postgres"
-postgres_image_tag: "16"
+postgres_image_tag: "16.16"
+# Multi-arch index digest of docker.io/library/postgres:16.16
+postgres_image_digest: "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a"
+postgres_image_ref: "{{ postgres_image }}:{{ postgres_image_tag }}@{{ postgres_image_digest }}"
 postgres_port: 5432
+
+# Dedicated Podman network shared with omnia_build_stream (no host networking).
+# The API reaches Postgres by container name; the port is not published.
+bs_network_quadlet_path: "/etc/containers/systemd/omnia_build_stream.network"
+bs_network_name: "omnia_build_stream_net"
+bs_network_quadlet_file_mode: "0644"
 
 # Database configuration
 # postgres_user and postgres_password are passed as host vars from prepare_build_stream.yml
@@ -47,7 +56,7 @@ postgres_ready_delay: 5
 # Messages
 postgres_image_pull_success_msg:
   - "Successfully pulled PostgreSQL image from Docker Hub"
-  - "Image: {{ postgres_image }}:{{ postgres_image_tag }}"
+  - "Image: {{ postgres_image_ref }}"
 postgres_container_success_msg: "The {{ postgres_container_name }} container has been successfully deployed."
 postgres_container_failure_msg: |
   The deployment of the {{ postgres_container_name }} container has failed.

@@ -147,8 +147,9 @@ images:
 
   # -- Source: LDMS -----------------------------------------------------------
   # Source: https://hub.docker.com/r/dellhpcomniaaisolution/ubuntu-ldms
+  # Tag updated to 1.3 for non-root user fix (CWE-250)
   ldms:
-    sampler: "docker.io/dellhpcomniaaisolution/ubuntu-ldms:1.2"
+    sampler: "docker.io/dellhpcomniaaisolution/ubuntu-ldms:1.3"
 
   # -- Bridge: Vector (Kafka-to-Victoria pipelines) ---------------------------
   # Source: https://hub.docker.com/r/timberio/vector

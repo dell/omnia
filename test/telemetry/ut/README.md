@@ -4,12 +4,15 @@ Unit Tests (UT) for telemetry validate individual functions and components in is
 
 UT IDs use `TEL_UT_<SEQ>`: `TEL` is the stable Telemetry domain code, `UT` identifies the test level, and `SEQ` is a stable three-digit sequence.
 
-UT IDs also use `TEL_UT_CLEANUP_V<SEQ>` for cleanup sink tests: `TEL` is the stable Telemetry domain code, `UT` identifies the test level, `CLEANUP` identifies the subsystem, and `V<SEQ>` is a stable three-digit sequence.
+The cleanup sink tests were previously numbered `TEL_UT_CLEANUP_V019`–`TEL_UT_CLEANUP_V062`. They now use `TEL_UT_093`–`TEL_UT_136` (old sequence + 74, so `V041` and `V044`, which were never used, leave `TEL_UT_115` and `TEL_UT_118` unused). `LEGACY_ID_MAP` in `library/vars/test_case_vars.py` maps each old ID to its new one.
 
 Every registered unit-test function has a stable ID in the range `TEL_UT_001`
-through `TEL_UT_077` and `TEL_UT_CLEANUP_V019` through `TEL_UT_CLEANUP_V062`. The centralized mapping is maintained in
-`library/vars/test_case_vars.py`; descriptive pytest function names remain
-unchanged.
+through `TEL_UT_139`. `TEL_UT_001`–`TEL_UT_092` are mapped in
+`library/vars/ut_test_case_vars.py`, and the cleanup sink IDs `TEL_UT_093`–`TEL_UT_139`
+in `library/vars/test_case_vars.py`. `TEL_UT_137` is the multi-source VictoriaLogs
+dependency test, which previously reused the `TEL_UT_102` entry, and `TEL_UT_138`–`TEL_UT_139`
+are the two normalization tests that previously had no ID. Importing the registries fails if
+an ID is used in both. Descriptive pytest function names remain unchanged.
 
 | ID range | Test file | Coverage |
 |----------|-----------|----------|
@@ -24,9 +27,10 @@ unchanged.
 | `TEL_UT_062`–`TEL_UT_066` | `test_input_validation_fail_closed.py` | Telemetry `validate_input` fails closed on unknown or empty tags |
 | `TEL_UT_067` | `test_log_permissions.py` | Restricted Ansible log directory/file permissions (CWE-532) |
 | `TEL_UT_068`–`TEL_UT_077` | `test_idrac_bmc_inventory.py` | iDRAC MySQL ↔ `bmc_group_data.csv` parity (missing, stale, wrong-pod, duplicate rows), CSV parsing, safe lifecycle BMC selection, and MySQL-only node deletion |
-| `TEL_UT_CLEANUP_V019`–`TEL_UT_CLEANUP_V035` | `cleanup_sinks/test_cleanup_sinks_deps.py` | Cleanup sink dependency checking for Kafka, VictoriaMetrics, and VictoriaLogs |
-| `TEL_UT_CLEANUP_V036`–`TEL_UT_CLEANUP_V045` | `cleanup_sinks/test_cleanup_sinks_shortform.py` | Cleanup sink short-form parameter syntax and normalization |
-| `TEL_UT_CLEANUP_V046`–`TEL_UT_CLEANUP_V062` | `test_cleanup_sinks_parameter_normalization.py` | Parameter normalization logic for short-form sink arguments |
+| `TEL_UT_078`–`TEL_UT_092` | `test_ldms_partial_deployment.py` | LDMS skips unhealthy Slurm nodes with warnings instead of failing the run, skips LDMS only without a usable munge key, reports skipped nodes in the status, and an LDMS-only run does not apply an empty VMPodScrape manifest |
+| `TEL_UT_093`–`TEL_UT_109`, `TEL_UT_137` | `cleanup_sinks/test_cleanup_sinks_deps.py` | Cleanup sink dependency checking for Kafka, VictoriaMetrics, and VictoriaLogs |
+| `TEL_UT_110`–`TEL_UT_119` | `cleanup_sinks/test_cleanup_sinks_shortform.py` | Cleanup sink short-form parameter syntax and normalization |
+| `TEL_UT_120`–`TEL_UT_136`, `TEL_UT_138`–`TEL_UT_139` | `test_cleanup_sinks_parameter_normalization.py` | Parameter normalization logic for short-form sink arguments |
 `test_ufm_lifecycle.py` (UFM reconciliation contracts) and `test_vault_in_memory_read.py` (vault handling in the input-validation module) have no `TEL_UT` ID yet, so they are not in the registry. Run them directly (see Execution).
 
 ## Test Categories
@@ -43,6 +47,7 @@ unchanged.
 | Project Name and Path Validation | `project_name` traversal rejection, vault path and log path containment | ut |
 | Log Permissions | Restricted Ansible log directory and file permissions | ut |
 | iDRAC BMC Inventory | MySQL ↔ CSV parity, CSV parsing, lifecycle BMC selection, MySQL-only deletion | ut |
+| LDMS Partial Deployment | Unhealthy Slurm nodes are skipped and reported without failing the run | ut |
 
 ## Test Case Registry
 
@@ -184,62 +189,85 @@ registered here.
 | TEL_UT_076 | Node deletion only removes MySQL rows (no Redfish change) | ut |
 | TEL_UT_077 | idrac_nft_bmc_ip config parsing and IPv4 validation | ut |
 
-### Cleanup Sinks Dependency Checking (TEL_UT_CLEANUP_V019–TEL_UT_CLEANUP_V035)
+### LDMS Partial Deployment (TEL_UT_078–TEL_UT_092)
 
 | TC ID | Test | Marker |
 |-------|------|--------|
-| TEL_UT_CLEANUP_V019 | Kafka cleanup allowed when no dependent sources | ut |
-| TEL_UT_CLEANUP_V020 | Kafka cleanup blocked by dependent source | ut |
-| TEL_UT_CLEANUP_V021 | Kafka cleanup blocked by multiple sources | ut |
-| TEL_UT_CLEANUP_V022 | Kafka volumes preserved by default | ut |
-| TEL_UT_CLEANUP_V023 | Kafka volumes deleted with delete_sinks_volume=true | ut |
-| TEL_UT_CLEANUP_V024 | VictoriaMetrics cleanup allowed | ut |
-| TEL_UT_CLEANUP_V025 | VictoriaMetrics cleanup blocked | ut |
-| TEL_UT_CLEANUP_V026 | VictoriaMetrics cleanup blocked by multiple sources | ut |
-| TEL_UT_CLEANUP_V027 | VictoriaLogs cleanup allowed | ut |
-| TEL_UT_CLEANUP_V028 | VictoriaLogs cleanup blocked | ut |
-| TEL_UT_CLEANUP_V029 | Sinks preserved on dependency check failure | ut |
-| TEL_UT_CLEANUP_V030 | Unrelated sources do not block cleanup | ut |
-| TEL_UT_CLEANUP_V031 | Repeated sink cleanup is idempotent | ut |
-| TEL_UT_CLEANUP_V032 | Selective cleanup does not affect other sinks | ut |
-| TEL_UT_CLEANUP_V033 | Volumes protected during blocked cleanup | ut |
-| TEL_UT_CLEANUP_V034 | All-or-nothing — blocked sink prevents cleanup of others | ut |
-| TEL_UT_CLEANUP_V035 | Playbook fails when sinks are blocked | ut |
+| TEL_UT_078 | Precheck records SSH/slurmd failures as warnings (with pause) instead of failing | ut |
+| TEL_UT_079 | Precheck passes cleanly when healthy and flags an unusable control node | ut |
+| TEL_UT_080 | Precheck fails only on structural inventory errors | ut |
+| TEL_UT_081 | Precheck-flagged node is skipped even when sinfo still reports it healthy | ut |
+| TEL_UT_082 | Aggregator still deploys (full host map) when all compute nodes are down | ut |
+| TEL_UT_083 | LDMS skipped with warning when no control node has a munge key | ut |
+| TEL_UT_084 | Unreachable first control node is bypassed; sinfo failure is non-fatal | ut |
+| TEL_UT_085 | Nodes not responsive in sinfo are reported, not fatal | ut |
+| TEL_UT_086 | Deploy inventory has no fatal per-node checks | ut |
+| TEL_UT_087 | Aggregator block is guarded by munge availability | ut |
+| TEL_UT_088 | Host map renders the all-node fallback | ut |
+| TEL_UT_089 | Sampler failures are rescued and reported | ut |
+| TEL_UT_090 | LDMS status is skipped (not failed) without a munge key | ut |
+| TEL_UT_091 | telemetry_status.yml lists skipped nodes, reasons and warnings | ut |
+| TEL_UT_092 | LDMS-only run renders no VMPodScrape object, so the apply is skipped | ut |
 
-### Cleanup Sinks Short-Form Parameters (TEL_UT_CLEANUP_V036–TEL_UT_CLEANUP_V045)
+### Cleanup Sinks Dependency Checking (TEL_UT_093–TEL_UT_109, TEL_UT_137)
 
 | TC ID | Test | Marker |
 |-------|------|--------|
-| TEL_UT_CLEANUP_V036 | Short-form parameter -e kafka | ut |
-| TEL_UT_CLEANUP_V037 | Comma-separated -e kafka,victoria_metrics | ut |
-| TEL_UT_CLEANUP_V038 | All three sinks -e kafka,victoria_metrics,victoria_logs | ut |
-| TEL_UT_CLEANUP_V039 | Separate flags -e kafka -e victoria_metrics | ut |
-| TEL_UT_CLEANUP_V040 | Short-form and explicit form equivalence | ut |
-| TEL_UT_CLEANUP_V042 | Actual resource cleanup for all sinks | ut |
-| TEL_UT_CLEANUP_V043 | Dependency checking with short-form | ut |
-| TEL_UT_CLEANUP_V045 | Volume preservation with short-form | ut |
+| TEL_UT_093 | Kafka cleanup allowed when no dependent sources | ut |
+| TEL_UT_094 | Kafka cleanup blocked by dependent source | ut |
+| TEL_UT_095 | Kafka cleanup blocked by multiple sources | ut |
+| TEL_UT_096 | Kafka volumes preserved by default | ut |
+| TEL_UT_097 | Kafka volumes deleted with delete_sinks_volume=true | ut |
+| TEL_UT_098 | VictoriaMetrics cleanup allowed | ut |
+| TEL_UT_099 | VictoriaMetrics cleanup blocked | ut |
+| TEL_UT_100 | VictoriaMetrics cleanup blocked by multiple sources | ut |
+| TEL_UT_101 | VictoriaLogs cleanup allowed | ut |
+| TEL_UT_102 | VictoriaLogs cleanup blocked | ut |
+| TEL_UT_137 | VictoriaLogs cleanup blocked by multiple sources | ut |
+| TEL_UT_103 | Sinks preserved on dependency check failure | ut |
+| TEL_UT_104 | Unrelated sources do not block cleanup | ut |
+| TEL_UT_105 | Repeated sink cleanup is idempotent | ut |
+| TEL_UT_106 | Selective cleanup does not affect other sinks | ut |
+| TEL_UT_107 | Volumes protected during blocked cleanup | ut |
+| TEL_UT_108 | All-or-nothing — blocked sink prevents cleanup of others | ut |
+| TEL_UT_109 | Playbook fails when sinks are blocked | ut |
 
-### Cleanup Sinks Parameter Normalization (TEL_UT_CLEANUP_V046–TEL_UT_CLEANUP_V062)
+### Cleanup Sinks Short-Form Parameters (TEL_UT_110–TEL_UT_119)
 
 | TC ID | Test | Marker |
 |-------|------|--------|
-| TEL_UT_CLEANUP_V046 | Single sink Kafka normalization | ut |
-| TEL_UT_CLEANUP_V047 | Single sink VictoriaMetrics normalization | ut |
-| TEL_UT_CLEANUP_V048 | Comma-separated normalization | ut |
-| TEL_UT_CLEANUP_V049 | Comma-separated all three sinks | ut |
-| TEL_UT_CLEANUP_V050 | Explicit form no change | ut |
-| TEL_UT_CLEANUP_V051 | Separate flags normalization | ut |
-| TEL_UT_CLEANUP_V052 | Case insensitive Kafka | ut |
-| TEL_UT_CLEANUP_V053 | Case insensitive VictoriaMetrics | ut |
-| TEL_UT_CLEANUP_V054 | Whitespace in comma-separated | ut |
-| TEL_UT_CLEANUP_V055 | Other flags unchanged | ut |
-| TEL_UT_CLEANUP_V056 | Multiple -e flags normalization | ut |
-| TEL_UT_CLEANUP_V057 | Empty value after -e | ut |
-| TEL_UT_CLEANUP_V058 | Normalization preserves order | ut |
-| TEL_UT_CLEANUP_V059 | Valid sink names | ut |
-| TEL_UT_CLEANUP_V060 | Invalid sink names | ut |
-| TEL_UT_CLEANUP_V061 | Marker variable null default | ut |
-| TEL_UT_CLEANUP_V062 | Short-form detection logic | ut |
+| TEL_UT_110 | Short-form parameter -e kafka | ut |
+| TEL_UT_111 | Comma-separated -e kafka,victoria_metrics | ut |
+| TEL_UT_112 | All three sinks -e kafka,victoria_metrics,victoria_logs | ut |
+| TEL_UT_113 | Separate flags -e kafka -e victoria_metrics | ut |
+| TEL_UT_114 | Short-form and explicit form equivalence | ut |
+| TEL_UT_116 | Actual resource cleanup for all sinks | ut |
+| TEL_UT_117 | Dependency checking with short-form | ut |
+| TEL_UT_119 | Volume preservation with short-form | ut |
+
+### Cleanup Sinks Parameter Normalization (TEL_UT_120–TEL_UT_136, TEL_UT_138–TEL_UT_139)
+
+| TC ID | Test | Marker |
+|-------|------|--------|
+| TEL_UT_120 | Single sink Kafka normalization | ut |
+| TEL_UT_121 | Single sink VictoriaMetrics normalization | ut |
+| TEL_UT_122 | Comma-separated normalization | ut |
+| TEL_UT_123 | Comma-separated all three sinks | ut |
+| TEL_UT_124 | Explicit form no change | ut |
+| TEL_UT_125 | Separate flags normalization | ut |
+| TEL_UT_126 | Case insensitive Kafka | ut |
+| TEL_UT_127 | Case insensitive VictoriaMetrics | ut |
+| TEL_UT_128 | Whitespace in comma-separated | ut |
+| TEL_UT_138 | Invalid sink name is not normalized | ut |
+| TEL_UT_139 | Mixed valid and invalid sink names are not normalized | ut |
+| TEL_UT_129 | Other flags unchanged | ut |
+| TEL_UT_130 | Multiple -e flags normalization | ut |
+| TEL_UT_131 | Empty value after -e | ut |
+| TEL_UT_132 | Normalization preserves order | ut |
+| TEL_UT_133 | Valid sink names | ut |
+| TEL_UT_134 | Invalid sink names | ut |
+| TEL_UT_135 | Marker variable null default | ut |
+| TEL_UT_136 | Short-form detection logic | ut |
 
 ## Execution
 
@@ -260,6 +288,7 @@ pytest ut/test_input_validation_fail_closed.py -v
 pytest ut/test_log_permissions.py -v
 pytest ut/test_idrac_bmc_inventory.py -v
 pytest ut/test_project_name_validation.py -v
+pytest ut/test_ldms_partial_deployment.py -v
 pytest ut/test_ufm_lifecycle.py -v
 pytest ut/test_vault_in_memory_read.py -v   # run in its own process: it shares a module name with repo_manager
 
@@ -288,9 +317,9 @@ Project Name and Path Validation (TEL_UT_057–TEL_UT_061): 5/5 PASS
 Input Validation Fail-Closed (TEL_UT_062–TEL_UT_066): 5/5 PASS
 Ansible Log Permissions (TEL_UT_067): 1/1 PASS
 iDRAC BMC Inventory (TEL_UT_068–TEL_UT_077): 10/10 PASS
-Cleanup Sinks Dependency Checking (TEL_UT_CLEANUP_V019–TEL_UT_CLEANUP_V035): skipped when no dependencies are running (expected)
-Cleanup Sinks Short-Form Parameters (TEL_UT_CLEANUP_V036–TEL_UT_CLEANUP_V045): skipped when no dependencies are running (expected)
-Cleanup Sinks Parameter Normalization (TEL_UT_CLEANUP_V046–TEL_UT_CLEANUP_V062): 17/17 PASS
+Cleanup Sinks Dependency Checking (TEL_UT_093–TEL_UT_109): skipped when no dependencies are running (expected)
+Cleanup Sinks Short-Form Parameters (TEL_UT_110–TEL_UT_119): skipped when no dependencies are running (expected)
+Cleanup Sinks Parameter Normalization (TEL_UT_120–TEL_UT_136): 17/17 PASS
 ```
 
 ## Related Documentation
