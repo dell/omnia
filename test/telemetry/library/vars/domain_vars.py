@@ -67,6 +67,7 @@ MARKERS: List[str] = [
     "vast",
     "sfm",
     "ufm",
+    "kafka",
     "nft",
     "performance",
     "idempotency",
