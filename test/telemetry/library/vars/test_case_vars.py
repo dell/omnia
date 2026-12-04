@@ -153,19 +153,19 @@ TEST_CASES = {
     },
     "kafka_ha_single_broker_failure": {
         "id": "TEL_FVT_DEPLOY_V122",
-        "title": "Verify Kafka produces and consumes without loss during single broker failure (TC-FVT-023)",
+        "title": "Verify Kafka produces and consumes without loss during single broker failure",
     },
     "kafka_ha_second_broker_failure": {
         "id": "TEL_FVT_DEPLOY_V123",
-        "title": "Verify Kafka producer writes with acks=all are refused when majority quorum is lost (TC-FVT-023)",
+        "title": "Verify Kafka writes with acks=all are refused when majority quorum is lost",
     },
     "kafka_ha_broker_recovery": {
         "id": "TEL_FVT_DEPLOY_V124",
-        "title": "Verify Kafka broker recovery restores quorum and preserves all acknowledged messages (TC-FVT-023)",
+        "title": "Verify Kafka broker recovery restores quorum and preserves acknowledged messages",
     },
     "kafka_reboot_persistence": {
         "id": "TEL_FVT_DEPLOY_V125",
-        "title": "Verify Kafka data persistence and volume reactivation across node reboot (TC-FVT-022)",
+        "title": "Verify Kafka data persistence and volume reactivation across node reboot",
     },
     # -- Sinks: VictoriaMetrics ---------------------------------------------
     "vm_cluster_pods": {
