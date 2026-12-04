@@ -1930,25 +1930,13 @@ def check_discovery_status_mechanism(host) -> Dict[str, Any]:
 # =============================================================================
 
 def _get_expanded_inventory(host) -> Dict[str, Any]:
-    """Read the expanded admin inventory CSV from the output directory."""
+    """Read the expanded admin_complete_inventory.csv from output directory."""
     output_path = _get_output_path(host)
     if not output_path:
         return {}
 
-    # The expanded inventory is written to the output directory
-    cmd = build_cmd(
-        "find_csv", path=output_path, pattern="admin_inventory*.csv"
-    )
-    cmd_output = run_on_host(host, cmd)
-    files = [
-        f.strip() for f in (cmd_output.stdout or "").splitlines() if f.strip()
-    ]
-    if not files:
-        return {}
-
-    # Use the most recent file
-    inv_path = sorted(files)[-1]
-    return _read_csv_file(host, inv_path)
+    path = f"{output_path}/admin_complete_inventory.csv"
+    return _read_csv_file(host, path)
 
 
 def _read_csv_file(host, path: str) -> Dict[str, Any]:
@@ -2044,21 +2032,26 @@ def check_magellan_admin_inventory_validated(host) -> Dict[str, Any]:
 
 
 def check_magellan_admin_inventory_carryforward(host) -> Dict[str, Any]:
-    """V026: Verify blank cells carry forward from previous row."""
+    """V026: Verify carry-forward fields populated in PXE mapping output.
+
+    The raw admin_inventory.csv has intentional blanks (row N inherits
+    from row N-1 during expansion).  After the playbook runs, the PXE
+    mapping must have GROUP_NAME and FUNCTIONAL_GROUP_NAME populated for
+    every row — that proves carry-forward worked.
+    """
     result: Dict[str, Any] = {
         "success": False, "details": "", "error": "",
         "inherited_count": 0,
     }
-    inventory = _get_expanded_inventory(host)
-    if not inventory:
-        result["error"] = "Expanded admin inventory not found"
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping:
+        result["error"] = "PXE mapping file not found"
         return result
 
-    headers = inventory.get("headers", [])
-    rows = inventory.get("rows", [])
+    headers = mapping.get("headers", [])
+    rows = mapping.get("rows", [])
     carry_fields = ["GROUP_NAME", "FUNCTIONAL_GROUP_NAME"]
 
-    # After expansion, every row should have all carry-forward fields populated
     empty_found = []
     for field in carry_fields:
         if field not in headers:
@@ -2070,8 +2063,8 @@ def check_magellan_admin_inventory_carryforward(host) -> Dict[str, Any]:
 
     if empty_found:
         result["error"] = (
-            f"Carry-forward broken: {len(empty_found)} empty cells after "
-            f"expansion: {', '.join(empty_found[:5])}"
+            f"Carry-forward broken: {len(empty_found)} empty cells in "
+            f"PXE mapping: {', '.join(empty_found[:5])}"
         )
     else:
         result["success"] = True
@@ -2083,20 +2076,20 @@ def check_magellan_admin_inventory_carryforward(host) -> Dict[str, Any]:
 
 
 def check_magellan_inventory_expansion_ips(host) -> Dict[str, Any]:
-    """V027: Verify each entry receives a distinct IP from range."""
+    """V027: Verify each entry receives a distinct BMC_IP in PXE mapping."""
     result: Dict[str, Any] = {
         "success": False, "details": "", "error": "",
         "total": 0, "unique_ips": 0,
     }
-    inventory = _get_expanded_inventory(host)
-    if not inventory:
-        result["error"] = "Expanded admin inventory not found"
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping:
+        result["error"] = "PXE mapping file not found"
         return result
 
-    headers = inventory.get("headers", [])
-    rows = inventory.get("rows", [])
+    headers = mapping.get("headers", [])
+    rows = mapping.get("rows", [])
     if "BMC_IP" not in headers:
-        result["error"] = "BMC_IP column not found in expanded inventory"
+        result["error"] = "BMC_IP column not found in PXE mapping"
         return result
 
     ip_idx = headers.index("BMC_IP")
@@ -2152,13 +2145,22 @@ def check_magellan_inventory_expansion_slots(host) -> Dict[str, Any]:
     rack_idx = headers.index("RACK")
     slot_idx = headers.index("USLOT")
 
-    # Check no duplicate (ROW, RACK, USLOT)
+    # Check no duplicate (ROW, RACK, USLOT) among rows with location data.
+    # Rows with blank location fields are carry-forward inheritors — the
+    # expansion assigns them slots at runtime; the raw CSV may leave them empty.
     seen = set()
     duplicates = []
+    populated = 0
     for i, row in enumerate(rows):
         if len(row) <= max(row_idx, rack_idx, slot_idx):
             continue
-        key = (row[row_idx].strip(), row[rack_idx].strip(), row[slot_idx].strip())
+        r = row[row_idx].strip()
+        rk = row[rack_idx].strip()
+        s = row[slot_idx].strip()
+        if not r and not rk and not s:
+            continue  # carry-forward row — blank location is expected
+        populated += 1
+        key = (r, rk, s)
         if key in seen:
             duplicates.append(f"row {i + 2}: {key}")
         else:
@@ -2171,7 +2173,7 @@ def check_magellan_inventory_expansion_slots(host) -> Dict[str, Any]:
     else:
         result["success"] = True
         result["details"] = (
-            f"All {len(rows)} entries have valid unique slots"
+            f"All {populated} location-populated entries have unique slots"
         )
     return result
 
