@@ -1911,6 +1911,7 @@
         "name": "ghcr.io/openchami/image-thrillhouse",
         "packagetype": "image",
         "tag": "v0.0.26",
+        "digest": "sha256:731d00e4f8d0a6ad6ac373d737a9d0d69a03479ed56eb06302d1cf3b8ea9b67b",
         "sources": [
           {
             "architecture": "x86_64",
@@ -3257,6 +3258,7 @@
         "name": "docker.io/curlimages/curl",
         "packagetype": "image",
         "tag": "8.22.0",
+        "digest": "sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777",
         "sources": [
           {
             "architecture": "x86_64",
@@ -3280,6 +3282,7 @@
         "name": "nvcr.io/nvidia/hpc-benchmarks",
         "packagetype": "image",
         "tag": "25.09",
+        "digest": "sha256:5eb5dd9cbcdc5db482ca77f12101a6870d8fb81045e2b27e606acb0a203e594a",
         "sources": [
           {
             "architecture": "x86_64",
