@@ -79,16 +79,31 @@ def _check_vg_on_node(host: Any, node_ip: str) -> bool:
     return result.rc == 0 and VOLUME_GROUP in result.stdout
 
 
-def _get_node_kafka_fingerprint(host: Any, node_ip: str) -> dict[str, str]:
-    """Capture precise on-disk fingerprints of Kafka partitions on this worker node."""
-    # Find meta.properties and partition metadata
+def _extract_hashes(sha256sum_output: str) -> frozenset[str]:
+    """Extract just the hash values from sha256sum output, ignoring paths."""
+    hashes: list[str] = []
+    for line in sha256sum_output.strip().splitlines():
+        parts = line.split(None, 1)
+        if parts:
+            hashes.append(parts[0])
+    return frozenset(hashes)
+
+
+def _get_node_kafka_fingerprint(host: Any, node_ip: str) -> dict:
+    """Capture precise on-disk fingerprints of Kafka partitions on this worker node.
+
+    Uses sha256sum per file so that comparisons are immune to the
+    non-deterministic directory traversal order of ``find`` (pod UID
+    directories change across reboots).
+    """
+    # Hash each meta.properties individually
     meta_cmd = (
         "find /var/lib/kubelet/pods/*/volumes/kubernetes.io~csi/pvc-*/mount/ "
-        "-name 'meta.properties' -exec cat {} + 2>/dev/null"
+        "-name 'meta.properties' -exec sha256sum {} + 2>/dev/null"
     )
     meta_res = _run_ssh_on_node(host, node_ip, meta_cmd)
 
-    # Check partition.metadata files
+    # Hash each partition.metadata individually
     parts_cmd = (
         "find /var/lib/kubelet/pods/*/volumes/kubernetes.io~csi/pvc-*/mount/ "
         "-name 'partition.metadata' -exec sha256sum {} + 2>/dev/null"
@@ -103,8 +118,8 @@ def _get_node_kafka_fingerprint(host: Any, node_ip: str) -> dict[str, str]:
     logs_res = _run_ssh_on_node(host, node_ip, logs_cmd)
 
     return {
-        "meta": meta_res.stdout.strip(),
-        "partitions_sha": parts_res.stdout.strip(),
+        "meta_hashes": _extract_hashes(meta_res.stdout),
+        "partition_hashes": _extract_hashes(parts_res.stdout),
         "log_count": logs_res.stdout.strip(),
     }
 
@@ -153,9 +168,9 @@ def test_kafka_reboot_persistence(host):
     pre_data = _get_node_kafka_fingerprint(host, target_node)
     tl.check(
         f"Pre-reboot Kafka data fingerprint on {target_node}: "
-        f"log_files={pre_data['log_count']}, has_meta={bool(pre_data['meta'])}"
+        f"log_files={pre_data['log_count']}, meta_files={len(pre_data['meta_hashes'])}"
     )
-    assert bool(pre_data["meta"]), f"No Kafka meta.properties found on {target_node} before reboot"
+    assert pre_data["meta_hashes"], f"No Kafka meta.properties found on {target_node} before reboot"
 
     # -------------------------------------------------------------
     # Phase 2: Reboot the worker node
@@ -206,25 +221,29 @@ def test_kafka_reboot_persistence(host):
 
     # 5. Check Kafka on-disk data AFTER reboot (Exact Data Preservation Proof)
     post_data = _get_node_kafka_fingerprint(host, target_node)
-    meta_intact = pre_data["meta"] == post_data["meta"]
-    partitions_intact = bool(post_data["partitions_sha"])
+    meta_intact = pre_data["meta_hashes"] == post_data["meta_hashes"]
+    partitions_intact = pre_data["partition_hashes"] == post_data["partition_hashes"]
+    logs_ok = int(post_data["log_count"] or 0) >= int(pre_data["log_count"] or 0)
     tl.check(
         f"Post-reboot Kafka data check on {target_node}: "
-        f"meta_properties_identical={meta_intact}, log_files={post_data['log_count']}"
+        f"meta_identical={meta_intact}, partitions_identical={partitions_intact}, "
+        f"log_files={post_data['log_count']}"
     )
 
-    data_preserved = meta_intact and partitions_intact
+    data_preserved = meta_intact and partitions_intact and logs_ok
     if data_preserved:
         tl.passed(
             f"Kafka reboot persistence & data integrity verified on {target_node} (TC-FVT-022)",
             f"Node rebooted cleanly ({reboot_res['elapsed']}s), VG reactivated without wipe, "
             f"all {len(post_pvcs)} PVCs Bound, all {len(post_pods)} pods Ready, "
-            f"cluster.id and partition metadata 100% identical"
+            f"meta.properties and partition metadata SHA256 hashes 100% identical"
         )
     else:
         tl.failed(
             "Kafka data integrity check failed post-reboot",
-            f"meta_match={meta_intact}, post_meta={post_data['meta']}"
+            f"meta_match={meta_intact}, partitions_match={partitions_intact}, "
+            f"logs_ok={logs_ok}, pre_log_count={pre_data['log_count']}, "
+            f"post_log_count={post_data['log_count']}"
         )
 
     assert data_preserved, "Kafka data was modified or lost across worker node reboot!"
