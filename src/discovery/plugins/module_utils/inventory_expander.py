@@ -176,9 +176,22 @@ def parse_csv(csv_path: str) -> List[Dict[str, Any]]:
 
         raw_rows: List[Dict[str, Any]] = []
         for row_num, raw_row in enumerate(reader, start=2):
+            # csv.DictReader collects any values past the header under a None
+            # key (restkey) as a list. A stray trailing comma or an extra
+            # column lands here. An empty extra (e.g. a trailing comma) is
+            # tolerated; real extra data is a malformed row and is rejected
+            # with a clear message instead of crashing on None.strip().
+            extra = raw_row.pop(None, None)
+            if extra and any((v or "").strip() for v in extra):
+                raise ValueError(
+                    f"Row {row_num} has more columns than the header "
+                    f"({len(fieldnames)} expected). Remove the extra value(s) "
+                    f"or trailing comma."
+                )
             row = {
                 k.strip(): (v.strip() if v is not None else "")
                 for k, v in raw_row.items()
+                if k is not None
             }
             if slot_source == "SLOT":
                 row["USLOT"] = row.get("SLOT", "")
