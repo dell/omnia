@@ -596,31 +596,6 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify Kubernetes control-plane reboot recovery",
         "component": "Kubernetes control-plane recovery",
     },
-    "kubernetes_dual_stack_cidrs": {
-        "id": "ORCH_FVT_PXEBOOT_V902",
-        "title": "Verify Kubernetes dual-stack pod and service CIDRs",
-        "component": "Kubernetes dual-stack CIDRs",
-    },
-    "kubernetes_dual_stack_calico": {
-        "id": "ORCH_FVT_PXEBOOT_V903",
-        "title": "Verify Calico IPv4 and IPv6 IP pools",
-        "component": "Kubernetes dual-stack Calico pools",
-    },
-    "kubernetes_dual_stack_node_identity": {
-        "id": "ORCH_FVT_PXEBOOT_V904",
-        "title": "Verify Kubernetes nodes registered by hostname",
-        "component": "Kubernetes dual-stack node identity",
-    },
-    "kubernetes_dual_stack_services": {
-        "id": "ORCH_FVT_PXEBOOT_V905",
-        "title": "Verify Kubernetes services receive dual-stack ClusterIPs",
-        "component": "Kubernetes dual-stack services",
-    },
-    "kubernetes_dual_stack_firewall": {
-        "id": "ORCH_FVT_PXEBOOT_V906",
-        "title": "Verify firewall trusted zone includes IPv4 and IPv6 CIDRs",
-        "component": "Kubernetes dual-stack firewall",
-    },
     "slurm_membership": {
         "id": "ORCH_FVT_PXEBOOT_V023",
         "title": "Verify Slurm membership and discovered hardware",

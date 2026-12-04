@@ -945,26 +945,10 @@ def ha_field_required_msg(field_name: str, expected: str) -> str:
 
 
 def ha_vip_invalid_msg(value: str) -> str:
-    """Return an invalid HA virtual IP or endpoint error message."""
+    """Return an invalid HA virtual IPv4 address error message."""
     return (
         "omnia_config.yml service_k8s_cluster: virtual_ip_address "
-        f"'{value}' is not a valid endpoint (must be a valid hostname, "
-        "IPv4 address, or IPv6 address)."
-    )
-
-
-def ha_endpoint_invalid_msg(endpoint: str) -> str:
-    """Return an invalid HA cluster API endpoint error message."""
-    return (
-        "omnia_config.yml service_k8s_cluster: endpoint "
-        f"'{endpoint}' is not a valid hostname, IPv4 address, or IPv6 address."
-    )
-
-
-def ha_endpoint_unreachable_msg(endpoint: str) -> str:
-    """Return an unreachable HA cluster API endpoint error message."""
-    return (
-        f"omnia_config.yml service_k8s_cluster: endpoint '{endpoint}' is unreachable."
+        f"'{value}' is not a valid IPv4 address."
     )
 
 

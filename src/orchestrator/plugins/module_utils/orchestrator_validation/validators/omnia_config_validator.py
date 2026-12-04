@@ -150,42 +150,6 @@ def _strict_ipv4_network(value: Any) -> ipaddress.IPv4Network | None:
     return network if isinstance(network, ipaddress.IPv4Network) else None
 
 
-def parse_k8s_cidrs(
-    value: Any,
-) -> tuple[ipaddress.IPv4Network | None, ipaddress.IPv6Network | None] | None:
-    """Parse single or dual-stack Kubernetes CIDRs (IPv4 default/primary).
-
-    Accepts single IPv4, single IPv6, or comma-separated IPv4,IPv6 CIDRs.
-    Returns (ipv4_net, ipv6_net) or None if invalid.
-    """
-    if not isinstance(value, str) or not value.strip():
-        return None
-    parts = [p.strip() for p in value.split(",") if p.strip()]
-    if not parts or len(parts) > 2:
-        return None
-    ipv4_net: ipaddress.IPv4Network | None = None
-    ipv6_net: ipaddress.IPv6Network | None = None
-    try:
-        if len(parts) == 1:
-            net = ipaddress.ip_network(parts[0], strict=True)
-            if isinstance(net, ipaddress.IPv4Network):
-                ipv4_net = net
-            else:
-                ipv6_net = net
-        elif len(parts) == 2:
-            net1 = ipaddress.ip_network(parts[0], strict=True)
-            net2 = ipaddress.ip_network(parts[1], strict=True)
-            if isinstance(net1, ipaddress.IPv4Network) and isinstance(
-                net2, ipaddress.IPv6Network
-            ):
-                ipv4_net, ipv6_net = net1, net2
-            else:
-                return None
-    except (TypeError, ValueError):
-        return None
-    return ipv4_net, ipv6_net
-
-
 def _ranges_overlap(first: AddressRange, second: AddressRange) -> bool:
     """Return whether two inclusive address ranges overlap."""
     return first[0] <= second[1] and second[0] <= first[1]
@@ -327,21 +291,19 @@ def _validate_k8s_networks(
     mapped_addresses = _mapping_addresses(mapping_rows)
     for cluster in clusters:
         cluster_name = str(cluster.get("cluster_name", ""))
-        service_cidrs = parse_k8s_cidrs(cluster.get("k8s_service_addresses"))
-        pod_cidrs = parse_k8s_cidrs(cluster.get("k8s_pod_network_cidr"))
+        service_network = _strict_ipv4_network(
+            cluster.get("k8s_service_addresses")
+        )
+        pod_network = _strict_ipv4_network(
+            cluster.get("k8s_pod_network_cidr")
+        )
         external_range = parse_ipv4_range_or_cidr(
             cluster.get("pod_external_ip_range")
         )
-
-        service_ipv4 = service_cidrs[0] if service_cidrs else None
-        pod_ipv4 = pod_cidrs[0] if pod_cidrs else None
-        service_ipv6 = service_cidrs[1] if service_cidrs else None
-        pod_ipv6 = pod_cidrs[1] if pod_cidrs else None
-
         parsed_ranges: dict[str, AddressRange] = {}
         for field, parsed in (
-            ("k8s_service_addresses", service_cidrs),
-            ("k8s_pod_network_cidr", pod_cidrs),
+            ("k8s_service_addresses", service_network),
+            ("k8s_pod_network_cidr", pod_network),
             ("pod_external_ip_range", external_range),
         ):
             if parsed is None:
@@ -350,12 +312,10 @@ def _validate_k8s_networks(
                     logger,
                     msg.omnia_k8s_network_invalid_msg(cluster_name, field),
                 )
-        if service_ipv4:
-            parsed_ranges["k8s_service_addresses"] = _network_range(service_ipv4)
-        if pod_ipv4:
-            parsed_ranges["k8s_pod_network_cidr"] = _network_range(pod_ipv4)
-        if external_range:
-            parsed_ranges["pod_external_ip_range"] = external_range
+            elif isinstance(parsed, ipaddress.IPv4Network):
+                parsed_ranges[field] = _network_range(parsed)
+            else:
+                parsed_ranges[field] = parsed
 
         fields = list(parsed_ranges)
         for index, first_field in enumerate(fields):
@@ -371,26 +331,14 @@ def _validate_k8s_networks(
                         ),
                     )
 
-        if service_ipv6 and pod_ipv6:
-            if service_ipv6.overlaps(pod_ipv6):
-                record_error(
-                    errors,
-                    logger,
-                    msg.omnia_k8s_network_overlap_msg(
-                        cluster_name, "k8s_service_addresses", "k8s_pod_network_cidr"
-                    ),
-                )
-
         for field, network in (
-            ("k8s_service_addresses", service_ipv4),
-            ("k8s_pod_network_cidr", pod_ipv4),
+            ("k8s_service_addresses", service_network),
+            ("k8s_pod_network_cidr", pod_network),
         ):
-            if not network:
-                continue
             overlapping = sorted(
                 str(physical)
                 for physical in physical_networks
-                if network.overlaps(physical)
+                if network and network.overlaps(physical)
             )
             if overlapping:
                 record_error(

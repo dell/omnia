@@ -126,8 +126,6 @@
             net.bridge.bridge-nf-call-iptables=1
             net.bridge.bridge-nf-call-ip6tables=1
             net.ipv4.ip_forward=1
-            net.ipv6.conf.all.forwarding=1
-            net.ipv6.conf.default.forwarding=1
             vm.overcommit_memory=1
             kernel.panic=10
           permissions: '0644'
@@ -304,10 +302,10 @@
               --pod-network-cidr={{ k8s_pod_network_cidr }} \
               --service-cidr={{ k8s_service_addresses }} \
               --apiserver-advertise-address={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }} \
-              --node-name {{ "{{" }} ds.meta_data.instance_data.v1.local_hostname {{ "}}" }} \
+              --node-name {{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }} \
               --cri-socket=unix:///var/run/crio/crio.sock \
               --control-plane-endpoint={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}:6443 \
-              --apiserver-cert-extra-sans {{ kube_vip }}{% if k8s_vip_hostname | default('') %},{{ k8s_vip_hostname }}{% endif %}
+              --apiserver-cert-extra-sans {{ kube_vip }}
         
         - path: /tmp/generate-control-plane-join.sh
           permissions: '0744'
@@ -364,9 +362,7 @@
               namespace: metallb-system
             spec:
               addresses:
-{% for addr in pod_external_ip_range.split(',') %}
-              - {{ addr | trim }}
-{% endfor %}
+              - {{ pod_external_ip_range }}
 
         - path: /tmp/l2advertisement.yaml
           owner: root:root
@@ -410,11 +406,11 @@
 {% if etcd_on_local_disk | default(false) %}
         - /usr/local/bin/etcd-fstab-update.sh
 {% else %}
-        - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_hostname {{ "}}" }}/etcd      /var/lib/etcd        nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
+        - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/etcd      /var/lib/etcd        nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
 {% endif %}
-        - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_hostname {{ "}}" }}/kubelet   /var/lib/kubelet     nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
-        - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_hostname {{ "}}" }}/kubernetes   /etc/kubernetes      nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
-        - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_hostname {{ "}}" }}/pod-logs   /var/log/pods      nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
+        - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/kubelet   /var/lib/kubelet     nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
+        - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/kubernetes   /etc/kubernetes      nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
+        - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/pod-logs   /var/log/pods      nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
         - echo "{{ k8s_nfs_server_path }}/packages   /var/lib/packages        nfs    {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }}     0 0" >> /etc/fstab
         - echo "tmpfs   /tmp/crio-storage   tmpfs   size={{ k8s_crio_storage_size }},noatime,nodev,nosuid   0 0" >> /etc/fstab
         - sudo swapoff -a
@@ -456,12 +452,8 @@
         - firewall-cmd --permanent --zone=trusted --add-service=https
 
         # Add pod/service networks
-{% for cidr in k8s_service_addresses.split(',') %}
-        - firewall-cmd --permanent --zone=trusted --add-source={{ cidr | trim }}
-{% endfor %}
-{% for cidr in k8s_pod_network_cidr.split(',') %}
-        - firewall-cmd --permanent --zone=trusted --add-source={{ cidr | trim }}
-{% endfor %}
+        - firewall-cmd --permanent --zone=trusted --add-source={{ k8s_service_addresses }}
+        - firewall-cmd --permanent --zone=trusted --add-source={{ k8s_pod_network_cidr }}
         
         # Set default zone to trusted
         - firewall-cmd --set-default-zone=trusted
@@ -474,8 +466,6 @@
         - sudo modprobe nf_conntrack || true
         - sudo modprobe vxlan || true
         - sysctl --system
-        - sysctl -w net.ipv6.conf.all.forwarding=1 || true
-        - sysctl -w net.ipv6.conf.default.forwarding=1 || true
         - |
           tmpfile=$(mktemp)
           resolv_target=$(readlink -f /etc/resolv.conf 2>/dev/null || true)
@@ -591,9 +581,6 @@
             NODE_IP="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
             # Find the interface with this IP
             VIP_IFACE=$(ip -o addr show | awk -v ip="$NODE_IP" '$4 ~ ip {print $2}')
-            if [ -z "$VIP_IFACE" ]; then
-              VIP_IFACE=$(ip route | awk '/default/ {print $5; exit}')
-            fi
             # Replace the vip_interface placeholder in the yaml
             sed -i "s/value: vip_interface/value: ${VIP_IFACE}/" /tmp/kube-vip.yaml
             mkdir -p /etc/kubernetes/manifests/
@@ -636,15 +623,6 @@
             else
               echo "IP_AUTODETECTION_METHOD already present in $CALICO_YAML"
             fi
-{% if ',' in k8s_pod_network_cidr %}
-{% set pod_cidrs = k8s_pod_network_cidr.split(',') %}
-{% set ipv6_pod_cidr = pod_cidrs[1] | trim %}
-            if grep -q 'name: CALICO_IPV4POOL_CIDR' "$CALICO_YAML" && ! grep -q 'name: CALICO_IPV6POOL_CIDR' "$CALICO_YAML"; then
-              sed -i '/name: CALICO_IPV4POOL_CIDR/i\            - name: IP6\n              value: "none"\n            - name: CALICO_IPV6POOL_CIDR\n              value: "{{ ipv6_pod_cidr }}"' "$CALICO_YAML"
-              sed -i '/name: FELIX_IPV6SUPPORT/{n;s/value: "false"/value: "true"/}' "$CALICO_YAML"
-              echo "Configured Calico dual-stack IPv6 pool: {{ ipv6_pod_cidr }}"
-            fi
-{% endif %}
             
             echo "Applying the Calico manifest ..."
             calico_applied=false

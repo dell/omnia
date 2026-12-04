@@ -28,7 +28,7 @@ ORCH_FVT_<LIFECYCLE>_<TYPE><NUMBER>
 | `precheck` | `ORCH_FVT_PRECHECK_E001` | `V001`–`V012`, `V100`–`V105`, `V107`–`V117` | `environment`, `oim_readiness`, `storage`, `dependencies`, `inputs` |
 | `prepare` | `ORCH_FVT_PREPARE_E001` | `V001`–`V007`, `V009`–`V011`, `V013` | `openchami`, `network`, `openldap` |
 | `provision` | `ORCH_FVT_PROVISION_E001` | `V001`–`V010` | `openchami` |
-| `pxeboot` | `ORCH_FVT_PXEBOOT_E001` | `V001`–`V115`, `V117`–`V128`, `V200`–`V206`, `V208`–`V227`, `V300`–`V311`, `V400`–`V429`, `V500`–`V525`, `V600`–`V621`, `V700`–`V716`, `V902`–`V906` | see `SUITES` in `library/vars/domain_vars.py` |
+| `pxeboot` | `ORCH_FVT_PXEBOOT_E001` | `V001`–`V115`, `V117`–`V128`, `V200`–`V206`, `V208`–`V227`, `V300`–`V311`, `V400`–`V429`, `V500`–`V525`, `V600`–`V621`, `V700`–`V716` | see `SUITES` in `library/vars/domain_vars.py` |
 | `cleanup` | `ORCH_FVT_CLEANUP_E001` | `V001`–`V010` | `openchami`, `openldap`, `slurm`, `kubernetes`, `artifacts`, `credentials`, `nfs_shares` |
 
 The detailed tables below are the authoritative inventory. Each test's
@@ -432,11 +432,6 @@ PowerVault cases skip when `powervault_config` is absent or empty in
 | 40806 | `ORCH_FVT_PXEBOOT_V009` | `test_kubernetes_system_pods` | `kubernetes_cluster` | `buildstream`, `kubernetes`, `sanity` | Verify required system, CNI, storage, and HA workloads. | All stated checks pass for every applicable target. |
 | 40807 | `ORCH_FVT_PXEBOOT_V010` | `test_kubernetes_virtual_ip` | `kubernetes_cluster` | `buildstream`, `kubernetes`, `sanity` | Verify exactly one owner for the configured Kubernetes VIP. | All stated checks pass for every applicable target. |
 | 40808 | `ORCH_FVT_PXEBOOT_V011` | `test_kubernetes_workload_scheduling` | `kubernetes_cluster` | `buildstream`, `functional`, `kubernetes`, `sanity` | Create, verify, and remove an isolated scheduling probe. | The isolated probe becomes ready, satisfies the stated contract, and is removed. |
-| 40809 | `ORCH_FVT_PXEBOOT_V902` | `test_kubernetes_dual_stack_cidrs` | `kubernetes_cluster` | `buildstream`, `kubernetes`, `sanity` | Verify kubeadm ClusterConfiguration carries dual-stack pod and service CIDRs. | kubeadm-config serviceSubnet and podSubnet match the configured dual-stack CIDRs. |
-| 40810 | `ORCH_FVT_PXEBOOT_V903` | `test_kubernetes_dual_stack_calico` | `kubernetes_cluster` | `buildstream`, `kubernetes`, `sanity` | Verify Calico has both IPv4 and IPv6 IP pools. | At least one IPv4 and one IPv6 Calico IPPool exist. |
-| 40811 | `ORCH_FVT_PXEBOOT_V904` | `test_kubernetes_dual_stack_node_identity` | `kubernetes_cluster` | `buildstream`, `kubernetes`, `sanity` | Verify Kubernetes nodes are registered by hostname, not IP address. | Every mapped node appears in the cluster by its hostname. |
-| 40812 | `ORCH_FVT_PXEBOOT_V905` | `test_kubernetes_dual_stack_services` | `kubernetes_cluster` | `buildstream`, `kubernetes`, `sanity` | Verify Kubernetes services receive both IPv4 and IPv6 ClusterIPs. | The kubernetes default service has both an IPv4 and an IPv6 ClusterIP. |
-| 40813 | `ORCH_FVT_PXEBOOT_V906` | `test_kubernetes_dual_stack_firewall` | `kubernetes_cluster` | `buildstream`, `kubernetes`, `sanity` | Verify firewall trusted zone includes both IPv4 and IPv6 pod/service CIDRs. | Every node's trusted zone contains all configured dual-stack CIDRs. |
 
 ### Kubernetes etcd (`kubernetes_etcd`)
 

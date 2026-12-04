@@ -23,7 +23,7 @@
   ansible.builtin.set_fact:
     parsed_yaml: "{{ slurped_yaml.content | b64decode | from_yaml }}"
 
-- name: Extract control plane first node IPs and names (service_kube_control_plane_first_*)
+- name: Extract control plane first node IPs (service_kube_control_plane_first_*)
   ansible.builtin.set_fact:
     cp_first_ip_list: >-
       {{
@@ -34,15 +34,8 @@
         | map(attribute='ip_addr')
         | list
       }}
-    cp_first_name_list: >-
-      {{
-        parsed_yaml.nodes
-        | selectattr('group', 'match', '^service_kube_control_plane_first_')
-        | map(attribute='name')
-        | list
-      }}
 
-- name: Extract control plane node IPs and names (service_kube_control_plane_*)
+- name: Extract control plane node IPs (service_kube_control_plane_*)
   ansible.builtin.set_fact:
     cp_ip_list: >-
       {{
@@ -53,15 +46,8 @@
         | map(attribute='ip_addr')
         | list
       }}
-    cp_name_list: >-
-      {{
-        parsed_yaml.nodes
-        | selectattr('group', 'match', '^service_kube_control_plane_(?!first)')
-        | map(attribute='name')
-        | list
-      }}
 
-- name: Extract worker node IPs and names (service_kube_node_*)
+- name: Extract worker node IPs (service_kube_node_*)
   ansible.builtin.set_fact:
     worker_ip_list: >-
       {{
@@ -70,13 +56,6 @@
         | map(attribute='interfaces') | map('first')
         | map(attribute='ip_addrs')   | map('first')
         | map(attribute='ip_addr')
-        | list
-      }}
-    worker_name_list: >-
-      {{
-        parsed_yaml.nodes
-        | selectattr('group', 'match', '^service_kube_node_')
-        | map(attribute='name')
         | list
       }}
 
@@ -89,7 +68,7 @@
         mode: "{{ folder_mode }}"
         owner: root
         group: root
-      loop: "{{ cp_targets | product(cp_components) | list }}"
+      loop: "{{ cp_ips | product(cp_components) | list }}"
       loop_control:
         label: "{{ item.0 }}/{{ item.1 }}"
   rescue:
@@ -106,7 +85,7 @@
         mode: "{{ folder_mode }}"
         owner: root
         group: root
-      loop: "{{ worker_targets | product(worker_components) | list }}"
+      loop: "{{ worker_ips | product(worker_components) | list }}"
       loop_control:
         label: "{{ item.0 }}/{{ item.1 }}"
   rescue:
