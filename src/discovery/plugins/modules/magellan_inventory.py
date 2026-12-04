@@ -59,7 +59,7 @@ options:
         description: Default functional group when not provided in admin inventory
         required: false
         type: str
-        default: "slurm_node_aarch64"
+        default: "slurm_node_rhel_10_0_aarch64"
     default_group_name:
         description: Default group name when not provided in admin inventory
         required: false
@@ -95,7 +95,7 @@ EXAMPLES = r'''
     admin_inventory: "{{ admin_inventory_data }}"
     bmc_username: "{{ bmc_username }}"
     bmc_password: "{{ bmc_password }}"
-    default_functional_group: "slurm_node_aarch64"
+    default_functional_group: "slurm_node_rhel_10_0_aarch64"
     default_group_name: "grp0"
     ib_subnet: "192.168.2.0"
   register: magellan_inventory_result
@@ -241,7 +241,7 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
                              systems_collection_endpoint="/redfish/v1/Systems",
                              system_network_adapters_endpoint="",
                              system_ethernet_interfaces_endpoint="",
-                             default_functional_group="slurm_node_aarch64",
+                             default_functional_group="slurm_node_rhel_10_0_aarch64",
                              default_group_name="grp0"):
     """Collect inventory for a single server from its BMC."""
     bmc_ip = _get_value(admin_server, "BMC_IP")
@@ -468,7 +468,7 @@ def main():
         "admin_inventory": {"type": "list", "required": True},
         "bmc_username": {"type": "str", "required": True},
         "bmc_password": {"type": "str", "required": True, "no_log": True},
-        "default_functional_group": {"type": "str", "required": False, "default": "slurm_node_aarch64"},
+        "default_functional_group": {"type": "str", "required": False, "default": "slurm_node_rhel_10_0_aarch64"},
         "default_group_name": {"type": "str", "required": False, "default": "grp0"},
         "ib_subnet": {"type": "str", "required": False, "default": ""},
         "verify_ssl": {"type": "bool", "required": False, "default": False},
