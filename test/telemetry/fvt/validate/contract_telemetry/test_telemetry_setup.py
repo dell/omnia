@@ -201,7 +201,8 @@ def test_telemetry_fetch_and_configure():
     # Propagate SSH keys to K8s nodes
     tl.info(LOG["telemetry_ssh_keys_started"])
     node_password = os.environ.get("SVT_NODE_PASSWORD", "")
-    keys = propagate_ssh_keys(oim_cfg, secret, fetch["inventory_path"], node_password)
+    ssh_key_path = os.environ.get("SVT_SSH_KEY_PATH", "")
+    keys = propagate_ssh_keys(oim_cfg, secret, fetch["inventory_path"], node_password, ssh_key_path)
     _require(tl, keys["success"],
              LOG["telemetry_ssh_keys_failed"].format(error=keys.get("error", "")),
              keys.get("error", ""),

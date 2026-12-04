@@ -31,6 +31,13 @@ from typing import Any, Dict, Optional
 import paramiko
 import yaml
 
+from library.vars.test_case_vars import (
+    TEST_CASES,
+    ORCHESTRATOR_REMOTE_TIMEOUT,
+    ORCHESTRATOR_INVENTORY_FILENAME,
+    ORCHESTRATOR_BMC_GROUP_FILENAME,
+)
+
 _REPO_STATUS_FILENAME = "repo_status.yml"
 _CERT_LOCAL_NAME = "pulp_certificate.pem"
 _BUILD_STATUS_FILENAME = "build_status.yml"
@@ -351,11 +358,6 @@ def verify_remote_cleanup(
 
 # ── Phase 4: telemetry ────────────────────────────────────────────────
 
-_ORCHESTRATOR_TIMEOUT = 10800  # orchestrator provision + pxeboot
-_INVENTORY_FILENAME = "orchestrator_inventory.yml"
-_BMC_GROUP_FILENAME = "bmc_group_data.csv"
-
-
 def cleanup_remote_orchestrator(
     oim_cfg: Dict[str, Any], password: str, log_callback=None,
 ) -> Dict[str, Any]:
@@ -373,7 +375,7 @@ def run_remote_orchestrator(
     """Run ``orchestrator.yml --tags <tags>`` on the external OIM (OIM1)."""
     return _run_remote_playbook(oim_cfg, password, "orchestrator",
                                 "orchestrator.yml", tags,
-                                timeout or _ORCHESTRATOR_TIMEOUT, log_callback)
+                                timeout or ORCHESTRATOR_REMOTE_TIMEOUT, log_callback)
 
 
 def fetch_orchestrator_outputs(
@@ -401,7 +403,7 @@ def fetch_orchestrator_outputs(
         sftp = client.open_sftp()
         try:
             paths = {}
-            for name in (_INVENTORY_FILENAME, _BMC_GROUP_FILENAME):
+            for name in (ORCHESTRATOR_INVENTORY_FILENAME, ORCHESTRATOR_BMC_GROUP_FILENAME):
                 remote = os.path.join(remote_dir, name)
                 local = os.path.join(local_dest, name)
                 try:
@@ -411,8 +413,8 @@ def fetch_orchestrator_outputs(
                 paths[name] = local
         finally:
             sftp.close()
-        return outcome(inv_path=paths[_INVENTORY_FILENAME],
-                       bmc_path=paths[_BMC_GROUP_FILENAME])
+        return outcome(inv_path=paths[ORCHESTRATOR_INVENTORY_FILENAME],
+                       bmc_path=paths[ORCHESTRATOR_BMC_GROUP_FILENAME])
     except _SSH_ERRORS as exc:
         return outcome(str(exc))
     finally:
@@ -492,24 +494,29 @@ def configure_telemetry_packages(
 def propagate_ssh_keys(
     oim_cfg: Dict[str, Any], password: str,
     inventory_path: str, node_password: str = "",
+    ssh_key_path: str = "",
 ) -> Dict[str, Any]:
     """Add this OIM's SSH public key to the authorized_keys of the K8s nodes.
 
     Uses OIM1 (via *oim_cfg*) to reach the nodes if *node_password* is empty,
     otherwise connects to nodes directly with *node_password*.
 
+    *ssh_key_path* is the path to the SSH public key to propagate. If empty,
+    searches for ``/root/.ssh/oim_rsa.pub`` or ``/root/.ssh/id_rsa.pub``.
+
     Returns ``{success, nodes_ok, nodes_failed, error}``.
     """
     # Find the local SSH public key
-    pub_key_path = ""
-    for candidate in ("/root/.ssh/oim_rsa.pub", "/root/.ssh/id_rsa.pub"):
-        if os.path.isfile(candidate):
-            pub_key_path = candidate
-            break
-    if not pub_key_path:
+    if not ssh_key_path:
+        for candidate in ("/root/.ssh/oim_rsa.pub", "/root/.ssh/id_rsa.pub"):
+            if os.path.isfile(candidate):
+                ssh_key_path = candidate
+                break
+    if not ssh_key_path:
         return {"success": False, "nodes_ok": [], "nodes_failed": [],
-                "error": "No SSH public key found on this OIM (tried oim_rsa.pub, id_rsa.pub)"}
-    with open(pub_key_path, "r", encoding="utf-8") as fh:
+                "error": "No SSH public key found on this OIM (tried oim_rsa.pub, id_rsa.pub). "
+                       "Specify ssh_key_path parameter."}
+    with open(ssh_key_path, "r", encoding="utf-8") as fh:
         pub_key = fh.read().strip()
 
     # Parse the inventory for K8s node IPs
