@@ -869,11 +869,11 @@ TEST_CASES = {
     },
     # ── Phase 4: external contract telemetry setup ──────────────────────
     "telemetry_remote_deploy": {
-        "id": "TEL_FVT_VALIDATE_T001",
+        "id": "TEL_FVT_VALIDATE_V002",
         "title": "Phase 4b: run repo_manager, image_build_manager and orchestrator on OIM1",
     },
     "telemetry_fetch_and_configure": {
-        "id": "TEL_FVT_VALIDATE_T002",
+        "id": "TEL_FVT_VALIDATE_V003",
         "title": "Phase 4b: fetch orchestrator outputs, configure telemetry, propagate SSH keys",
     },
 }
