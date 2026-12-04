@@ -90,8 +90,14 @@ case "$DISCOVERY_MECHANISM" in
         DOMAIN_CRED_USERNAME_FIELD="omrs_username"
         DOMAIN_CRED_PASSWORD_FIELD="omrs_password"
         ;;
+    magellan)
+        DOMAIN_CRED_LABEL="iDRAC BMC (Magellan)"
+        DOMAIN_CRED_SHORT_LABEL="BMC"
+        DOMAIN_CRED_USERNAME_FIELD="bmc_username"
+        DOMAIN_CRED_PASSWORD_FIELD="bmc_password"
+        ;;
     *)
-        echo "DISCOVERY_MECHANISM must be 'ome' or 'omrs': $DISCOVERY_MECHANISM" >&2
+        echo "DISCOVERY_MECHANISM must be 'ome', 'omrs' or 'magellan': $DISCOVERY_MECHANISM" >&2
         exit 1
         ;;
 esac
