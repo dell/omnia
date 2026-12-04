@@ -152,7 +152,18 @@ def ensure_kafka_client_pod(host: Any) -> bool:
     )
     result = run_on_kube_vip(host, status_cmd)
     if result.rc == 0 and result.stdout.strip() == "Running":
-        return True
+        check_cfg = (
+            f"kubectl exec -n {TELEMETRY_NAMESPACE} {KAFKA_CLIENT_POD} -- "
+            "test -f /tmp/client.properties"
+        )
+        if run_on_kube_vip(host, check_cfg).rc == 0:
+            return True
+
+    del_cmd = (
+        f"kubectl delete pod {KAFKA_CLIENT_POD} --namespace {TELEMETRY_NAMESPACE} "
+        "--ignore-not-found=true --force --grace-period=0"
+    )
+    run_on_kube_vip(host, del_cmd)
 
     manifest = f"""apiVersion: v1
 kind: Pod
@@ -165,7 +176,7 @@ spec:
   containers:
   - name: {KAFKA_CLIENT_POD}
     image: quay.io/strimzi/kafka:1.2.0-kafka-4.3.1
-    command: ["/bin/bash", "-c", "sleep 3600"]
+    command: ["/bin/bash", "-c", "sleep 86400"]
     volumeMounts:
     - name: kafkapump-user-certs
       mountPath: /certs/user
