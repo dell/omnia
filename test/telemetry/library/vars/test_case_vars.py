@@ -867,6 +867,15 @@ TEST_CASES = {
         "id": "TEL_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy telemetry (complete playbook, no tags)",
     },
+    # ── Phase 4: external contract telemetry setup ──────────────────────
+    "telemetry_remote_deploy": {
+        "id": "TEL_FVT_VALIDATE_T001",
+        "title": "Phase 4b: run repo_manager, image_build_manager and orchestrator on OIM1",
+    },
+    "telemetry_fetch_and_configure": {
+        "id": "TEL_FVT_VALIDATE_T002",
+        "title": "Phase 4b: fetch orchestrator outputs, configure telemetry, propagate SSH keys",
+    },
 }
 
 
