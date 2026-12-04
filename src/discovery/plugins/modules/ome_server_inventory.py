@@ -241,8 +241,8 @@ class OMEClient:
                 response = self.session.request(method, url, allow_redirects=False, **kwargs)
                 if response.status_code < 500:
                     return response
-                logger.warning("OME returned %s for %s (attempt %d/%d)",
-                               response.status_code, url, attempt, self.MAX_RETRIES)
+                logger.warning("%s returned %s for %s (attempt %d/%d)",
+                               self.label, response.status_code, url, attempt, self.MAX_RETRIES)
             except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
                 logger.warning("Transient error fetching %s (attempt %d/%d): %s",
                                url, attempt, self.MAX_RETRIES, type(exc).__name__)
@@ -266,6 +266,10 @@ class OMEClient:
             tuple: (all_results, pagination_stats) where pagination_stats
                    is a dict with total_devices, page_size, total_pages,
                    and pages_fetched.
+
+        Raises:
+            requests.exceptions.HTTPError: a page returned a non-200 status after
+                the retries; no partial result is returned.
         """
         page_size = self.page_size
         skip = 0
@@ -281,8 +285,14 @@ class OMEClient:
 
             response = self._request_with_retry("GET", paginated_url)
             if response.status_code != 200:
-                logger.error("OME API returned HTTP %s for %s", response.status_code, paginated_url)
-                break
+                # A page that still fails after the retries fails the whole collection: returning
+                # the pages read so far would publish a partial inventory as if it were complete.
+                logger.error("%s API returned HTTP %s for %s",
+                             self.label, response.status_code, paginated_url)
+                raise requests.exceptions.HTTPError(
+                    f"{self.label} returned HTTP {response.status_code} for {paginated_url}",
+                    response=response,
+                )
 
             data = response.json()
 
@@ -290,21 +300,21 @@ class OMEClient:
             if total is None:
                 if "@odata.count" not in data:
                     raise ValueError(
-                        f"OME response for {url} is missing '@odata.count'. "
+                        f"{self.label} response for {url} is missing '@odata.count'. "
                         "Cannot determine total number of records for safe pagination."
                     )
                 total = data["@odata.count"]
                 total_pages = math.ceil(total / page_size) if total > 0 else 1
-                logger.info("OME pagination: total=%d, page_size=%d, total_pages=%d",
-                            total, page_size, total_pages)
+                logger.info("%s pagination: total=%d, page_size=%d, total_pages=%d",
+                            self.label, total, page_size, total_pages)
 
             page_items = data.get("value", [])
             all_results.extend(page_items)
             pages_fetched += 1
 
             current_page = (skip // page_size) + 1
-            logger.info("OME page %d/%d fetched: %d items (skip=%d, accumulated=%d/%d)",
-                        current_page, total_pages, len(page_items), skip,
+            logger.info("%s page %d/%d fetched: %d items (skip=%d, accumulated=%d/%d)",
+                        self.label, current_page, total_pages, len(page_items), skip,
                         len(all_results), total)
 
             # Stop when the page is smaller than requested (last page)

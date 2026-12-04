@@ -126,7 +126,8 @@ discovery.yml (no --tags)
 │       ├── get_ome_credentials.yml     — decrypt & load OME creds
 │       ├── collect_inventory.yml       — query OME API
 │       ├── generate_pxe_mapping.yml    — produce CSV
-│       └── generate_discovery_report.yml — produce report
+│       ├── generate_discovery_report.yml — produce report
+│       └── publish_pxe_mapping.yml     — advance the canonical mapping link
 ```
 
 ### 4.2 Tag-Based Routing
