@@ -151,6 +151,22 @@ TEST_CASES = {
         "id": "TEL_FVT_DEPLOY_V121",
         "title": "Verify switch-off KafkaNodePools have no class or affinity (TC-FVT-029)",
     },
+    "kafka_ha_single_broker_failure": {
+        "id": "TEL_FVT_DEPLOY_V122",
+        "title": "Verify Kafka produces and consumes without loss during single broker failure (TC-FVT-023)",
+    },
+    "kafka_ha_second_broker_failure": {
+        "id": "TEL_FVT_DEPLOY_V123",
+        "title": "Verify Kafka producer writes with acks=all are refused when majority quorum is lost (TC-FVT-023)",
+    },
+    "kafka_ha_broker_recovery": {
+        "id": "TEL_FVT_DEPLOY_V124",
+        "title": "Verify Kafka broker recovery restores quorum and preserves all acknowledged messages (TC-FVT-023)",
+    },
+    "kafka_reboot_persistence": {
+        "id": "TEL_FVT_DEPLOY_V125",
+        "title": "Verify Kafka data persistence and volume reactivation across node reboot (TC-FVT-022)",
+    },
     # -- Sinks: VictoriaMetrics ---------------------------------------------
     "vm_cluster_pods": {
         "id": "TEL_FVT_DEPLOY_V004",

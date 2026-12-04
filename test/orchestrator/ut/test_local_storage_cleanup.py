@@ -80,6 +80,17 @@ def test_ordering_guard_queries_kafka_local_pvcs(cleanup_local_storage_tasks):
     assert "omnia-kafka-local" in query_task.get("ansible.builtin.command", "")
 
 
+def test_ordering_guard_only_active_when_preserve_is_false(cleanup_local_storage_tasks):
+    """TC-UT-009 Contract (Warning 1): Guard is only active when preserve mode is disabled."""
+    guard_block = next(
+        (task for task in cleanup_local_storage_tasks if task.get("name") == GUARD_BLOCK_NAME),
+        None,
+    )
+    assert guard_block is not None
+    when_conds = guard_block.get("when", [])
+    assert any("not (_local_storage_preserve | bool)" in cond for cond in when_conds)
+
+
 def test_ordering_guard_fails_when_pvcs_present(cleanup_local_storage_tasks):
     """TC-UT-009: Ordering guard fails with actionable message when PVCs are active."""
     guard_block = next(
@@ -259,13 +270,13 @@ class StubCluster:
         if not has_kafka_storage_entry:
             return True, "skipped (no kafka local storage declared)"
 
-        # 1. Ordering guard check
-        if len(self.active_pvcs) > 0:
-            return False, "refused: active PVCs exist on omnia-kafka-local"
-
-        # 2. Preserve check
+        # Preserve mode skips destructive teardown and does not halt on active PVCs
         if preserve:
             return True, "preserved (volumes and VG kept)"
+
+        # Ordering guard check (active when not preserve)
+        if len(self.active_pvcs) > 0:
+            return False, "refused: active PVCs exist on omnia-kafka-local"
 
         # 3. Teardown: discover worker nodes
         workers = []
@@ -309,6 +320,15 @@ def test_behavioral_ordering_guard_refuses_when_pvcs_present():
 def test_behavioral_preserve_mode_skips_destructive_teardown():
     """TC-UT-009 Behavioral: Preserve mode skips all destructive actions with 0 PVCs."""
     cluster = StubCluster(active_pvcs=[])
+    success, msg = cluster.evaluate_cleanup(has_kafka_storage_entry=True, preserve=True)
+    assert success
+    assert "preserved" in msg
+    assert len(cluster.actions) == 0, "No destructive actions should run in preserve mode"
+
+
+def test_behavioral_preserve_mode_succeeds_even_when_pvcs_present():
+    """TC-UT-009 Behavioral (Warning 1): Preserve mode succeeds and does not halt even if PVCs exist."""
+    cluster = StubCluster(active_pvcs=["data-0-kafka-broker-0", "data-0-kafka-controller-3"])
     success, msg = cluster.evaluate_cleanup(has_kafka_storage_entry=True, preserve=True)
     assert success
     assert "preserved" in msg

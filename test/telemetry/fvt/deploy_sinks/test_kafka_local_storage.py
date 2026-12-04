@@ -76,6 +76,7 @@ def _report(tl, problems, ok_message):
 
 
 @pytest.mark.sink
+@pytest.mark.sanity
 @pytest.mark.functional
 @pytest.mark.order(20)
 def test_kafka_local_pvcs_bound(host):
@@ -99,6 +100,7 @@ def test_kafka_local_pvcs_bound(host):
 
 
 @pytest.mark.sink
+@pytest.mark.sanity
 @pytest.mark.functional
 @pytest.mark.order(21)
 def test_kafka_local_placement(host):
@@ -129,6 +131,7 @@ def test_kafka_local_placement(host):
 
 
 @pytest.mark.sink
+@pytest.mark.sanity
 @pytest.mark.functional
 @pytest.mark.order(22)
 def test_kafka_local_security_context(host):
@@ -155,6 +158,7 @@ def test_kafka_local_security_context(host):
 
 
 @pytest.mark.sink
+@pytest.mark.sanity
 @pytest.mark.functional
 @pytest.mark.order(23)
 def test_kafka_local_non_kafka_pvcs(host):
@@ -173,6 +177,7 @@ def test_kafka_local_non_kafka_pvcs(host):
 
 
 @pytest.mark.sink
+@pytest.mark.sanity
 @pytest.mark.functional
 @pytest.mark.order(24)
 def test_kafka_local_node_pools_static(host):
@@ -200,6 +205,7 @@ def test_kafka_local_node_pools_static(host):
 
 
 @pytest.mark.sink
+@pytest.mark.sanity
 @pytest.mark.functional
 @pytest.mark.order(25)
 def test_kafka_switch_off_node_pools(host):
