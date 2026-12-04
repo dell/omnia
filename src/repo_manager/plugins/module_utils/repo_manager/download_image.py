@@ -20,7 +20,8 @@ import re
 from multiprocessing import Lock
 from ansible.module_utils.repo_manager.process_parallel import docker_password_cipher
 from ansible.module_utils.repo_manager.parse_and_download import (
-    execute_command, write_status_to_file
+    DIGEST_MISMATCH_ERROR, DIGEST_MISMATCH_STATUS, execute_command,
+    write_status_to_file,
 )
 from ansible.module_utils.repo_manager.user_image_utility import (
     create_or_update_configured_remote,
@@ -30,6 +31,7 @@ from ansible.module_utils.repo_manager.registry_utils import (
     is_public_registry,
 )
 from ansible.module_utils.repo_manager.container_repo_utils import (
+    PinnedDigestMismatchError,
     create_container_repository,
     extract_existing_tags,
     sync_container_repository,
@@ -59,6 +61,18 @@ from ansible.module_utils.repo_manager.security_utils import (
 from ansible.module_utils.repo_manager.tag_validator import validate_tag_via_pulp_sync
 
 file_lock = Lock()
+_CATALOG_DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
+
+
+def _write_image_status(status_file_path, package_identifier, package_type,
+                        status, logger):
+    """Record an image outcome; a digest mismatch is recorded as Failed."""
+    mismatch = status == DIGEST_MISMATCH_STATUS
+    write_status_to_file(
+        status_file_path, package_identifier, package_type,
+        "Failed" if mismatch else status, logger, file_lock,
+        error_message=DIGEST_MISMATCH_ERROR if mismatch else None,
+    )
 
 
 def _image_already_synced(repository_name, tag, logger, architecture=None):
@@ -552,6 +566,20 @@ def process_image(package, status_file_path, version_variables,
         )
         return "Failed"
 
+    digest = package.get("digest")
+    if digest and not _CATALOG_DIGEST.fullmatch(str(digest)):
+        # Reject a mistyped digest before any download or Pulp change.
+        logger.error(
+            "Container image %s:%s has invalid digest '%s'; expected sha256: "
+            "followed by 64 lowercase hex characters",
+            package_reference, package["tag"], digest,
+        )
+        write_status_to_file(
+            status_file_path, f"{package_reference}:{package['tag']}",
+            package.get("type", "image"), "Failed", logger, file_lock
+        )
+        return "Failed"
+
     source_registry = package.get("source_registry", "")
     registry_context = (registry_contexts or {}).get(source_registry)
     if registry_context:
@@ -564,14 +592,19 @@ def process_image(package, status_file_path, version_variables,
                 package, version_variables, registry_context, policy_type,
                 architecture, logger
             )
+        except PinnedDigestMismatchError:
+            status = DIGEST_MISMATCH_STATUS
+            logger.error(
+                "Image %s failed digest verification", package_identifier
+            )
         except Exception:  # pylint: disable=broad-exception-caught
             status = "Failed"
             logger.error(
                 "Failed to process configured registry image %s",
                 package_identifier,
             )
-        write_status_to_file(
-            status_file_path, package_identifier, package["type"], status, logger, file_lock
+        _write_image_status(
+            status_file_path, package_identifier, package["type"], status, logger
         )
         logger.info(f"--- {process_image.__name__} END ---")
         return status
@@ -691,12 +724,15 @@ def process_image(package, status_file_path, version_variables,
             if result is False or (isinstance(result, dict) and result.get("returncode", 1) != 0):
                 raise RuntimeError(f"Failed to sync repository: {repository_name}")
 
+    except PinnedDigestMismatchError:
+        status = DIGEST_MISMATCH_STATUS
+        logger.error("Image %s failed digest verification", package_identifier)
     except Exception:  # pylint: disable=broad-exception-caught
         status = "Failed"
         logger.error("Failed to process the container image")
 
-    write_status_to_file(
-        status_file_path, package_identifier, package['type'], status, logger, file_lock
+    _write_image_status(
+        status_file_path, package_identifier, package['type'], status, logger
     )
     logger.info(f"--- {process_image.__name__} END ---")
     return status

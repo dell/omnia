@@ -556,7 +556,7 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_366 | `test_status_update_keeps_recorded_digest` | Status updates keep the recorded digest; an empty digest clears it. |
 | RM_UT_367 | `test_digest_field_is_ignored_for_non_images` | Only image entries compare digests. |
 
-### Pinned image download (`test_container_reconciliation.py`) -- 5 tests
+### Pinned image download (`test_container_reconciliation.py`) -- 20 tests
 
 #### ContainerReconciliationTests
 
@@ -565,8 +565,23 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_368 | `test_pinned_public_image_ready_check_requires_tag_and_digest` | Ready state of a pinned image requires both its tag and pinned digest for the target architecture. |
 | RM_UT_369 | `test_pinned_public_image_sync_verifies_digest` | A pinned public image syncs by tag and verifies its digest for the target architecture. |
 | RM_UT_370 | `test_pinned_configured_image_sync_verifies_digest` | A pinned configured-registry image syncs by tag and verifies its digest. |
-| RM_UT_371 | `test_sync_fails_when_pinned_digest_is_absent` | A moved upstream tag fails the sync and is not distributed. |
+| RM_UT_371 | `test_sync_fails_when_pinned_digest_is_absent` | A digest mismatch rolls back the sync, fails the image and is not distributed. |
 | RM_UT_372 | `test_sync_distributes_when_pinned_digest_is_present` | The tag and its pinned digest must both be served before publication. |
+| RM_UT_373 | `test_sync_reports_mismatch_when_rollback_fails` | A failed automatic removal still fails the image as a digest mismatch. |
+| RM_UT_374 | `test_sync_unknown_digest_state_changes_nothing` | Unreadable digest state fails the image without changing Pulp. |
+| RM_UT_375 | `test_rollback_keeps_earlier_tags_of_existing_image` | Only the failed repository version is destroyed; earlier tags stay. |
+| RM_UT_376 | `test_rollback_removes_new_failed_tag_from_remote` | A failed tag with no earlier copy is removed from the remote include list. |
+| RM_UT_377 | `test_rollback_never_leaves_remote_without_tags` | The remote is never left with an empty include list. |
+| RM_UT_378 | `test_rollback_deletes_new_image_entirely` | An image whose first sync failed is deleted from Pulp. |
+| RM_UT_379 | `test_rollback_requires_known_previous_version` | Without the pre-sync version Pulp is not changed. |
+| RM_UT_380 | `test_rollback_stops_when_restore_is_not_confirmed` | An unconfirmed restore does not change the remote. |
+| RM_UT_381 | `test_public_digest_mismatch_is_recorded_as_failed` | A public image digest mismatch is recorded as Failed with a digest reason in the mirror index. |
+| RM_UT_382 | `test_configured_digest_mismatch_is_recorded_as_failed` | A configured-registry digest mismatch is recorded as Failed. |
+| RM_UT_383 | `test_malformed_digest_is_rejected_before_pulp_work` | A malformed digest fails before any download or Pulp change. |
+| RM_UT_384 | `test_rollback_moves_serving_distribution_off_failed_version` | A serving distribution is pinned to the previous version, the failed version destroyed, then the distribution follows the repository again. |
+| RM_UT_385 | `test_rollback_with_unknown_distribution_changes_nothing` | Unreadable distribution state leaves Pulp unchanged. |
+| RM_UT_386 | `test_rollback_without_new_version_changes_nothing` | A sync that added no new version leaves Pulp unchanged and reports it clean. |
+| RM_UT_387 | `test_digest_mismatch_task_is_shown_as_failed` | The task table shows FAILED for a digest mismatch; the specific outcome stays in the task output. |
 
 ## Registry summary
 
@@ -582,7 +597,7 @@ explicitly excluded from aggregate FVT execution.
 | `test_catalog_write_boundary.py` | 12 | Path collision detection, write boundary enforcement and atomic writes |
 | `test_cleanup_contract.py` | 27 | Cases 1-6 scope, exact identities, fail-closed state, idempotency and ordering |
 | `test_common_vars.py` | 3 | Environment-derived path resolution and fallback |
-| `test_container_reconciliation.py` | 25 | Ready/incomplete/unknown state, platform validation, reuse, tag union and digest verification |
+| `test_container_reconciliation.py` | 40 | Ready/incomplete/unknown state, platform validation, reuse, tag union, digest verification and mismatch rollback |
 | `test_context_resolution.py` | 5 | Cases 1-6 context discovery, ordering and compatibility |
 | `test_dataset_generator.py` | 6 | Contained output, explicit inputs, and secret-free overrides |
 | `test_dataset_contract.py` | 17 | Consumer, generator, publication, and sync contracts |
@@ -604,4 +619,4 @@ explicitly excluded from aggregate FVT execution.
 | `test_status_contract.py` | 11 | Multi-version aggregation, version-first endpoints and fail-closed publication |
 | `test_vault_in_memory_read.py` | 16 | In-memory vault decryption, error redaction and subprocess safety |
 | `test_wget_argument_contract.py` | 5 | wget end-of-options marker and option-like URL rejection (CWE-88) |
-| **Total** | **364** | |
+| **Total** | **379** | |

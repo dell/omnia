@@ -244,11 +244,28 @@ remotes can filter by tag only), and then verifies the pinned `digest`:
 
 - An image is reused from Pulp only when the pinned digest is served for the
   target architecture; a present tag alone is not enough.
+- A malformed `digest` (not `sha256:` and 64 lowercase hex characters) fails
+  the image before anything is downloaded.
 - After a sync, the pinned digest must be present for the target architecture
-  before the Pulp distribution is published. If it is absent, the upstream tag
-  has moved: the image is reported `Failed`, the other packages of the context
-  continue, and `repo_manager.yml` fails at the end. Re-pin the catalog with
-  the procedure above and rerun; only that image is processed again.
+  before the Pulp distribution is published. If it is absent, the catalog
+  digest is wrong or the upstream tag has moved, and in the same run:
+  - The Pulp repository version created by that sync is destroyed, so Pulp
+    returns to its state before the sync. Other images, and tags of the same
+    image that were already in Pulp, are not changed.
+  - A tag that had no earlier copy in Pulp is removed from the image remote,
+    and an image whose first sync failed is deleted from Pulp.
+  - The image is reported `Failed` in `status.csv` and the group table, with
+    the reason in the worker log and in `pulp_mirror_index.json`; the other
+    packages of the context continue.
+  - After every worker of the group has finished, Pulp orphan cleanup frees the
+    disk space of the removed download.
+  - At the end of the run, the images that failed digest verification are
+    listed and `repo_manager.yml` fails.
+
+  Re-pin the catalog with the procedure above and rerun; only those images are
+  processed again. If the automatic removal fails, the worker log says so;
+  remove the image with `--tags cleanup_repos -e "cleanup_containers=<image>"`
+  before rerunning.
 - `pulp_mirror_index.json` records the digest of each pinned image, so changing
   only the digest of an existing tag re-mirrors that image on the next run.
 - One `name:tag` with different digests in the selected catalogs fails before

@@ -12,7 +12,9 @@ from unittest.mock import Mock, patch
 
 import source_loader  # noqa: F401  # pylint: disable=unused-import
 
-from ansible.module_utils.repo_manager import container_repo_utils, download_image
+from ansible.module_utils.repo_manager import (
+    container_repo_utils, download_image, process_parallel,
+)
 
 
 DIGEST = "sha256:" + ("a" * 64)
@@ -352,14 +354,270 @@ class ContainerReconciliationTests(unittest.TestCase):
         return result, verify, distribute
 
     def test_sync_fails_when_pinned_digest_is_absent(self):
-        """A moved upstream tag fails the sync and is not distributed."""
-        result, verify, distribute = self._sync_with_reference_states(
-            [True, False]
+        """A moved upstream tag is rolled back, raised and not distributed."""
+        with patch.object(
+            container_repo_utils, "rollback_failed_digest_sync",
+            return_value=True,
+        ) as rollback, self.assertRaises(
+            container_repo_utils.PinnedDigestMismatchError
+        ):
+            self._sync_with_reference_states([True, False])
+        rollback.assert_called_once_with(
+            "repo", "remote", "1.0", "/repos/1/versions/1/",
+            "/repos/1/versions/2/", self.logger,
         )
+
+    def test_sync_reports_mismatch_when_rollback_fails(self):
+        """A failed rollback still fails the image as a digest mismatch."""
+        with patch.object(
+            container_repo_utils, "rollback_failed_digest_sync",
+            return_value=False,
+        ), self.assertRaises(container_repo_utils.PinnedDigestMismatchError):
+            self._sync_with_reference_states([True, False])
+
+    def test_sync_unknown_digest_state_changes_nothing(self):
+        """Unreadable Pulp state fails the image without touching Pulp."""
+        with patch.object(
+            container_repo_utils, "rollback_failed_digest_sync"
+        ) as rollback:
+            result, verify, distribute = self._sync_with_reference_states(
+                [True, None]
+            )
         self.assertFalse(result)
         self.assertEqual(verify.call_args.args[1], DIGEST)
         self.assertEqual(verify.call_args.args[2], "x86_64")
+        rollback.assert_not_called()
         distribute.assert_not_called()
+
+    def _rollback(self, version_before, executes, queries, tag_state=True,
+                  remote_tags=None):
+        with patch.object(
+            container_repo_utils, "execute_command", side_effect=executes,
+        ) as execute, patch.object(
+            container_repo_utils, "query_pulp_object", side_effect=queries,
+        ), patch.object(
+            container_repo_utils, "verify_container_reference",
+            return_value=tag_state,
+        ), patch.object(
+            container_repo_utils, "extract_existing_tags",
+            return_value=remote_tags or [],
+        ):
+            result = container_repo_utils.rollback_failed_digest_sync(
+                "repo", "remote", "1.0", version_before,
+                "/repos/1/versions/3/", self.logger,
+            )
+        return result, [call.args[0] for call in execute.call_args_list]
+
+    def test_rollback_keeps_earlier_tags_of_existing_image(self):
+        """Only the failed version is destroyed; the tag's old copy stays."""
+        result, commands = self._rollback(
+            "/repos/1/versions/2/",
+            [{"returncode": 0}],
+            [(False, None),
+             (True, {"latest_version_href": "/repos/1/versions/2/"})],
+            tag_state=True,
+        )
+        self.assertTrue(result)
+        self.assertEqual(len(commands), 1)
+        self.assertEqual(commands[0][1:4], ["container", "repository", "version"])
+        self.assertEqual(commands[0][-4:], ["--repository", "repo", "--version", "3"])
+
+    def test_rollback_removes_new_failed_tag_from_remote(self):
+        """A tag with no earlier copy is removed so other tags cannot pull it."""
+        result, commands = self._rollback(
+            "/repos/1/versions/2/",
+            [{"returncode": 0}, {"returncode": 0}],
+            [(False, None),
+             (True, {"latest_version_href": "/repos/1/versions/2/"})],
+            tag_state=False,
+            remote_tags=["0.9", "1.0"],
+        )
+        self.assertTrue(result)
+        self.assertEqual(
+            commands[1][1:], [
+                "container", "remote", "update", "--name", "remote",
+                "--include-tags", '["0.9"]',
+            ],
+        )
+
+    def test_rollback_never_leaves_remote_without_tags(self):
+        """An empty include list would mirror every upstream tag."""
+        result, commands = self._rollback(
+            "/repos/1/versions/2/",
+            [{"returncode": 0}],
+            [(False, None),
+             (True, {"latest_version_href": "/repos/1/versions/2/"})],
+            tag_state=False,
+            remote_tags=["1.0"],
+        )
+        self.assertTrue(result)
+        self.assertEqual(len(commands), 1)
+
+    def test_rollback_deletes_new_image_entirely(self):
+        """An image whose first sync failed is removed from Pulp."""
+        result, commands = self._rollback(
+            "/repos/1/versions/0/",
+            [{"returncode": 0}, {"returncode": 0}, {"returncode": 0}],
+            [
+                (False, None),
+                (True, {"latest_version_href": "/repos/1/versions/0/"}),
+                (False, None),
+                (True, {"name": "remote"}),
+                (True, {"name": "repo"}),
+            ],
+        )
+        self.assertTrue(result)
+        self.assertEqual(
+            [command[1:4] for command in commands[1:]],
+            [["container", "remote", "destroy"],
+             ["container", "repository", "destroy"]],
+        )
+        self.assertEqual(commands[1][-1], "remote")
+        self.assertEqual(commands[2][-1], "repo")
+
+    def test_rollback_moves_serving_distribution_off_failed_version(self):
+        """Pulp cannot destroy a served version: pin, destroy, then follow again."""
+        result, commands = self._rollback(
+            "/repos/1/versions/2/",
+            [{"returncode": 0}, {"returncode": 0}, {"returncode": 0}],
+            [(True, {"name": "repo"}),
+             (True, {"latest_version_href": "/repos/1/versions/2/"})],
+            tag_state=True,
+        )
+        self.assertTrue(result)
+        self.assertEqual(commands[0][1:4], ["container", "distribution", "update"])
+        self.assertEqual(commands[0][-2:], ["--version", "2"])
+        self.assertEqual(commands[1][-2:], ["--version", "3"])
+        self.assertEqual(commands[2][1:4], ["container", "distribution", "update"])
+        self.assertNotIn("--version", commands[2])
+
+    def test_rollback_with_unknown_distribution_changes_nothing(self):
+        """Unreadable distribution state leaves Pulp unchanged."""
+        result, commands = self._rollback(
+            "/repos/1/versions/2/", [], [(None, None)],
+        )
+        self.assertFalse(result)
+        self.assertEqual(commands, [])
+
+    def test_rollback_without_new_version_changes_nothing(self):
+        """A sync that added nothing leaves Pulp unchanged and is clean."""
+        with patch.object(container_repo_utils, "execute_command") as execute:
+            result = container_repo_utils.rollback_failed_digest_sync(
+                "repo", "remote", "1.0", "/repos/1/versions/3/",
+                "/repos/1/versions/3/", self.logger,
+            )
+        self.assertTrue(result)
+        execute.assert_not_called()
+
+    def test_rollback_requires_known_previous_version(self):
+        """Without the pre-sync version Pulp is not changed."""
+        result, commands = self._rollback(None, [], [])
+        self.assertFalse(result)
+        self.assertEqual(commands, [])
+
+    def test_rollback_stops_when_restore_is_not_confirmed(self):
+        """An unconfirmed restore does not go on to change the remote."""
+        result, commands = self._rollback(
+            "/repos/1/versions/2/",
+            [{"returncode": 0}],
+            [(False, None),
+             (True, {"latest_version_href": "/repos/1/versions/3/"})],
+            tag_state=False,
+            remote_tags=["0.9", "1.0"],
+        )
+        self.assertFalse(result)
+        self.assertEqual(len(commands), 1)
+
+    def test_public_digest_mismatch_is_recorded_as_failed(self):
+        """A digest mismatch is recorded as Failed with a specific reason."""
+        with patch(
+            "ansible.module_utils.repo_manager.repo_settings."
+            "get_container_sync_policy",
+            return_value="on_demand",
+        ), patch.object(
+            download_image, "_image_already_synced", return_value=False
+        ), patch.object(
+            download_image, "validate_tag_via_pulp_sync", return_value=True
+        ), patch.object(
+            download_image, "create_container_repository", return_value=True
+        ), patch.object(
+            download_image, "create_container_remote", return_value=True
+        ), patch.object(
+            download_image, "sync_container_repository",
+            side_effect=container_repo_utils.PinnedDigestMismatchError("repo"),
+        ), patch.object(
+            download_image, "write_status_to_file"
+        ) as write_status:
+            result = download_image.process_image(
+                dict(PINNED_PUBLIC), "/tmp/status.csv", {}, {}, "", "",
+                "x86_64", self.logger,
+            )
+        self.assertEqual(result, "Failed-DigestMismatch")
+        self.assertEqual(
+            write_status.call_args.args[1:4],
+            ("docker.io/library/example:1.0", "image", "Failed"),
+        )
+        self.assertIn(
+            "digest", write_status.call_args.kwargs["error_message"]
+        )
+
+    def test_configured_digest_mismatch_is_recorded_as_failed(self):
+        """Configured-registry images record a digest mismatch as Failed."""
+        package = dict(PINNED_PUBLIC, package="registry.example/team/example",
+                       source_registry="private")
+        with patch(
+            "ansible.module_utils.repo_manager.repo_settings."
+            "get_container_sync_policy",
+            return_value="on_demand",
+        ), patch.object(
+            download_image, "_process_configured_registry_image",
+            side_effect=container_repo_utils.PinnedDigestMismatchError("repo"),
+        ), patch.object(
+            download_image, "write_status_to_file"
+        ) as write_status:
+            result = download_image.process_image(
+                package, "/tmp/status.csv", {}, {"private": {"name": "private"}},
+                "", "", "x86_64", self.logger,
+            )
+        self.assertEqual(result, "Failed-DigestMismatch")
+        self.assertEqual(write_status.call_args.args[3], "Failed")
+
+    def test_digest_mismatch_task_is_shown_as_failed(self):
+        """The task table shows FAILED; the specific outcome stays in output."""
+        def determine(*_args):
+            return (lambda **_kwargs: "Failed-DigestMismatch"), ()
+
+        result = process_parallel.execute_task(
+            dict(PINNED_PUBLIC), determine, {}, {}, "x86_64", "", "",
+            self.logger, {}, "", "",
+        )
+        self.assertEqual(result["status"], "FAILED")
+        self.assertEqual(result["output"], "Failed-DigestMismatch")
+
+    def test_malformed_digest_is_rejected_before_pulp_work(self):
+        """A mistyped digest fails at once with no download."""
+        package = dict(PINNED_PUBLIC, digest=DIGEST[:-3])
+        with patch(
+            "ansible.module_utils.repo_manager.repo_settings."
+            "get_container_sync_policy",
+            return_value="on_demand",
+        ), patch.object(
+            download_image, "_image_already_synced"
+        ) as ready, patch.object(
+            download_image, "sync_container_repository"
+        ) as sync, patch.object(
+            download_image, "write_status_to_file"
+        ) as write_status:
+            result = download_image.process_image(
+                package, "/tmp/status.csv", {}, {}, "", "", "x86_64",
+                self.logger,
+            )
+        self.assertEqual(result, "Failed")
+        ready.assert_not_called()
+        sync.assert_not_called()
+        self.assertEqual(
+            write_status.call_args.args[1], "docker.io/library/example:1.0"
+        )
 
     def test_sync_distributes_when_pinned_digest_is_present(self):
         """The tag and its pinned digest must both be served before publication."""

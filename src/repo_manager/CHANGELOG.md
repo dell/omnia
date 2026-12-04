@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pulp_mirror_index.json` records the digest of pinned images; a changed
   digest for the same tag re-mirrors that image.
 - Catalog resolution rejects one image `name:tag` pinned to different digests.
+- A pinned image whose sync does not contain its catalog digest is removed
+  from Pulp in the same run: the repository version of that sync is destroyed
+  (earlier tags of the image are kept), a failed new tag is removed from the
+  image remote, and an image whose first sync failed is deleted. The image is
+  reported `Failed`, orphan cleanup runs after the group
+  finishes, and the failed images are listed at the end of the run.
+- A malformed image digest fails the image before any download.
 
 ### Removed
 - Digest-only image mirroring. Pulp remotes filter by tag only, so a

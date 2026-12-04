@@ -298,10 +298,13 @@ def execute_task(task, determine_function, user_data, version_variables, arc,
             logger.info(f"Task {function.__name__} completed.")
             logger.info(f"### {execute_task.__name__} end ###")
 
+        # A specific failure outcome (for example "Failed-DigestMismatch") is
+        # shown as FAILED; the outcome itself stays in "output".
+        status = result.upper()
         return {
             "task": redact_sensitive_value(task),
             "package": redact_sensitive_value(package_display),
-            "status": result.upper(),
+            "status": "FAILED" if status.startswith("FAILED-") else status,
             "output": result,
             "error": ""
         }
