@@ -38,9 +38,17 @@
       "type": "string",
       "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})/(?:[0-9]|[12][0-9]|3[0-2])$"
     },
+    "k8sCidr": {
+      "type": "string",
+      "pattern": "^(?:(?:(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})/(?:[0-9]|[12][0-9]|3[0-2]))(?:\\s*,\\s*[0-9a-fA-F:]+/(?:[0-9]|[1-9][0-9]|1[0-1][0-9]|12[0-8]))?|[0-9a-fA-F:]+/(?:[0-9]|[1-9][0-9]|1[0-1][0-9]|12[0-8]))$"
+    },
     "ipv4RangeOrCidr": {
       "type": "string",
       "pattern": "^(?:(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})-(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})|(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})/(?:[0-9]|[12][0-9]|3[0-2]))$"
+    },
+    "k8sExternalIpRange": {
+      "type": "string",
+      "pattern": "^(?:(?:(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})-(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})|(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})/(?:[0-9]|[12][0-9]|3[0-2]))(?:\\s*,\\s*(?:[0-9a-fA-F:]+-[0-9a-fA-F:]+|[0-9a-fA-F:]+/(?:[0-9]|[1-9][0-9]|1[0-1][0-9]|12[0-8])))?|(?:[0-9a-fA-F:]+-[0-9a-fA-F:]+|[0-9a-fA-F:]+/(?:[0-9]|[1-9][0-9]|1[0-1][0-9]|12[0-8])))$"
     },
     "optionalAbsolutePath": {
       "type": "string",
@@ -245,13 +253,13 @@
           ]
         },
         "pod_external_ip_range": {
-          "$ref": "#/definitions/ipv4RangeOrCidr"
+          "$ref": "#/definitions/k8sExternalIpRange"
         },
         "k8s_service_addresses": {
-          "$ref": "#/definitions/ipv4Cidr"
+          "$ref": "#/definitions/k8sCidr"
         },
         "k8s_pod_network_cidr": {
-          "$ref": "#/definitions/ipv4Cidr"
+          "$ref": "#/definitions/k8sCidr"
         },
         "nfs_storage_name": {
           "$ref": "#/definitions/storageName"
@@ -285,13 +293,31 @@
         },
         "virtual_ip_address": {
           "type": "string",
-          "description": "Kubernetes HA virtual IP. Required, non-empty, when the PXE mapping selects Kubernetes (enforced by L2 validation).",
+          "description": "Kubernetes HA virtual IP or API endpoint (hostname, IPv4 or IPv6). Required, non-empty, when the PXE mapping selects Kubernetes (enforced by L2 validation).",
           "anyOf": [
             {
               "maxLength": 0
             },
             {
               "format": "ipv4"
+            },
+            {
+              "format": "ipv6"
+            },
+            {
+              "pattern": "^([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9])(\\.[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9])+$"
+            }
+          ]
+        },
+        "k8s_vip_hostname": {
+          "type": "string",
+          "description": "Optional custom hostname for the Kubernetes VIP to support dual-stack resolution.",
+          "anyOf": [
+            {
+              "maxLength": 0
+            },
+            {
+              "pattern": "^([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9])(\\.[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9])*$"
             }
           ]
         }

@@ -245,6 +245,13 @@ from .kubernetes_bootstrap_token_pxeboot_func import (
     check_kubernetes_worker_join_file_format,
     check_kubernetes_worker_join_file_permissions,
 )
+from .kubernetes_dual_stack_pxeboot_func import (
+    check_kubernetes_dual_stack_calico,
+    check_kubernetes_dual_stack_cidrs,
+    check_kubernetes_dual_stack_firewall,
+    check_kubernetes_dual_stack_node_identity,
+    check_kubernetes_dual_stack_services,
+)
 from .kubernetes_etcd_pxeboot_func import (
     check_kubernetes_etcd_health,
     check_kubernetes_etcd_topology,
@@ -646,6 +653,11 @@ __all__ = [
     "check_kubernetes_bootstrap_token_ttl",
     "check_kubernetes_cp_join_file_format",
     "check_kubernetes_cp_join_file_permissions",
+    "check_kubernetes_dual_stack_calico",
+    "check_kubernetes_dual_stack_cidrs",
+    "check_kubernetes_dual_stack_firewall",
+    "check_kubernetes_dual_stack_node_identity",
+    "check_kubernetes_dual_stack_services",
     "check_kubernetes_etcd_health",
     "check_kubernetes_etcd_topology",
     "check_kubernetes_worker_join_file_format",
