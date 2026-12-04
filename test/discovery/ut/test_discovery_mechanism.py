@@ -12,11 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for the discovery_mechanism (ome | omrs) parameter.
+"""Unit tests for the discovery_mechanism (ome | omrs | magellan) parameter.
 
 Covers the live L2 validation flow, the per-mechanism behavior of the
 inventory client (REST API prefix, labels, session handling), and the
 contract that keeps every component's mechanism table aligned.
+
+ome and omrs are console mechanisms reached at a console IP and served by
+ome_server_inventory. magellan is a non-console mechanism: it discovers iDRACs
+directly over Redfish, has no console IP, and is not handled by
+ome_server_inventory. The contract tests below treat the console mechanisms as a
+subset of the full registry accordingly.
 """
 
 # Pytest injects fixtures by reusing fixture function names as test arguments,
@@ -87,13 +93,29 @@ class TestLiveValidationFlow:
         }
         assert not flow.validate_discovery_config(config, LOGGER)
 
+    def test_magellan_mechanism_needs_no_console_ip(self):
+        # magellan discovers iDRACs directly over Redfish; it has no console IP,
+        # so a config with only the mechanism set is valid (ER FR-1.2).
+        assert not flow.validate_discovery_config(
+            {"discovery_mechanism": "magellan"}, LOGGER
+        )
+
+    def test_magellan_mechanism_ignores_console_ips(self):
+        # A stray, empty ome_ip/omrs_ip must not make magellan require anything.
+        config = {
+            "discovery_mechanism": "magellan",
+            "ome_ip": "",
+            "omrs_ip": "",
+        }
+        assert not flow.validate_discovery_config(config, LOGGER)
+
     def test_unsupported_mechanism_is_reported(self):
         errors = flow.validate_discovery_config(
             {"discovery_mechanism": "bogus", "ome_ip": "10.0.0.1"}, LOGGER
         )
         assert len(errors) == 1
         assert "'bogus' is not supported" in errors[0]
-        assert "ome, omrs" in errors[0]
+        assert "ome, omrs, magellan" in errors[0]
 
     @pytest.mark.parametrize(
         "target",
@@ -151,6 +173,12 @@ class TestInventoryClientMechanism:
     def test_unsupported_mechanism_raises(self):
         with pytest.raises(ValueError, match="Unsupported discovery_mechanism"):
             _client("bogus")
+
+    def test_magellan_is_not_a_console_mechanism(self):
+        # magellan is a valid discovery mechanism but NOT a console mechanism;
+        # the OMEClient must reject it because there is no console to connect to.
+        with pytest.raises(ValueError, match="Unsupported discovery_mechanism"):
+            _client("magellan")
 
     @pytest.mark.parametrize(
         ("mechanism", "expected_url"),
@@ -233,12 +261,19 @@ class TestMechanismContract:
 
     def test_profiles_match_across_components(self):
         profiles = _common_vars()["discovery_mechanism_profiles"]
-        assert set(profiles) == set(inventory.DISCOVERY_MECHANISMS)
+        # ome_server_inventory only handles console mechanisms (ome, omrs);
+        # magellan is a non-console mechanism, so the console table is a subset
+        # of the full registry. The validation flow knows every mechanism.
+        console_mechanisms = set(inventory.DISCOVERY_MECHANISMS)
+        assert console_mechanisms <= set(profiles)
         assert set(profiles) == set(flow.DISCOVERY_MECHANISMS)
         for name, profile in profiles.items():
-            assert profile["ip_var"] == flow.DISCOVERY_MECHANISMS[name]["ip_key"]
+            # "no console IP" is spelled "" in common_vars (YAML) and None in the
+            # flow registry (Python); both are falsy and mean the same thing.
+            assert (profile["ip_var"] or None) == flow.DISCOVERY_MECHANISMS[name]["ip_key"]
             assert profile["label"] == flow.DISCOVERY_MECHANISMS[name]["label"]
-            assert profile["label"] == inventory.DISCOVERY_MECHANISMS[name]["label"]
+            if name in console_mechanisms:
+                assert profile["label"] == inventory.DISCOVERY_MECHANISMS[name]["label"]
 
     def test_default_mechanism_is_ome_everywhere(self):
         assert _common_vars()["discovery_mechanism_default"] == "ome"
@@ -258,11 +293,15 @@ class TestMechanismContract:
             (VALIDATION_ROOT / "schema" / "discovery_config.json").read_text("utf-8")
         )
         properties = schema["properties"]
+        # The selector enum lists every selectable mechanism (the full registry),
+        # not just the console subset handled by ome_server_inventory.
         assert set(properties["discovery_mechanism"]["enum"]) == set(
-            inventory.DISCOVERY_MECHANISMS
+            flow.DISCOVERY_MECHANISMS
         )
         for profile in _common_vars()["discovery_mechanism_profiles"].values():
-            assert profile["ip_var"] in properties
+            # Non-console mechanisms (magellan) have no console IP var.
+            if profile["ip_var"]:
+                assert profile["ip_var"] in properties
 
     def test_input_template_defaults_to_ome(self):
         data = yaml.safe_load(
@@ -270,7 +309,9 @@ class TestMechanismContract:
         )
         assert data["discovery_mechanism"] == "ome"
         for profile in _common_vars()["discovery_mechanism_profiles"].values():
-            assert profile["ip_var"] in data
+            # Non-console mechanisms (magellan) have no console IP var to template.
+            if profile["ip_var"]:
+                assert profile["ip_var"] in data
 
     def test_credential_template_has_every_mechanism(self):
         template = (
