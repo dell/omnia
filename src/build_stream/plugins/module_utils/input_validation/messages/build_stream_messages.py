@@ -78,6 +78,74 @@ def missing_gitlab_host_msg() -> str:
     )
 
 
+def invalid_gitlab_mode_msg() -> str:
+    """Returns message when gitlab_mode is missing or not an allowed value."""
+    return "gitlab_mode must be 'hosted' or 'external'."
+
+
+def missing_external_param_msg(param) -> str:
+    """Returns message when a parameter required for external mode is missing."""
+    return f"{param} is required when gitlab_mode is 'external'."
+
+
+def invalid_external_url_msg(value) -> str:
+    """Returns message when gitlab_external_url is not an HTTPS URL."""
+    return (
+        f"gitlab_external_url '{value}' is invalid. Provide an HTTPS URL, "
+        "for example https://gitlab.example.com."
+    )
+
+
+def invalid_project_namespace_msg(value) -> str:
+    """Returns message when gitlab_project_namespace is malformed."""
+    return (
+        f"gitlab_project_namespace '{value}' is invalid. Use a GitLab group path "
+        "such as 'infra/omnia-builds' (letters, digits, '_', '.', '-' and '/')."
+    )
+
+
+def gitlab_host_ignored_warning_msg() -> str:
+    """Returns warning when gitlab_host is set although gitlab_mode is external."""
+    return "WARNING: gitlab_host is ignored when gitlab_mode is 'external'."
+
+
+def external_params_ignored_warning_msg() -> str:
+    """Returns warning when external-only parameters are set in hosted mode."""
+    return (
+        "WARNING: gitlab_external_url and gitlab_project_namespace are ignored "
+        "when gitlab_mode is 'hosted'."
+    )
+
+
+def ca_cert_error_msg(detail) -> str:
+    """Returns message for a custom CA certificate problem."""
+    return str(detail)
+
+
+def unsupported_gitlab_version_msg(version) -> str:
+    """Returns message when the external GitLab version is outside 17.x-19.x."""
+    return (
+        f"GitLab version {version} is not supported. "
+        "Supported versions: 17.x, 18.x, 19.x."
+    )
+
+
+def missing_pat_scopes_msg(missing) -> str:
+    """Returns message when the personal access token lacks required scopes."""
+    return (
+        f"gitlab_api_token is missing required scope(s): {', '.join(missing)}. "
+        "Create the token with the 'api' and 'write_repository' scopes."
+    )
+
+
+def insufficient_namespace_role_msg(namespace) -> str:
+    """Returns message when the token user is not Owner/Maintainer on the namespace."""
+    return (
+        f"The gitlab_api_token user needs the Owner or Maintainer role on "
+        f"namespace '{namespace}'."
+    )
+
+
 def invalid_gitlab_port_msg(port) -> str:
     """Returns message for an invalid GitLab HTTPS port."""
     return (
@@ -108,6 +176,38 @@ def log_ci_preview_exceeds_max_msg(preview, maximum) -> str:
         f"log_ci_preview_lines ({preview}) must not exceed "
         f"log_tail_lines_max ({maximum}); the CI preview uses the log query API."
     )
+
+
+# =============================================================================
+# REDACTION MESSAGES (L2)
+# =============================================================================
+
+def invalid_redaction_key_name_msg(index) -> str:
+    """Returns message when an operator secret key name is not valid."""
+    return f"redaction.additional_secret_key_names[{index}] is not a valid key name."
+
+
+def invalid_redaction_pattern_id_msg(index) -> str:
+    """Returns message when an operator pattern id is missing or not valid."""
+    return f"redaction.additional_secret_patterns[{index}] has an invalid id."
+
+
+def reserved_redaction_id_msg(rule_id) -> str:
+    """Returns message when an operator pattern reuses a baseline or built-in rule id."""
+    return (
+        f"redaction.additional_secret_patterns: id '{rule_id}' is reserved "
+        "by a built-in or baseline rule."
+    )
+
+
+def duplicate_redaction_id_msg(rule_id) -> str:
+    """Returns message when two operator patterns share a rule id."""
+    return f"redaction.additional_secret_patterns: id '{rule_id}' is used more than once."
+
+
+def unsafe_redaction_pattern_msg(label, reason) -> str:
+    """Returns message when an operator pattern fails the pattern-safety check."""
+    return f"redaction.additional_secret_patterns {label} is unsafe: {reason}."
 
 
 # =============================================================================

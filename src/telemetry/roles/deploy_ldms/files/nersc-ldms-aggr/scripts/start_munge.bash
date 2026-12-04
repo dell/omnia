@@ -37,8 +37,12 @@ else
   echo "[OK] Found munge log dir: $MUNGE_LOG_DIR"
 fi
 echo "Fix Perms"
-chown -v munge:munge /var/lib/munge $MUNGE_LOG_DIR
-chown -v munge:root $MUNGE_RUN_DIR
+if [ "$(id -u)" -eq 0 ]; then
+  chown -v munge:munge /var/lib/munge $MUNGE_LOG_DIR
+  chown -v munge:root $MUNGE_RUN_DIR
+else
+  echo "[OK] Running as non-root UID $(id -u); munge dirs are pre-owned by the image"
+fi
 chmod -v 0711 /var/lib/munge
 chmod -v 0700 $MUNGE_LOG_DIR
 echo "[>>] Vars
