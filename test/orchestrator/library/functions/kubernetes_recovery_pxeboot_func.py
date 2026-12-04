@@ -26,7 +26,7 @@ from ..vars.pxeboot_vars import (
     RECOVERY_POLL_SECONDS,
     RECOVERY_WAIT_TIMEOUT_SECONDS,
 )
-from ._kubernetes_helpers import resolve_kubernetes_node
+from ._kubernetes_helpers import is_haproxy_endpoint_mode, resolve_kubernetes_node
 from ._pxeboot_helpers import (
     marker_is_authorized,
     remote_command,
@@ -160,6 +160,13 @@ def check_kubernetes_control_plane_recovery(host) -> Dict[str, Any]:
         context, rows, _control, config = _context(host)
         if not rows:
             return _skip(summary, "No Kubernetes nodes are mapped")
+        if is_haproxy_endpoint_mode(
+            rows, context.get("network_spec") or {}, strict=False
+        ):
+            return _skip(
+                summary,
+                "Multi-subnet mode has no VIP to fail over; nodes use the local HAProxy endpoint",
+            )
         enabled, vip = _vip_configuration(context, config)
         if not enabled:
             return _skip(summary, "Kubernetes HA is disabled")

@@ -459,13 +459,14 @@
         "description": "Kubernetes control plane node packages",
         "components": [
           "ghcr.io/kube-vip/kube-vip",
+          "docker.io/library/haproxy",
           "registry.k8s.io/kube-apiserver",
           "registry.k8s.io/kube-controller-manager",
           "registry.k8s.io/kube-scheduler",
           "registry.k8s.io/coredns/coredns",
           "registry.k8s.io/etcd",
           "calico_v3_32_1",
-          "metallb_native_v0_16_1",
+          "metallb_native_v0_16_2",
           "helm_v3_20_1_amd64",
           "nfs_subdir_external_provisioner_4_0_18",
           "prettytable==3_14_0",
@@ -478,7 +479,10 @@
         "type": "group",
         "description": "Kubernetes worker node packages",
         "components": [
-          "registry.k8s.io/sig-storage/nfs-subdir-external-provisioner"
+          "registry.k8s.io/sig-storage/nfs-subdir-external-provisioner",
+          "docker.io/library/haproxy",
+          "quay.io/metallb/frr-k8s",
+          "quay.io/frrouting/frr"
         ]
       },
       "powerscale_csi_group": {
@@ -1369,8 +1373,8 @@
           }
         ]
       },
-      "metallb_native_v0_16_1": {
-        "name": "metallb-native-v0.16.1",
+      "metallb_native_v0_16_2": {
+        "name": "metallb-native-v0.16.2",
         "packagetype": "manifest",
         "sources": [
           {
@@ -1379,7 +1383,7 @@
             "version": [
               "10.0"
             ],
-            "url": "https://raw.githubusercontent.com/metallb/metallb/v0.16.1/config/manifests/metallb-native.yaml"
+            "url": "https://raw.githubusercontent.com/metallb/metallb/v0.16.2/config/manifests/metallb-native.yaml"
           }
         ]
       },
@@ -2382,7 +2386,52 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v0.16.1"
+        "tag": "v0.16.2"
+      },
+      "docker.io/library/haproxy": {
+        "name": "docker.io/library/haproxy",
+        "packagetype": "image",
+        "sources": [
+          {
+            "architecture": "x86_64",
+            "name": "rhel",
+            "version": [
+              "10.0"
+            ],
+            "registry": "docker.io"
+          }
+        ],
+        "tag": "3.4.9-alpine"
+      },
+      "quay.io/metallb/frr-k8s": {
+        "name": "quay.io/metallb/frr-k8s",
+        "packagetype": "image",
+        "sources": [
+          {
+            "architecture": "x86_64",
+            "name": "rhel",
+            "version": [
+              "10.0"
+            ],
+            "registry": "quay.io"
+          }
+        ],
+        "tag": "v0.0.27"
+      },
+      "quay.io/frrouting/frr": {
+        "name": "quay.io/frrouting/frr",
+        "packagetype": "image",
+        "sources": [
+          {
+            "architecture": "x86_64",
+            "name": "rhel",
+            "version": [
+              "10.0"
+            ],
+            "registry": "quay.io"
+          }
+        ],
+        "tag": "10.6.2"
       },
       "registry_k8s_io/sig_storage/csi_external_health_monitor_controller": {
         "name": "registry.k8s.io/sig-storage/csi-external-health-monitor-controller",
@@ -4636,7 +4685,7 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v0.16.1"
+        "tag": "v0.16.2"
       },
       "findutils": {
         "name": "findutils",

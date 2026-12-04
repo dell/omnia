@@ -249,6 +249,10 @@ from .kubernetes_etcd_pxeboot_func import (
     check_kubernetes_etcd_health,
     check_kubernetes_etcd_topology,
 )
+from .kubernetes_endpoint_pxeboot_func import (
+    check_kubernetes_api_endpoint,
+    check_kubernetes_endpoint_clients,
+)
 from .kubernetes_pxeboot_func import (
     check_kubernetes_control_plane,
     check_kubernetes_local_etcd,
@@ -664,6 +668,8 @@ __all__ = [
     "check_kubernetes_system_pods",
     "check_kubernetes_version_compatibility",
     "check_kubernetes_virtual_ip",
+    "check_kubernetes_api_endpoint",
+    "check_kubernetes_endpoint_clients",
     "check_kubernetes_workload_scheduling",
     "check_lifecycle_fresh_install",
     "check_lifecycle_performance",
