@@ -26,6 +26,21 @@ All notable changes to the `omnia.discovery` collection will be documented in th
 - Existing configurations that contain only `ome_ip` behave as before; no
   migration is required.
 
+### Fixed
+- A page of the console inventory that still fails after the retries now fails
+  the whole collection, naming the console and the HTTP status, instead of
+  producing a mapping from the pages read so far.
+- The canonical `bmc_pxe_mapping_file.csv` link is advanced only after the
+  mapping and the report are written, and before the success status.
+- The credential file is never decrypted in place: loading decrypts to a
+  private tmpfs file that is always removed, and updating merges the values in
+  memory, writes them with a YAML serializer, encrypts to a sibling file and
+  replaces the credential file only on success.
+- The console password is validated with the credential rule of the selected
+  console.
+- Retry, pagination and error log lines name the selected console (OME or
+  OMRS).
+
 ## [2.3.0] - 2026-09-05
 
 ### Added
