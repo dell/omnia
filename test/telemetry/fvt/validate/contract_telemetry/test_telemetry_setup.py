@@ -191,7 +191,8 @@ def test_telemetry_fetch_and_configure():
 
     # Configure telemetry_packages.yml
     tl.info(LOG["telemetry_configure_packages_started"])
-    pkg = configure_telemetry_packages(oim_cfg, secret)
+    repo_url = os.environ.get("SVT_REPO_URL", "")
+    pkg = configure_telemetry_packages(oim_cfg, secret, repo_url=repo_url)
     _require(tl, pkg["success"],
              LOG["telemetry_configure_packages_failed"].format(error=pkg.get("error", "")),
              pkg.get("error", ""),

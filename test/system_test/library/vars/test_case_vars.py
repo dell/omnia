@@ -643,7 +643,7 @@ TEST_CASES = {
             "SVT_EXTERNAL_OIM_IP", "SVT_EXTERNAL_OIM_USER", "SVT_EXTERNAL_OIM_SSH_PORT",
             "SVT_EXTERNAL_OMNIA_PATH", "SVT_EXTERNAL_PROJECT_NAME",
             "SVT_EXTERNAL_OIM_KNOWN_HOSTS", "SVT_EXTERNAL_OIM_SKIP_HOST_KEY",
-            "SVT_NODE_PASSWORD", "SVT_SSH_KEY_PATH")},
+            "SVT_NODE_PASSWORD", "SVT_SSH_KEY_PATH", "SVT_REPO_URL")},
     },
     "external_contract_telemetry_precheck": {
         "id": "SVT_EXTERNAL_CONTRACT_022", "order": 4101, "stage": "telemetry",

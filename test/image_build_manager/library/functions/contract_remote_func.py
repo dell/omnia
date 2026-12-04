@@ -426,11 +426,13 @@ def configure_telemetry_packages(
     packages_path: str = "",
     k8s_mount: str = "",
     slurm_mount: str = "",
+    repo_url: str = "",
 ) -> Dict[str, Any]:
     """Update ``telemetry_packages.yml`` on OIM2 for the external OIM1 cluster.
 
-    Sets ``repo_url`` to OIM1's Pulp, ``install_mode`` to offline, and the NFS
-    mount points from OIM1's ``storage_config.yml``.
+    Sets ``repo_url`` to OIM1's Pulp (from repo_status.yml or *repo_url* parameter),
+    ``install_mode`` to offline, and the NFS mount points from OIM1's
+    ``storage_config.yml``.
 
     Returns ``{success, packages_path, repo_url[, error]}``.
     """
@@ -441,13 +443,25 @@ def configure_telemetry_packages(
     try:
         client = _connect(oim_cfg, password)
     except _SSH_ERRORS as exc:
-        return {"success": False, "packages_path": packages_path, "repo_url": "",
+        return {"success": False, "packages_path": packages_path, "repo_url": repo_url,
                 "error": f"SSH to OIM1 failed: {exc}"}
     try:
         env = _remote_env(client, oim_cfg)
-        admin_ip = env.get("SYSTEM_ADMIN_NIC_IPV4", oim_cfg["ip"])
-        # Derive repo_url from OIM1's admin IP
-        repo_url = f"https://{admin_ip}:2225/pulp/content/offline_repo/cluster/x86_64/rhel/10.2"
+        # Derive repo_url from OIM1's repo_status.yml if not provided
+        if not repo_url:
+            oim1_data = env.get("OMNIA_DATA_PATH", "/opt/omnia")
+            project = oim_cfg["project_name"]
+            repo_status_path = os.path.join(oim1_data, "repo_manager", "output",
+                                             project, "repo_status.yml")
+            raw = _run(client, f"cat {shlex.quote(repo_status_path)} 2>/dev/null")
+            if raw:
+                status = yaml.safe_load(raw)
+                if isinstance(status, dict):
+                    repo_url = status.get("repo_url", "")
+        # Fallback to admin IP if repo_url still not found
+        if not repo_url:
+            admin_ip = env.get("SYSTEM_ADMIN_NIC_IPV4", oim_cfg["ip"])
+            repo_url = f"https://{admin_ip}:2225/pulp/content/offline_repo/cluster/x86_64/rhel/10.2"
         # Read OIM1's storage_config to find the NFS mount points
         if not k8s_mount or not slurm_mount:
             oim1_data = env.get("OMNIA_DATA_PATH", "/opt/omnia")
@@ -469,7 +483,7 @@ def configure_telemetry_packages(
         if not slurm_mount:
             slurm_mount = "/share_omnia_slurm"
     except _SSH_ERRORS as exc:
-        return {"success": False, "packages_path": packages_path, "repo_url": "",
+        return {"success": False, "packages_path": packages_path, "repo_url": repo_url,
                 "error": f"Failed to read OIM1 config: {exc}"}
     finally:
         client.close()
