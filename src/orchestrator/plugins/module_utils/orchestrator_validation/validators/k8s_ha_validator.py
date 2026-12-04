@@ -131,6 +131,60 @@ def _mapped_addresses(
     return mapped
 
 
+def _kubernetes_node_subnets(
+    mapping_rows: list[dict[str, str]],
+    admin_networks: list[ipaddress.IPv4Network],
+    errors: list[str],
+    logger: Logger | None,
+) -> set[ipaddress.IPv4Network]:
+    """Return the admin subnets holding Kubernetes control-plane or worker nodes.
+
+    Every Kubernetes node address must belong to exactly one declared admin
+    subnet; an address that matches none (or several) is reported by address.
+    """
+    subnets: set[ipaddress.IPv4Network] = set()
+    unresolved: list[str] = []
+    for row in mapping_rows:
+        if not row.get("FUNCTIONAL_GROUP_NAME", "").startswith(
+            ("service_kube_control_plane", "service_kube_node")
+        ):
+            continue
+        try:
+            address = ipaddress.ip_address(row.get("ADMIN_IP", ""))
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(address, ipaddress.IPv4Address):
+            continue
+        matches = [network for network in admin_networks if address in network]
+        if len(matches) == 1:
+            subnets.add(matches[0])
+        else:
+            unresolved.append(str(address))
+    if unresolved:
+        record_error(
+            errors,
+            logger,
+            msg.ha_control_plane_network_unresolved_msg(sorted(unresolved)),
+        )
+    return subnets
+
+
+def resolve_api_endpoint_mode(
+    mapping_rows: list[dict[str, str]],
+    admin_networks: list[ipaddress.IPv4Network],
+) -> str:
+    """Return ``vip`` for one Kubernetes node subnet, else ``haproxy``.
+
+    A floating virtual IP only works inside one layer-2 subnet. When the
+    Kubernetes nodes span several admin subnets the API endpoint is the
+    node-local HAProxy static pod instead. The mode is derived from node
+    placement, never a user toggle, and mirrors the rule the k8s_config role
+    applies when it counts the node subnets.
+    """
+    subnets = _kubernetes_node_subnets(mapping_rows, admin_networks, [], None)
+    return "haproxy" if len(subnets) > 1 else "vip"
+
+
 def _control_plane_network(
     mapping_rows: list[dict[str, str]],
     admin_networks: list[ipaddress.IPv4Network],
@@ -298,6 +352,23 @@ def validate_deployed_cluster_ha(
     if "kubernetes" not in selected_workloads(mapping_rows):
         return errors
 
+    admin_networks, dhcp_ranges, oim_addresses = _network_context(
+        input_project_dir
+    )
+    if resolve_api_endpoint_mode(mapping_rows, admin_networks) == "haproxy":
+        # Kubernetes nodes span several admin subnets: no floating VIP exists in
+        # this mode, so the VIP, enable_k8s_ha and the single control-plane
+        # subnet are not required. Node placement is still checked.
+        _kubernetes_node_subnets(mapping_rows, admin_networks, errors, logger)
+        if not any(
+            row.get("FUNCTIONAL_GROUP_NAME", "").startswith(
+                "service_kube_control_plane"
+            )
+            for row in mapping_rows
+        ):
+            record_error(errors, logger, msg.HA_CONTROL_PLANE_REQUIRED_MSG)
+        return errors
+
     # Required only when the mapping selects Kubernetes, so Slurm-only projects
     # that keep an unused deployed entry are unaffected. kube-vip and the
     # metadata templates always consume the VIP, so it is validated even when
@@ -323,9 +394,6 @@ def validate_deployed_cluster_ha(
         record_error(errors, logger, msg.ha_vip_invalid_msg(str(raw_vip or "")))
         return errors
 
-    admin_networks, dhcp_ranges, oim_addresses = _network_context(
-        input_project_dir
-    )
     external_pool = deployed_cluster.get("pod_external_ip_range")
     _validate_vip_conflicts(
         vip,
