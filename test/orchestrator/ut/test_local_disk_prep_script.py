@@ -141,7 +141,7 @@ class Sandbox:
     def write_map(self, entry: str, purpose: str, disk_type: str, disk_id: str = "", node: str = NODE) -> None:
         row = {"node": node, "entry": entry, "purpose": purpose, "disk_id": disk_id,
                "disk_identity": "serial", "disk_type": disk_type, "model": None}
-        self.map_file.write_text(json.dumps({"checksum": "x", "rows": [row]}), encoding="utf-8")
+        self.map_file.write_text(json.dumps({"rows": [row]}), encoding="utf-8")
 
     def args(self, purpose: str, **override: str) -> list[str]:
         values: dict[str, str] = {
@@ -646,7 +646,7 @@ def _write_disabled_map(node: Sandbox, purpose: str = "kafka") -> None:
     entry = "kafka_disk" if purpose == "kafka" else "etcd_disk"
     row = {"node": NODE, "entry": entry, "purpose": purpose, "disk_id": "",
            "disk_identity": "serial", "disk_type": "nvme", "model": None, "enabled": False}
-    node.map_file.write_text(json.dumps({"checksum": "x", "rows": [row]}), encoding="utf-8")
+    node.map_file.write_text(json.dumps({"rows": [row]}), encoding="utf-8")
 
 
 @pytest.mark.parametrize("reboot", [False, True], ids=["fresh", "reboot"])
@@ -678,7 +678,7 @@ def test_enabled_true_row_is_prepared_normally(node):
     node.set_disks(NVME_1)
     row = {"node": NODE, "entry": "kafka_disk", "purpose": "kafka", "disk_id": "",
            "disk_identity": "serial", "disk_type": "nvme", "model": None, "enabled": True}
-    node.map_file.write_text(json.dumps({"checksum": "x", "rows": [row]}), encoding="utf-8")
+    node.map_file.write_text(json.dumps({"rows": [row]}), encoding="utf-8")
 
     result = node.run(*node.args("kafka"))
 

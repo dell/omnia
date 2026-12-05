@@ -333,7 +333,7 @@
     name: _storage_config_data
   when: _storage_config_stat.stat.exists
 
-- name: Resolve kafka_disk_mapping directory from nfs_k8s mount
+- name: Resolve local_disk_mapping directory from nfs_k8s mount
   ansible.builtin.set_fact:
     _kafka_status_dir: >-
       {{
@@ -346,20 +346,20 @@
           | list
           | first
         )
-        ~ '/kafka_disk_mapping'
+        ~ '/local_disk_mapping'
       }}
   when:
     - _storage_config_stat.stat.exists
     - _storage_config_data is defined
     - (_storage_config_data.mounts | default([]) | selectattr('name', 'defined') | selectattr('name', 'equalto', 'nfs_k8s') | list | length) > 0
 
-- name: Stat kafka_disk_mapping directory
+- name: Stat local_disk_mapping directory
   ansible.builtin.stat:
     path: "{{ _kafka_status_dir }}"
   register: _kafka_status_dir_stat
   when: _kafka_status_dir is defined
 
-- name: Find per-node status files in kafka_disk_mapping
+- name: Find per-node status files in local_disk_mapping
   ansible.builtin.find:
     paths: "{{ _kafka_status_dir }}"
     patterns: "status-*.json"

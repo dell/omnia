@@ -1211,11 +1211,6 @@ def map_node_missing_msg(node: str, path: str) -> str:
     return f"node {node} is missing from the approved disk map {path}; no disk changed."
 
 
-def map_checksum_mismatch_msg(path: str) -> str:
-    """Return the message for an approved disk map whose checksum does not match."""
-    return f"approved disk map {path} checksum does not match; no disk changed."
-
-
 def disk_type_changed_msg(node: str, previous: str, new: str, entry: str) -> str:
     """Return the case M message for a disk_type change on an existing node."""
     return (

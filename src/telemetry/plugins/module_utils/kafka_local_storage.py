@@ -35,7 +35,6 @@ The module has no Ansible imports so that it can be unit tested directly.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -48,7 +47,7 @@ KAFKA_NODE_LABEL_KEY = "omnia.dell.com/kafka-storage"
 KAFKA_NODE_LABEL_VALUE = "true"
 KAFKA_VOLUME_GROUP = "omnia-kafka-vg"
 TOPOLVM_CAPACITY_PREFIX = "capacity.topolvm.io/"
-MAP_SUBDIRECTORY = "kafka_disk_mapping"
+MAP_SUBDIRECTORY = "local_disk_mapping"
 MAP_FILE_NAME = "disk-map.approved.json"
 STATUS_OK = "ok"
 PURPOSE_KAFKA = "kafka"
@@ -222,20 +221,14 @@ def topology_warnings(topology: Topology, two_node_opt_in: bool) -> list[str]:
 # Approved disk map and per-node status (FR-2.5, FR-2.7)
 # ---------------------------------------------------------------------------
 
-def map_digest(rows: list[dict[str, Any]]) -> str:
-    """Return the approved-map checksum in the form Orchestrator writes it."""
-    canonical = json.dumps(rows, sort_keys=True, separators=(",", ":"))
-    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
 def load_map(map_path: str) -> tuple[list[dict[str, Any]] | None, str]:
-    """Read and verify the approved disk map.
+    """Read the approved disk map.
 
     Args:
         map_path: Path of ``disk-map.approved.json``.
 
     Returns:
-        ``(rows, "")`` when the map is readable and its checksum matches,
+        ``(rows, "")`` when the map is readable,
         otherwise ``(None, reason)``.
     """
     if not os.path.isfile(map_path):
@@ -248,8 +241,6 @@ def load_map(map_path: str) -> tuple[list[dict[str, Any]] | None, str]:
     rows = data.get("rows") if isinstance(data, dict) else None
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         return None, f"approved disk map {map_path} has no list of rows"
-    if data.get("checksum") != map_digest(rows):
-        return None, f"approved disk map {map_path} checksum does not match its rows"
     return rows, ""
 
 

@@ -509,8 +509,8 @@
 {% if etcd_disk_entry is not none %}
         - |
           /usr/local/bin/local-disk-prep.sh --purpose etcd --entry {{ etcd_disk_entry.name | quote }} --node "{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}" \
-            --status-dir {{ k8s_client_mount_path }}/kafka_disk_mapping \
-            --map-file {{ k8s_client_mount_path }}/kafka_disk_mapping/disk-map.approved.json \
+            --status-dir {{ k8s_client_mount_path }}/local_disk_mapping \
+            --map-file {{ k8s_client_mount_path }}/local_disk_mapping/disk-map.approved.json \
             --disk-type {{ etcd_disk_entry.disk_type }} --disk-identity {{ etcd_disk_entry.disk_identity | default('serial') }} \
             {{ etcd_model_arg }} --fs-type {{ etcd_disk_entry.fs_type }} --mount-point {{ etcd_disk_entry.mount_point | default('/var/lib/etcd') }} \
             --mount-options {{ etcd_disk_entry.mount_options | quote }} || exit 1

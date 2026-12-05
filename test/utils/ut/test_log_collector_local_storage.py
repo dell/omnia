@@ -17,7 +17,7 @@ Unit tests for ER-ORCH-011 log collection extension (TC-NFT-005, NFR-4).
 Validates:
 - L1: Worker pod log directories (/var/log/pods, /var/log/containers) are configured
   in vars/main.yml and collected in k8s_logs.yml.
-- L3: Per-node status files (status-<node>.json) from kafka_disk_mapping on the
+- L3: Per-node status files (status-<node>.json) from local_disk_mapping on the
   nfs_k8s share are collected during bundle.yml.
 - Local disk prep log (/var/log/local-disk-prep.log) is configured for collection.
 - Validation helper functions for TC-NFT-005 correctly verify bundle contents.
@@ -120,8 +120,8 @@ def test_bundle_tasks_collect_nfs_status_files(role_dir):
     content = bundle_file.read_text(encoding="utf-8")
 
     assert "Check storage_config.yml exists on OIM" in content
-    assert "Resolve kafka_disk_mapping directory from nfs_k8s mount" in content
-    assert "kafka_disk_mapping" in content
+    assert "Resolve local_disk_mapping directory from nfs_k8s mount" in content
+    assert "local_disk_mapping" in content
     assert "status-*.json" in content
     assert "local_storage_status" in content
 

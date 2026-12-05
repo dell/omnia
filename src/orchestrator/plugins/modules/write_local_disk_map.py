@@ -48,7 +48,7 @@ description:
   - Reads storage_config.yml and the PXE mapping from input_project_dir.
   - Verifies that the nfs_k8s mount point is active on the OIM.
   - Builds one map row per (node, entry) pair from declared data only.
-  - Writes disk-map.approved.json under <nfs_k8s mount_point>/kafka_disk_mapping/.
+  - Writes disk-map.approved.json under <nfs_k8s mount_point>/local_disk_mapping/.
   - Skipped when no local_storage entry with purpose "etcd" or "kafka" is declared.
 options:
   input_project_dir:
@@ -238,7 +238,7 @@ def run_module() -> None:
             map_path="", row_count=0, skipped=False,
         )
 
-    # strip the kafka_disk_mapping subdir to get the nfs_k8s mount point
+    # strip the local_disk_mapping subdir to get the nfs_k8s mount point
     nfs_mount_point = os.path.dirname(map_dir)
 
     # ── Verify the mount is active ───────────────────────────────────────────

@@ -850,7 +850,7 @@ PXEBOOT_COMMANDS: dict[str, str] = {
     # ── Kafka local disk — ER-ORCH-011 Story 3 ──────────────────────────────
     # %s = nfs_k8s mount_point, %s = node IP
     "kafka_disk_status": (
-        "cat %s/kafka_disk_mapping/status-%s.json 2>/dev/null"
+        "cat %s/local_disk_mapping/status-%s.json 2>/dev/null"
     ),
     # %s = node IP as registered in Kubernetes
     "kafka_node_label": (

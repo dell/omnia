@@ -37,7 +37,7 @@ from ._workload_helpers import optional_skip as _skip
 _KAFKA_LABEL_KEY = "omnia.dell.com/kafka-storage"
 _KAFKA_LABEL_VALUE = "true"
 _NFS_K8S_MOUNT = "nfs_k8s"
-_KAFKA_STATUS_SUBDIR = "kafka_disk_mapping"
+_KAFKA_STATUS_SUBDIR = "local_disk_mapping"
 
 
 def _nfs_k8s_mount_point(context: Any) -> str:
