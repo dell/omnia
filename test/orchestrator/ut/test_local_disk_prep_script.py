@@ -284,7 +284,7 @@ def test_case_i_mounted_disk_is_refused(node):
     node.set_disks(NVME_1[:8] + ("/mnt/data", "", ""))
     node.write_map("kafka_disk", "kafka", "nvme")
 
-    _failed(node, node.run(*node.args("kafka")), "is in use (mounted or has a signature)")
+    _failed(node, node.run(*node.args("kafka")), "already contains data")
 
 
 def test_case_i_foreign_signature_is_refused(node):
@@ -292,7 +292,7 @@ def test_case_i_foreign_signature_is_refused(node):
     node.set_disks(NVME_1[:9] + ("ext4", "customer_data"))
     node.write_map("kafka_disk", "kafka", "nvme")
 
-    _failed(node, node.run(*node.args("kafka")), "is in use (mounted or has a signature)")
+    _failed(node, node.run(*node.args("kafka")), "already contains data")
 
 
 def test_own_kafka_volume_group_does_not_block_a_retry(node):
@@ -394,7 +394,7 @@ def test_etcd_fresh_refuses_a_foreign_filesystem(node):
     node.set_disks(BOSS[:9] + ("ext4", "etcd_data"))
     node.write_map("etcd_disk", "etcd", "boss")
 
-    _failed(node, node.run(*node.args("etcd")), "is in use (mounted or has a signature)")
+    _failed(node, node.run(*node.args("etcd")), "already contains data")
 
 
 def test_etcd_reboot_remounts_by_label_without_formatting(node):

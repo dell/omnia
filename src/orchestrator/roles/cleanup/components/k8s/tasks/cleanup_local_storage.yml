@@ -264,3 +264,4 @@
           when:
             - cleanup_k8s_mount_point | default('') | length > 0
             - cleanup_kube_vip | default('') | length > 0
+
