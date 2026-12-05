@@ -335,3 +335,13 @@ def cleanup_kafka_test_topic(host: Any, topic: str = "loadtest-max-perf") -> boo
     )
     res = run_on_kube_vip(host, cmd)
     return res.rc == 0
+
+
+def cleanup_kafka_client_pod(host: Any) -> bool:
+    """Delete the temporary kafka-client test pod from the telemetry namespace."""
+    cmd = (
+        f"kubectl delete pod {KAFKA_CLIENT_POD} --namespace {TELEMETRY_NAMESPACE} "
+        "--ignore-not-found=true --force --grace-period=0"
+    )
+    res = run_on_kube_vip(host, cmd)
+    return res.rc == 0
