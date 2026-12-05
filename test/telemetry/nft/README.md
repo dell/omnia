@@ -117,14 +117,14 @@ the reason, e.g. `TEL_NFT_026 skipped: input not given - set idrac_nft_bmc_ip in
 
 | TC ID | Test | Marker |
 |-------|------|--------|
-| TEL_NFT_027 | Kafka baseline performance (no-load reference, 0 under-replicated partitions) | nft, performance |
-| TEL_NFT_028 | Kafka throughput and write latency under load | nft, performance |
-| TEL_NFT_029 | Kafka performance safety stops (disk < 60%, memory < 80%, 0 URP) | nft, performance |
+| TEL_NFT_028 | Kafka baseline performance (no-load reference, 0 under-replicated partitions) | nft, performance |
+| TEL_NFT_029 | Kafka throughput and write latency under load | nft, performance |
+| TEL_NFT_030 | Kafka performance safety stops (disk < 60%, memory < 80%, 0 URP) | nft, performance |
 
 Runs at orders 110-112 (`nft/test_kafka_performance.py`). Validates NFR-1 performance requirements for Kafka deployed on TopoLVM local storage (`omnia-kafka-local`):
-- **TEL_NFT_027**: Verifies baseline cluster health (0 under-replicated partitions, all 3 brokers and 3 controllers Ready).
-- **TEL_NFT_028**: Runs `kafka-producer-perf-test.sh` generating high throughput, measuring records/sec, MB/sec, and latency percentiles (p50, p95, p99).
-- **TEL_NFT_029**: Verifies that during and after load, Volume Group `omnia-kafka-vg` usage stays below 60% and host memory utilization stays below 80% across all Kafka nodes, with 0 under-replicated partitions. Cleans up benchmark topics upon completion.
+- **TEL_NFT_028**: Verifies baseline cluster health (0 under-replicated partitions, all 3 brokers and 3 controllers Ready).
+- **TEL_NFT_029**: Runs `kafka-producer-perf-test.sh` generating high throughput, measuring records/sec, MB/sec, and latency percentiles (p50, p95, p99).
+- **TEL_NFT_030**: Verifies that during and after load, Volume Group `omnia-kafka-vg` usage stays below 60% and host memory utilization stays below 80% across all Kafka nodes, with 0 under-replicated partitions. Cleans up benchmark topics and the temporary client test pod upon completion.
 
 ```
 TEL_NFT_026: iDRAC BMC inventory lifecycle
