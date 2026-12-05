@@ -88,6 +88,9 @@ OMNIA_SETUP_ARGS = ("-s",)
 OMNIA_FORCE_ENV_ARG = "--force-env"
 # --install --force: reinstall the pip/Galaxy dependencies (bypass the domain-init cache).
 OMNIA_FORCE_DEPS_ARG = "--force-deps"
+# Product requirements (pinned pulp-cli, the Pulp plugins): the Omnia venv must import pulp_cli.
+PRODUCT_REQUIREMENTS = os.path.join(REPO_ROOT, "src", "repo_manager", "requirements.txt")
+PULP_CLI_IMPORT = "from pulp_cli import main"
 # user_inputs.yml main.catalog: a number or name of ./omnia.sh --list-catalogs,
 # activated after omnia.sh -s with --select-catalog (copied to CATALOG_FILE_PATH).
 INPUTS_CATALOG_KEY = ("main", "catalog")

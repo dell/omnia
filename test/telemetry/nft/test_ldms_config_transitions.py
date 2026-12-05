@@ -38,7 +38,7 @@ Each transition:
     - Note: cleanup_ldms is NOT run (would require interactive credentials)
 
 Test case:
-    TEL_NFT_LDMS_001: LDMS configuration transitions (all 4 states)
+    TEL_NFT_027: LDMS configuration transitions (all 4 states)
 """
 
 import time
@@ -427,7 +427,7 @@ def _run_transition(host, tl, transition_num, ldms_enabled, vector_enabled):
 
 
 # =========================================================================
-# TEL_NFT_LDMS_001: LDMS Configuration Transitions (All 4 States)
+# TEL_NFT_027: LDMS Configuration Transitions (All 4 States)
 # =========================================================================
 
 
@@ -435,7 +435,7 @@ def _run_transition(host, tl, transition_num, ldms_enabled, vector_enabled):
 @pytest.mark.ldms
 @pytest.mark.order(200)
 def test_ldms_config_transitions(host):
-    """TEL_NFT_LDMS_001: LDMS configuration transitions (all 4 states).
+    """TEL_NFT_027: LDMS configuration transitions (all 4 states).
 
     Tests all possible LDMS and Vector-LDMS configuration transitions:
       1. Baseline: LDMS=true, Vector=true (both enabled)

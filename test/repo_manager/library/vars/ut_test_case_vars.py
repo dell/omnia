@@ -749,6 +749,24 @@ UT_TEST_CASE_IDS = {
             345: "test_iso_spider_ends_options_before_url",
         },
     ),
+    # ── Flexible Group Catalog Fixtures ─────────────────────────────────────
+    **_class_cases(
+        "test_flexible_group_catalog_fixtures.py",
+        "FlexibleGroupCatalogFixturesTests",
+        {
+            350: "test_baseos_group_missing",
+            351: "test_count_boundary_exceeded_rejected",
+            352: "test_manual_valid_catalog_passes",
+            353: "test_missing_fg_prefix_rejected",
+            354: "test_missing_suffix_rejected",
+            355: "test_referential_integrity_broken_group",
+            356: "test_referential_integrity_broken_package",
+            357: "test_reviewed_generated_catalog_passes",
+            358: "test_unreviewed_generated_catalog_rejected",
+            359: "test_unsupported_architecture_rejected",
+            360: "test_warning_os_version_produces_warning_not_error",
+        },
+    ),
 }
 
 

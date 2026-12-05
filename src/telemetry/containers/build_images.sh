@@ -38,7 +38,7 @@
 #   kafkapump_tag=<tag>              kafkapump tag (default: 1.4)
 #   victoriapump_tag=<tag>           victoriapump tag (default: 1.4)
 #   telemetry_receiver_tag=<tag>     telemetry_receiver tag (default: 1.4)
-#   ldms_tag=<tag>                   ldms tag (default: 1.2)
+#   ldms_tag=<tag>                   ldms tag (default: 1.3)
 #   idrac_telemetry_commit=<sha>     iDRAC-Telemetry-Reference-Tools commit (default: IDRAC_TELEMETRY_COMMIT)
 # =============================================================================
 
@@ -80,7 +80,7 @@ show_help() {
     echo "  kafkapump_tag=<tag>     kafkapump tag (default: 1.4)"
     echo "  victoriapump_tag=<tag>  victoriapump tag (default: 1.4)"
     echo "  telemetry_receiver_tag=<tag>  telemetry_receiver tag (default: 1.4)"
-    echo "  ldms_tag=<tag>          ldms tag (default: 1.2)"
+    echo "  ldms_tag=<tag>          ldms tag (default: 1.3)"
     echo "  idrac_telemetry_commit=<sha>  iDRAC-Telemetry-Reference-Tools commit (default: fixed commit below)"
     echo ""
     echo -e "${BLUE}EXAMPLES:${NC}"
@@ -118,7 +118,7 @@ OMNIA_DOCKER_REGISTERY="docker.io/dellhpcomniaaisolution"
 KAFKAPUMP_TAG="1.4"
 VICTORIAPUMP_TAG="1.4"
 TELEMETRY_RECEIVER_TAG="1.4"
-LDMS_TAG="1.2"
+LDMS_TAG="1.3"
 
 # =============================================================================
 # Parse command-line parameters (key=value format)
