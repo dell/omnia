@@ -343,10 +343,13 @@ mount_params:
 #                     disk_id (serial or WWN) or disk_type. disk_identity is optional.
 #                     disk_id picks the exact disk; disk_type overrides the entry default.
 #                     Both can be specified together. node must be in the group.
-#                     kafka only: a node without the disk is declared with enabled: false and
-#                     no disk fields. node may then be one IP or a "start_ip-end_ip" range
-#                     (at most 256 addresses). The node joins Kubernetes, reports status
-#                     "disabled", changes no disk and never gets the Kafka label.
+#                     enabled: false (kafka only): use this for worker nodes that belong to the
+#                     kafka functional group but do NOT have a local disk for Kafka. The node
+#                     joins Kubernetes normally but skips disk preparation, reports status
+#                     "disabled", and never receives the Kafka broker label — so no Kafka
+#                     broker pod is scheduled on it. No disk fields (disk_id, disk_type,
+#                     disk_identity) are allowed when enabled: false. node may be a single IP
+#                     or a "start_ip-end_ip" range (at most 256 addresses). Not allowed for etcd.
 #                     A node may be covered by only one node_overrides item.
 #
 # Purpose-specific fields:
