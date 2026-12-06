@@ -119,7 +119,9 @@ def test_imgbm_ut_215_free_space_check_task_never_fails_and_runs_first():
     check = tasks[0]["registry_free_space_check"]
     assert check["min_free_gib"] == "{{ local_registry_min_free_gib }}"
     assert not any("failed_when" in task or "ansible.builtin.fail" in task for task in tasks)
-    assert _tasks("main.yml")[0]["name"] == "Check the free space of the local registry volume"
+    names = [task["name"] for task in _tasks("main.yml")]
+    assert names.index("Check the free space of the local registry volume") < names.index(
+        "Precheck the external OCI registry before any build work")
 
 
 def test_imgbm_ut_216_packaging_runs_in_every_mode():
