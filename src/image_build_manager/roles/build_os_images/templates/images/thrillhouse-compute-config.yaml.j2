@@ -41,7 +41,8 @@ layer:
 {% endfor %}
 {% set _fg_base = functional_group | regex_replace('_rhel_[0-9]+_[0-9]+', '') %}
 {% set command_var = _fg_base + '_compute_commands' %}
-{% set commands_list = lookup('vars', command_var, default=[]) %}
+{% set commands_list = lookup('vars', command_var, default=[])
+     + (thrillhouse_compute_selinux_relabel_commands | default([])) %}
 {% if commands_list | length > 0 %}
     commands:
 {% for cmd in commands_list %}

@@ -78,3 +78,22 @@ def test_aarch64_preparation_installs_policy_before_podman_lookup():
     podman = prepare.index("containers.podman.podman_image_info:")
 
     assert policy < podman
+
+
+def test_compute_images_relabel_last_without_autorelabel():
+    import yaml
+
+    cmd_vars = yaml.safe_load(_read(_IBM / "vars" / "openchami_image_cmd.yml"))
+    relabel = cmd_vars["thrillhouse_compute_selinux_relabel_commands"]
+    template = _read(_ROLE / "templates" / "images" / "thrillhouse-compute-config.yaml.j2")
+
+    assert any("setfiles" in cmd for cmd in relabel)
+    assert not any("autorelabel" in cmd for cmd in relabel)
+    assert not any("set -e" in cmd for cmd in relabel)
+    assert "+ (thrillhouse_compute_selinux_relabel_commands | default([]))" in template
+
+
+def test_compute_image_cache_key_tracks_relabel_step():
+    for arch in ("x86_64", "aarch64"):
+        tasks = _read(_ROLE / "tasks" / f"build_compute_image_{arch}.yml")
+        assert "'|selinux_relabel:' ~ (thrillhouse_compute_selinux_relabel_commands" in tasks

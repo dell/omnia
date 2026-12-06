@@ -534,7 +534,6 @@
         - firewall-cmd --permanent --add-port={{ ldap_starttls_port }}/tcp || echo "Firewall LDAP port configuration failed (non-critical)"
         - firewall-cmd --permanent --add-port={{ ldap_ssl_port }}/tcp || echo "Firewall LDAP SSL port configuration failed (non-critical)"
         - firewall-cmd --reload || echo "Firewall reload failed (non-critical)"
-        - setenforce 0 || echo "SELinux disable failed (may already be disabled)"
         - authselect select sssd with-mkhomedir --force
         - sudo systemctl enable --now oddjobd.service
         - sudo systemctl enable --now sssd

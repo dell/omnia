@@ -28,6 +28,14 @@ thrillhouse_base_image_commands:
   - "echo DRACUT LOG:; cat /tmp/dracut.log"
   - "systemctl set-default multi-user.target"
 
+# --- SELinux file labels for diskless images ---
+# Runs last in every compute image, so files from all layers are labeled.
+# Nodes boot with selinux=1 and need labels in rootfs.squashfs.
+# Do not use /.autorelabel: it reboots, and a RAM root loses the labels.
+# Non-fatal: a failure only logs a WARNING in the build log.
+thrillhouse_compute_selinux_relabel_commands:
+  - "FC=/etc/selinux/targeted/contexts/files/file_contexts; if [ -f \"$FC\" ] && command -v setfiles >/dev/null 2>&1; then if setfiles -F -m -e /proc -e /sys -e /dev -e /run \"$FC\" /; then echo 'SELinux relabel: complete'; else echo 'WARNING: SELinux relabel: setfiles reported errors'; fi; else echo 'WARNING: SELinux relabel: policy or setfiles missing, skipped'; fi"   # noqa: yaml[line-length]
+
 #  x86_64 compute commands
 os_x86_64_compute_commands:
   - "echo 'Minimal OS x86_64 compute'"

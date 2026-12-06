@@ -96,7 +96,13 @@ sasl_nacanon_replace4: "SASL_NOCANON\ton\nURI\tldap://{{ hostvars['localhost']['
 
 # Boot-service params
 boot_svc_params_metadata_svc: 'cloud-init=enabled ds=nocloud;s=http://{{ cluster_boot_ip }}:8081/metadata-service/'
-boot_svc_params_opts: 'ip=dhcp rd.live.image rd.live.ram rd.neednet=1 rd.driver.blacklist=ccp,edac_core,power_meter,ahci,megaraid_sas modprobe.blacklist=ccp,edac_core,power_meter,ahci,megaraid_sas libata.force=1:disable,2:disable,3:disable,4:disable rd.luks=0 rd.md=0 rd.dm=0 console=tty0 console=ttyS0,115200 selinux=0 apparmor=0 ip6=off cloud-init=enabled' # noqa: yaml[line-length]
+# Mandatory access control defaults (single source for all boot params).
+# SELinux starts in Permissive mode (enforcing=0) for the staged rollout.
+# AppArmor is only requested on OS families that ship it.
+# boot_kernel_params is appended after these, so it overrides them.
+boot_svc_params_security: >-
+  selinux=1 enforcing=0{{ ' apparmor=1' if (hostvars['localhost']['cluster_os_type'] | default('rhel')) in ['ubuntu'] else '' }}
+boot_svc_params_opts: 'ip=dhcp rd.live.image rd.live.ram rd.neednet=1 rd.driver.blacklist=ccp,edac_core,power_meter,ahci,megaraid_sas modprobe.blacklist=ccp,edac_core,power_meter,ahci,megaraid_sas libata.force=1:disable,2:disable,3:disable,4:disable rd.luks=0 rd.md=0 rd.dm=0 console=tty0 console=ttyS0,115200 {{ boot_svc_params_security }} ip6=off cloud-init=enabled' # noqa: yaml[line-length]
 
 # Error messages
 metadata_svc_failed_msg: |

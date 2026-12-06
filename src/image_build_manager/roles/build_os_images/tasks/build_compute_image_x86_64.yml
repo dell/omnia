@@ -80,7 +80,9 @@
             {% set cache_input = (fg_data.packages | sort | join(','))
               ~ '|os_version:' ~ ver
               ~ '|repos:' ~ ver_repo_hash
-              ~ '|image_build_type:' ~ _image_build_type -%}
+              ~ '|image_build_type:' ~ _image_build_type
+              ~ '|selinux_relabel:' ~ (thrillhouse_compute_selinux_relabel_commands
+                                       | default([]) | join('|')) -%}
             {% set _ = result.update({
               fg_name: cache_input | hash('sha256')
             }) -%}

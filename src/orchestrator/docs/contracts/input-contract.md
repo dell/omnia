@@ -25,7 +25,7 @@ When `ORCHESTRATOR_DATA_PATH` is unset, it resolves to
 | `default_lease_time` | string or int | Yes | `86400` | Positive DHCP lease time in seconds |
 | `dns_enabled` | bool | No | `true` | Enable CoreDNS configuration |
 | `additional_cloud_init_config_file` | string | No | `""` | Extra cloud-init config path |
-| `boot_kernel_params` | string | No | `""` | Additional kernel command-line parameters applied to every functional group |
+| `boot_kernel_params` | string | No | `""` | Additional kernel command-line parameters applied to every functional group. Appended after the defaults `selinux=1 enforcing=0` (SELinux Permissive; `apparmor=1` only on OS families with AppArmor), so `enforcing=1` or `selinux=0` here overrides them |
 | `catalog_file_path` | string | No | `$CATALOG_FILE_PATH`, then `$OMNIA_DATA_PATH/catalog/catalog_rhel.json` | Catalog JSON path override |
 | `enable_pxe_boot` | bool | No | `true` | Enable iDRAC-based PXE boot for physical servers |
 | `repo_manager_output_path` | string | No | `$REPO_MANAGER_DATA_PATH/output/$OMNIA_PROJECT_NAME/repo_status.yml` | Path to `repo_status.yml` from Repository Manager |

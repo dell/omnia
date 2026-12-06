@@ -371,7 +371,6 @@
         - chown -R {{ slurm_user }}:{{ slurm_user }} /etc/slurm
         - chmod {{ file_mode_755 }} /etc/slurm
         - chmod {{ file_mode }} /etc/slurm/slurm.conf
-        - setenforce 0
         - ['bash', '/root/omnia_slurm_scripts/00_munge_setup.sh']
         - ['bash', '/root/omnia_slurm_scripts/01_mariadb_setup.sh']
         - ['bash', '/root/omnia_slurm_scripts/02_slurmdbd_setup.sh']
