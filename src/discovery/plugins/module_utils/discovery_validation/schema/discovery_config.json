@@ -5,10 +5,10 @@
   "properties": {
     "discovery_mechanism": {
       "type": "string",
-      "enum": ["ome", "omrs"],
+      "enum": ["ome", "omrs", "magellan"],
       "default": "ome",
-      "description": "Console used for BMC discovery: 'ome' (Dell OpenManage Enterprise) or 'omrs' (Dell OpenManage Rack Scale (OMRS)). Defaults to 'ome' when omitted.",
-      "errorMessage": "discovery_mechanism must be 'ome' or 'omrs'."
+      "description": "Console used for BMC discovery: 'ome' (Dell OpenManage Enterprise), 'omrs' (Dell OpenManage Rack Scale (OMRS)) or 'magellan' (direct iDRAC Redfish). Defaults to 'ome' when omitted.",
+      "errorMessage": "discovery_mechanism must be 'ome', 'omrs' or 'magellan'."
     },
     "ome_ip": {
       "description": "IP address of the Dell OpenManage Enterprise (OME) instance. Required and validated only when discovery_mechanism is 'ome'; ignored otherwise."
