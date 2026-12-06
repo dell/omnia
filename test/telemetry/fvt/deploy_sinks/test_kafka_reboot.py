@@ -279,9 +279,22 @@ def test_kafka_rolling_reboot_persistence(host):
 
     pre_pods = kafka_pods(host)
     nodes = labelled_node_names(host)
+    settings = kafka_local_settings(host)
 
     assert len(pre_pods) > 0, "No Kafka pods found"
-    assert len(nodes) >= 2, "Need at least 2 Kafka nodes for rolling reboot"
+
+    if len(nodes) < 3:
+        msg = (
+            f"Rolling reboot requires at least 3 Kafka nodes (found {len(nodes)}). "
+            "With 2-node opt-in, rebooting either node loses controller quorum "
+            "and takes the entire cluster offline — that is not a rolling reboot."
+        )
+        tl.skipped(msg)
+        pytest.skip(msg)
+
+    if settings["two_node_opt_in"]:
+        tl.skipped("Rolling reboot is not applicable with two_node_opt_in (PoC topology)")
+        pytest.skip("Rolling reboot is not applicable with two_node_opt_in")
 
     tl.check(f"Starting rolling reboot across {len(nodes)} Kafka nodes: {nodes}")
     node_results: list[dict] = []
