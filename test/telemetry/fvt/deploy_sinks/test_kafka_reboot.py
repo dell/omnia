@@ -36,7 +36,12 @@ import pytest
 
 from library.functions import TestLogger
 from library.functions.kafka_local_storage_func import (
+    KAFKA_BOOTSTRAP_SERVER,
+    KAFKA_CLIENT_POD,
     KAFKA_LOCAL_STORAGE_CLASS,
+    cleanup_kafka_client_pod,
+    cleanup_kafka_test_topic,
+    ensure_kafka_client_pod,
     get_kafka_under_replicated_partitions,
     kafka_local_settings,
     kafka_pods,
@@ -256,6 +261,88 @@ def test_kafka_reboot_persistence(host):
 
 # NFT-002 recovery budget: 10 minutes from node return to full Kafka health.
 _RECOVERY_BUDGET_SECS = 600
+_ROLLING_REBOOT_TOPIC = "rolling-reboot-availability-check"
+
+
+def _trigger_reboot(host: Any, node_ip: str) -> None:
+    """Send reboot command to a node without waiting for it to return."""
+    reboot_cmd = (
+        f"ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 "
+        f"-o ServerAliveInterval=5 -o ServerAliveCountMax=3 "
+        f"root@{node_ip} 'nohup reboot &>/dev/null &' 2>&1 || true"
+    )
+    run_on_kube_vip(host, reboot_cmd)
+
+
+def _wait_node_down(host: Any, node_ip: str, timeout: int = 60) -> bool:
+    """Wait until the node is unreachable via SSH."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        down_cmd = (
+            f"ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 "
+            f"-o BatchMode=yes root@{node_ip} 'echo up' 2>/dev/null"
+        )
+        result = run_on_kube_vip(host, down_cmd)
+        if result.rc != 0 or "up" not in result.stdout:
+            return True
+        time.sleep(5)
+    return False
+
+
+def _wait_node_up(host: Any, node_ip: str, timeout: int = 600,
+                  poll_interval: int = 15) -> dict:
+    """Wait until the node responds to SSH again."""
+    start = time.time()
+    while True:
+        elapsed = time.time() - start
+        ping_cmd = (
+            f"ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 "
+            f"-o BatchMode=yes root@{node_ip} 'echo ok' 2>/dev/null"
+        )
+        result = run_on_kube_vip(host, ping_cmd)
+        if result.rc == 0 and "ok" in result.stdout:
+            time.sleep(15)  # let kubelet stabilize
+            return {"success": True, "elapsed": round(elapsed, 1)}
+        if elapsed >= timeout:
+            return {"success": False, "elapsed": round(elapsed, 1)}
+        time.sleep(poll_interval)
+
+
+def _produce_messages_during_reboot(host: Any, topic: str,
+                                    num_records: int = 100) -> dict:
+    """Produce a small batch of messages to verify Kafka stays available.
+
+    Uses kafka-console-producer with acks=all so the write only succeeds
+    when the remaining in-sync replicas acknowledge it.  Returns a dict
+    with ``success``, ``records`` and ``error``.
+    """
+    produce_cmd = (
+        f"kubectl exec -n {TELEMETRY_NAMESPACE} {KAFKA_CLIENT_POD} -- /bin/bash -c '"
+        f"seq 1 {num_records} | "
+        f"/opt/kafka/bin/kafka-console-producer.sh "
+        f"--bootstrap-server {KAFKA_BOOTSTRAP_SERVER} "
+        f"--producer.config /tmp/client.properties "
+        f"--topic {topic} "
+        f"--request-required-acks all "
+        f"--timeout 30000'"
+    )
+    result = run_on_kube_vip(host, produce_cmd)
+    if result.rc == 0:
+        return {"success": True, "records": num_records, "error": ""}
+    return {"success": False, "records": 0, "error": result.stderr or result.stdout}
+
+
+def _create_availability_topic(host: Any, topic: str) -> bool:
+    """Create a test topic with RF=2 for availability checks during reboot."""
+    ensure_kafka_client_pod(host)
+    create_cmd = (
+        f"kubectl exec -n {TELEMETRY_NAMESPACE} {KAFKA_CLIENT_POD} -- /bin/bash -c '"
+        f"/opt/kafka/bin/kafka-topics.sh --bootstrap-server {KAFKA_BOOTSTRAP_SERVER} "
+        f"--command-config /tmp/client.properties --create --if-not-exists "
+        f"--topic {topic} --partitions 3 --replication-factor 2'"
+    )
+    result = run_on_kube_vip(host, create_cmd)
+    return result.rc == 0
 
 
 @pytest.mark.functional
@@ -296,78 +383,118 @@ def test_kafka_rolling_reboot_persistence(host):
         tl.skipped("Rolling reboot is not applicable with two_node_opt_in (PoC topology)")
         pytest.skip("Rolling reboot is not applicable with two_node_opt_in")
 
-    tl.check(f"Starting rolling reboot across {len(nodes)} Kafka nodes: {nodes}")
+    # Create a test topic for mid-reboot availability checks
+    tl.check("Creating availability check topic for mid-reboot writes")
+    topic_created = _create_availability_topic(host, _ROLLING_REBOOT_TOPIC)
+    assert topic_created, "Failed to create availability check topic"
+
+    # V125 (order=35) already reboots nodes[0] and verifies its persistence.
+    # Start from nodes[1] to avoid a redundant back-to-back reboot.
+    roll_nodes = nodes[1:]
+    tl.check(
+        f"Starting rolling reboot across {len(roll_nodes)} Kafka nodes: {roll_nodes} "
+        f"(nodes[0]={nodes[0]} already covered by single-node reboot test)"
+    )
     node_results: list[dict] = []
 
-    for idx, node in enumerate(nodes):
-        tl.check(f"[{idx + 1}/{len(nodes)}] --- Rolling reboot: node {node} ---")
+    try:
+        for idx, node in enumerate(roll_nodes):
+            tl.check(f"[{idx + 1}/{len(roll_nodes)}] --- Rolling reboot: node {node} ---")
 
-        # Pre-reboot: VG and data fingerprint
-        vg_pre = _check_vg_on_node(host, node)
-        assert vg_pre, f"VG {VOLUME_GROUP} missing on {node} before reboot"
+            # Pre-reboot: VG and data fingerprint
+            vg_pre = _check_vg_on_node(host, node)
+            assert vg_pre, f"VG {VOLUME_GROUP} missing on {node} before reboot"
 
-        pre_data = _get_node_kafka_fingerprint(host, node)
-        tl.check(
-            f"[{idx + 1}/{len(nodes)}] Pre-reboot fingerprint on {node}: "
-            f"log_files={pre_data['log_count']}, meta_files={len(pre_data['meta_hashes'])}"
-        )
+            pre_data = _get_node_kafka_fingerprint(host, node)
+            tl.check(
+                f"[{idx + 1}/{len(nodes)}] Pre-reboot fingerprint on {node}: "
+                f"log_files={pre_data['log_count']}, meta_files={len(pre_data['meta_hashes'])}"
+            )
 
-        # Reboot
-        tl.check(f"[{idx + 1}/{len(nodes)}] Rebooting {node}...")
-        reboot_res = reboot_node_and_wait(host, node, wait_timeout=_RECOVERY_BUDGET_SECS, poll_interval=15)
-        assert reboot_res["success"], f"Node {node} failed to return: {reboot_res.get('error')}"
-        tl.check(f"[{idx + 1}/{len(nodes)}] Node {node} returned in {reboot_res['elapsed']}s")
+            # Trigger reboot (don't wait for return yet)
+            tl.check(f"[{idx + 1}/{len(nodes)}] Triggering reboot on {node}...")
+            _trigger_reboot(host, node)
 
-        # Post-reboot: VG
-        vg_post = _check_vg_on_node(host, node)
-        assert vg_post, f"VG {VOLUME_GROUP} not activated on {node} after reboot"
+            # Wait until node is confirmed down
+            node_down = _wait_node_down(host, node, timeout=60)
+            tl.check(f"[{idx + 1}/{len(nodes)}] Node {node} confirmed down: {node_down}")
 
-        # Wait for pods to recover
-        pod_res = verify_pods_after_reboot(host, timeout=_RECOVERY_BUDGET_SECS, poll_interval=15)
-        assert pod_res["success"], f"Pods not recovered after {node} reboot: {pod_res['details']}"
+            # Mid-reboot availability check: produce messages while node is offline.
+            # With 3+ nodes, the remaining brokers should accept acks=all writes.
+            tl.check(f"[{idx + 1}/{len(nodes)}] Producing messages while {node} is down...")
+            produce_res = _produce_messages_during_reboot(host, _ROLLING_REBOOT_TOPIC)
+            tl.check(
+                f"[{idx + 1}/{len(nodes)}] Mid-reboot produce: "
+                f"success={produce_res['success']}, records={produce_res['records']}"
+            )
+            assert produce_res["success"], (
+                f"Kafka was NOT available while {node} was down — "
+                f"produce failed: {produce_res['error']}"
+            )
 
-        # Wait for all Kafka pods to reach Ready
-        all_ready = False
-        deadline = time.time() + 180
-        while time.time() < deadline:
-            post_pods = kafka_pods(host)
-            if len(post_pods) >= len(pre_pods) and all(p.get("ready") for p in post_pods):
-                all_ready = True
-                break
-            time.sleep(10)
-        assert all_ready, f"Kafka pods not all Ready after {node} reboot"
+            # Wait for node to come back
+            wait_res = _wait_node_up(host, node, timeout=_RECOVERY_BUDGET_SECS)
+            assert wait_res["success"], f"Node {node} failed to return: elapsed {wait_res['elapsed']}s"
+            tl.check(f"[{idx + 1}/{len(nodes)}] Node {node} returned in {wait_res['elapsed']}s")
 
-        # Check under-replicated partitions
-        urp = get_kafka_under_replicated_partitions(host)
-        tl.check(f"[{idx + 1}/{len(nodes)}] Under-replicated partitions after {node} reboot: {urp}")
-        assert urp == 0, f"Under-replicated partitions ({urp}) after {node} reboot"
+            # Post-reboot: VG
+            vg_post = _check_vg_on_node(host, node)
+            assert vg_post, f"VG {VOLUME_GROUP} not activated on {node} after reboot"
 
-        # Data integrity
-        post_data = _get_node_kafka_fingerprint(host, node)
-        meta_ok = pre_data["meta_hashes"] == post_data["meta_hashes"]
-        parts_ok = pre_data["partition_hashes"] == post_data["partition_hashes"]
-        logs_ok = int(post_data["log_count"] or 0) >= int(pre_data["log_count"] or 0)
-        data_ok = meta_ok and parts_ok and logs_ok
-        assert data_ok, (
-            f"Data integrity failed on {node}: "
-            f"meta={meta_ok}, partitions={parts_ok}, logs={logs_ok}"
-        )
+            # Wait for pods to recover
+            pod_res = verify_pods_after_reboot(host, timeout=_RECOVERY_BUDGET_SECS, poll_interval=15)
+            assert pod_res["success"], f"Pods not recovered after {node} reboot: {pod_res['details']}"
 
-        node_results.append({
-            "node": node,
-            "elapsed": reboot_res["elapsed"],
-            "urp": urp,
-            "data_intact": True,
-        })
-        tl.check(
-            f"[{idx + 1}/{len(nodes)}] Node {node} PASSED: "
-            f"recovered in {reboot_res['elapsed']}s, 0 URP, data intact"
-        )
+            # Wait for all Kafka pods to reach Ready
+            all_ready = False
+            deadline = time.time() + 180
+            while time.time() < deadline:
+                post_pods = kafka_pods(host)
+                if len(post_pods) >= len(pre_pods) and all(p.get("ready") for p in post_pods):
+                    all_ready = True
+                    break
+                time.sleep(10)
+            assert all_ready, f"Kafka pods not all Ready after {node} reboot"
+
+            # Check under-replicated partitions
+            urp = get_kafka_under_replicated_partitions(host)
+            tl.check(f"[{idx + 1}/{len(nodes)}] Under-replicated partitions after {node} reboot: {urp}")
+            assert urp == 0, f"Under-replicated partitions ({urp}) after {node} reboot"
+
+            # Data integrity
+            post_data = _get_node_kafka_fingerprint(host, node)
+            meta_ok = pre_data["meta_hashes"] == post_data["meta_hashes"]
+            parts_ok = pre_data["partition_hashes"] == post_data["partition_hashes"]
+            logs_ok = int(post_data["log_count"] or 0) >= int(pre_data["log_count"] or 0)
+            data_ok = meta_ok and parts_ok and logs_ok
+            assert data_ok, (
+                f"Data integrity failed on {node}: "
+                f"meta={meta_ok}, partitions={parts_ok}, logs={logs_ok}"
+            )
+
+            node_results.append({
+                "node": node,
+                "elapsed": wait_res["elapsed"],
+                "urp": urp,
+                "data_intact": True,
+                "mid_reboot_available": True,
+            })
+            tl.check(
+                f"[{idx + 1}/{len(roll_nodes)}] Node {node} PASSED: "
+                f"recovered in {wait_res['elapsed']}s, 0 URP, data intact, "
+                f"Kafka available during reboot"
+            )
+
+    finally:
+        # Cleanup test topic and test-only client pod
+        cleanup_kafka_test_topic(host, _ROLLING_REBOOT_TOPIC)
+        cleanup_kafka_client_pod(host)
 
     summary = "; ".join(
         f"{r['node']}: {r['elapsed']}s" for r in node_results
     )
     tl.passed(
-        f"Rolling reboot completed on all {len(nodes)} Kafka nodes (TC-FVT-022)",
-        f"All nodes recovered with 0 URP and intact data. Recovery times: {summary}",
+        f"Rolling reboot completed on {len(roll_nodes)} Kafka nodes (TC-FVT-022)",
+        f"Nodes {roll_nodes} recovered with 0 URP, intact data, and Kafka stayed "
+        f"available during each reboot. Recovery times: {summary}",
     )
