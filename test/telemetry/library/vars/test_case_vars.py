@@ -167,6 +167,10 @@ TEST_CASES = {
         "id": "TEL_FVT_DEPLOY_V125",
         "title": "Verify Kafka data persistence and volume reactivation across node reboot",
     },
+    "kafka_rolling_reboot_persistence": {
+        "id": "TEL_FVT_DEPLOY_V126",
+        "title": "Verify Kafka data persistence across rolling reboot of all Kafka nodes",
+    },
     # -- Sinks: VictoriaMetrics ---------------------------------------------
     "vm_cluster_pods": {
         "id": "TEL_FVT_DEPLOY_V004",

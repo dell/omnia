@@ -16,12 +16,16 @@
 Kafka Local Storage Reboot Persistence Tests (ER-ORCH-011 TC-FVT-022 / AC-005).
 
 Covers:
-    TEL_FVT_DEPLOY_V125: Actually reboot a Kafka worker node and verify:
+    TEL_FVT_DEPLOY_V125: Single-node reboot — reboot one Kafka worker and verify:
     1. Volume Group (omnia-kafka-vg) reactivates without wipe
     2. Node and K8s kubelet recover cleanly
     3. All telemetry pods return to Running
     4. Kafka PVCs remain Bound on omnia-kafka-local
     5. Exact Kafka partition data, cluster.id, and directory.id survive intact on disk
+
+    TEL_FVT_DEPLOY_V126: Rolling reboot — reboot each Kafka worker one at a time
+    and verify after each return that the volume group reactivates, all pods
+    recover, zero partitions are under-replicated, and on-disk data is intact.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ import pytest
 from library.functions import TestLogger
 from library.functions.kafka_local_storage_func import (
     KAFKA_LOCAL_STORAGE_CLASS,
+    get_kafka_under_replicated_partitions,
     kafka_local_settings,
     kafka_pods,
     labelled_node_names,
@@ -247,3 +252,109 @@ def test_kafka_reboot_persistence(host):
         )
 
     assert data_preserved, "Kafka data was modified or lost across worker node reboot!"
+
+
+# NFT-002 recovery budget: 10 minutes from node return to full Kafka health.
+_RECOVERY_BUDGET_SECS = 600
+
+
+@pytest.mark.functional
+@pytest.mark.resilience
+@pytest.mark.sink
+@pytest.mark.order(36)
+def test_kafka_rolling_reboot_persistence(host):
+    """TEL_FVT_DEPLOY_V126 (TC-FVT-022): Rolling reboot of all Kafka nodes.
+
+    GIVEN Kafka brokers running on TopoLVM local storage with known data
+    WHEN each Kafka node is rebooted one at a time
+    THEN after each node returns:
+      1. Volume group omnia-kafka-vg reactivates without wipe
+      2. All Kafka pods return to Ready within the recovery budget
+      3. Zero partitions are under-replicated
+      4. On-disk partition data (meta.properties, partition.metadata) is intact
+    """
+    tc = TC["kafka_rolling_reboot_persistence"]
+    tl = TestLogger(tc["title"], tc["id"])
+    _require_kafka_on_local_disk(host, tl)
+
+    pre_pods = kafka_pods(host)
+    nodes = labelled_node_names(host)
+
+    assert len(pre_pods) > 0, "No Kafka pods found"
+    assert len(nodes) >= 2, "Need at least 2 Kafka nodes for rolling reboot"
+
+    tl.check(f"Starting rolling reboot across {len(nodes)} Kafka nodes: {nodes}")
+    node_results: list[dict] = []
+
+    for idx, node in enumerate(nodes):
+        tl.check(f"[{idx + 1}/{len(nodes)}] --- Rolling reboot: node {node} ---")
+
+        # Pre-reboot: VG and data fingerprint
+        vg_pre = _check_vg_on_node(host, node)
+        assert vg_pre, f"VG {VOLUME_GROUP} missing on {node} before reboot"
+
+        pre_data = _get_node_kafka_fingerprint(host, node)
+        tl.check(
+            f"[{idx + 1}/{len(nodes)}] Pre-reboot fingerprint on {node}: "
+            f"log_files={pre_data['log_count']}, meta_files={len(pre_data['meta_hashes'])}"
+        )
+
+        # Reboot
+        tl.check(f"[{idx + 1}/{len(nodes)}] Rebooting {node}...")
+        reboot_res = reboot_node_and_wait(host, node, wait_timeout=_RECOVERY_BUDGET_SECS, poll_interval=15)
+        assert reboot_res["success"], f"Node {node} failed to return: {reboot_res.get('error')}"
+        tl.check(f"[{idx + 1}/{len(nodes)}] Node {node} returned in {reboot_res['elapsed']}s")
+
+        # Post-reboot: VG
+        vg_post = _check_vg_on_node(host, node)
+        assert vg_post, f"VG {VOLUME_GROUP} not activated on {node} after reboot"
+
+        # Wait for pods to recover
+        pod_res = verify_pods_after_reboot(host, timeout=_RECOVERY_BUDGET_SECS, poll_interval=15)
+        assert pod_res["success"], f"Pods not recovered after {node} reboot: {pod_res['details']}"
+
+        # Wait for all Kafka pods to reach Ready
+        all_ready = False
+        deadline = time.time() + 180
+        while time.time() < deadline:
+            post_pods = kafka_pods(host)
+            if len(post_pods) >= len(pre_pods) and all(p.get("ready") for p in post_pods):
+                all_ready = True
+                break
+            time.sleep(10)
+        assert all_ready, f"Kafka pods not all Ready after {node} reboot"
+
+        # Check under-replicated partitions
+        urp = get_kafka_under_replicated_partitions(host)
+        tl.check(f"[{idx + 1}/{len(nodes)}] Under-replicated partitions after {node} reboot: {urp}")
+        assert urp == 0, f"Under-replicated partitions ({urp}) after {node} reboot"
+
+        # Data integrity
+        post_data = _get_node_kafka_fingerprint(host, node)
+        meta_ok = pre_data["meta_hashes"] == post_data["meta_hashes"]
+        parts_ok = pre_data["partition_hashes"] == post_data["partition_hashes"]
+        logs_ok = int(post_data["log_count"] or 0) >= int(pre_data["log_count"] or 0)
+        data_ok = meta_ok and parts_ok and logs_ok
+        assert data_ok, (
+            f"Data integrity failed on {node}: "
+            f"meta={meta_ok}, partitions={parts_ok}, logs={logs_ok}"
+        )
+
+        node_results.append({
+            "node": node,
+            "elapsed": reboot_res["elapsed"],
+            "urp": urp,
+            "data_intact": True,
+        })
+        tl.check(
+            f"[{idx + 1}/{len(nodes)}] Node {node} PASSED: "
+            f"recovered in {reboot_res['elapsed']}s, 0 URP, data intact"
+        )
+
+    summary = "; ".join(
+        f"{r['node']}: {r['elapsed']}s" for r in node_results
+    )
+    tl.passed(
+        f"Rolling reboot completed on all {len(nodes)} Kafka nodes (TC-FVT-022)",
+        f"All nodes recovered with 0 URP and intact data. Recovery times: {summary}",
+    )
