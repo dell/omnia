@@ -52,6 +52,7 @@ from ansible.module_utils.repo_manager.mirror_status import (
     save_mirror_index,
     save_global_package_index,
     update_mirror_index_entry,
+    image_digest_changed,
     migrate_mirror_index,
     detect_package_changes,
     filter_tasks_for_processing,
@@ -405,12 +406,16 @@ def main():
                 existing_pkg = mirror_data.get(
                     "MirrorIndex", {}
                 ).get("packages", {}).get(composite_hash)
-                if existing_pkg is None:
+                # A re-pinned image digest invalidates the previous mirrored
+                # state before Pulp work starts, so an interrupted run retries.
+                if existing_pkg is None or image_digest_changed(
+                        existing_pkg, pkg_info):
                     update_mirror_index_entry(
                         mirror_data, pkg_info["package_name"], pkg_info["type"],
                         pkg_info["version"], arch, composite_hash,
                         pkg_info.get("group_name", ""), pkg_info["catalogs"],
-                        "pending", "", pkg_info.get("repo_name", "")
+                        "pending", "", pkg_info.get("repo_name", ""),
+                        digest=pkg_info.get("digest", "")
                     )
         save_mirror_index(mirror_index_path, mirror_data, logger)
 

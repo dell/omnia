@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Catalog image digest pinning: schema, validation, editing tools and resolver boundary."""
+"""Catalog image digest pinning: schema, validation, editing tools and resolver."""
 
+import copy
 import json
 import logging
 from pathlib import Path
@@ -26,7 +27,13 @@ from source_loader import REPO_MANAGER_ROOT, REPOSITORY_ROOT
 from ansible.module_utils.catalog.mutator import merge_package_entry
 from ansible.module_utils.catalog.parser import parse_input_file
 from ansible.module_utils.catalog.validator import validate_catalog
-from ansible.module_utils.repo_manager.catalog_resolver import load_catalog
+from ansible.module_utils.repo_manager.catalog_resolver import (
+    CatalogResolutionError,
+    build_global_package_index,
+    load_catalog,
+    resolve_catalog_context,
+)
+from ansible.module_utils.repo_manager.software_utils import remove_duplicates_from_trans
 
 SCHEMA_PATH = REPO_MANAGER_ROOT / "schemas" / "catalog_schema.json"
 SAMPLES = REPOSITORY_ROOT / "src" / "main" / "samples"
@@ -34,12 +41,8 @@ SHIPPED_CATALOGS = sorted(
     list((SAMPLES / "catalogs").rglob("*.json"))
     + [SAMPLES / "catalog_rhel.json", SAMPLES / "cadence_catalog_rhel.json"]
 )
-# Catalogs whose images must all carry a digest; extend as each set is pinned.
-PINNED_CATALOGS = sorted(
-    list((SAMPLES / "catalogs" / "hybrid").glob("*.json"))
-    + list((SAMPLES / "catalogs" / "rhel" / "10.2").glob("*.json"))
-    + list((SAMPLES / "catalogs" / "rhel" / "10.0").glob("*.json"))
-)
+# Every shipped catalog must pin all of its images by digest.
+PINNED_CATALOGS = SHIPPED_CATALOGS
 SAMPLE = SAMPLES / "catalogs" / "rhel" / "10.2" / "slurm_service_k8s_x86_64.json"
 DIGEST_A = "sha256:" + "a" * 64
 DIGEST_B = "sha256:" + "b" * 64
@@ -173,14 +176,52 @@ class DigestParserTests(unittest.TestCase):
 
 
 class ResolverDigestBoundaryTests(unittest.TestCase):
-    """Until Pulp verifies digests, the resolver must keep syncing by tag."""
+    """The resolver carries the pinned digest from the catalog to Pulp tasks."""
 
-    def test_resolver_does_not_forward_digest_to_pulp_tasks(self):
-        """load_catalog() drops `digest`, so download_image keeps its tag path."""
-        catalog = load_catalog(str(SAMPLE), logging.getLogger(__name__))
-        images = [p for p in catalog["packages"].values() if p["packagetype"] == "image"]
+    def setUp(self):
+        self.logger = logging.getLogger(__name__)
+        self.catalog = load_catalog(str(SAMPLE), self.logger)
+        self.context = resolve_catalog_context([self.catalog], self.logger)
+
+    def test_resolver_forwards_digest_to_pulp_tasks(self):
+        """load_catalog() keeps `digest` next to the readable `tag`."""
+        images = [p for p in self.catalog["packages"].values()
+                  if p["packagetype"] == "image"]
         self.assertTrue(images)
-        self.assertTrue(all("digest" not in p and p.get("tag") for p in images))
+        self.assertTrue(all(p.get("digest") and p.get("tag") for p in images))
+
+    def test_global_index_records_image_digest(self):
+        """Index entries keep the tag as version and record the digest."""
+        index = build_global_package_index(
+            [self.catalog], self.logger, catalog_context=self.context)
+        images = [info for arch in index.values() for info in arch.values()
+                  if info["type"] == "image"]
+        self.assertTrue(images)
+        for info in images:
+            self.assertEqual(info["digest"], info["definition"]["digest"])
+            self.assertEqual(info["version"], info["definition"]["tag"])
+
+    def test_conflicting_digests_for_one_tag_are_rejected(self):
+        """One name:tag pinned to two digests fails before any Pulp work."""
+        other = copy.deepcopy(self.catalog)
+        other["identifier"] = "conflicting-catalog"
+        image = next(p for p in other["packages"].values()
+                     if p["packagetype"] == "image")
+        image["digest"] = DIGEST_A if image["digest"] != DIGEST_A else DIGEST_B
+        with self.assertRaises(CatalogResolutionError):
+            build_global_package_index(
+                [self.catalog, other], self.logger, catalog_context=self.context)
+
+    def test_image_dedup_keeps_tag_and_digest_identity(self):
+        """Task dedup collapses exact duplicates only."""
+        base = {"type": "image", "package": "registry.k8s.io/pause", "tag": "v1"}
+        trans = {"x86_64": {"group": [
+            dict(base, digest=DIGEST_A), dict(base, digest=DIGEST_A),
+            dict(base, digest=DIGEST_B), dict(base),
+        ]}}
+        cleaned = remove_duplicates_from_trans(trans)["x86_64"]["group"]
+        self.assertEqual([item.get("digest") for item in cleaned],
+                         [DIGEST_A, DIGEST_B, None])
 
 
 if __name__ == "__main__":

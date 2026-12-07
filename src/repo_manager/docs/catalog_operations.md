@@ -237,8 +237,45 @@ Update procedure for an image:
    pinned catalog has no digest or one `name:tag` has different digests in
    different catalogs).
 
-The digest is catalog data in this release: Repo Manager still mirrors images
-into Pulp by tag, and nodes still pre-pull by tag.
+#### How Repo Manager uses the digest
+
+Repo Manager still mirrors each image into Pulp by its `tag` (Pulp container
+remotes can filter by tag only), and then verifies the pinned `digest`:
+
+- An image is reused from Pulp only when the pinned digest is served for the
+  target architecture; a present tag alone is not enough.
+- A malformed `digest` (not `sha256:` and 64 lowercase hex characters) fails
+  the image before anything is downloaded.
+- After a sync, the pinned digest must be present for the target architecture
+  before the Pulp distribution is published. If it is absent, the catalog
+  digest is wrong or the upstream tag has moved, and in the same run:
+  - The Pulp repository version created by that sync is destroyed, so Pulp
+    returns to its state before the sync. Other images, and tags of the same
+    image that were already in Pulp, are not changed.
+  - A tag that had no earlier copy in Pulp is removed from the image remote,
+    and an image whose first sync failed is deleted from Pulp.
+  - The image is reported `Failed` in `status.csv` and the group table, with
+    the reason in the worker log and in `pulp_mirror_index.json`; the other
+    packages of the context continue.
+  - After every worker of the group has finished, Pulp orphan cleanup frees the
+    disk space of the removed download.
+  - At the end of the run, the images that failed digest verification are
+    listed and `repo_manager.yml` fails.
+
+  Re-pin the catalog with the procedure above and rerun; only those images are
+  processed again. If the automatic removal fails, the worker log says so;
+  remove the image with `--tags cleanup_repos -e "cleanup_containers=<image>"`
+  before rerunning.
+- `pulp_mirror_index.json` records the digest of each pinned image, so changing
+  only the digest of an existing tag re-mirrors that image on the next run.
+- One `name:tag` with different digests in the selected catalogs fails before
+  any Pulp work.
+- Image entries without a `tag` are rejected; a digest-only Pulp remote would
+  mirror every upstream tag.
+
+Pulp stores manifests unchanged, so `<image>@<digest>` pulled through the Pulp
+mirror resolves to the same digest. Nodes still pre-pull by tag in this
+release.
 
 ---
 
