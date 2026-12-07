@@ -440,9 +440,15 @@ fi
 
 # ── Fresh install: refuse disks in use, then wipe and prepare ────────────────
 
-disk_in_use "$DISK" \
-    && fail "node $NODE: $DISK is in use (mounted or has a signature) and cannot be used for '$ENTRY'; no disk changed." \
-            "Use an unused disk or clear it, then reprovision."
+if disk_in_use "$DISK"; then
+    if [ "$PURPOSE" = "kafka" ]; then
+        fail "node $NODE: $DISK already contains data from a previous deployment and cannot be used for '$ENTRY'; no disk changed." \
+             "To wipe the existing data and start fresh, re-run cleanup with -e delete_sinks_volume=true and then reprovision. To keep the existing data, do not reprovision this node from scratch."
+    else
+        fail "node $NODE: $DISK already contains data and cannot be used for '$ENTRY'; no disk changed." \
+             "Clear the disk manually or use an unused disk, then reprovision."
+    fi
+fi
 
 echo "$(ts) [STEP] Wiping $DISK"
 for p in $(lsblk -nlpo NAME,TYPE "$DISK" | awk '$2=="part" {print $1}'); do

@@ -141,7 +141,7 @@ class Sandbox:
     def write_map(self, entry: str, purpose: str, disk_type: str, disk_id: str = "", node: str = NODE) -> None:
         row = {"node": node, "entry": entry, "purpose": purpose, "disk_id": disk_id,
                "disk_identity": "serial", "disk_type": disk_type, "model": None}
-        self.map_file.write_text(json.dumps({"checksum": "x", "rows": [row]}), encoding="utf-8")
+        self.map_file.write_text(json.dumps({"rows": [row]}), encoding="utf-8")
 
     def args(self, purpose: str, **override: str) -> list[str]:
         values: dict[str, str] = {
@@ -284,7 +284,7 @@ def test_case_i_mounted_disk_is_refused(node):
     node.set_disks(NVME_1[:8] + ("/mnt/data", "", ""))
     node.write_map("kafka_disk", "kafka", "nvme")
 
-    _failed(node, node.run(*node.args("kafka")), "is in use (mounted or has a signature)")
+    _failed(node, node.run(*node.args("kafka")), "already contains data")
 
 
 def test_case_i_foreign_signature_is_refused(node):
@@ -292,7 +292,7 @@ def test_case_i_foreign_signature_is_refused(node):
     node.set_disks(NVME_1[:9] + ("ext4", "customer_data"))
     node.write_map("kafka_disk", "kafka", "nvme")
 
-    _failed(node, node.run(*node.args("kafka")), "is in use (mounted or has a signature)")
+    _failed(node, node.run(*node.args("kafka")), "already contains data")
 
 
 def test_own_kafka_volume_group_does_not_block_a_retry(node):
@@ -394,7 +394,7 @@ def test_etcd_fresh_refuses_a_foreign_filesystem(node):
     node.set_disks(BOSS[:9] + ("ext4", "etcd_data"))
     node.write_map("etcd_disk", "etcd", "boss")
 
-    _failed(node, node.run(*node.args("etcd")), "is in use (mounted or has a signature)")
+    _failed(node, node.run(*node.args("etcd")), "already contains data")
 
 
 def test_etcd_reboot_remounts_by_label_without_formatting(node):
@@ -646,7 +646,7 @@ def _write_disabled_map(node: Sandbox, purpose: str = "kafka") -> None:
     entry = "kafka_disk" if purpose == "kafka" else "etcd_disk"
     row = {"node": NODE, "entry": entry, "purpose": purpose, "disk_id": "",
            "disk_identity": "serial", "disk_type": "nvme", "model": None, "enabled": False}
-    node.map_file.write_text(json.dumps({"checksum": "x", "rows": [row]}), encoding="utf-8")
+    node.map_file.write_text(json.dumps({"rows": [row]}), encoding="utf-8")
 
 
 @pytest.mark.parametrize("reboot", [False, True], ids=["fresh", "reboot"])
@@ -678,7 +678,7 @@ def test_enabled_true_row_is_prepared_normally(node):
     node.set_disks(NVME_1)
     row = {"node": NODE, "entry": "kafka_disk", "purpose": "kafka", "disk_id": "",
            "disk_identity": "serial", "disk_type": "nvme", "model": None, "enabled": True}
-    node.map_file.write_text(json.dumps({"checksum": "x", "rows": [row]}), encoding="utf-8")
+    node.map_file.write_text(json.dumps({"rows": [row]}), encoding="utf-8")
 
     result = node.run(*node.args("kafka"))
 

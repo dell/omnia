@@ -83,27 +83,27 @@ def test_rows_are_built_from_the_declaration_without_row_state():
 def test_written_map_returns_the_row_for_a_node(tmp_path):
     """ORCH_UT_403: A valid map returns the rows of the requested node."""
     path = local_disk_map.write_approved_map(
-        str(tmp_path / "kafka_disk_mapping"), LOCAL_STORAGE, NODE_GROUPS, KNOWN_GROUPS
+        str(tmp_path / "local_disk_mapping"), LOCAL_STORAGE, NODE_GROUPS, KNOWN_GROUPS
     )
 
     rows = local_disk_map.load_node_rows(path, "10.60.0.13")
 
     assert [row["entry"] for row in rows] == ["kafka_disk"]
     assert rows[0]["disk_id"] == "S4EVNX0R901234"
-    assert json.loads(Path(path).read_text(encoding="utf-8"))["checksum"].startswith("sha256:")
+    assert "rows" in json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def test_edited_rows_fail_the_checksum(tmp_path):
-    """ORCH_UT_404: A map whose rows were changed after writing fails closed."""
+def test_edited_rows_are_accepted_after_disk_replacement(tmp_path):
+    """ORCH_UT_404: A map with edited rows is accepted (disk replacement support)."""
     path = local_disk_map.write_approved_map(
         str(tmp_path), LOCAL_STORAGE, NODE_GROUPS, KNOWN_GROUPS
     )
     document = json.loads(Path(path).read_text(encoding="utf-8"))
-    document["rows"][0]["disk_id"] = "TAMPERED"
+    document["rows"][-1]["disk_id"] = "REPLACEMENT_DISK"
     Path(path).write_text(json.dumps(document), encoding="utf-8")
 
-    with pytest.raises(ValueError, match="checksum"):
-        local_disk_map.load_node_rows(path, "10.60.0.13")
+    rows = local_disk_map.load_node_rows(path, "10.60.0.13")
+    assert rows[0]["disk_id"] == "REPLACEMENT_DISK"
 
 
 def test_node_missing_from_the_map_is_reported_by_name(tmp_path):
@@ -117,10 +117,10 @@ def test_node_missing_from_the_map_is_reported_by_name(tmp_path):
 
 
 def test_map_directory_follows_the_nfs_k8s_mount_point():
-    """ORCH_UT_406: The map folder is kafka_disk_mapping under the nfs_k8s mount point."""
+    """ORCH_UT_406: The map folder is local_disk_mapping under the nfs_k8s mount point."""
     storage = {"mounts": [{"name": "nfs_k8s", "mount_point": "/srv/k8s_share"}]}
 
-    assert local_disk_map.resolve_map_dir(storage) == "/srv/k8s_share/kafka_disk_mapping"
+    assert local_disk_map.resolve_map_dir(storage) == "/srv/k8s_share/local_disk_mapping"
     with pytest.raises(ValueError):
         local_disk_map.resolve_map_dir({"mounts": []})
 

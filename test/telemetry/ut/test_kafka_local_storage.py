@@ -38,7 +38,7 @@ GIB = 1024 ** 3
 LABEL_KEY = "omnia.dell.com/kafka-storage"
 CAPACITY_KEY = "capacity.topolvm.io/omnia-kafka-vg"
 STATUS_OK = "ok"
-MAP_PATH = "/share/kafka_disk_mapping/disk-map.approved.json"
+MAP_PATH = "/share/local_disk_mapping/disk-map.approved.json"
 
 
 def _load_rules():
@@ -360,8 +360,8 @@ def test_node_registered_by_hostname_matches_map_row_by_internal_ip():
 # Approved disk map and status files (contract with Orchestrator)
 # ---------------------------------------------------------------------------
 
-def test_orchestrator_written_map_checksum_is_accepted(tmp_path):
-    """A map written by Orchestrator's own digest function verifies here."""
+def test_orchestrator_written_map_is_accepted(tmp_path):
+    """A map written by Orchestrator verifies here."""
     map_path = tmp_path / rules.MAP_FILE_NAME
     shutil.copy(DATA_DIR / "disk-map.orchestrator-sample.json", map_path)
     rows, error = rules.load_map(str(map_path))
@@ -369,14 +369,15 @@ def test_orchestrator_written_map_checksum_is_accepted(tmp_path):
     assert sorted(rules.enabled_kafka_rows(rows)) == ["192.0.2.21", "192.0.2.22"]
 
 
-def test_tampered_map_is_rejected(tmp_path):
-    """Tampered map is rejected."""
+def test_edited_map_is_accepted_for_disk_replacement(tmp_path):
+    """Edited map (disk replacement) is accepted."""
     data = json.loads((DATA_DIR / "disk-map.orchestrator-sample.json").read_text(encoding="utf-8"))
-    data["rows"][1]["disk_id"] = "OTHERDISK"
+    data["rows"][1]["disk_id"] = "REPLACEMENT_DISK"
     map_path = tmp_path / rules.MAP_FILE_NAME
     map_path.write_text(json.dumps(data), encoding="utf-8")
     rows, error = rules.load_map(str(map_path))
-    assert rows is None and "checksum does not match" in error
+    assert error == ""
+    assert any(row["disk_id"] == "REPLACEMENT_DISK" for row in rows)
 
 
 @pytest.mark.parametrize(

@@ -173,6 +173,12 @@ metadata:
   labels:
     app: {KAFKA_CLIENT_POD}
 spec:
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  tolerations:
+  - key: "node-role.kubernetes.io/control-plane"
+    operator: "Exists"
+    effect: "NoSchedule"
   containers:
   - name: {KAFKA_CLIENT_POD}
     image: quay.io/strimzi/kafka:1.2.0-kafka-4.3.1

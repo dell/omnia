@@ -113,7 +113,7 @@
       block:
         - name: Kafka Local Storage | Read approved disk map to identify worker nodes
           ansible.builtin.slurp:
-            src: "{{ cleanup_k8s_mount_point }}/kafka_disk_mapping/disk-map.approved.json"
+            src: "{{ cleanup_k8s_mount_point }}/local_disk_mapping/disk-map.approved.json"
           delegate_to: "{{ cleanup_kube_vip }}"
           register: _disk_map_raw
           failed_when: false
@@ -256,9 +256,9 @@
             - (_kafka_worker_nodes | default([]) | length) > 0
             - (_cleanup_kafka_volume_groups | default([]) | length) > 0
 
-        - name: Kafka Local Storage | Remove kafka_disk_mapping from NFS share
+        - name: Kafka Local Storage | Remove local_disk_mapping from NFS share
           ansible.builtin.file:
-            path: "{{ cleanup_k8s_mount_point }}/kafka_disk_mapping"
+            path: "{{ cleanup_k8s_mount_point }}/local_disk_mapping"
             state: absent
           delegate_to: "{{ cleanup_kube_vip }}"
           when:

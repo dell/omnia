@@ -467,7 +467,7 @@ def test_collect_bundle_contents(host):
     collect_pxe_file = f"{input_path}/collect_pxe.yml"
     config = {}
     try:
-        content = host.run(f"cat {collect_pxe_file}").stdout
+        content = run_on_host(host, f"cat {collect_pxe_file}").stdout
         config = yaml.safe_load(content) or {}
     except Exception:
         pass

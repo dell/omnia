@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import glob
-import hashlib
 import ipaddress
 import json
 import os
@@ -28,7 +27,7 @@ from ..messages import orchestrator_messages as msg
 MAP_FILE_NAME = "disk-map.approved.json"
 STATUS_FILE_PATTERN = "status-*.json"
 NFS_MOUNT_NAME = "nfs_k8s"
-MAP_SUBDIRECTORY = "kafka_disk_mapping"
+MAP_SUBDIRECTORY = "local_disk_mapping"
 MAX_RANGE_SIZE = 256
 
 
@@ -86,7 +85,7 @@ def override_covers(override: dict[str, Any], node: str) -> bool:
 
 
 def resolve_map_dir(storage_data: dict[str, Any]) -> str:
-    """Return the kafka_disk_mapping directory under the nfs_k8s mount point.
+    """Return the local_disk_mapping directory under the nfs_k8s mount point.
 
     Args:
         storage_data: Parsed storage_config.yml.
@@ -110,12 +109,6 @@ def resolve_map_dir(storage_data: dict[str, Any]) -> str:
             f"storage_config.yml must declare mount '{NFS_MOUNT_NAME}' with a mount_point."
         )
     return os.path.join(mount["mount_point"], MAP_SUBDIRECTORY)
-
-
-def _digest(rows: list[dict[str, Any]]) -> str:
-    """Return the SHA-256 checksum of the approved map rows."""
-    canonical = json.dumps(rows, sort_keys=True, separators=(",", ":"))
-    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def build_map_rows(
@@ -235,7 +228,7 @@ def write_approved_map(
     to an entry's functional group. The map carries no row state.
 
     Args:
-        data_dir: The kafka_disk_mapping directory on the nfs_k8s share.
+        data_dir: The local_disk_mapping directory on the nfs_k8s share.
         local_storage: The local_storage list from storage_config.yml.
         node_groups: Mapping of admin IP to functional group from the PXE CSV.
         known_functional_groups: All known functional group names.
@@ -255,7 +248,7 @@ def write_approved_map(
     path = os.path.join(data_dir, MAP_FILE_NAME)
     with open(path, "w", encoding="utf-8") as map_file:
         json.dump(
-            {"rows": rows, "checksum": _digest(rows)},
+            {"rows": rows},
             map_file,
             indent=2,
             sort_keys=True,
@@ -264,7 +257,7 @@ def write_approved_map(
 
 
 def load_node_rows(path: str, node: str) -> list[dict[str, Any]]:
-    """Return the approved rows for one node after verifying the checksum.
+    """Return the approved rows for one node.
 
     Args:
         path: Approved disk map file.
@@ -274,13 +267,11 @@ def load_node_rows(path: str, node: str) -> list[dict[str, Any]]:
         The node's rows, one per entry.
 
     Raises:
-        ValueError: When the checksum does not match or the node has no row.
+        ValueError: When the node has no row.
     """
     with open(path, "r", encoding="utf-8") as map_file:
         data = json.load(map_file)
     rows = data.get("rows", [])
-    if data.get("checksum") != _digest(rows):
-        raise ValueError(msg.map_checksum_mismatch_msg(path))
     node_rows = [row for row in rows if row.get("node") == node]
     if not node_rows:
         raise ValueError(msg.map_node_missing_msg(node, path))
@@ -299,7 +290,7 @@ def write_node_status(
     """Write the status file that only this node owns (FR-2.7).
 
     Args:
-        data_dir: kafka_disk_mapping directory on the nfs_k8s share.
+        data_dir: local_disk_mapping directory on the nfs_k8s share.
         node: Node writing its own status.
         entry: local_storage entry name.
         purpose: Entry purpose, ``etcd`` or ``kafka``.
@@ -330,7 +321,7 @@ def read_status_view(data_dir: str) -> list[dict[str, Any]]:
     """Return every node's status record without modifying any file (FR-2.7).
 
     Args:
-        data_dir: kafka_disk_mapping directory on the nfs_k8s share.
+        data_dir: local_disk_mapping directory on the nfs_k8s share.
 
     Returns:
         Status records sorted by node name.

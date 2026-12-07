@@ -39,7 +39,7 @@ version_added: "2.3.0"
 description:
   - Runs only when C(telemetry_sinks.kafka.kafka_on_local_disk) is true.
   - Fails, listing every failing check, when the Kafka StorageClass is missing,
-    the approved disk map is missing or has a bad checksum, a Kafka-labelled
+    the approved disk map is missing or unreadable, a Kafka-labelled
     node has no enabled kafka row or its status is not C(ok), the
     Kafka-labelled node count is unsupported, or the TopoLVM free space of the
     Kafka volume group is below N x persistence_size on any labelled node.
@@ -85,7 +85,7 @@ EXAMPLES = r'''
   kafka_local_storage_gate:
     persistence_size: "8Gi"
     two_node_opt_in: false
-    map_dir: /opt/omnia/k8s_mount/kafka_disk_mapping
+    map_dir: /opt/omnia/k8s_mount/local_disk_mapping
     storage_class_exists: true
     nodes: "{{ (labelled_nodes.stdout | from_json)['items'] }}"
   register: kafka_local_storage_gate

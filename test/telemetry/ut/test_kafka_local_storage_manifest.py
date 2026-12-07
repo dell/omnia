@@ -28,7 +28,6 @@ that whitespace handling matches production exactly.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -356,10 +355,8 @@ def _write_map(map_dir: Path, nodes: list[str]) -> None:
         "node": node, "entry": "kafka_disk", "purpose": "kafka", "disk_id": f"SERIAL{index}",
         "disk_identity": "serial", "disk_type": "ssd", "model": None,
     } for index, node in enumerate(nodes)]
-    canonical = json.dumps(rows, sort_keys=True, separators=(",", ":"))
-    checksum = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     (map_dir / "disk-map.approved.json").write_text(
-        json.dumps({"checksum": checksum, "rows": rows}), encoding="utf-8")
+        json.dumps({"rows": rows}), encoding="utf-8")
 
 
 def _module_task(
