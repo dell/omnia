@@ -27,6 +27,13 @@ Usage in test files::
     tl = TestLogger(tc["title"], tc["id"])
 """
 
+# ── External contract remote constants ───────────────────────────────────
+# Timeout for orchestrator provision + pxeboot on external OIM
+ORCHESTRATOR_REMOTE_TIMEOUT = 10800  # 3 hours
+# File names for orchestrator outputs fetched from external OIM
+ORCHESTRATOR_INVENTORY_FILENAME = "orchestrator_inventory.yml"
+ORCHESTRATOR_BMC_GROUP_FILENAME = "bmc_group_data.csv"
+
 TEST_CASES = {
     # ── Deploy (one per scenario) ─────────────────────────────────────────
     "deploy_validate": {

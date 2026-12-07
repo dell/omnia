@@ -105,6 +105,8 @@ svt:
     image_build_manager: 8
     cleanup: 1
     orchestrator: 8
+    cleanup_pre_telemetry: 2
+    telemetry: 12
     # Report and email.
     theme_result: 1
     summary: 1
