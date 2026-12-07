@@ -11,7 +11,7 @@ suite: the scenario's entry test is `X0000`, and checks are `X` + suite
 | 10000 | `prepare_base` | `./omnia.sh --prepare-base` | `readiness` |
 | 20000 | `precheck` | `build_stream.yml --tags precheck` | `environment`, `containers`, `credentials` |
 | 30000 | `prepare` | `build_stream.yml --tags prepare` | `build_stream` |
-| 40000 | `execute` | `build_stream.yml --tags execute` | `gitlab_server`, `gitlab_runner`, `gitlab_project`, `build_automatic`, `build_manual`, `deploy_automatic`, `deploy_manual`, `cadence`, `pipeline_cleanup`, `auto_cleanup`, `log_query` |
+| 40000 | `execute` | `build_stream.yml --tags execute` | `gitlab_server`, `gitlab_runner`, `gitlab_external`, `gitlab_project`, `build_automatic`, `build_manual`, `deploy_automatic`, `deploy_manual`, `cadence`, `pipeline_cleanup`, `auto_cleanup`, `log_query`, `redaction_policy` |
 | 90000 | `cleanup` | `build_stream.yml --tags cleanup` | `gitlab`, `build_stream` |
 
 A run without a tag follows the default lifecycle `precheck -> prepare ->
@@ -35,7 +35,7 @@ not `sanity`).
 | `cadence` | `cadence` (pipeline and disable / re-enable tests) |
 | `cleanup_pipeline` | `pipeline_cleanup` |
 | `automatic_cleanup` | `auto_cleanup` |
-| `log_observability` | `log_query` (read-only checks carry `sanity`, fixture-log checks `security`) |
+| `log_observability` | `log_query` (read-only checks carry `sanity`, fixture-log checks `security`), `redaction_policy` (all `sanity`) |
 
 Every check prints each item it inspected (file, unit, container, directory,
 stage, record) on its own line with a check or cross mark.
@@ -113,6 +113,12 @@ Deploys Postgres, the BuildStream API container and the playbook-watcher, and wr
 | 30109 | BSM_FVT_PREPARE_V009 | `test_nfs_queue_directory_accessible` | build_stream | sanity | Checks with `test -d` that the `<OMNIA_DATA_PATH>/build_stream/playbook_queue` directory exists. | The directory exists; the test does not check write access. |
 | 30110 | BSM_FVT_PREPARE_V010 | `test_prepare_status_file` | build_stream | sanity | Reads `build_stream_status.yml` from the `build_stream` output directory and checks `overall_status`, `build_stream_host`, `build_stream_port`, `gitlab_host`, `gitlab_url` and `bsm_api_url`. | The file is readable, `overall_status` equals `prepared`, and the other five keys have non-empty values. |
 | 30111 | BSM_FVT_PREPARE_V011 | `test_buildstream_directories_present` | build_stream | sanity | Checks with `test -d` for twelve runtime directories under `OMNIA_DATA_PATH` that prepare creates: `build_stream/log`, `build_stream/ssl`, `build_stream/build_stream_root` and its `api/.auth/keys`, `build_stream/playbook_queue` with `requests`, `results`, `processing`, `archive`, `archive/requests` and `archive/results`, and `build_stream/postgres/data`. | Every listed directory exists: `test -d` prints `exists` with exit 0; a missing directory is reported as `MISSING`. |
+| 30112 | BSM_FVT_PREPARE_V012 | `test_api_runs_non_root` | build_stream | sanity | Runs `id -u` inside `omnia_build_stream` with `podman exec` and reads the configured container user with `podman inspect`. | The uid is a non-zero number equal to the unprivileged API uid (10001) and the image sets a non-root user. |
+| 30113 | BSM_FVT_PREPARE_V013 | `test_no_host_networking` | build_stream | sanity | Greps both quadlets for `Network=host`, reads each container's network mode and networks with `podman inspect`, and lists published ports with `podman port`. | Neither quadlet has `Network=host`, both containers are attached to `omnia_build_stream_net` (not host mode), Postgres publishes no port, and the API publishes only `<build_stream_host_ip>:<build_stream_port>`. |
+| 30114 | BSM_FVT_PREPARE_V014 | `test_images_pinned_by_digest` | build_stream | sanity | Reads the `Image=` line of both quadlets and the image reference of both running containers with `podman inspect`. | Both `Image=` lines contain `@sha256:` followed by 64 hex digits and each running container uses the same digest. |
+| 30115 | BSM_FVT_PREPARE_V015 | `test_database_reached_by_container_name` | build_stream | sanity | Runs a short Python probe inside `omnia_build_stream` that parses `DATABASE_URL` and opens a TCP connection to port 5432 of that host. | The `DATABASE_URL` host is `omnia_postgres` and the connection succeeds. |
+| 30116 | BSM_FVT_PREPARE_V016 | `test_api_least_privilege_access` | build_stream | sanity | Runs probes inside `omnia_build_stream` as the API user: decrypts the credentials vault, reads the TLS key and certificate, writes and removes a probe file in the queue `requests` directory, lists the queue `processing` directory, and writes to `/etc/ssl/omnia`. | The vault decrypts, the TLS files are readable and the `requests` write succeeds; listing `processing` and writing to the TLS directory are both denied. |
+| 30117 | BSM_FVT_PREPARE_V017 | `test_shared_path_permissions_on_host` | build_stream | sanity | Runs `stat` on the playbook queue directories, the TLS key, the vault key and the credentials file under `OMNIA_DATA_PATH/build_stream`. | Queue directories are `710`/`2770` with the API group and `700` root-only for `processing` and `archive/requests`; the TLS key and vault key are `640` root:API-group; the credentials file is `600` owned by the API user. |
 
 ```bash
 ./run_validation.sh fvt_build_stream prepare test --marker sanity
@@ -121,7 +127,11 @@ Deploys Postgres, the BuildStream API container and the playbook-watcher, and wr
 
 ## Execute — `build_stream.yml --tags execute` (order 40000)
 
-Deploys GitLab CE, the project, CI/CD files, `omnia.env`, domain inputs and the gitlab-runner. All GitLab checks live here.
+Deploys GitLab CE, the project, CI/CD files, `omnia.env`, domain inputs and the gitlab-runner (`gitlab_mode: hosted`), or configures a customer-managed GitLab through its REST API (`gitlab_mode: external`). All GitLab checks live here.
+
+The scenario reads `gitlab_mode` from the input file first (`test_gitlab_mode_detected`, V104, and the entry test). `gitlab_server` and `gitlab_runner` are hosted-only; they are skipped with the reason when the input file selects external. `gitlab_project` and the pipeline suites run in both modes.
+
+The external-only `gitlab_external` suite (`external_only` marker, V105-V112) verifies a customer-managed GitLab (`gitlab_mode: external`) through the GitLab REST API over verified TLS; it is skipped with the reason when the input file selects hosted.
 
 `execute verify` then runs every pipeline suite in this order (one test case
 per step):
@@ -135,7 +145,8 @@ per step):
 | `cadence` | upload `installation.cadence_catalog`, cadence cycle via trigger_cadence.sh | `cadence`, sanity; fails (with the command to run) unless a build pipeline ran once |
 | `pipeline_cleanup` | `PIPELINE_TYPE=cleanup` | `cleanup_pipeline`, sanity; builds its own image first (`pipeline.cleanup_image_group_id` set = no build, that group is used), then deletes it; a failed build fails the suite's image build test and the trigger test is skipped with that reason |
 | `auto_cleanup` | one `cleanup_cron.main()` pass | `automatic_cleanup`, sanity; runs after `cadence` and before `pipeline_cleanup`; builds its own image first (`pipeline.auto_cleanup_image_group_id` set = no build, that group is used), marks it FAILED in the database, then deletes it; a failed build fails the suite's image build test; also deletes every other FAILED group (and retention candidates); skipped when `retention.auto_cleanup_enabled` is false |
-| `log_query` | none (reads the job of `pipeline.build_job_id`, else of the deploy/build suite run in this session) | `log_observability`; read-only checks `sanity`, fixture-log checks `security` (need `nft_allow_security_mutation: true`); runs last so the job's deploy, restart and validate logs exist |
+| `log_query` | none (reads the job of `pipeline.build_job_id`, else of the deploy/build suite run in this session) | `log_observability`; read-only checks `sanity`, fixture-log checks `security` (need `nft_allow_security_mutation: true`); runs after the pipeline suites so the job's deploy, restart and validate logs exist |
+| `redaction_policy` | none (no pipeline job needed; probes run inside the `omnia_build_stream` container) | `log_observability`, sanity; configurable redaction policy (ER-BSM-003 FR-3.3, AC-010); read-only, synthetic values only |
 
 Image group a deploy suite deploys: the one the build suite built in the same
 run (`deploy_automatic` <- `build_automatic`, `deploy_manual` <-
@@ -165,6 +176,7 @@ exactly one row in `image_groups` and that it is the deployed image group.
 
 | Order | TC ID | Test | Suite | Markers | Validation | Pass criteria |
 |---:|---|---|---|---|---|---|
+| 39999 | BSM_FVT_EXECUTE_V104 | `test_gitlab_mode_detected` | root | sanity | Reads `gitlab_mode` from `build_stream_config.yml` and validates its inputs (hosted: IPv4 `gitlab_host`; external: HTTPS URL, namespace, CA path); optional `gitlab.expected_mode`. | Mode is `hosted` or `external` and its inputs are valid. |
 | 40000 | BSM_FVT_EXECUTE_E001 | `test_deploy_execute` | root | deploy, sanity | Runs `ansible-playbook build_stream.yml --tags execute` with a `3600` second timeout and logs the command, return code and duration. | The playbook run finishes with return code `0` within `3600` seconds. |
 | 40101 | BSM_FVT_EXECUTE_V001 | `test_gitlab_packages_installed` | gitlab_server | sanity | Runs `rpm -q gitlab-ce` on the GitLab host from `gitlab_host` in `build_stream_config.yml`, over SSH from the OIM with the key build_stream.yml installs (`/root/.ssh/omnia_gitlab`, strict host key checking). | SSH succeeds and the `rpm -q` output contains `gitlab-ce`. |
 | 40102 | BSM_FVT_EXECUTE_V002 | `test_gitlab_server_reachable` | gitlab_server | sanity | Reads `gitlab_host` from `build_stream_config.yml` and runs `echo REACHABLE` on that host over SSH from the OIM. | `gitlab_host` is set, the SSH command exits `0`, and stdout contains `REACHABLE`. |
@@ -268,6 +280,12 @@ exactly one row in `image_groups` and that it is the deployed image group.
 | 41117 | BSM_FVT_EXECUTE_V101 | `test_log_query_non_owned_job` | log_query | log_observability, security | Sets the disposable job's `jobs.client_id` to another client, then requests its logs (unfiltered and stage filter), restoring the owner afterwards. | Both return 404 `JOB_NOT_FOUND` "Job not found" with the same body as an unknown job; the restored job returns 200. |
 | 41118 | BSM_FVT_EXECUTE_V102 | `test_log_query_concurrency_limit` | log_query | log_observability, security | Plants a 4 MiB log and sends up to 3 bursts of `4 x log_query_max_concurrent` simultaneous `full=true` queries (bounded by the rate limit). | At least one request returns 503 `LOG_QUERY_BUSY` with `Retry-After >= 1`; the others return 200. |
 | 41119 | BSM_FVT_EXECUTE_V103 | `test_log_query_rate_limit` | log_query | log_observability, security | Waits for an empty rate window, sends `log_query_rate_limit + 1` queries, then one more after `Retry-After`. Skipped while a GitLab pipeline runs (shared client budget). | The first `log_query_rate_limit` return 200; the next returns 429 `RATE_LIMIT_EXCEEDED` "Rate limit exceeded" with `Retry-After` 1..60; the query after it returns 200. |
+| 42101 | BSM_FVT_EXECUTE_V113 | `test_redaction_policy_baseline_shipped` | redaction_policy | log_observability, sanity | Loads `core/logs/redaction_baseline.yml` in the BuildStream container. | `schema_version` is 1; the baseline holds the `gitlab-token`, `jwt`, `bearer`, `url-credentials`, `ipv4`, `ipv6` and `email` rules and secret key names; the loaded Tier 1 rules are the baseline plus the private-key block and the `key = value` rule, the Tier 2 rules equal the identifier entries. |
+| 42102 | BSM_FVT_EXECUTE_V114 | `test_redaction_policy_services_start` | redaction_policy | log_observability, sanity | `systemctl is-active` and the last 2000 journal lines of `omnia_build_stream.service` and `playbook-watcher.service`. | Both are active (a broken baseline stops them at start) and no journal line holds `RedactionPolicyError`. |
+| 42103 | BSM_FVT_EXECUTE_V115 | `test_redaction_policy_live_policy` | redaction_policy | log_observability, sanity | Requires the installed `build_stream_config.yml` to exist, builds the policy from it and redacts synthetic lines (password, api_key, GitLab token, JWT, bearer, URL credential, IPv4, e-mail) and one value per `additional_secret_key_names` entry. | No operator error; every synthetic secret is replaced by `***REDACTED***` and identifiers by `<REDACTED_IP>` / `<REDACTED_EMAIL>`; each additional key name redacts its value; extra rules loaded equal the configured `additional_secret_patterns` minus the rejected ones. |
+| 42104 | BSM_FVT_EXECUTE_V116 | `test_redaction_policy_invalid_additions` | redaction_policy | log_observability, sanity | Loads a temporary config with one valid pattern, one reserved id (`gitlab-token`), one unbounded pattern and one invalid key name. | Three operator errors name the id or index and never repeat the pattern text; the valid pattern, the valid key name and the baseline still redact. |
+| 42105 | BSM_FVT_EXECUTE_V117 | `test_redaction_policy_fail_closed` | redaction_policy | log_observability, sanity | Loads a copy of the shipped baseline (control: must load), the same copy with only `schema_version: 2`, invalid YAML and a missing file; runs the pattern-safety check on `(?:a\|aa){1,40}b`, `\d{1,200}\d{1,200}x`, `a*`, `(a)\1`, `(?:a{1,3}){2,5}`, `(?=a)`, `REDACTED`, an empty pattern and `acme-[A-Za-z0-9]{16}`. | Each broken baseline raises `RedactionPolicyError`; the reasons are `quantified-alternation`, `too-complex`, `unbounded-quantifier`, `group-reference`, `nested-quantifier`, `matches-empty`, `matches-marker`, `empty`; the safe pattern is accepted. |
+| 42106 | BSM_FVT_EXECUTE_V118 | `test_redaction_policy_audit_logs` | redaction_policy | log_observability, sanity | Calls `log_secure_info` and `log_auth_info` with a synthetic password, bearer JWT, IP and e-mail into a temporary log directory. | The job log and `events.log` hold none of the values; both show `password=***REDACTED***`; the job log shows `<REDACTED_IP>` and `<REDACTED_EMAIL>`; `events.log` keeps the key name (no `<REDACTED>=`). | <!-- gitleaks:allow -->
 
 The `log_query` suite reads the limits (`log_tail_lines_default`, `log_tail_lines_max`,
 `max_log_response_bytes`, `log_query_rate_limit`, `log_query_max_concurrent`,
@@ -290,6 +308,7 @@ All fixture secrets are synthetic.
 ./run_validation.sh fvt_build_stream execute verify --suite log_query --marker sanity     # pipeline.build_job_id
 ./run_validation.sh fvt_build_stream execute verify --suite log_query --marker security   # nft_allow_security_mutation
 ./run_validation.sh fvt_build_stream execute verify --marker automatic_execution,log_observability
+./run_validation.sh fvt_build_stream execute verify --suite redaction_policy                 # no pipeline job needed
 ```
 
 ## Cleanup — `build_stream.yml --tags cleanup` (order 90000)

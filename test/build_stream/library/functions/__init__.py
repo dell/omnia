@@ -68,6 +68,14 @@ from library.functions.gitlab_func import (
     check_domain_input_dirs,
 )
 
+# --- GitLab mode (hosted / external) and external GitLab verification ---
+from library.functions.gitlab_mode_func import (
+    check_gitlab_mode_inputs,
+    mode_applies,
+    reset_gitlab_mode_cache,
+    resolve_gitlab_mode,
+)
+
 # --- BuildStream health verification ---
 from library.functions.build_stream_func import (
     check_build_stream_enabled,
@@ -149,11 +157,35 @@ from library.functions.precheck_func import (
     check_precheck_domain_files,
 )
 
+# --- Execute: external GitLab verification + external cleanup verification ---
+from library.functions.gitlab_external_func import (
+    check_external_ca_bundle,
+    check_external_ci_resources_removed,
+    check_external_ci_token,
+    check_external_cleanup_local_state_removed,
+    check_external_credentials,
+    check_external_gitlab_api,
+    check_external_journal,
+    check_external_namespace_preserved,
+    check_external_project,
+    check_external_project_removed,
+    check_external_runner,
+    check_external_trigger_and_variables,
+)
+
 # --- Prepare (build_stream.yml --tags prepare) ---
 from library.functions.prepare_func import (
     check_prepare_containers,
     check_prepare_services,
     check_prepare_status_file,
+)
+from library.functions.hardening_func import (
+    check_api_least_privilege,
+    check_api_runs_non_root,
+    check_database_by_container_name,
+    check_images_pinned_by_digest,
+    check_no_host_networking,
+    check_shared_path_permissions,
 )
 
 # --- Execute: build/deploy (automatic + manual), cadence, image cleanup ---
@@ -162,6 +194,7 @@ from library.functions.cadence_toggle_func import (
     verify_cadence_reenable_live,
 )
 from library.functions.config_func import cleanup_settings, installation_settings
+from library.gitlab_inputs import gitlab_settings
 from library.functions.image_cleanup_func import (
     build_auto_cleanup_image_step,
     build_pipeline_cleanup_image_step,
@@ -206,6 +239,14 @@ from library.functions.log_query_func import (
     verify_log_tail,
 )
 from library.functions.log_redaction_func import verify_write_time_redaction
+from library.functions.redaction_policy_func import (
+    verify_audit_logs_use_policy,
+    verify_baseline_shipped,
+    verify_fail_closed,
+    verify_invalid_additions_isolated,
+    verify_live_policy,
+    verify_services_use_policy,
+)
 from library.functions.log_ci_func import verify_ci_log_preview, verify_ci_log_templates
 from library.functions.log_fixture_func import (
     release_log_fixture_job,
@@ -329,6 +370,11 @@ __all__ = [
     "check_gitlab_pipeline_variables",
     "check_omnia_env_in_repo",
     "check_domain_input_dirs",
+    "gitlab_settings",
+    "mode_applies",
+    "reset_gitlab_mode_cache",
+    "resolve_gitlab_mode",
+    "check_gitlab_mode_inputs",
     # BuildStream health
     "check_build_stream_enabled",
     "check_build_stream_health",
@@ -390,6 +436,18 @@ __all__ = [
     "check_prepare_containers",
     "check_prepare_services",
     "check_prepare_status_file",
+    "check_external_ca_bundle",
+    "check_external_ci_resources_removed",
+    "check_external_ci_token",
+    "check_external_cleanup_local_state_removed",
+    "check_external_credentials",
+    "check_external_gitlab_api",
+    "check_external_journal",
+    "check_external_namespace_preserved",
+    "check_external_project",
+    "check_external_project_removed",
+    "check_external_runner",
+    "check_external_trigger_and_variables",
     # Execute: build/deploy (automatic + manual), cadence, image cleanup
     "failure_fields",
     "installation_settings",
@@ -444,6 +502,12 @@ __all__ = [
     "verify_log_tail",
     "verify_log_unavailable_reasons",
     "verify_write_time_redaction",
+    "verify_audit_logs_use_policy",
+    "verify_baseline_shipped",
+    "verify_fail_closed",
+    "verify_invalid_additions_isolated",
+    "verify_live_policy",
+    "verify_services_use_policy",
     # Validation
     "validate_test_config",
     "validate_all",

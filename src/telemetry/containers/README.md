@@ -76,7 +76,7 @@ Parameters:
   kafkapump_tag=<tag>     kafkapump tag (default: 1.4)
   victoriapump_tag=<tag>  victoriapump tag (default: 1.4)
   telemetry_receiver_tag=<tag>  telemetry_receiver tag (default: 1.4)
-  ldms_tag=<tag>          ldms tag (default: 1.2)
+  ldms_tag=<tag>          ldms tag (default: 1.3)
 ```
 
 ## Registry

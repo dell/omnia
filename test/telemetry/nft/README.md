@@ -94,9 +94,9 @@ in `library/vars/common_vars.py`.
 
 | TC ID | Test | Marker |
 |-------|------|--------|
-| TEL_NFT_LDMS_001 | LDMS configuration transitions (all 4 states) | nft, ldms |
+| TEL_NFT_027 | LDMS configuration transitions (all 4 states) | nft, ldms |
 
-Runs at order 200 in `nft/test_ldms_config_transitions.py`. This ID does not follow the numeric sequence.
+Runs at order 200 in `nft/test_ldms_config_transitions.py`. Previously `TEL_NFT_LDMS_001`.
 
 ### iDRAC BMC Inventory Tests
 
@@ -155,7 +155,7 @@ TEL_NFT_026: iDRAC BMC inventory lifecycle
 | 141 | TEL_NFT_021 | Phase 2 | Cleanup with volume idempotency (PVCs deleted) |
 | 142 | TEL_NFT_022 | Phase 2 | Verify no pods after cleanup with volume |
 | 143 | TEL_NFT_016 | Phase 2 | Verify no PVCs remain |
-| 200 | TEL_NFT_LDMS_001 | LDMS | LDMS configuration transitions |
+| 200 | TEL_NFT_027 | LDMS | LDMS configuration transitions |
 
 This consolidated approach eliminates the need to run the NFT suite twice with different flags.
 
