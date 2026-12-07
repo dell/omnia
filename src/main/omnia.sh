@@ -58,6 +58,14 @@ readonly NC='\033[0m'
 # Omnia release metadata
 readonly OMNIA_RELEASE="2.3.0.0"
 
+# Reserved Podman internal subnets — must not overlap with admin or IPoIB networks.
+# The IPv4 subnet is Podman's built-in default; the IPv6 subnet is added by Omnia
+# when dual-stack is enabled.  Both are host-local (podman0 bridge) and never
+# appear on the wire, but a collision with the admin network causes routing
+# ambiguity that silently breaks container or cluster connectivity.
+readonly PODMAN_IPV4_SUBNET="10.88.0.0/16"
+readonly PODMAN_IPV6_SUBNET="fd00:88::/64"
+
 # Known domain directories (each must provide domain-init.sh)
 # Cleanup order: reverse of dependency (telemetry depends on orchestrator, orchestrator depends on discovery)
 readonly DOMAINS=(
@@ -90,6 +98,7 @@ readonly LIFECYCLE_PHASES=(
 # values removed from a config cannot leak in from a previously sourced shell.
 readonly OMNIA_ENV_VARIABLES=(
     SYSTEM_ADMIN_NIC_IPV4
+    SYSTEM_ADMIN_NIC_IPV6
     OMNIA_DATA_PATH
     OMNIA_PROJECT_NAME
     SYSTEM_HOSTNAME
@@ -155,8 +164,14 @@ load_env() {
         fi
     done
 
+    # Derive the OIM FQDN from hostname and domain for dual-stack URL construction.
+    # Downstream domains use this as the canonical service hostname in URLs,
+    # TLS certificates, and DNS records instead of raw IP addresses.
+    SYSTEM_OIM_HOSTNAME="${SYSTEM_HOSTNAME}.${SYSTEM_DOMAIN_NAME}"
+
     export OMNIA_DATA_PATH OMNIA_PROJECT_NAME OMNIA_VENV_PATH
-    export SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME
+    export SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME SYSTEM_OIM_HOSTNAME
+    export SYSTEM_ADMIN_NIC_IPV6="${SYSTEM_ADMIN_NIC_IPV6:-}"
 }
 
 validate_env() {
@@ -216,6 +231,31 @@ validate_env() {
         warnings=$((warnings + 1))
     fi
 
+    # --- Validate canonical OIM hostname is a valid DNS name (RFC 1123) ---
+    local _dns_error
+    _dns_error=$(python3 - "${SYSTEM_OIM_HOSTNAME}" <<'PYEOF'
+import re, sys
+fqdn = sys.argv[1]
+if len(fqdn) > 253:
+    print(f"canonical hostname '{fqdn}' exceeds 253 characters ({len(fqdn)})")
+    sys.exit(0)
+label_re = re.compile(r'^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$')
+for label in fqdn.split('.'):
+    if not label:
+        print(f"canonical hostname '{fqdn}' contains an empty label")
+        sys.exit(0)
+    if not label_re.match(label):
+        print(f"canonical hostname '{fqdn}' contains invalid DNS label '{label}' — labels must contain only letters, digits and hyphens (RFC 1123)")
+        sys.exit(0)
+PYEOF
+    )
+    if [ -n "$_dns_error" ]; then
+        echo -e "${RED}ERROR: ${_dns_error}${NC}"
+        echo -e "${YELLOW}  SYSTEM_OIM_HOSTNAME is derived from SYSTEM_HOSTNAME and SYSTEM_DOMAIN_NAME${NC}"
+        echo -e "${YELLOW}  Fix: update SYSTEM_HOSTNAME or SYSTEM_DOMAIN_NAME in ${env_file}${NC}"
+        errors=$((errors + 1))
+    fi
+
     # --- Validate admin IP is assigned to a local interface ---
     local all_ips
     all_ips="$(hostname -I 2>/dev/null || ip -4 addr show | grep -oP '(?<=inet\s)\d+\.\d+\.\d+\.\d+' 2>/dev/null || true)"
@@ -235,16 +275,362 @@ validate_env() {
         fi
     fi
 
+    # --- Validate and normalize admin IPv6 (syntax, class, canonical form, interface) ---
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        # Step 1: Parse, validate class, and normalize to canonical (RFC 5952) form.
+        # Accepted: global unicast and unique-local.
+        # Rejected: link-local, loopback, multicast, unspecified, IPv4-mapped.
+        local _ipv6_result
+        _ipv6_result=$(python3 - "${SYSTEM_ADMIN_NIC_IPV6}" <<'PYEOF'
+import ipaddress, sys
+raw = sys.argv[1]
+try:
+    addr = ipaddress.ip_address(raw)
+except ValueError:
+    print(f"INVALID:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is not a valid IPv6 address")
+    sys.exit(0)
+if not isinstance(addr, ipaddress.IPv6Address):
+    print(f"INVALID:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is not an IPv6 address")
+    sys.exit(0)
+if addr.is_link_local:
+    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a link-local address — only global unicast and unique-local addresses are accepted")
+elif addr.is_loopback:
+    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a loopback address — only global unicast and unique-local addresses are accepted")
+elif addr.is_multicast:
+    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a multicast address — only global unicast and unique-local addresses are accepted")
+elif addr.is_unspecified:
+    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is the unspecified address — only global unicast and unique-local addresses are accepted")
+elif addr.ipv4_mapped:
+    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is an IPv4-mapped address — only global unicast and unique-local addresses are accepted")
+elif addr.is_reserved:
+    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a reserved address — only global unicast and unique-local addresses are accepted")
+else:
+    # Valid — emit canonical (compressed, lowercase) form
+    print(f"OK:{str(addr)}")
+PYEOF
+        )
+        local _ipv6_status="${_ipv6_result%%:*}"
+        local _ipv6_msg="${_ipv6_result#*:}"
+
+        if [ "$_ipv6_status" = "INVALID" ] || [ "$_ipv6_status" = "REJECTED" ]; then
+            echo -e "${RED}ERROR: ${_ipv6_msg}${NC}"
+            echo -e "${YELLOW}  Fix: update SYSTEM_ADMIN_NIC_IPV6 in ${env_file}, or remove it to disable dual-stack${NC}"
+            errors=$((errors + 1))
+        elif [ "$_ipv6_status" = "OK" ]; then
+            # Normalize to canonical form for all subsequent comparisons
+            SYSTEM_ADMIN_NIC_IPV6="$_ipv6_msg"
+            export SYSTEM_ADMIN_NIC_IPV6
+
+            # Step 2: Verify the address is assigned to the same NIC as IPv4
+            local ipv4_iface
+            ipv4_iface="$(ip -o addr show 2>/dev/null | grep "inet ${SYSTEM_ADMIN_NIC_IPV4}/" | awk '{print $2}' | head -1)"
+            if [ -z "$ipv4_iface" ]; then
+                ipv4_iface=""
+            fi
+
+            local ipv6_found=false
+            if [ -n "$ipv4_iface" ]; then
+                local iface_ipv6
+                iface_ipv6="$(ip -6 addr show dev "$ipv4_iface" scope global 2>/dev/null \
+                    | grep -oP '(?<=inet6\s)[0-9a-fA-F:]+' || true)"
+                if [ -n "$iface_ipv6" ]; then
+                    for ip in $iface_ipv6; do
+                        if [ "$ip" = "$SYSTEM_ADMIN_NIC_IPV6" ]; then
+                            ipv6_found=true
+                            break
+                        fi
+                    done
+                fi
+                if [ "$ipv6_found" = false ]; then
+                    echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 (${SYSTEM_ADMIN_NIC_IPV6}) is not assigned to interface '${ipv4_iface}'${NC}"
+                    echo -e "${YELLOW}  The IPv6 address must be on the same NIC as SYSTEM_ADMIN_NIC_IPV4 (${SYSTEM_ADMIN_NIC_IPV4})${NC}"
+                    if [ -n "$iface_ipv6" ]; then
+                        echo -e "${YELLOW}  IPv6 addresses on ${ipv4_iface}: ${iface_ipv6}${NC}"
+                    else
+                        echo -e "${YELLOW}  No global IPv6 addresses found on ${ipv4_iface}${NC}"
+                    fi
+                    echo -e "${YELLOW}  Fix: update SYSTEM_ADMIN_NIC_IPV6 in ${env_file}, or remove it to disable dual-stack${NC}"
+                    errors=$((errors + 1))
+                fi
+            else
+                local all_ipv6
+                all_ipv6="$(ip -6 addr show scope global 2>/dev/null \
+                    | grep -oP '(?<=inet6\s)[0-9a-fA-F:]+' || true)"
+                if [ -n "$all_ipv6" ]; then
+                    for ip in $all_ipv6; do
+                        if [ "$ip" = "$SYSTEM_ADMIN_NIC_IPV6" ]; then
+                            ipv6_found=true
+                            break
+                        fi
+                    done
+                    if [ "$ipv6_found" = false ]; then
+                        echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 (${SYSTEM_ADMIN_NIC_IPV6}) is not assigned to any local interface${NC}"
+                        echo -e "${YELLOW}  Available IPv6 addresses: ${all_ipv6}${NC}"
+                        echo -e "${YELLOW}  Fix: update SYSTEM_ADMIN_NIC_IPV6 in ${env_file}, or remove it to disable dual-stack${NC}"
+                        errors=$((errors + 1))
+                    fi
+                else
+                    echo -e "${RED}ERROR: SYSTEM_ADMIN_NIC_IPV6 is set but no global IPv6 addresses found on any interface${NC}"
+                    echo -e "${YELLOW}  Add an IPv6 address to the admin NIC, or remove SYSTEM_ADMIN_NIC_IPV6 from ${env_file}${NC}"
+                    errors=$((errors + 1))
+                fi
+            fi
+        fi
+    fi
+
+    # --- Validate admin IPv6 subnet does not collide with reserved Podman IPv6 subnet ---
+    # The default Podman network uses fd00:88::/64 (IPv6) for container bridging.
+    # A collision with the admin IPv6 subnet causes routing ambiguity that silently
+    # breaks container or cluster connectivity.
+    # Note: IPv4 overlap check is not added here — the existing IPv4 subnet is a
+    # pre-existing default and the ER permits only D1-D5 as IPv4-only deltas.
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        local _collision_errors
+        _collision_errors=$(python3 - \
+            "${SYSTEM_ADMIN_NIC_IPV6}" \
+            "${PODMAN_IPV6_SUBNET}" <<'PYEOF'
+import ipaddress, sys
+
+admin_ipv6   = sys.argv[1]  # e.g. "fd00:41:13::150"
+podman_ipv6  = sys.argv[2]  # "fd00:88::/64"
+
+podman6 = ipaddress.ip_network(podman_ipv6, strict=False)
+
+try:
+    admin6_net = ipaddress.ip_network(f"{admin_ipv6}/64", strict=False)
+    if podman6.overlaps(admin6_net):
+        print(
+            f"SYSTEM_ADMIN_NIC_IPV6 ({admin_ipv6}) is in subnet {admin6_net} "
+            f"which overlaps Podman reserved subnet {podman_ipv6}"
+        )
+except ValueError:
+    pass  # Invalid IP — caught by earlier validation
+PYEOF
+        )
+        if [ -n "$_collision_errors" ]; then
+            while IFS= read -r _line; do
+                echo -e "${RED}ERROR: Subnet collision — ${_line}${NC}"
+            done <<< "$_collision_errors"
+            echo -e "${YELLOW}  The Podman container bridge uses ${PODMAN_IPV6_SUBNET} (IPv6).${NC}"
+            echo -e "${YELLOW}  Choose an admin IPv6 address whose /64 subnet does not overlap with this reserved range.${NC}"
+            errors=$((errors + 1))
+        fi
+    fi
+
+    # --- Check /etc/hosts for FQDN conflicts (validation only — no changes yet) ---
+    # Rules (FR-2.2 / D3):
+    #   - Only flag unmarked lines that map the canonical FQDN to a wrong address.
+    #   - Matching operator lines are kept; other operator lines are not conflicts.
+    #   - Omnia never silently deletes operator-owned lines.
+    local hosts_file="/etc/hosts"
+    local hosts_marker="# Omnia OIM dual-stack hostname"
+
+    local _hosts_result
+    _hosts_result=$(python3 - \
+        "$hosts_file" \
+        "$hosts_marker" \
+        "${SYSTEM_OIM_HOSTNAME}" \
+        "${SYSTEM_ADMIN_NIC_IPV4}" \
+        "${SYSTEM_ADMIN_NIC_IPV6:-}" <<'PYEOF'
+import sys
+
+hosts_file   = sys.argv[1]
+marker       = sys.argv[2]
+fqdn         = sys.argv[3]
+expected_v4  = sys.argv[4]
+expected_v6  = sys.argv[5]  # may be ""
+
+try:
+    lines = open(hosts_file).readlines()
+except FileNotFoundError:
+    print("OK")
+    sys.exit(0)
+
+conflicts = []
+matching_v4 = False
+matching_v6 = False
+
+for i, raw in enumerate(lines, 1):
+    line = raw.strip()
+    if not line or line.startswith('#'):
+        continue
+    if marker in raw:
+        continue  # Omnia-managed — will be replaced
+    parts = line.split()
+    if len(parts) < 2:
+        continue
+    ip = parts[0]
+    names = parts[1:]
+
+    # Only flag lines that map the canonical FQDN to a wrong address (D3).
+    # Matching operator lines are kept; other operator lines are not conflicts.
+    if fqdn in names:
+        if ip == expected_v4:
+            matching_v4 = True
+        elif ip == expected_v6 and expected_v6:
+            matching_v6 = True
+        else:
+            conflicts.append(f"  line {i}: {raw.rstrip()}  (maps {fqdn} to {ip}, expected {expected_v4}"
+                             + (f" or {expected_v6}" if expected_v6 else "") + ")")
+
+if conflicts:
+    print("CONFLICT")
+    for c in conflicts:
+        print(c)
+else:
+    flags = []
+    if matching_v4:
+        flags.append("v4_match")
+    if matching_v6:
+        flags.append("v6_match")
+    print("OK:" + ",".join(flags))
+PYEOF
+    )
+
+    local _hosts_status="${_hosts_result%%$'\n'*}"
+    if [ "$_hosts_status" = "CONFLICT" ]; then
+        echo -e "${RED}ERROR: /etc/hosts contains operator-managed entries for ${SYSTEM_OIM_HOSTNAME} that conflict with the declared addresses${NC}"
+        while IFS= read -r _line; do
+            [ "$_line" = "CONFLICT" ] && continue
+            echo -e "${RED}  ${_line}${NC}"
+        done <<< "$_hosts_result"
+        echo -e "${YELLOW}  Expected: ${SYSTEM_ADMIN_NIC_IPV4} -> ${SYSTEM_OIM_HOSTNAME}${NC}"
+        if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+            echo -e "${YELLOW}  Expected: ${SYSTEM_ADMIN_NIC_IPV6} -> ${SYSTEM_OIM_HOSTNAME}${NC}"
+        fi
+        echo -e "${YELLOW}  Fix: correct or remove the conflicting lines in ${hosts_file}, then rerun setup${NC}"
+        errors=$((errors + 1))
+    fi
+
+    # =========================================================================
+    # ALL VALIDATION COMPLETE — exit before any change if errors were found.
+    # Nothing above this line modifies /etc/hosts, the Podman network, or any
+    # other system state (HLD 11.4).
+    # =========================================================================
     if [ "$errors" -gt 0 ]; then
         echo -e "${RED}Environment validation failed with ${errors} error(s)${NC}"
         exit 1
     fi
 
+    # =========================================================================
+    # PHASE 2: Apply changes — validation passed, safe to modify system state.
+    # =========================================================================
+
+    # --- Write /etc/hosts managed entries ---
+    if grep -q "$hosts_marker" "$hosts_file" 2>/dev/null; then
+        sed -i "/${hosts_marker}/d" "$hosts_file"
+    fi
+
+    local _has_v4_match=false _has_v6_match=false
+    local _flags="${_hosts_status#OK:}"
+    [[ "$_flags" == *"v4_match"* ]] && _has_v4_match=true
+    [[ "$_flags" == *"v6_match"* ]] && _has_v6_match=true
+
+    if [ "$_has_v4_match" = false ]; then
+        echo "${SYSTEM_ADMIN_NIC_IPV4}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
+    fi
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ] && [ "$_has_v6_match" = false ]; then
+        echo "${SYSTEM_ADMIN_NIC_IPV6}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
+    fi
+
+    # --- Enable IPv6 on the default Podman network for dual-stack containers ---
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        local podman_net_conf="/etc/containers/networks/podman.json"
+        local podman_ipv6_enabled
+        podman_ipv6_enabled=$(podman network inspect podman 2>/dev/null \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
+        if [ "$podman_ipv6_enabled" != "True" ]; then
+            echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
+            echo -e "  network does not have IPv6 enabled. Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
+            echo -e "  to the default Podman network so that published container ports are reachable"
+            echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved.${NC}"
+            echo ""
+            read -r -p "  Enable IPv6 on the default Podman network? [y/N]: " _podman_ipv6_confirm || true
+            if [[ "${_podman_ipv6_confirm:-}" =~ ^[Yy]$ ]]; then
+            echo -e "  ${YELLOW}Enabling IPv6 on default Podman network...${NC}"
+            python3 - "$podman_net_conf" "${PODMAN_IPV6_SUBNET}" <<'PYEOF'
+import json, sys, pathlib, ipaddress
+conf_path = pathlib.Path(sys.argv[1])
+ipv6_subnet = sys.argv[2]                           # e.g. "fd00:88::/64"
+ipv6_gateway = str(ipaddress.ip_network(ipv6_subnet, strict=False).network_address + 1)
+if conf_path.exists():
+    cfg = json.loads(conf_path.read_text())
+else:
+    # Inspect the live network to get current settings
+    import subprocess
+    out = subprocess.check_output(["podman", "network", "inspect", "podman"], text=True)
+    cfg = json.loads(out)[0]
+# Add IPv6 subnet if not already present
+has_ipv6_subnet = any(":" in s.get("subnet", "") for s in cfg.get("subnets", []))
+if not has_ipv6_subnet:
+    cfg.setdefault("subnets", []).append({
+        "subnet": ipv6_subnet,
+        "gateway": ipv6_gateway
+    })
+cfg["ipv6_enabled"] = True
+# Remove runtime-only keys that are not valid in the config file
+for key in ("created", "containers"):
+    cfg.pop(key, None)
+conf_path.parent.mkdir(parents=True, exist_ok=True)
+conf_path.write_text(json.dumps(cfg, indent=5) + "\n")
+print("Podman network config updated:", conf_path)
+PYEOF
+            else
+                echo -e "  ${YELLOW}Skipped: Podman IPv6 subnet not added. Containers will not be reachable over IPv6.${NC}"
+            fi
+        fi
+    else
+        # IPv6 value not set — check if Podman still has an IPv6 subnet and advise
+        local _podman_v6_check
+        _podman_v6_check=$(podman network inspect podman 2>/dev/null \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
+        if [ "$_podman_v6_check" = "True" ]; then
+            local _podman_v6_subnet
+            _podman_v6_subnet=$(podman network inspect podman 2>/dev/null \
+                | python3 -c "
+import sys, json
+data = json.load(sys.stdin)[0]
+for s in data.get('subnets', []):
+    if ':' in s.get('gateway', ''):
+        print(s.get('subnet', ''))
+        break
+" 2>/dev/null || echo "unknown")
+            echo -e "  ${YELLOW}NOTE: SYSTEM_ADMIN_NIC_IPV6 is not set but the default Podman network"
+            echo -e "  still has an IPv6 subnet (${_podman_v6_subnet:-unknown}). Omnia does not remove"
+            echo -e "  this subnet automatically because it cannot determine whether it was added by"
+            echo -e "  Omnia or configured independently by the operator."
+            echo -e "  If IPv6 container forwarding is no longer desired, remove it manually:"
+            echo -e "    podman network update podman --subnet-remove <subnet>"
+            echo -e "  or edit /etc/containers/networks/podman.json${NC}"
+        fi
+    fi
+
     echo -e "${GREEN}Environment validated:${NC}"
     echo -e "  Hostname:    ${SYSTEM_HOSTNAME} (actual: ${actual_hostname})"
     echo -e "  Domain:      ${SYSTEM_DOMAIN_NAME}${actual_domain:+ (actual: ${actual_domain})}"
-    echo -e "  FQDN:        ${SYSTEM_HOSTNAME}.${SYSTEM_DOMAIN_NAME}"
-    echo -e "  Admin IP:    ${SYSTEM_ADMIN_NIC_IPV4} (verified on interface)"
+    echo -e "  FQDN:        ${SYSTEM_OIM_HOSTNAME}"
+    echo -e "  Admin IPv4:  ${SYSTEM_ADMIN_NIC_IPV4} (verified on interface)"
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        echo -e "  Admin IPv6:  ${SYSTEM_ADMIN_NIC_IPV6} (verified on interface)"
+        local _podman_v6_state _podman_v6_actual
+        _podman_v6_state=$(podman network inspect podman 2>/dev/null \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
+        if [ "$_podman_v6_state" = "True" ]; then
+            _podman_v6_actual=$(podman network inspect podman 2>/dev/null \
+                | python3 -c "
+import sys, json
+data = json.load(sys.stdin)[0]
+for s in data.get('subnets', []):
+    gw = s.get('gateway', '')
+    if ':' in gw:
+        print(s.get('subnet', ''))
+        break
+" 2>/dev/null || echo "unknown")
+            echo -e "  Podman IPv6: enabled (${_podman_v6_actual:-unknown})"
+        else
+            echo -e "  Podman IPv6: ${YELLOW}not enabled (operator declined)${NC}"
+        fi
+    fi
     echo -e "  Data path:   ${OMNIA_DATA_PATH}"
     echo -e "  Project:     ${OMNIA_PROJECT_NAME}"
     if [ "$warnings" -gt 0 ]; then
@@ -397,8 +783,9 @@ install_system_env() {
 #
 
 if [ -f ${quoted_system_env_file} ]; then
-    unset SYSTEM_ADMIN_NIC_IPV4 OMNIA_DATA_PATH OMNIA_PROJECT_NAME \
-        SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME OMNIA_VENV_PATH OMNIA_VERSION \
+    unset SYSTEM_ADMIN_NIC_IPV4 SYSTEM_ADMIN_NIC_IPV6 OMNIA_DATA_PATH \
+        OMNIA_PROJECT_NAME SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME \
+        SYSTEM_OIM_HOSTNAME OMNIA_VENV_PATH OMNIA_VERSION \
         CATALOG_FILE_PATH IMAGE_BUILD_MANAGER_DATA_PATH REPO_MANAGER_DATA_PATH \
         DISCOVERY_DATA_PATH ORCHESTRATOR_DATA_PATH TELEMETRY_DATA_PATH \
         BUILD_STREAM_DATA_PATH
@@ -408,6 +795,7 @@ if [ -f ${quoted_system_env_file} ]; then
     fi
     set -a
     . ${quoted_system_env_file}
+    SYSTEM_OIM_HOSTNAME="\${SYSTEM_HOSTNAME:-oim}.\${SYSTEM_DOMAIN_NAME:-omnia.cluster}"
     if [ "\$_omnia_allexport_was_set" = false ]; then
         set +a
     fi
@@ -529,8 +917,9 @@ setup_venv() {
 #
 
 if [ -f /etc/omnia/omnia.env ]; then
-    unset SYSTEM_ADMIN_NIC_IPV4 OMNIA_DATA_PATH OMNIA_PROJECT_NAME \
-        SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME OMNIA_VENV_PATH OMNIA_VERSION \
+    unset SYSTEM_ADMIN_NIC_IPV4 SYSTEM_ADMIN_NIC_IPV6 OMNIA_DATA_PATH \
+        OMNIA_PROJECT_NAME SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME \
+        SYSTEM_OIM_HOSTNAME OMNIA_VENV_PATH OMNIA_VERSION \
         CATALOG_FILE_PATH IMAGE_BUILD_MANAGER_DATA_PATH REPO_MANAGER_DATA_PATH \
         DISCOVERY_DATA_PATH ORCHESTRATOR_DATA_PATH TELEMETRY_DATA_PATH \
         BUILD_STREAM_DATA_PATH
@@ -540,6 +929,7 @@ if [ -f /etc/omnia/omnia.env ]; then
     fi
     set -a
     . /etc/omnia/omnia.env
+    SYSTEM_OIM_HOSTNAME="${SYSTEM_HOSTNAME:-oim}.${SYSTEM_DOMAIN_NAME:-omnia.cluster}"
     if [ "$_omnia_allexport_was_set" = false ]; then
         set +a
     fi
@@ -2176,10 +2566,12 @@ SYSTEM ENVIRONMENT:
 
   Variables:
     SYSTEM_ADMIN_NIC_IPV4  Admin NIC IPv4 (REQUIRED)
+    SYSTEM_ADMIN_NIC_IPV6  Admin NIC IPv6 (optional, enables dual-stack)
     OMNIA_DATA_PATH        Root data directory (default: /opt/omnia)
     OMNIA_PROJECT_NAME     Project name (default: project_default)
     SYSTEM_HOSTNAME        OIM hostname (default: oim)
     SYSTEM_DOMAIN_NAME     Domain name (default: omnia.cluster)
+    SYSTEM_OIM_HOSTNAME    Derived FQDN (SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME)
     OMNIA_VENV_PATH        Python venv path (default: /opt/omnia/venv)
 
 EXAMPLES:
