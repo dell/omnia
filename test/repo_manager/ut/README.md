@@ -562,11 +562,11 @@ explicitly excluded from aggregate FVT execution.
 
 | TC ID | Test | Description |
 |-------|------|-------------|
-| RM_UT_368 | `test_pinned_public_image_ready_check_requires_tag_and_digest` | Ready state of a pinned image requires both its tag and pinned digest for the target architecture. |
+| RM_UT_368 | `test_pinned_public_image_ready_check_requires_tag_and_digest` | A pinned image is ready only when its tag points to the pinned digest for the target architecture. |
 | RM_UT_369 | `test_pinned_public_image_sync_verifies_digest` | A pinned public image syncs by tag and verifies its digest for the target architecture. |
 | RM_UT_370 | `test_pinned_configured_image_sync_verifies_digest` | A pinned configured-registry image syncs by tag and verifies its digest. |
 | RM_UT_371 | `test_sync_fails_when_pinned_digest_is_absent` | A digest mismatch rolls back the sync, fails the image and is not distributed. |
-| RM_UT_372 | `test_sync_distributes_when_pinned_digest_is_present` | The tag and its pinned digest must both be served before publication. |
+| RM_UT_372 | `test_sync_distributes_when_pinned_digest_is_present` | The tag must point to its pinned digest before publication. |
 | RM_UT_373 | `test_sync_reports_mismatch_when_rollback_fails` | A failed automatic removal still fails the image as a digest mismatch. |
 | RM_UT_374 | `test_sync_unknown_digest_state_changes_nothing` | Unreadable digest state fails the image without changing Pulp. |
 | RM_UT_375 | `test_rollback_keeps_earlier_tags_of_existing_image` | Only the failed repository version is destroyed; earlier tags stay. |
@@ -582,6 +582,16 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_385 | `test_rollback_with_unknown_distribution_changes_nothing` | Unreadable distribution state leaves Pulp unchanged. |
 | RM_UT_386 | `test_rollback_without_new_version_changes_nothing` | A sync that added no new version leaves Pulp unchanged and reports it clean. |
 | RM_UT_387 | `test_digest_mismatch_task_is_shown_as_failed` | The task table shows FAILED for a digest mismatch; the specific outcome stays in the task output. |
+| RM_UT_388 | `test_tag_pointing_to_other_manifest_fails_pinned_digest` | A tag pointing to another manifest fails the pin even when the pinned manifest is still stored. |
+| RM_UT_389 | `test_tag_pointing_to_pinned_manifest_passes_with_architecture` | The tag's own manifest must carry the pinned digest and the target platform. |
+| RM_UT_390 | `test_unreadable_tagged_manifest_is_unknown` | An unreadable tagged manifest is unknown state and never proves the pin. |
+| RM_UT_391 | `test_pinned_tag_without_manifest_reference_is_unknown` | A pinned tag without a manifest reference is unknown state, even without an architecture. |
+| RM_UT_392 | `test_moved_tag_is_not_reported_ready` | A rerun does not skip a pinned image whose tag points to another manifest. |
+| RM_UT_393 | `test_resync_of_moved_tag_is_rolled_back_not_distributed` | A re-sync of a moved tag is rolled back and not distributed while the old pinned manifest remains. |
+| RM_UT_394 | `test_rollback_reports_failure_when_remote_update_fails` | A failed removal of the failed tag from the remote makes the rollback report failure. |
+| RM_UT_395 | `test_rollback_removes_failed_tag_even_with_earlier_copy` | A failed tag is removed from the remote even when Pulp holds an earlier copy of it. |
+| RM_UT_396 | `test_malformed_digest_status_carries_error_message` | A malformed digest is recorded as Failed with a specific error message. |
+| RM_UT_397 | `test_missing_tag_status_carries_error_message` | An image entry without a tag is recorded as Failed with a specific error message. |
 
 ## Registry summary
 

@@ -13,11 +13,12 @@ from unittest.mock import Mock, patch
 import source_loader  # noqa: F401  # pylint: disable=unused-import
 
 from ansible.module_utils.repo_manager import (
-    container_repo_utils, download_image, process_parallel,
+    container_platform, container_repo_utils, download_image, process_parallel,
 )
 
 
 DIGEST = "sha256:" + ("a" * 64)
+OTHER_DIGEST = "sha256:" + ("b" * 64)
 PINNED_PUBLIC = {
     "type": "image",
     "package": "docker.io/library/example",
@@ -233,7 +234,7 @@ class ContainerReconciliationTests(unittest.TestCase):
         self.assertEqual(write_status.call_args.args[3], "Failed")
 
     def test_pinned_public_image_ready_check_requires_tag_and_digest(self):
-        """Ready state of a pinned image is decided by its digest, not its tag."""
+        """A pinned image is ready only when its tag points to the pinned digest."""
         with patch(
             "ansible.module_utils.repo_manager.repo_settings."
             "get_container_sync_policy",
@@ -250,9 +251,9 @@ class ContainerReconciliationTests(unittest.TestCase):
                 "x86_64", self.logger,
             )
         self.assertEqual(result, "Success")
-        self.assertEqual(
-            [call.args[1] for call in ready.call_args_list], ["1.0", DIGEST]
-        )
+        ready.assert_called_once()
+        self.assertEqual(ready.call_args.args[1], "1.0")
+        self.assertEqual(ready.call_args.kwargs["expected_digest"], DIGEST)
         validate_tag.assert_not_called()
         self.assertEqual(
             write_status.call_args.args[1], "docker.io/library/example:1.0"
@@ -384,7 +385,8 @@ class ContainerReconciliationTests(unittest.TestCase):
                 [True, None]
             )
         self.assertFalse(result)
-        self.assertEqual(verify.call_args.args[1], DIGEST)
+        self.assertEqual(verify.call_args.args[1], "1.0")
+        self.assertEqual(verify.call_args.kwargs["expected_digest"], DIGEST)
         self.assertEqual(verify.call_args.args[2], "x86_64")
         rollback.assert_not_called()
         distribute.assert_not_called()
@@ -450,8 +452,63 @@ class ContainerReconciliationTests(unittest.TestCase):
             tag_state=False,
             remote_tags=["1.0"],
         )
-        self.assertTrue(result)
+        self.assertFalse(result)
         self.assertEqual(len(commands), 1)
+
+    def test_rollback_reports_failure_when_remote_update_fails(self):
+        """The operator hint is logged when the remote keeps the failed tag."""
+        result, commands = self._rollback(
+            "/repos/1/versions/2/",
+            [{"returncode": 0}, False],
+            [(False, None),
+             (True, {"latest_version_href": "/repos/1/versions/2/"})],
+            remote_tags=["0.9", "1.0"],
+        )
+        self.assertFalse(result)
+        self.assertEqual(len(commands), 2)
+
+    def test_rollback_removes_failed_tag_even_with_earlier_copy(self):
+        """A sibling tag sync must not pull the moved tag again."""
+        result, commands = self._rollback(
+            "/repos/1/versions/2/",
+            [{"returncode": 0}, {"returncode": 0}],
+            [(False, None),
+             (True, {"latest_version_href": "/repos/1/versions/2/"})],
+            tag_state=True,
+            remote_tags=["0.9", "1.0"],
+        )
+        self.assertTrue(result)
+        self.assertEqual(commands[1][-2:], ["--include-tags", '["0.9"]'])
+
+    def test_malformed_digest_status_carries_error_message(self):
+        """The status file explains why a malformed digest failed."""
+        with patch(
+            "ansible.module_utils.repo_manager.repo_settings."
+            "get_container_sync_policy",
+            return_value="on_demand",
+        ), patch.object(
+            download_image, "write_status_to_file"
+        ) as write_status:
+            download_image.process_image(
+                dict(PINNED_PUBLIC, digest=DIGEST[:-3]), "/tmp/status.csv",
+                {}, {}, "", "", "x86_64", self.logger,
+            )
+        self.assertIn("malformed", write_status.call_args.kwargs["error_message"])
+
+    def test_missing_tag_status_carries_error_message(self):
+        """The status file explains why an untagged image failed."""
+        package = {k: v for k, v in PINNED_PUBLIC.items() if k != "tag"}
+        with patch(
+            "ansible.module_utils.repo_manager.repo_settings."
+            "get_container_sync_policy",
+            return_value="on_demand",
+        ), patch.object(
+            download_image, "write_status_to_file"
+        ) as write_status:
+            download_image.process_image(
+                package, "/tmp/status.csv", {}, {}, "", "", "x86_64", self.logger,
+            )
+        self.assertIn("no tag", write_status.call_args.kwargs["error_message"])
 
     def test_rollback_deletes_new_image_entirely(self):
         """An image whose first sync failed is removed from Pulp."""
@@ -620,14 +677,16 @@ class ContainerReconciliationTests(unittest.TestCase):
         )
 
     def test_sync_distributes_when_pinned_digest_is_present(self):
-        """The tag and its pinned digest must both be served before publication."""
+        """The tag must point to its pinned digest before publication."""
         result, verify, distribute = self._sync_with_reference_states(
             [True, True]
         )
         self.assertTrue(result)
         self.assertEqual(
-            [call.args[1] for call in verify.call_args_list], ["1.0", DIGEST]
+            [call.args[1] for call in verify.call_args_list], ["1.0", "1.0"]
         )
+        self.assertNotIn("expected_digest", verify.call_args_list[0].kwargs)
+        self.assertEqual(verify.call_args_list[1].kwargs["expected_digest"], DIGEST)
         distribute.assert_called_once()
 
     def test_ready_public_image_skips_upstream_tag_validation(self):
@@ -998,6 +1057,122 @@ class ContainerReconciliationTests(unittest.TestCase):
             ):
                 container_repo_utils.extract_existing_tags("remote", self.logger)
         self.logger.error.assert_called_with("Failed to extract container remote tags")
+
+    @staticmethod
+    def _tag_response(manifest_href="/manifests/tagged/"):
+        return {
+            "success": True,
+            "stdout": {"results": [{"name": "1.0", "tagged_manifest": manifest_href}]},
+        }
+
+    @staticmethod
+    def _manifest_response(digest):
+        return {
+            "success": True,
+            "stdout": {"digest": digest, "architecture": "amd64", "os": "linux"},
+        }
+
+    def test_tag_pointing_to_other_manifest_fails_pinned_digest(self):
+        """A moved tag fails even though the old pinned manifest is still stored."""
+        executor = Mock(side_effect=[
+            self._tag_response(), self._manifest_response(OTHER_DIGEST),
+        ])
+        state = container_platform.verify_container_reference(
+            "/repos/1/versions/2/", "1.0", None, self.logger, executor,
+            expected_digest=DIGEST,
+        )
+        self.assertIs(state, False)
+        self.assertEqual(executor.call_count, 2)
+
+    def test_tag_pointing_to_pinned_manifest_passes_with_architecture(self):
+        """The tag's own manifest must carry the pinned digest and platform."""
+        executor = Mock(side_effect=[
+            self._tag_response(),
+            self._manifest_response(DIGEST),
+            self._manifest_response(DIGEST),
+        ])
+        state = container_platform.verify_container_reference(
+            "/repos/1/versions/2/", "1.0", "x86_64", self.logger, executor,
+            expected_digest=DIGEST,
+        )
+        self.assertIs(state, True)
+
+    def test_unreadable_tagged_manifest_is_unknown(self):
+        """A tagged manifest that cannot be read never proves the pin."""
+        executor = Mock(side_effect=[
+            self._tag_response(),
+            {"success": False, "returncode": 1, "stderr": "connection refused"},
+        ])
+        state = container_platform.verify_container_reference(
+            "/repos/1/versions/2/", "1.0", None, self.logger, executor,
+            expected_digest=DIGEST,
+        )
+        self.assertIsNone(state)
+
+    def test_pinned_tag_without_manifest_reference_is_unknown(self):
+        """Presence alone cannot prove a pin, even without an architecture."""
+        executor = Mock(return_value={
+            "success": True, "stdout": {"results": [{"name": "1.0"}]},
+        })
+        state = container_platform.verify_container_reference(
+            "/repos/1/versions/2/", "1.0", None, self.logger, executor,
+            expected_digest=DIGEST,
+        )
+        self.assertIsNone(state)
+
+    def test_moved_tag_is_not_reported_ready(self):
+        """A rerun does not skip a pinned image whose tag points elsewhere."""
+        with patch.object(
+            download_image,
+            "execute_command",
+            side_effect=[
+                {
+                    "success": True,
+                    "stdout": {"latest_version_href": "/repos/1/versions/2/"},
+                },
+                self._tag_response(),
+                self._manifest_response(OTHER_DIGEST),
+            ],
+        ) as execute:
+            ready = download_image._image_ready(
+                "repo", "1.0", DIGEST, self.logger, "x86_64"
+            )
+        self.assertIs(ready, False)
+        self.assertEqual(execute.call_count, 3)
+
+    def test_resync_of_moved_tag_is_rolled_back_not_distributed(self):
+        """The old pinned manifest still in Pulp cannot hide a moved tag."""
+        with patch.object(
+            container_repo_utils,
+            "execute_command",
+            side_effect=[
+                {
+                    "success": True,
+                    "returncode": 0,
+                    "stdout": {"latest_version_href": "/repos/1/versions/1/"},
+                },
+                {"returncode": 0},
+                self._tag_response(),
+                self._manifest_response(OTHER_DIGEST),
+                self._tag_response(),
+                self._manifest_response(OTHER_DIGEST),
+            ],
+        ), patch.object(
+            container_repo_utils, "query_pulp_object",
+            return_value=(True, {"latest_version_href": "/repos/1/versions/2/"}),
+        ), patch.object(
+            container_repo_utils, "rollback_failed_digest_sync", return_value=True,
+        ) as rollback, patch.object(
+            container_repo_utils, "create_container_distribution",
+        ) as distribute, self.assertRaises(
+            container_repo_utils.PinnedDigestMismatchError
+        ):
+            container_repo_utils.sync_container_repository(
+                "repo", "remote", "library/example", self.logger,
+                tag="1.0", architecture="x86_64", digest=DIGEST,
+            )
+        rollback.assert_called_once()
+        distribute.assert_not_called()
 
 
 if __name__ == "__main__":
