@@ -8,6 +8,9 @@ metadata:
   name: nersc-ldms-aggr
   namespace: {{ .Values.namespace }}
 spec:
+  {{- if .Values.ipFamilyPolicy }}
+  ipFamilyPolicy: {{ .Values.ipFamilyPolicy }}
+  {{- end }}
   ports:
   {{- range .Values.aggs }}
   - name: {{ .name }}

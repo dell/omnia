@@ -30,6 +30,11 @@ image:
   tag: "1.3"
 imagePullSecretsOption:
   imagePullSecrets: []
+{% if ldms_cluster_ipv6_capable | default(false) | bool %}
+# Dual-stack service cluster: let the aggregator and store Services get both
+# address families. Single-stack clusters keep the default (no field rendered).
+ipFamilyPolicy: PreferDualStack
+{% endif %}
 # Must equal the UID/GID baked into the ubuntu-ldms image (USER 10001:10001 in
 # containers/ldms/Containerfile.bld_n_run.ubuntu26.04). Change both together.
 ldmsGid: 10001

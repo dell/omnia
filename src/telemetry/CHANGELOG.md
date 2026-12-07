@@ -15,8 +15,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `https://[ipv6]/redfish/v1/`; otherwise the IPv4 address is used. The chosen
   family and the fallback reason are recorded in `idrac_telemetry_report.yml`.
   Files without `BMC_IPV6` behave as before.
+- LDMS IPv6 support for the admin network. A Slurm node in the cluster
+  inventory may carry an optional `admin_ipv6` attribute (or an IPv6 literal as
+  `ansible_host`). The new `select_ldms_node_addresses` module uses IPv6 for a
+  node only when a service cluster node has an IPv6 pod CIDR and a probe pod
+  (`images.support.curl`, no credentials) opens a TCP connection to
+  `[admin_ipv6]:22` from the pod network; otherwise the admin IPv4 address is
+  used. The selected literal address is written to
+  `host_map.slurm-cluster.json` (never a host name, and never the InfiniBand
+  address). The chosen family and the fallback reason per node are recorded in
+  `telemetry_status.yml` under `ldms_node_addresses`. Inventories without
+  `admin_ipv6` behave as before.
+- New skip reasons for Slurm nodes in `deploy_skipped_nodes.ldms`:
+  `ipv6_unreachable_from_pods`, `bindv6only_ipv4_rejected` and
+  `invalid_address`.
+- LDMS precheck reads `net.ipv6.bindv6only` on Slurm nodes that have an admin
+  IPv6 address and warns when it is 1, because the `[::]` ldmsd listener then
+  rejects IPv4.
+- When the service cluster has IPv6 pod CIDRs, the LDMS aggregator and store
+  Services use `ipFamilyPolicy: PreferDualStack` and the Vector-LDMS API
+  listener binds `[::]` instead of `0.0.0.0`. Single-stack IPv4 clusters render
+  exactly as before.
 
 ### Changed
+- `rpm_build/build_rpm.sh` now defaults to OVIS LDMS `4.5.4` (commit
+  `02d03be1509a913f596abc0270d423ef4a8c46b5`, verified per version; `4.5.3`
+  remains supported) and clones `https://github.com/ovis-hpc/ldms.git`. The
+  `containers/ldms` Containerfile builds `v4.5.4` from the same repository.
+  4.5.4 fixes ldmsd failing to listen (`ZAP_ERR_RESOURCE`) on hosts and pods
+  booted with IPv6 disabled. The published `ubuntu-ldms` image tag in
+  `telemetry_packages.yml` and `values.yaml.j2` is unchanged until an image
+  built from this Containerfile is published; bump both together then.
 - `bmc_group_data.csv` is parsed by header (new `parse_bmc_group_data` module)
   instead of by column position; unknown extra columns are ignored and invalid
   addresses are reported and skipped. `update_bmc_group_entry` accepts and

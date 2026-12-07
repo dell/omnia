@@ -131,6 +131,7 @@ Modules are invoked as `omnia.telemetry.<module>`.
 | `insert_idracips_mysqldb` | Insert iDRAC IPs into MySQL database in Kubernetes |
 | `parse_bmc_group_data` | Parse `bmc_group_data.csv` by header and select one BMC address per node (IPv6 first, IPv4 fallback) |
 | `read_idracips_from_mysqldb` | Read iDRAC IPs from MySQL database in Kubernetes |
+| `select_ldms_node_addresses` | Select the admin address (IPv6 first when reachable from the pods, IPv4 fallback) the LDMS aggregator uses for each Slurm node |
 | `update_bmc_group_entry` | Add, delete, or verify BMC entries in a group CSV file |
 | `validate_bmc_group_data` | Validate BMC group data CSV structure and content |
 | `validate_input` | Validates telemetry input configuration files |

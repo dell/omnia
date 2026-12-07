@@ -104,6 +104,10 @@ deploy_skipped_nodes:
   ldms: {{ (_deploy_skipped_node_details | default({})).ldms | default([]) | to_json }}
 
 deploy_warnings: {{ _deploy_warnings | default([]) | to_json }}
+{% if (_ldms_address_family_report | default([])) | length > 0 %}
+
+ldms_node_addresses: {{ _ldms_address_family_report | to_json }}
+{% endif %}
 {% endif %}
 
 {% if _status_type | default('deploy') == 'cleanup' %}
