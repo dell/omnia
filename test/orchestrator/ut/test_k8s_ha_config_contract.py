@@ -142,3 +142,96 @@ def test_k8s_bootstrap_token_ttl_pattern():
     invalid = ["", "2H", "-1h", "1d", "2hours", "abc", "1h 30m", "h", "1H30M", "1h30M", "m"]
     for value in invalid:
         assert not re.match(pattern, value), f"Expected {value!r} to be rejected"
+
+
+def _write_two_subnet_inputs(tmp_path, rows):
+    header = (
+        "FUNCTIONAL_GROUP_NAME,GROUP_NAME,SERVICE_TAG,PARENT_SERVICE_TAG,"
+        "HOSTNAME,ADMIN_MAC,ADMIN_IP,BMC_MAC,BMC_IP,IB_NIC_NAME,IB_IPV4,IB_IPV6\n"
+    )
+    body = "".join(
+        f"{group},grp0,tag-{index},,node-{index},00:11:22:33:44:{index:02d},"
+        f"{ip},00:11:22:33:55:{index:02d},192.0.2.{200 + index},,,\n"
+        for index, (group, ip) in enumerate(rows, start=1)
+    )
+    (tmp_path / "pxe_mapping_file.csv").write_text(header + body, encoding="utf-8")
+    (tmp_path / "orchestrator_config.yml").write_text(
+        "pxe_mapping_file_path: ''\n", encoding="utf-8"
+    )
+    (tmp_path / "network_spec.yml").write_text(
+        "Networks:\n"
+        "  - admin_network:\n"
+        "      subnet: 192.0.2.0\n"
+        "      netmask_bits: '24'\n"
+        "      primary_oim_admin_ip: 192.0.2.1\n"
+        "      primary_oim_bmc_ip: ''\n"
+        "      dynamic_range: 192.0.2.100-192.0.2.150\n"
+        "      additional_subnets:\n"
+        "        - subnet: 198.51.100.0\n"
+        "          netmask_bits: '24'\n"
+        "          router: 198.51.100.1\n"
+        "          dynamic_range: 198.51.100.100-198.51.100.150\n",
+        encoding="utf-8",
+    )
+
+
+def test_api_endpoint_mode_follows_node_subnets_and_flat_keeps_vip(tmp_path):
+    """ORCH_UT_390: one node subnet keeps the VIP path; several select HAProxy."""
+    control_plane = "service_kube_control_plane_rhel_10_2_x86_64"
+    worker = "service_kube_node_rhel_10_2_x86_64"
+    networks = [
+        k8s_ha_validator.ipaddress.ip_network("192.0.2.0/24"),
+        k8s_ha_validator.ipaddress.ip_network("198.51.100.0/24"),
+    ]
+    flat = [
+        {"FUNCTIONAL_GROUP_NAME": control_plane, "ADMIN_IP": "192.0.2.10"},
+        {"FUNCTIONAL_GROUP_NAME": worker, "ADMIN_IP": "192.0.2.11"},
+    ]
+    split = flat + [{"FUNCTIONAL_GROUP_NAME": worker, "ADMIN_IP": "198.51.100.11"}]
+    assert k8s_ha_validator.resolve_api_endpoint_mode(flat, networks) == "vip"
+    assert k8s_ha_validator.resolve_api_endpoint_mode(split, networks) == "haproxy"
+
+    _write_two_subnet_inputs(
+        tmp_path, [(control_plane, "192.0.2.10"), (worker, "192.0.2.11")]
+    )
+    flat_errors = k8s_ha_validator.validate_deployed_cluster_ha(
+        {"deployment": True}, str(tmp_path)
+    )
+    assert any("enable_k8s_ha" in error for error in flat_errors)
+
+
+def test_multi_subnet_does_not_require_vip(tmp_path):
+    """ORCH_UT_391: HAProxy mode needs no VIP; nodes must still sit in declared subnets."""
+    control_plane = "service_kube_control_plane_rhel_10_2_x86_64"
+    worker = "service_kube_node_rhel_10_2_x86_64"
+    _write_two_subnet_inputs(
+        tmp_path, [(control_plane, "192.0.2.10"), (worker, "198.51.100.11")]
+    )
+    assert not k8s_ha_validator.validate_deployed_cluster_ha(
+        {"deployment": True}, str(tmp_path)
+    )
+
+    _write_two_subnet_inputs(
+        tmp_path,
+        [
+            (control_plane, "192.0.2.10"),
+            (worker, "198.51.100.11"),
+            (worker, "203.0.113.5"),
+        ],
+    )
+    errors = k8s_ha_validator.validate_deployed_cluster_ha(
+        {"deployment": True}, str(tmp_path)
+    )
+    assert any("203.0.113.5" in error for error in errors)
+
+
+def test_multi_subnet_without_control_plane_is_rejected(tmp_path):
+    """ORCH_UT_409 (TC-UT-011): Multi-subnet nodes without a control plane leave no backend."""
+    worker = "service_kube_node_rhel_10_2_x86_64"
+    _write_two_subnet_inputs(
+        tmp_path, [(worker, "192.0.2.11"), (worker, "198.51.100.11")]
+    )
+    errors = k8s_ha_validator.validate_deployed_cluster_ha(
+        {"deployment": True}, str(tmp_path)
+    )
+    assert k8s_ha_validator.msg.HA_CONTROL_PLANE_REQUIRED_MSG in errors

@@ -985,6 +985,44 @@ def ha_control_plane_network_unresolved_msg(addresses: list[str]) -> str:
     )
 
 
+def ha_node_subnet_ambiguous_msg(entries: list[str]) -> str:
+    """Return an ambiguous Kubernetes node admin-subnet error message."""
+    return (
+        "omnia_config.yml service_k8s_cluster: Kubernetes node ADMIN_IP address(es) "
+        "match more than one configured admin subnet, so the node subnet is "
+        f"ambiguous: {', '.join(entries)}."
+    )
+
+
+HA_NO_KUBERNETES_SUBNET_MSG = (
+    "No Kubernetes node address resolves to a configured admin subnet, so the "
+    "Kubernetes API endpoint mode cannot be derived."
+)
+
+
+def ha_api_endpoint_mode_msg(
+    api_mode: str, advertisement_mode: str, subnets: list[str]
+) -> str:
+    """Return the derived-mode summary naming the subnets that caused it."""
+    count = len(subnets)
+    noun = "subnet" if count == 1 else "subnets"
+    return (
+        f"Kubernetes API endpoint mode '{api_mode}' (advertisement mode "
+        f"'{advertisement_mode}') derived from {count} Kubernetes node {noun}: "
+        f"{', '.join(subnets)}."
+    )
+
+
+def ha_control_plane_quorum_risk_msg(subnet: str, in_subnet: int, total: int) -> str:
+    """Return the advisory warning for control planes concentrated in one rack."""
+    return (
+        f"Advisory: {in_subnet} of {total} Kubernetes control-plane nodes are in "
+        f"subnet {subnet}. Losing that rack or subnet would lose the etcd quorum "
+        "and stop changes to the cluster. Spread the control-plane nodes over more "
+        "racks if the hardware allows. Validation continues."
+    )
+
+
 def ha_control_plane_multiple_subnets_msg(networks: list[str]) -> str:
     """Return a split control-plane admin-subnet error message."""
     return (

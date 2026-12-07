@@ -496,6 +496,16 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify Kubernetes virtual IP ownership",
         "component": "Kubernetes virtual IP",
     },
+    "kubernetes_api_endpoint": {
+        "id": "ORCH_FVT_PXEBOOT_V902",
+        "title": "Verify the node-local Kubernetes API endpoint on every node",
+        "component": "Kubernetes node-local API endpoint",
+    },
+    "kubernetes_endpoint_clients": {
+        "id": "ORCH_FVT_PXEBOOT_V903",
+        "title": "Verify cluster and worker clients use the node-local API endpoint",
+        "component": "Kubernetes API endpoint clients",
+    },
     "kubernetes_workload": {
         "id": "ORCH_FVT_PXEBOOT_V011",
         "title": "Verify Kubernetes workload scheduling",
