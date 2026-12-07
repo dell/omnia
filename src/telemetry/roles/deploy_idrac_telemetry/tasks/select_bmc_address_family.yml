@@ -1,0 +1,178 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+# =============================================================================
+# Select the BMC address family (IPv6 first, IPv4 fallback)
+# =============================================================================
+# Runs only when bmc_group_data.csv carries BMC_IPV6 values. IPv6 is selected
+# for a BMC only when:
+#   1. a service cluster node has an IPv6 pod CIDR, and
+#   2. a short-lived probe pod reaches https://[ipv6]/redfish/v1/ over IPv6
+#      (no credentials are sent; HTTP 200 or 401 proves reachability).
+# Otherwise the BMC_IPV4 address is used and the reason is recorded. The probe
+# runs from the pod network because the iDRAC receiver runs there; a successful
+# check from a worker host does not prove pod reachability.
+# Without BMC_IPV6 values nothing here changes the IPv4 inventory.
+# =============================================================================
+
+- name: Initialize BMC address family facts
+  ansible.builtin.set_fact:
+    idrac_cluster_ipv6_capable: false
+    idrac_ipv6_reachable: []
+    idrac_ipv6_probe_failed: false
+
+- name: Evaluate IPv6 reachability of BMCs from the pod network
+  when: bmc_ipv6_candidates | default([]) | length > 0
+  block:
+    - name: Read pod CIDRs of the service cluster nodes
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - get
+          - nodes
+          - -o
+          - "jsonpath={.items[*].spec.podCIDRs[*]}"
+      register: idrac_pod_cidrs
+      changed_when: false
+      failed_when: false
+
+    - name: Determine whether the service cluster has IPv6 pod networking
+      ansible.builtin.set_fact:
+        idrac_cluster_ipv6_capable: >-
+          {{ idrac_pod_cidrs.rc == 0 and ':' in (idrac_pod_cidrs.stdout | default('')) }}
+
+    - name: Log IPv6 pod networking status
+      ansible.builtin.debug:
+        msg: "{{ idrac_cluster_not_ipv6_msg }}"
+      when: not (idrac_cluster_ipv6_capable | bool)
+
+    - name: Probe IPv6 BMC Redfish endpoints from the pod network
+      when: idrac_cluster_ipv6_capable | bool
+      block:
+        - name: Set IPv6 probe polling limits
+          ansible.builtin.set_fact:
+            idrac_ipv6_probe_retries: >-
+              {{ ((((bmc_ipv6_candidates | length) / idrac_ipv6_probe_parallel) | round(0, 'ceil') | int)
+                  * (idrac_ipv6_probe_max_time + 5) + idrac_ipv6_probe_startup_seconds)
+                 // idrac_ipv6_probe_poll_delay }}
+
+        - name: Remove a leftover IPv6 probe pod
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - delete
+              - pod
+              - "{{ idrac_ipv6_probe_pod_name }}"
+              - -n
+              - "{{ telemetry_namespace }}"
+              - --ignore-not-found
+              - --wait=true
+          changed_when: false
+
+        - name: Start IPv6 probe pod
+          ansible.builtin.command:
+            argv: >-
+              {{ ['kubectl', 'run', idrac_ipv6_probe_pod_name,
+                  '-n', telemetry_namespace,
+                  '--image=' ~ idrac_ipv6_probe_image,
+                  '--restart=Never',
+                  '--labels=app=' ~ idrac_ipv6_probe_pod_name,
+                  '--override-type=strategic',
+                  '--overrides=' ~ idrac_ipv6_probe_overrides,
+                  '--command', '--', 'sh', '-c', idrac_ipv6_probe_script, 'sh']
+                 + bmc_ipv6_candidates }}
+          changed_when: true
+
+        - name: Wait for IPv6 probe pod to finish
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - get
+              - pod
+              - "{{ idrac_ipv6_probe_pod_name }}"
+              - -n
+              - "{{ telemetry_namespace }}"
+              - -o
+              - "jsonpath={.status.phase}"
+          register: idrac_ipv6_probe_phase
+          until: idrac_ipv6_probe_phase.stdout | default('') in ['Succeeded', 'Failed']
+          retries: "{{ idrac_ipv6_probe_retries | int }}"
+          delay: "{{ idrac_ipv6_probe_poll_delay }}"
+          changed_when: false
+          failed_when: idrac_ipv6_probe_phase.stdout | default('') != 'Succeeded'
+
+        - name: Read IPv6 probe results
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - logs
+              - "pod/{{ idrac_ipv6_probe_pod_name }}"
+              - -n
+              - "{{ telemetry_namespace }}"
+          register: idrac_ipv6_probe_logs
+          changed_when: false
+
+        - name: Collect IPv6 BMC addresses reachable from the pod network
+          ansible.builtin.set_fact:
+            idrac_ipv6_reachable: >-
+              {{ idrac_ipv6_probe_logs.stdout_lines
+                 | select('match', '^PROBE \\S+ (' ~ (idrac_ipv6_probe_reachable_codes | join('|')) ~ ')$')
+                 | map('regex_replace', '^PROBE (\\S+) .*$', '\\1')
+                 | list }}
+      rescue:
+        - name: Fall back to IPv4 when the IPv6 probe cannot run
+          ansible.builtin.set_fact:
+            idrac_ipv6_probe_failed: true
+            idrac_ipv6_reachable: []
+
+        - name: Report IPv6 probe failure
+          ansible.builtin.debug:
+            msg: "{{ idrac_ipv6_probe_failed_msg }}"
+      always:
+        - name: Remove IPv6 probe pod
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - delete
+              - pod
+              - "{{ idrac_ipv6_probe_pod_name }}"
+              - -n
+              - "{{ telemetry_namespace }}"
+              - --ignore-not-found
+              - --wait=false
+          changed_when: false
+          failed_when: false
+
+    - name: Select IPv6 first with IPv4 fallback for each BMC
+      parse_bmc_group_data:
+        csv_path: "{{ bmc_group_data_filename }}"
+        evaluate_ipv6: true
+        cluster_ipv6_capable: "{{ idrac_cluster_ipv6_capable | bool }}"
+        ipv6_reachable: "{{ idrac_ipv6_reachable }}"
+      register: bmc_address_selection_result
+      delegate_to: localhost
+
+    - name: Apply the selected BMC addresses
+      ansible.builtin.set_fact:
+        bmc_ips_dict: "{{ bmc_address_selection_result.bmc_ips_dict }}"
+        idrac_address_selection: "{{ bmc_address_selection_result.address_selection }}"
+        bmc_address_invalid: "{{ bmc_address_selection_result.invalid_entries }}"
+
+    - name: Show BMC address family selection
+      ansible.builtin.debug:
+        msg: >-
+          BMC address selection: {{ idrac_address_selection | selectattr('family', 'equalto', 'ipv6') | list | length }}
+          over IPv6, {{ idrac_address_selection | selectattr('family', 'equalto', 'ipv4') | list | length }}
+          over IPv4, {{ idrac_address_selection | rejectattr('selected') | list | length }} without a usable address.

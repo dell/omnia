@@ -59,6 +59,36 @@ victoriapump_image: "{% if telemetry_registry.host %}{{ telemetry_registry.host 
 activemq_image: "{% if telemetry_registry.host %}{{ telemetry_registry.host }}/{{ (telemetry_registry.images.idrac.activemq | default('apache/activemq:6.3.2')) | regex_replace('^[^/]*\\.[^/]*/', '') }}{% else %}{{ telemetry_registry.images.idrac.activemq | default('docker.io/apache/activemq:6.3.2') }}{% endif %}"  # noqa: yaml[line-length]
 mysql_image: "{% if telemetry_registry.host %}{{ telemetry_registry.host }}/{{ (telemetry_registry.images.idrac.mysql | default('library/mysql:9.7.2')) | regex_replace('^[^/]*\\.[^/]*/', '') }}{% else %}{{ telemetry_registry.images.idrac.mysql | default('docker.io/library/mysql:9.7.2') }}{% endif %}"  # noqa: yaml[line-length]
 
+# iDRAC IPv6 address selection (select_bmc_address_family.yml)
+# IPv6 is used for a BMC only when the cluster has IPv6 pod networking and a
+# short-lived probe pod reaches https://[ipv6]/redfish/v1/ (unauthenticated;
+# no credentials are sent). Otherwise the IPv4 address is used.
+idrac_ipv6_probe_image: "{% if telemetry_registry.host %}{{ telemetry_registry.host }}/{{ (telemetry_registry.images.support.curl | default('curlimages/curl:8.22.0')) | regex_replace('^[^/]*\\.[^/]*/', '') }}{% else %}{{ telemetry_registry.images.support.curl | default('docker.io/curlimages/curl:8.22.0') }}{% endif %}"  # noqa: yaml[line-length]
+idrac_ipv6_probe_pod_name: "idrac-ipv6-probe"
+idrac_ipv6_probe_parallel: 16
+idrac_ipv6_probe_connect_timeout: 5
+idrac_ipv6_probe_max_time: 10
+idrac_ipv6_probe_poll_delay: 5
+idrac_ipv6_probe_startup_seconds: 180
+idrac_ipv6_probe_reachable_codes: ["200", "401"]
+idrac_ipv6_probe_overrides: >-
+  {"spec": {"automountServiceAccountToken": false,
+  "securityContext": {"runAsNonRoot": true, "runAsUser": 65534, "runAsGroup": 65534,
+  "seccompProfile": {"type": "RuntimeDefault"}},
+  "containers": [{"name": "{{ idrac_ipv6_probe_pod_name }}",
+  "resources": {"requests": {"cpu": "50m", "memory": "32Mi"}, "limits": {"cpu": "500m", "memory": "128Mi"}},
+  "securityContext": {"allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]}}}]}}
+# Addresses are passed as positional arguments; each is a validated,
+# canonical IPv6 literal (hex digits and colons only).
+idrac_ipv6_probe_script: >-
+  n=0;
+  for a in "$@"; do
+  ( c=$(curl -6 -sk -o /dev/null --connect-timeout {{ idrac_ipv6_probe_connect_timeout }}
+  -m {{ idrac_ipv6_probe_max_time }} -w '%{http_code}' "https://[$a]/redfish/v1/" 2>/dev/null);
+  echo "PROBE $a ${c:-000}" ) &
+  n=$((n+1)); if [ "$n" -ge {{ idrac_ipv6_probe_parallel }} ]; then wait; n=0; fi;
+  done; wait
+
 # ActiveMQ ports
 activemq_http_port_1: 8161
 activemq_http_port_2: 61616
@@ -181,6 +211,14 @@ telemetry_report: |
         - {{ item }}
       {% endfor %}
       {% endif %}
+      {% if (idrac_address_selection | default([]) | selectattr('ipv6') | list | length) > 0 %}
+      BMC address family: {{ idrac_address_selection | selectattr('family', 'equalto', 'ipv6') | list | length }} over IPv6,
+      {{ idrac_address_selection | selectattr('ipv6') | selectattr('family', 'equalto', 'ipv4') | list | length }} using IPv4 fallback,
+      {{ idrac_address_selection | rejectattr('selected') | list | length }} without a usable address (see idrac_telemetry_report.yml).
+      {% endif %}
+      {% if (bmc_address_invalid | default([])) | length > 0 %}
+      Entries skipped by address validation in bmc_group_data.csv: {{ bmc_address_invalid | length }}
+      {% endif %}
 
 # Error messages
 mysqldb_insert_fail_msg: |
@@ -214,6 +252,17 @@ invalid_bmc_warning_msg: |
   [WARNING] Some BMC IPs are not valid. Kindly address the issues mentioned above and execute telemetry.yml.
   Telemetry feature wont be enabled for these BMC IPs from {{ bmc_group_data_filename }} file.
 no_idracips_to_remove_msg: "No iDRAC IPs to remove. All DB entries are present in bmc_data.csv."
+idrac_cluster_not_ipv6_msg: >-
+  bmc_group_data.csv carries BMC_IPV6 addresses, but no service cluster node has an IPv6 pod CIDR.
+  The iDRAC receiver cannot reach BMCs over IPv6, so BMC_IPV4 addresses are used.
+idrac_ipv6_probe_failed_msg: >-
+  The IPv6 reachability probe pod '{{ idrac_ipv6_probe_pod_name }}' did not complete
+  in namespace '{{ telemetry_namespace }}' (image: {{ idrac_ipv6_probe_image }}).
+  BMC_IPV4 addresses are used for this run. Check the probe image is available in the registry and
+  'kubectl get events -n {{ telemetry_namespace }}'.
+family_switch_kept_msg: >-
+  Keeping the previous address of BMCs whose selected address family changed until the new address
+  is active: {{ family_switch_kept_ips | join(', ') }}.
 idrac_telemetry_statefulset_restart_failure_msg: |
   Failed to restart the {{ idrac_telemetry_k8s_name }} StatefulSet.
   Please check the logs using the command kubectl logs -n {{ telemetry_namespace }} {{ idrac_telemetry_k8s_name }}-<pod-index> and try again.

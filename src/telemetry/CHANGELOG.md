@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- iDRAC telemetry IPv6 support. `bmc_group_data.csv` may carry an optional
+  `BMC_IPV6` column (and `BMC_IPV4` as an alias of `BMC_IP`). For each BMC the
+  IPv6 address is used first when a service cluster node has an IPv6 pod CIDR
+  and a short-lived probe pod (`images.support.curl`, no credentials) reaches
+  `https://[ipv6]/redfish/v1/`; otherwise the IPv4 address is used. The chosen
+  family and the fallback reason are recorded in `idrac_telemetry_report.yml`.
+  Files without `BMC_IPV6` behave as before.
+
+### Changed
+- `bmc_group_data.csv` is parsed by header (new `parse_bmc_group_data` module)
+  instead of by column position; unknown extra columns are ignored and invalid
+  addresses are reported and skipped. `update_bmc_group_entry` accepts and
+  preserves extra columns instead of failing on them, and no longer reads the
+  CSV in verify mode.
+- IPv6 literals are bracketed in all Redfish URLs built by
+  `update_bmc_group_entry`, `idrac_telemetry_filter` and
+  `enable_telemetry_service`.
+- iDRAC entries that are no longer in `bmc_group_data.csv` are now removed from
+  the database after BMC validation and insertion instead of before. When a BMC
+  switches address family, its previous address stays in the database until the
+  new address is active.
+- `validate_bmc_group_data` accepts `BMC_IPV4`/`BMC_IPV6` and validates IPv4
+  with `ipaddress` instead of a digits-only pattern.
+
 ### Security
 - Removed hardcoded TLS verification bypasses from internal Victoria traffic:
   vlselect -> vlstorage (`storageNode.tlsInsecureSkipVerify`) now verifies

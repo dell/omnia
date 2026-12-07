@@ -22,7 +22,9 @@ short_description: Add, delete, or verify BMC entries in a group CSV file
 version_added: "2.3.0"
 description:
   - Manages BMC group entries stored in a CSV file with columns
-    C(BMC_IP), C(GROUP_NAME), and C(PARENT).
+    C(BMC_IP) (or C(BMC_IPV4)), C(GROUP_NAME), and C(PARENT). An optional
+    C(BMC_IPV6) column and other extra columns are preserved.
+  - IPv6 BMC addresses are bracketed in Redfish URLs.
   - Supports three operations selected via boolean flags —
     add (default), delete (C(delete=true)), or verify (C(verify_bmc=true)).
   - For add and verify operations, checks BMC reachability and Redfish
@@ -127,6 +129,15 @@ import os
 import requests
 from requests.auth import HTTPBasicAuth
 from ansible.module_utils.basic import AnsibleModule
+# pylint: disable=import-error,no-name-in-module
+from ansible.module_utils.bmc_address import (
+    BMC_IPV6_COLUMN,
+    DEFAULT_FIELDNAMES,
+    format_url_host,
+    read_bmc_rows,
+    resolve_header,
+)
+# pylint: enable=import-error,no-name-in-module
 from requests import packages
 from requests.exceptions import (
     ConnectionError as RequestsConnectionError,
@@ -142,7 +153,7 @@ def is_bmc_reachable_or_auth(ip, username, password, module) -> tuple:
     Check if the BMC is reachable and if the credentials are valid.
     Returns True if reachable and authenticated, False otherwise.
     """
-    url = f"https://{ip}/redfish/v1/"
+    url = f"https://{format_url_host(ip)}/redfish/v1/"
     try:
         response = requests.get(
             url,
@@ -176,44 +187,47 @@ def is_bmc_reachable_or_auth(ip, username, password, module) -> tuple:
 
     return False, 500  # Return 500 for general errors
 
-def read_entries_csv(csv_path, module) -> dict:
-    "Reading existing entries from the CSV file"
+def read_entries_csv(csv_path, module) -> tuple:
+    """Read existing entries from the CSV file.
+
+    Returns (entries, fieldnames, primary_column). Entries are keyed by the
+    IPv4 column value, or by BMC_IPV6 for IPv6-only rows.
+    """
     entries = {}
-    expected_columns = {'BMC_IP', 'GROUP_NAME', 'PARENT'}
+    fieldnames = list(DEFAULT_FIELDNAMES)
+    primary_column = DEFAULT_FIELDNAMES[0]
 
     if os.path.exists(csv_path):
         try:
-            with open(csv_path, mode='r', encoding='utf-8') as csvfile:
-                reader = csv.DictReader(csvfile)
-
-                actual_columns = set(reader.fieldnames or [])
-                if not actual_columns:
-                    return entries
-                if expected_columns != actual_columns:
+            with open(csv_path, mode='r', encoding='utf-8-sig') as csvfile:
+                header, rows = read_bmc_rows(csvfile.read())
+            if not header:
+                return entries, fieldnames, primary_column
+            primary_column, ipv6_column = resolve_header(header)
+            fieldnames = header
+            for row in rows:
+                key = row.get(primary_column) or (row.get(ipv6_column) if ipv6_column else '')
+                if not key:
                     module.fail_json(
-                        msg=f"CSV file at {csv_path} is missing required columns. \
-                            Expected: {expected_columns}, \
-                            Found: {actual_columns}"
+                        msg=f"CSV file at {csv_path} contains an entry with an empty '{primary_column}'."
                     )
-
-                for row in reader:
-                    if not row['BMC_IP']:
-                        module.fail_json(
-                            msg=f"CSV file at {csv_path} contains an entry with an empty 'BMC_IP'."
-                        )
-                    entries[row['BMC_IP']] = row
+                entries[key] = {name: row.get(name, '') for name in header}
+        except ValueError as e:
+            module.fail_json(
+                msg=f"CSV file at {csv_path} is missing required columns: {e}"
+            )
         except csv.Error as e:
             module.fail_json(msg=f"Failed to parse CSV file at {csv_path}: {str(e)}")
 
-    return entries
+    return entries, fieldnames, primary_column
 
 
-def write_entries_csv(csv_path, entries) -> None:
+def write_entries_csv(csv_path, entries, fieldnames=None) -> None:
     "Writing BMC with group details entries to the CSV file"
     os.makedirs(os.path.dirname(csv_path), exist_ok=True)
     with open(csv_path, mode='w', newline='', encoding='utf-8') as csvfile:
-        fieldnames = ['BMC_IP', 'GROUP_NAME', 'PARENT']
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames or DEFAULT_FIELDNAMES,
+                                restval='', extrasaction='ignore')
         writer.writeheader()
         for entry in entries.values():
             writer.writerow(entry)
@@ -229,10 +243,13 @@ def delete_bmc_entries(nodes, existing_entries, result) -> None:
             result['deleted'].append(bmc_ip)
             result['changed'] = True
 
-def add_bmc_entries(nodes, existing_entries, bmc_creds, module, result) -> None:
+def add_bmc_entries(nodes, existing_entries, bmc_creds, module, result,
+                    fieldnames=None, primary_column='BMC_IP') -> None:
     """
     Add BMC entries to the existing entries based on the provided nodes.
+    An IPv6 address is written to the BMC_IPV6 column when the file has one.
     """
+    fieldnames = fieldnames or DEFAULT_FIELDNAMES
     for node in nodes:
         bmc_ip = node.get('bmc_ip')
         group = node.get('group_name', '')
@@ -242,8 +259,11 @@ def add_bmc_entries(nodes, existing_entries, bmc_creds, module, result) -> None:
             is_valid, code = is_bmc_reachable_or_auth(bmc_ip, bmc_creds.get('username'),
                                                       bmc_creds.get('password'), module)
             if is_valid:
+                address_column = (BMC_IPV6_COLUMN
+                                  if ':' in bmc_ip and BMC_IPV6_COLUMN in fieldnames
+                                  else primary_column)
                 existing_entries[bmc_ip] = {
-                    'BMC_IP': bmc_ip,
+                    address_column: bmc_ip,
                     'GROUP_NAME': group,
                     'PARENT': parent
                 }
@@ -308,16 +328,20 @@ def main() -> None:
 
     # Route every unexpected error through fail_json so no_log arguments are masked.
     try:
-        existing_entries = read_entries_csv(csv_path, module)
+        if verify_bmc and not delete:
+            # Verification does not use the CSV; only the given nodes are checked.
+            verify_bmc_entries(nodes, bmc_creds, module, result)
+            module.exit_json(**result)
+
+        existing_entries, fieldnames, primary_column = read_entries_csv(csv_path, module)
 
         if delete:
             delete_bmc_entries(nodes, existing_entries, result)
-            write_entries_csv(csv_path, existing_entries)
-        elif verify_bmc:
-            verify_bmc_entries(nodes, bmc_creds, module, result)
+            write_entries_csv(csv_path, existing_entries, fieldnames)
         else:
-            add_bmc_entries(nodes, existing_entries, bmc_creds, module, result)
-            write_entries_csv(csv_path, existing_entries)
+            add_bmc_entries(nodes, existing_entries, bmc_creds, module, result,
+                            fieldnames, primary_column)
+            write_entries_csv(csv_path, existing_entries, fieldnames)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         module.fail_json(
             msg=f"Failed to update BMC group data in {csv_path}: {type(exc).__name__}: {exc}",

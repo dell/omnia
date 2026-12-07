@@ -129,6 +129,7 @@ Modules are invoked as `omnia.telemetry.<module>`.
 | `fetch_idrac_ips` | Map iDRAC pod names to their associated BMC IPs |
 | `idrac_telemetry_filter` | Filter iDRAC BMCs by firmware and license eligibility |
 | `insert_idracips_mysqldb` | Insert iDRAC IPs into MySQL database in Kubernetes |
+| `parse_bmc_group_data` | Parse `bmc_group_data.csv` by header and select one BMC address per node (IPv6 first, IPv4 fallback) |
 | `read_idracips_from_mysqldb` | Read iDRAC IPs from MySQL database in Kubernetes |
 | `update_bmc_group_entry` | Add, delete, or verify BMC entries in a group CSV file |
 | `validate_bmc_group_data` | Validate BMC group data CSV structure and content |
