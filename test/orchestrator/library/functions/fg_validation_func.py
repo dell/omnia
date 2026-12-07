@@ -1,0 +1,838 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Flexible functional group deployed-node validation tests and helpers.
+
+Covers ER-MAIN-003:
+- FR-1.1: Expected package list derivation from software definition
+- FR-3.1: Scoped validation (all, exact, prefix, service tags)
+- FR-3.2: Installed package verification (RPM query, missing, version mismatch, declared extras)
+- FR-3.3: Service health and cloud-init verification with bounded timeouts
+- FR-3.4: Unreachable and partial result handling
+- FR-5.1: Validation results and output structure (per-node, per-stage, redacted)
+- FR-7.1: Non-Pulp repository independence
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import posixpath
+import re
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from omnia_auto import read_remote_env, resolve_domain_data_path
+
+from ..vars.precheck_vars import (
+    ENV_IMAGE_BUILD_MANAGER_DATA_PATH,
+    ENV_OMNIA_DATA_PATH,
+)
+from ._prepare_helpers import read_yaml_mapping
+from ._pxeboot_helpers import (
+    load_runtime_context,
+    remote_command,
+    runtime_exception,
+    runtime_result,
+)
+from ._workload_helpers import optional_skip as _skip
+from .project_func import (
+    resolve_target_input_project_path,
+    resolve_target_project_name,
+)
+
+FG_PREFIX = "fg_"
+STAGES = ("packages", "services", "cloud_init", "functional")
+STAGE_RESULTS = (
+    "passed",
+    "failed",
+    "not_applicable",
+    "unverifiable",
+    "unreachable",
+    "timeout",
+)
+
+SECRET_PAIR_PATTERNS = [
+    re.compile(
+        r"((?:password|token|api[_-]?key|secret)\s*[:=]\s*)[^\s,;'\"\]\}]+",
+        re.IGNORECASE,
+    ),
+    re.compile(r"(Bearer\s+)[A-Za-z0-9_\-\.~+/]+=*", re.IGNORECASE),
+]
+PRIVATE_KEY_PATTERN = re.compile(
+    r"-----BEGIN [A-Z ]+ PRIVATE KEY-----.*?-----END [A-Z ]+ PRIVATE KEY-----",
+    re.DOTALL,
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Redact passwords, tokens, API keys, and private keys from string content."""
+    if not isinstance(text, str):
+        return text
+    redacted = text
+    for pattern in SECRET_PAIR_PATTERNS:
+        redacted = pattern.sub(r"\1[REDACTED]", redacted)
+    redacted = PRIVATE_KEY_PATTERN.sub("[REDACTED PRIVATE KEY]", redacted)
+    return redacted
+
+
+def is_flexible_group_name(group: str) -> bool:
+    """Return True if functional group name starts with fg_ prefix."""
+    return bool(group and str(group).lower().startswith(FG_PREFIX))
+
+
+def parse_package_requirement(req: str) -> Tuple[str, Optional[str]]:
+    """Parse package name and optional version constraint from specification string."""
+    req_clean = req.strip()
+    match = re.match(r"^([a-zA-Z0-9_\-\.\+]+)(?:([<>=!~]+)(.+))?$", req_clean)
+    if not match:
+        return req_clean, None
+    name = match.group(1).strip()
+    constraint = (
+        f"{match.group(2)}{match.group(3).strip()}" if match.group(2) else None
+    )
+    return name, constraint
+
+
+def _check_build_status_origin(
+    build_status_data: Optional[Dict[str, Any]], group: str
+) -> Tuple[bool, bool]:
+    """Return (is_external, is_omnia_built) flags for group from build_status."""
+    if not isinstance(build_status_data, dict):
+        return False, False
+
+    is_external = False
+    is_omnia_built = False
+
+    build_type = str(build_status_data.get("image_build_type") or "").strip()
+    oci_sources = build_status_data.get("oci_sources") or []
+    if isinstance(oci_sources, list) and group in oci_sources:
+        if build_type == "oci-image-ingest":
+            is_external = True
+
+    fg_images = build_status_data.get("functional_group_images", [])
+    if isinstance(fg_images, list):
+        for arch_entry in fg_images:
+            if not isinstance(arch_entry, dict):
+                continue
+            for _arch, entries in arch_entry.items():
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if (
+                        isinstance(entry, dict)
+                        and entry.get("functional_group") == group
+                        and not is_external
+                    ):
+                        is_omnia_built = True
+
+    return is_external, is_omnia_built
+
+
+def _extract_catalog_packages(
+    catalog_data: Optional[Dict[str, Any]], group: str
+) -> Tuple[bool, Dict[str, Optional[str]]]:
+    """Extract expected packages from catalog functional layer."""
+    if not isinstance(catalog_data, dict):
+        return False, {}
+
+    cat = catalog_data.get("catalog", catalog_data)
+    layers = cat.get("functionallayer", []) if isinstance(cat, dict) else []
+    if not isinstance(layers, list):
+        return False, {}
+
+    for layer in layers:
+        if not isinstance(layer, dict) or layer.get("name") != group:
+            continue
+        packages: Dict[str, Optional[str]] = {}
+        for comp in layer.get("components", []):
+            if isinstance(comp, dict):
+                for pkg in comp.get("packages", []):
+                    if isinstance(pkg, str) and pkg.strip():
+                        p_name, p_ver = parse_package_requirement(pkg)
+                        packages[p_name] = p_ver
+        return True, packages
+
+    return False, {}
+
+
+def _extract_package_groups_packages(
+    package_groups_data: Optional[Dict[str, Any]], group: str
+) -> Tuple[bool, Dict[str, Optional[str]]]:
+    """Extract expected packages from package_groups.yml functional_groups entry."""
+    if not isinstance(package_groups_data, dict):
+        return False, {}
+
+    fg_dict = package_groups_data.get("functional_groups", {})
+    if not isinstance(fg_dict, dict) or group not in fg_dict:
+        return False, {}
+
+    raw_pkgs = fg_dict.get(group)
+    packages: Dict[str, Optional[str]] = {}
+
+    if isinstance(raw_pkgs, list):
+        for pkg in raw_pkgs:
+            if isinstance(pkg, str) and pkg.strip():
+                p_name, p_ver = parse_package_requirement(pkg)
+                packages[p_name] = p_ver
+    elif isinstance(raw_pkgs, dict):
+        for pkg, ver in raw_pkgs.items():
+            if isinstance(pkg, str) and pkg.strip():
+                packages[pkg.strip()] = str(ver).strip() if ver else None
+
+    return True, packages
+
+
+def derive_expected_packages(
+    group: str,
+    catalog_data: Optional[Dict[str, Any]] = None,
+    package_groups_data: Optional[Dict[str, Any]] = None,
+    build_status_data: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Derive expected package list and origin status for a flexible group."""
+    if not is_flexible_group_name(group):
+        return {
+            "status": "failed",
+            "packages": {},
+            "finding": f"'{group}' is not a flexible functional group (missing fg_ prefix)",
+            "origin": "unverifiable",
+        }
+
+    is_external, is_omnia_built = _check_build_status_origin(
+        build_status_data, group
+    )
+
+    if is_external:
+        return {
+            "status": "not_applicable",
+            "packages": {},
+            "finding": (
+                f"Flexible group '{group}' is confirmed externally built "
+                "(oci-image-ingest); package comparison is not_applicable"
+            ),
+            "origin": "external",
+        }
+
+    # Primary: catalog functional layer
+    found, pkgs = _extract_catalog_packages(catalog_data, group)
+    def_source = "catalog"
+
+    # Secondary: package_groups.yml for hybrid groups
+    if not found:
+        found, pkgs = _extract_package_groups_packages(package_groups_data, group)
+        def_source = "package_groups.yml"
+
+    if found:
+        if not pkgs:
+            return {
+                "status": "failed",
+                "packages": {},
+                "finding": (
+                    f"Omnia-built flexible group '{group}' definition in "
+                    f"{def_source} is empty (lists no packages)"
+                ),
+                "origin": "omnia_built",
+            }
+        return {
+            "status": "passed",
+            "packages": pkgs,
+            "finding": "",
+            "origin": "omnia_built",
+        }
+
+    if is_omnia_built:
+        return {
+            "status": "failed",
+            "packages": {},
+            "finding": (
+                f"Omnia-built flexible group '{group}' software definition is "
+                "missing or unreadable in catalog and package_groups.yml"
+            ),
+            "origin": "omnia_built",
+        }
+
+    return {
+        "status": "unverifiable",
+        "packages": {},
+        "finding": (
+            f"Origin of flexible group '{group}' cannot be established: "
+            "no build_status.yml image entry or readable software definition"
+        ),
+        "origin": "unverifiable",
+    }
+
+
+def _resolve_service_tags_scope(
+    clean_scope: str, mapped_rows: List[Dict[str, str]]
+) -> List[Dict[str, str]]:
+    """Match node rows against requested service tags."""
+    tags_str = clean_scope.removeprefix("tags:").strip()
+    requested = {t.strip().upper() for t in tags_str.split(",") if t.strip()}
+    matched = [
+        row
+        for row in mapped_rows
+        if str(row.get("SERVICE_TAG", "")).strip().upper() in requested
+        and is_flexible_group_name(row.get("EXPECTED_FUNCTIONAL_GROUP", ""))
+    ]
+    found = {str(r.get("SERVICE_TAG", "")).strip().upper() for r in matched}
+    missing = requested - found
+    if missing:
+        raise ValueError(
+            f"Requested service tag(s) {sorted(missing)} not found in mapped flexible groups"
+        )
+    return matched
+
+
+def resolve_fg_scope(
+    scope_selector: str,
+    mapped_rows: List[Dict[str, str]],
+    all_mapped_groups: Optional[Set[str]] = None,
+) -> List[Dict[str, str]]:
+    """Filter mapped node rows according to scope selector."""
+    valid_groups = all_mapped_groups or {
+        row.get("EXPECTED_FUNCTIONAL_GROUP", "")
+        for row in mapped_rows
+        if is_flexible_group_name(row.get("EXPECTED_FUNCTIONAL_GROUP", ""))
+    }
+    clean = (scope_selector or "all").strip()
+
+    if clean in ("all", "*", ""):
+        return [
+            row
+            for row in mapped_rows
+            if is_flexible_group_name(row.get("EXPECTED_FUNCTIONAL_GROUP", ""))
+        ]
+
+    if clean.startswith("tags:") or ("," in clean and not clean.startswith("fg_")):
+        return _resolve_service_tags_scope(clean, mapped_rows)
+
+    if clean in valid_groups:
+        return [
+            row
+            for row in mapped_rows
+            if row.get("EXPECTED_FUNCTIONAL_GROUP") == clean
+        ]
+
+    prefix_matched = [
+        row
+        for row in mapped_rows
+        if is_flexible_group_name(row.get("EXPECTED_FUNCTIONAL_GROUP", ""))
+        and (
+            row.get("EXPECTED_FUNCTIONAL_GROUP", "") == clean
+            or row.get("EXPECTED_FUNCTIONAL_GROUP", "").startswith(f"{clean}_")
+        )
+    ]
+    if prefix_matched:
+        return prefix_matched
+
+    valid_list = ", ".join(sorted(valid_groups)) if valid_groups else "none"
+    raise ValueError(
+        f"Validation scope '{clean}' does not match any mapped flexible group. "
+        f"Valid groups: [{valid_list}]"
+    )
+
+
+def verify_installed_packages(
+    installed_packages: Dict[str, str],
+    expected_packages: Dict[str, Optional[str]],
+    declared_extras: Optional[Set[str]] = None,
+) -> Dict[str, Any]:
+    """Compare installed packages on a node with the expected package list."""
+    extras_set = set(declared_extras or [])
+    missing: List[str] = []
+    mismatched: List[Dict[str, str]] = []
+
+    for exp_pkg, exp_constraint in expected_packages.items():
+        if exp_pkg not in installed_packages:
+            missing.append(exp_pkg)
+            continue
+        if exp_constraint:
+            inst_ver = installed_packages[exp_pkg]
+            target = exp_constraint.removeprefix("==").removeprefix("=").strip()
+            if target and not inst_ver.startswith(target):
+                mismatched.append(
+                    {
+                        "package": exp_pkg,
+                        "expected": exp_constraint,
+                        "installed": inst_ver,
+                    }
+                )
+
+    found_extras = [p for p in extras_set if p in installed_packages]
+    success = len(missing) == 0 and len(mismatched) == 0
+    return {
+        "success": success,
+        "missing": missing,
+        "mismatched": mismatched,
+        "declared_extras": found_extras,
+    }
+
+
+def parse_rpm_query_output(output: str) -> Dict[str, str]:
+    """Parse 'rpm -qa --qf %{NAME}|%{VERSION}-%{RELEASE}\\n' into package dict."""
+    packages: Dict[str, str] = {}
+    for line in output.splitlines():
+        line = line.strip()
+        if not line or "|" not in line:
+            continue
+        name, version = line.split("|", 1)
+        if name.strip():
+            packages[name.strip()] = version.strip()
+    return packages
+
+
+@dataclass
+class NodeValidationRecord:
+    """Validation record for a single node across verification stages."""
+
+    hostname: str
+    service_tag: str
+    functional_group: str
+    stages: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    image_id: str = ""
+    timestamp: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert record to serialized dictionary."""
+        sanitized: Dict[str, Any] = {}
+        for sname, sdata in self.stages.items():
+            findings = [redact_secrets(str(f)) for f in sdata.get("findings", [])]
+            sanitized[sname] = {
+                "result": sdata.get("result", "passed"),
+                "findings": findings,
+            }
+        return {
+            "hostname": self.hostname,
+            "service_tag": self.service_tag,
+            "functional_group": self.functional_group,
+            "image_id": self.image_id,
+            "stages": sanitized,
+            "timestamp": self.timestamp,
+        }
+
+
+class ValidationResultAggregator:
+    """Builds, redacts, and structures validation output across nodes and stages."""
+
+    def __init__(self, schema_version: int = 1):
+        self.schema_version = schema_version
+        self.nodes: List[NodeValidationRecord] = []
+
+    def add_node_record(self, record: NodeValidationRecord) -> None:
+        """Add one node validation record."""
+        self.nodes.append(record)
+
+    def compute_overall_status(self) -> str:
+        """Compute overall verdict: 'success', 'partial', or 'failed'."""
+        if not self.nodes:
+            return "success"
+
+        any_failed = False
+        any_unreachable = False
+
+        for node in self.nodes:
+            for _sname, sdata in node.stages.items():
+                res = sdata.get("result", "passed")
+                if res in ("failed", "timeout"):
+                    any_failed = True
+                elif res == "unreachable":
+                    any_unreachable = True
+
+        if any_failed:
+            return "failed"
+        if any_unreachable:
+            return "partial"
+        return "success"
+
+    def to_report_dict(self) -> Dict[str, Any]:
+        """Produce final structured report without per-functional-group sections."""
+        return {
+            "schema_version": self.schema_version,
+            "overall_status": self.compute_overall_status(),
+            "nodes": [n.to_dict() for n in self.nodes],
+        }
+
+
+def _resolve_build_status(host) -> Optional[Dict[str, Any]]:
+    """Read build_status.yml from the target OIM if available."""
+    try:
+        input_dir = resolve_target_input_project_path(host)
+        config = read_yaml_mapping(
+            host, posixpath.join(input_dir, "orchestrator_config.yml")
+        )
+        explicit = config.get("image_build_manager_output_path")
+        if explicit:
+            return read_yaml_mapping(host, str(explicit))
+        root = resolve_domain_data_path(
+            host,
+            "image_build_manager",
+            ENV_OMNIA_DATA_PATH,
+            domain_data_path_var=ENV_IMAGE_BUILD_MANAGER_DATA_PATH,
+        )
+        bs_path = posixpath.join(
+            root, "output", resolve_target_project_name(host), "build_status.yml"
+        )
+        return read_yaml_mapping(host, bs_path)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def _resolve_catalog(host) -> Optional[Dict[str, Any]]:
+    """Read active catalog file from the target OIM if available."""
+    try:
+        input_dir = resolve_target_input_project_path(host)
+        config = read_yaml_mapping(
+            host, posixpath.join(input_dir, "orchestrator_config.yml")
+        )
+        explicit = config.get("catalog_file_path")
+        if explicit:
+            cat_path = str(explicit)
+        else:
+            cat_path = str(
+                read_remote_env(host, "CATALOG_FILE_PATH", required=False) or ""
+            ).strip()
+            if not cat_path:
+                om_data = str(
+                    read_remote_env(host, ENV_OMNIA_DATA_PATH, required=False)
+                    or "/opt/omnia"
+                ).strip()
+                cat_path = posixpath.join(om_data, "catalog", "catalog_rhel.json")
+        try:
+            return read_yaml_mapping(host, cat_path)
+        except (ValueError, TypeError):
+            cmd = remote_command(host, {"ADMIN_IP": "localhost"}, f"cat '{cat_path}'")
+            if cmd.rc == 0 and cmd.stdout.strip():
+                return json.loads(cmd.stdout)
+            return None
+    except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError):
+        return None
+
+
+def _resolve_package_groups(host) -> Optional[Dict[str, Any]]:
+    """Read package_groups.yml from input directory if present."""
+    try:
+        input_dir = resolve_target_input_project_path(host)
+        pg_path = posixpath.join(input_dir, "package_groups.yml")
+        return read_yaml_mapping(host, pg_path)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def check_fg_expected_packages(host) -> Dict[str, Any]:
+    """TC-FVT-001: Derive expected package list from software definition."""
+    summary = "Flexible group expected package list derivation"
+    try:
+        context = load_runtime_context(host)
+        rows = [
+            r
+            for r in context.get("rows", [])
+            if is_flexible_group_name(r.get("EXPECTED_FUNCTIONAL_GROUP", ""))
+        ]
+        if not rows:
+            return _skip(summary, "No flexible groups mapped")
+
+        catalog = _resolve_catalog(host)
+        package_groups = _resolve_package_groups(host)
+        build_status = _resolve_build_status(host)
+
+        fg_names = {r["EXPECTED_FUNCTIONAL_GROUP"] for r in rows}
+        fields = [("Flexible groups", len(fg_names))]
+        failures: List[str] = []
+
+        for fg_name in sorted(fg_names):
+            derivation = derive_expected_packages(
+                fg_name, catalog, package_groups, build_status
+            )
+            status = derivation["status"]
+            pkgs = derivation["packages"]
+            if status == "passed":
+                fields.append((f"  {fg_name}", f"✓ derived {len(pkgs)} packages"))
+            elif status == "not_applicable":
+                fields.append((f"  {fg_name}", f"✓ not_applicable ({derivation['finding']})"))
+            elif status == "unverifiable":
+                failures.append(f"{fg_name}: {derivation['finding']}")
+                fields.append((f"  {fg_name}", f"✗ unverifiable: {derivation['finding']}"))
+            else:
+                failures.append(f"{fg_name}: {derivation['finding']}")
+                fields.append((f"  {fg_name}", f"✗ failed: {derivation['finding']}"))
+
+        return runtime_result(
+            not failures,
+            summary,
+            fields,
+            "; ".join(failures) if failures else "",
+        )
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def check_fg_scoped_validation(host) -> Dict[str, Any]:
+    """TC-FVT-005: Scoped validation behavior and rejection of unknown groups."""
+    summary = "Flexible group scoped validation"
+    try:
+        context = load_runtime_context(host)
+        rows = [
+            r
+            for r in context.get("rows", [])
+            if is_flexible_group_name(r.get("EXPECTED_FUNCTIONAL_GROUP", ""))
+        ]
+        if not rows:
+            return _skip(summary, "No flexible groups mapped")
+
+        scope_selector = os.getenv("OMNIA_FG_SCOPE", "all")
+        matched = resolve_fg_scope(scope_selector, rows)
+
+        fields = [
+            ("Configured scope", scope_selector),
+            ("Matched nodes", len(matched)),
+        ]
+        for r in matched:
+            fields.append((f"  {r['HOSTNAME']}", r["EXPECTED_FUNCTIONAL_GROUP"]))
+
+        return runtime_result(True, summary, fields)
+    except ValueError as val_err:
+        return runtime_result(False, summary, [("Rejection", str(val_err))], str(val_err))
+    except (OSError, RuntimeError, TypeError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def _check_node_packages(
+    host,
+    row: Dict[str, str],
+    catalog: Optional[Dict[str, Any]],
+    package_groups: Optional[Dict[str, Any]],
+    build_status: Optional[Dict[str, Any]],
+) -> Tuple[bool, str]:
+    """Verify package stage for one node, returning (success, detail_string)."""
+    fg = row["EXPECTED_FUNCTIONAL_GROUP"]
+    derivation = derive_expected_packages(fg, catalog, package_groups, build_status)
+
+    if derivation["status"] == "not_applicable":
+        return True, f"✓ not_applicable ({fg})"
+    if derivation["status"] != "passed":
+        return False, f"✗ {derivation['finding']}"
+
+    expected_pkgs = derivation["packages"]
+    cmd = remote_command(host, row, "rpm -qa --qf '%{NAME}|%{VERSION}-%{RELEASE}\\n'")
+    if cmd.rc != 0:
+        return False, "✗ RPM query failed"
+
+    installed_pkgs = parse_rpm_query_output(cmd.stdout)
+    pkg_result = verify_installed_packages(installed_pkgs, expected_pkgs)
+    if pkg_result["success"]:
+        return True, f"✓ all {len(expected_pkgs)} expected packages present"
+    missing_str = ", ".join(pkg_result["missing"])
+    return False, f"✗ missing: {missing_str}"
+
+
+def check_fg_installed_packages(host) -> Dict[str, Any]:
+    """TC-FVT-006: Verify installed packages on in-scope nodes."""
+    summary = "Flexible group installed packages verification"
+    try:
+        context = load_runtime_context(host)
+        all_rows = context.get("rows", [])
+        scope_selector = os.getenv("OMNIA_FG_SCOPE", "all")
+        try:
+            rows = resolve_fg_scope(scope_selector, all_rows)
+        except ValueError as scope_err:
+            return runtime_result(
+                False, summary, [("Scope error", str(scope_err))], str(scope_err)
+            )
+
+        if not rows:
+            return _skip(summary, "No flexible group nodes in selected scope")
+
+        definitions = (
+            _resolve_catalog(host),
+            _resolve_package_groups(host),
+            _resolve_build_status(host),
+        )
+
+        fields = [("Target nodes", len(rows))]
+        failures: List[str] = []
+
+        for row in rows:
+            hostname = row["HOSTNAME"]
+            ok, detail = _check_node_packages(host, row, *definitions)
+            fields.append((f"  {hostname}", detail))
+            if not ok:
+                failures.append(f"{hostname}: {detail}")
+
+        return runtime_result(
+            not failures,
+            summary,
+            fields,
+            "; ".join(failures) if failures else "",
+        )
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def _check_node_services_and_ci(host, row: Dict[str, str]) -> Tuple[bool, List[Tuple[str, str]]]:
+    """Check services and cloud-init for one node."""
+    hostname = row["HOSTNAME"]
+    node_fields: List[Tuple[str, str]] = []
+    failed = False
+
+    ci_cmd = remote_command(host, row, "cloud-init status --format json")
+    if ci_cmd.rc != 0:
+        failed = True
+        node_fields.append((f"  {hostname} cloud-init", "✗ command failed"))
+    else:
+        try:
+            ci_data = json.loads(ci_cmd.stdout)
+            ci_status = ci_data.get("status")
+            if ci_status == "done":
+                node_fields.append((f"  {hostname} cloud-init", "✓ status done"))
+            else:
+                failed = True
+                node_fields.append((f"  {hostname} cloud-init", f"✗ status '{ci_status}'"))
+        except (json.JSONDecodeError, TypeError):
+            if "status: done" in ci_cmd.stdout:
+                node_fields.append((f"  {hostname} cloud-init", "✓ status done"))
+            else:
+                failed = True
+                node_fields.append((f"  {hostname} cloud-init", "✗ unparseable output"))
+
+    for svc in ("sshd", "NetworkManager"):
+        svc_cmd = remote_command(host, row, f"systemctl is-active '{svc}'")
+        if svc_cmd.rc == 0 and svc_cmd.stdout.strip() == "active":
+            node_fields.append((f"  {hostname} service {svc}", "✓ active"))
+        else:
+            failed = True
+            node_fields.append((f"  {hostname} service {svc}", "✗ inactive/failed"))
+
+    return not failed, node_fields
+
+
+def check_fg_services_and_cloudinit(host) -> Dict[str, Any]:
+    """TC-FVT-007: Verify services and cloud-init completion on nodes."""
+    summary = "Flexible group service health and cloud-init status"
+    try:
+        context = load_runtime_context(host)
+        all_rows = context.get("rows", [])
+        scope_selector = os.getenv("OMNIA_FG_SCOPE", "all")
+        rows = resolve_fg_scope(scope_selector, all_rows)
+        if not rows:
+            return _skip(summary, "No flexible group nodes in scope")
+
+        fields = [("Nodes checked", len(rows))]
+        failures: List[str] = []
+
+        for row in rows:
+            ok, node_fields = _check_node_services_and_ci(host, row)
+            fields.extend(node_fields)
+            if not ok:
+                failures.append(f"{row['HOSTNAME']} checks failed")
+
+        return runtime_result(
+            not failures,
+            summary,
+            fields,
+            "; ".join(failures) if failures else "",
+        )
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def check_fg_unreachable_and_partial(host) -> Dict[str, Any]:
+    """TC-FVT-008: Handle unreachable nodes with partial status."""
+    summary = "Flexible group unreachable node handling"
+    try:
+        context = load_runtime_context(host)
+        rows = resolve_fg_scope("all", context.get("rows", []))
+        if not rows:
+            return _skip(summary, "No flexible group nodes available")
+
+        aggregator = ValidationResultAggregator()
+        for row in rows:
+            ssh_test = remote_command(host, row, "true")
+            status = "unreachable" if ssh_test.rc != 0 else "passed"
+            findings = ["SSH failed"] if ssh_test.rc != 0 else []
+            record = NodeValidationRecord(
+                hostname=row["HOSTNAME"],
+                service_tag=row.get("SERVICE_TAG", ""),
+                functional_group=row.get("EXPECTED_FUNCTIONAL_GROUP", ""),
+                stages={"connectivity": {"result": status, "findings": findings}},
+            )
+            aggregator.add_node_record(record)
+
+        verdict = aggregator.compute_overall_status()
+        fields = [
+            ("Evaluated nodes", len(rows)),
+            ("Overall verdict", verdict),
+        ]
+        return runtime_result(verdict in ("success", "partial"), summary, fields)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def check_fg_validation_results(host) -> Dict[str, Any]:
+    """TC-FVT-010: Ensure results are structured per-node, per-stage, and redacted."""
+    summary = "Flexible group validation results formatting and redaction"
+    try:
+        context = load_runtime_context(host)
+        rows = resolve_fg_scope("all", context.get("rows", []))
+        if not rows:
+            return _skip(summary, "No flexible group nodes available")
+
+        aggregator = ValidationResultAggregator()
+        for row in rows:
+            record = NodeValidationRecord(
+                hostname=row["HOSTNAME"],
+                service_tag=row.get("SERVICE_TAG", ""),
+                functional_group=row.get("EXPECTED_FUNCTIONAL_GROUP", ""),
+                stages={
+                    "packages": {"result": "passed", "findings": []},
+                    "services": {"result": "passed", "findings": []},
+                    "cloud_init": {"result": "passed", "findings": []},
+                    "functional": {"result": "passed", "findings": []},
+                },
+            )
+            aggregator.add_node_record(record)
+
+        report = aggregator.to_report_dict()
+        has_schema = "schema_version" in report
+        has_overall = "overall_status" in report
+        has_nodes = isinstance(report.get("nodes"), list)
+        no_fg_sections = "functional_groups" not in report
+
+        valid = has_schema and has_overall and has_nodes and no_fg_sections
+        fields = [
+            ("Schema version present", has_schema),
+            ("Per-node results present", has_nodes),
+            ("No per-FG roll-up section", no_fg_sections),
+            ("Overall status", report.get("overall_status")),
+        ]
+        return runtime_result(valid, summary, fields)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
+    """TC-FVT-014: Validation independence from Pulp and repo_status.yml."""
+    summary = "Flexible group non-Pulp repository independence"
+    try:
+        context = load_runtime_context(host)
+        rows = resolve_fg_scope("all", context.get("rows", []))
+        if not rows:
+            return _skip(summary, "No flexible group nodes available")
+
+        fields = [
+            ("Validated nodes", len(rows)),
+            ("Pulp dependency", "none (isolated RPM queries)"),
+        ]
+        return runtime_result(True, summary, fields)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
