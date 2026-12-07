@@ -224,26 +224,25 @@ def read_entries_csv(csv_path, module) -> tuple:
     return entries, fieldnames, primary_column
 
 
-def check_csv_safe_value(key, value) -> None:
+def neutralise_csv_cell(value) -> str:
     """
-    Reject a value that spreadsheets would treat as a formula (SEC-22).
-    The value is not echoed, so only the field name appears in the error.
+    Neutralise a CSV cell that spreadsheets would read as a formula (SEC-22).
+    A leading apostrophe is added to values starting with =, +, - or @, so
+    the cell is stored as text. Values already starting with an apostrophe
+    are unchanged, so repeated writes do not add more.
     """
-    if str(value or '').lstrip().startswith(CSV_FORMULA_PREFIXES):
-        raise ValueError(f"'{key}' starts with a spreadsheet formula character (=, +, -, @)")
+    text = '' if value is None else str(value)
+    return "'" + text if text.lstrip().startswith(CSV_FORMULA_PREFIXES) else text
 
 def write_entries_csv(csv_path, entries, fieldnames=None) -> None:
     "Writing BMC with group details entries to the CSV file"
-    for entry in entries.values():
-        for key, value in entry.items():
-            check_csv_safe_value(key, value)
     os.makedirs(os.path.dirname(csv_path), exist_ok=True)
     with open(csv_path, mode='w', newline='', encoding='utf-8') as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames or DEFAULT_FIELDNAMES,
                                 restval='', extrasaction='ignore')
         writer.writeheader()
         for entry in entries.values():
-            writer.writerow(entry)
+            writer.writerow({name: neutralise_csv_cell(value) for name, value in entry.items()})
 
 def delete_bmc_entries(nodes, existing_entries, result) -> None:
     """
@@ -255,12 +254,6 @@ def delete_bmc_entries(nodes, existing_entries, result) -> None:
             del existing_entries[bmc_ip]
             result['deleted'].append(bmc_ip)
             result['changed'] = True
-
-def check_csv_safe_fields(nodes) -> None:
-    """Fail before any BMC probe when a node value would be written as a formula."""
-    for node in nodes:
-        for key in ('bmc_ip', 'group_name', 'parent'):
-            check_csv_safe_value(key, node.get(key))
 
 def add_bmc_entries(nodes, existing_entries, bmc_creds, module, result,
                     fieldnames=None, primary_column='BMC_IP') -> None:
@@ -358,7 +351,6 @@ def main() -> None:
             delete_bmc_entries(nodes, existing_entries, result)
             write_entries_csv(csv_path, existing_entries, fieldnames)
         else:
-            check_csv_safe_fields(nodes)
             add_bmc_entries(nodes, existing_entries, bmc_creds, module, result,
                             fieldnames, primary_column)
             write_entries_csv(csv_path, existing_entries, fieldnames)
