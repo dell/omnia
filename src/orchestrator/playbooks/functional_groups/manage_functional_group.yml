@@ -226,7 +226,12 @@
       ansible.builtin.set_fact:
         _mfg_bs_path: >-
           {{ hostvars['localhost']['image_build_manager_output_path']
-             | default((hostvars['localhost']['orchestrator_output_dir'] | default('')) ~ '/../../image_build_manager/output/' ~ (hostvars['localhost']['project_name'] | default('project_default')) ~ '/build_status.yml') }}
+             | default(
+                 (hostvars['localhost']['orchestrator_output_dir'] | default(''))
+                 ~ '/../../image_build_manager/output/'
+                 ~ (hostvars['localhost']['project_name'] | default('project_default'))
+                 ~ '/build_status.yml'
+               ) }}
       when: fg_operation in ['add', 'configure']
 
     - name: Check if build_status.yml exists
@@ -261,7 +266,10 @@
       when:
         - fg_operation in ['add', 'configure']
         - not _has_override | bool
-        - (not _mfg_bs_stat.stat.exists) or (_mfg_bs_data is not defined) or (not (item.name | has_matching_build_image(_mfg_bs_data)))
+        - >-
+          (not _mfg_bs_stat.stat.exists)
+          or (_mfg_bs_data is not defined)
+          or (not (item.name | has_matching_build_image(_mfg_bs_data)))
 
     - name: Acquire project mutation lock
       functional_group_lifecycle:
