@@ -822,7 +822,6 @@ class ResultPoller:
         # The DB has a unique constraint on (image_group_id, role), so
         # we store all S3 directory paths for a role in a single
         # image_name field.  Cleanup splits on ";" and deletes each.
-        reused_roles = {hit.get("functional_group", "") for hit in dictionary_hits}
         images = []
         for role_name in role_images:
             paths = role_to_paths.get(role_name, [])
@@ -832,7 +831,7 @@ class ResultPoller:
                 image_group_id=image_group_id,
                 role=role_name,
                 image_name=combined_path,
-                oci_image_name=None if role_name in reused_roles else oci_names.names.get(role_name),
+                oci_image_name=oci_names.names.get(role_name),
                 created_at=now,
             )
             images.append(image)

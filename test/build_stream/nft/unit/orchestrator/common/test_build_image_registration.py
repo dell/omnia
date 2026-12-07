@@ -504,6 +504,29 @@ def test_group_without_an_entry_keeps_a_null_name(mock_discover, _build_status_f
     assert case.image_repo.images[0].oci_image_name is None
 
 
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-DOCKER-001.4, CG-DOCKER-001.2
+# ****
+@patch("orchestrator.common.result_poller._discover_s3_image_paths", side_effect=_discovered)
+def test_reused_group_keeps_the_oci_name_its_publish_recorded(mock_discover, _build_status_file):
+    """A dictionary-hit role whose publish wrote an oci section keeps that external reference."""
+    _build_status_file.write_text(_status(EXTERNAL_OCI), encoding="utf-8")
+    case = _Case()
+    case.poller._on_result_received(PlaybookResult(
+        job_id=str(case.job_id),
+        stage_name="build-image",
+        request_id=str(uuid.uuid4()),
+        status="success",
+        exit_code=0,
+        duration_seconds=60,
+        dictionary_hits=[{"functional_group": "slurm_node_x86_64", "image_group_id": "older-group-v1"}],
+    ))
+
+    assert case.stage.stage_state == StageState.COMPLETED
+    assert case.image_repo.images[0].oci_image_name == "harbor.example.com/omnia/oim/slurm:1"
+
+
 def test_missing_build_status_fails_stage_and_job(_build_status_file):
     """AC-015: a catalog run without its composite-id file fails with BUILD_STATUS_MISSING."""
     _build_status_file.unlink()
