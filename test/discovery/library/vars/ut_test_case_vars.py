@@ -281,7 +281,7 @@ UT_TEST_CASE_IDS = {
         {
             115: "test_link_is_advanced_after_the_report_and_before_success",
             116: "test_mapping_task_does_not_advance_the_link",
-            117: "test_publish_task_links_the_run_mapping_to_the_canonical_file",
+            117: "test_publish_task_replaces_the_link_with_a_rename",
             118: "test_a_failure_in_the_pipeline_writes_a_failed_status",
         },
     ),
@@ -320,6 +320,32 @@ UT_TEST_CASE_IDS = {
         {
             130: "test_unusable_address_fails_before_the_probe",
             131: "test_empty_address_fails_before_the_probe",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestGroupInventoryPrefix",
+        {
+            132: "test_group_inventory_details_use_the_console_prefix",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestAtomicLinkPublication",
+        {
+            133: "test_success_advances_the_link_and_leaves_no_temporary_link",
+            134: "test_failed_replacement_keeps_the_previous_link",
+            135: "test_failed_temporary_link_creation_keeps_the_previous_link",
+            136: "test_missing_mapping_keeps_the_previous_link",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestPipelinePublicationStatus",
+        {
+            137: "test_success_status_is_written_after_the_link_advances",
+            138: "test_failed_replacement_writes_a_failed_status_and_never_success",
+            139: "test_report_failure_keeps_the_previous_link_and_writes_a_failed_status",
         },
     ),
 }

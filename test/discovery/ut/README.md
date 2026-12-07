@@ -32,6 +32,7 @@ and unchanged.
 | `DISC_UT_109`--`114` | `test_er_disc_002_review_gaps.py` | A failed inventory page fails the whole run; log lines name the console (TC-FVT-013, TC-NFT-008) |
 | `DISC_UT_115`--`118` | `test_er_disc_002_review_gaps.py` | Mapping, report, canonical link, then success status (TC-FVT-013, TC-UT-008) |
 | `DISC_UT_119`--`129` | `test_er_disc_002_review_gaps.py` | Credential file never decrypted in place, password rule, safe serialization, failure leaves the file unchanged (TC-NFT-005) |
+| `DISC_UT_132`--`139` | `test_er_disc_002_review_gaps.py` | Group inventory prefix per console, atomic canonical-link replacement and the status written after it (TC-FVT-013, TC-NFT-008, FR-4.1) |
 | `DISC_UT_130`--`131` | `test_er_disc_002_review_gaps.py` | The connectivity guard runs for real and rejects an unusable address before the probe (TC-FVT-014) |
 
 The runner resolves each ID from the test file, class, and method portion of

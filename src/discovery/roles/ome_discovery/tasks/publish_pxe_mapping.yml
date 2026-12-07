@@ -17,9 +17,67 @@
 # Runs after the mapping and the report are written and before the final success
 # status, so the status never reports success while the link still points to stale
 # data, and a failure here fails the run (the failed status is written by main.yml).
+#
+# The link is replaced atomically: a temporary symlink is created next to the
+# canonical one, checked, and renamed over it (rename(2) on one filesystem). At no
+# point is the canonical link removed, so any failure leaves the link of the last
+# successful run in place. The temporary link is always removed.
 - name: Publish the canonical PXE mapping link
-  ansible.builtin.file:
-    src: "{{ pxe_mapping_output_file }}"
-    dest: "{{ pxe_mapping_latest_file }}"
-    state: link
-    force: true
+  vars:
+    pxe_mapping_link_tmp: "{{ pxe_mapping_latest_file | dirname }}/.{{ pxe_mapping_latest_file | basename }}.new"
+  block:
+    - name: Check that the mapping of this run exists
+      ansible.builtin.stat:
+        path: "{{ pxe_mapping_output_file }}"
+      register: pxe_mapping_run_stat
+
+    - name: Fail when the mapping of this run is missing
+      ansible.builtin.fail:
+        msg: "The PXE mapping file {{ pxe_mapping_output_file }} does not exist; the canonical mapping link was not changed."
+      when: not pxe_mapping_run_stat.stat.exists
+
+    - name: Create the temporary link to the mapping of this run
+      ansible.builtin.file:
+        src: "{{ pxe_mapping_output_file }}"
+        dest: "{{ pxe_mapping_link_tmp }}"
+        state: link
+        force: false
+
+    - name: Check the temporary link
+      ansible.builtin.stat:
+        path: "{{ pxe_mapping_link_tmp }}"
+        follow: false
+      register: pxe_mapping_link_stat
+
+    - name: Fail when the temporary link is not the expected link
+      ansible.builtin.fail:
+        msg: "The temporary link {{ pxe_mapping_link_tmp }} does not point to {{ pxe_mapping_output_file }}; the canonical mapping link was not changed."
+      when: >-
+        not pxe_mapping_link_stat.stat.exists or
+        not pxe_mapping_link_stat.stat.islnk or
+        pxe_mapping_link_stat.stat.lnk_source != pxe_mapping_output_file
+
+    - name: Replace the canonical mapping link atomically
+      ansible.builtin.command:
+        argv:
+          - mv
+          - -T
+          - -f
+          - --
+          - "{{ pxe_mapping_link_tmp }}"
+          - "{{ pxe_mapping_latest_file }}"
+      changed_when: true
+  always:
+    - name: Check for a leftover temporary link
+      ansible.builtin.stat:
+        path: "{{ pxe_mapping_link_tmp }}"
+        follow: false
+      register: pxe_mapping_link_leftover
+
+    - name: Remove the temporary link
+      ansible.builtin.file:
+        path: "{{ pxe_mapping_link_tmp }}"
+        state: absent
+      when:
+        - pxe_mapping_link_leftover.stat.exists
+        - pxe_mapping_link_leftover.stat.islnk

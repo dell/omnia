@@ -23,7 +23,7 @@ guard of the connectivity check (TC-FVT-014).
 
 # Pytest injects fixtures by reusing fixture function names as test arguments,
 # and descriptive test names make per-test docstrings redundant.
-# pylint: disable=missing-function-docstring,redefined-outer-name,protected-access
+# pylint: disable=missing-function-docstring,redefined-outer-name,protected-access,too-few-public-methods
 
 import importlib.util
 import json
@@ -159,6 +159,19 @@ class TestInventoryPageFailure:
         assert "OME returned" not in caplog.text
 
 
+class TestGroupInventoryPrefix:
+    """FR-4.1: every console call, including group inventory details, uses one prefix."""
+
+    @pytest.mark.parametrize(("mechanism", "root"), [("ome", "/api"), ("omrs", "/api/v1")])
+    def test_group_inventory_details_use_the_console_prefix(self, mechanism, root):
+        client = _client(mechanism)
+        client.session.request.return_value = _page(404)
+        client.get_group_inventory_details(9)
+        assert client.session.request.call_args.args[1] == (
+            f"https://10.0.0.5{root}/GroupService/Groups(9)/InventoryDetails"
+        )
+
+
 # ─── Publication order of the canonical mapping link (TC-FVT-013, TC-UT-008) ──
 
 OME_DISCOVERY_TASKS = ROLES / "ome_discovery" / "tasks"
@@ -184,12 +197,23 @@ class TestPublicationOrder:
         text = (OME_DISCOVERY_TASKS / "generate_pxe_mapping.yml").read_text("utf-8")
         assert "state: link" not in text
 
-    def test_publish_task_links_the_run_mapping_to_the_canonical_file(self):
-        tasks = yaml.safe_load((OME_DISCOVERY_TASKS / "publish_pxe_mapping.yml").read_text("utf-8"))
-        link = tasks[0]["ansible.builtin.file"]
-        assert link["state"] == "link"
-        assert link["src"] == "{{ pxe_mapping_output_file }}"
-        assert link["dest"] == "{{ pxe_mapping_latest_file }}"
+    def test_publish_task_replaces_the_link_with_a_rename(self):
+        text = (OME_DISCOVERY_TASKS / "publish_pxe_mapping.yml").read_text("utf-8")
+        tasks = yaml.safe_load(text)[0]
+        names = [task["name"] for task in tasks["block"]]
+        assert names.index("Create the temporary link to the mapping of this run") < names.index(
+            "Replace the canonical mapping link atomically"
+        )
+        replace = next(
+            task
+            for task in tasks["block"]
+            if task["name"] == "Replace the canonical mapping link atomically"
+        )
+        assert replace["ansible.builtin.command"]["argv"][:3] == ["mv", "-T", "-f"]
+        assert "always" in tasks
+        for task in tasks["block"]:
+            link = task.get("ansible.builtin.file", {})
+            assert link.get("dest") != "{{ pxe_mapping_latest_file }}"
 
     def test_a_failure_in_the_pipeline_writes_a_failed_status(self):
         tasks = yaml.safe_load((OME_DISCOVERY_TASKS / "main.yml").read_text("utf-8"))
@@ -271,6 +295,147 @@ class TestCredentialFileHandling:
         ok, message = credentials_module.validate_input(field, "x" * length, rules)
         assert ok is valid
         assert valid or field in message
+
+
+# Ansible-driven checks of the atomic link publication use a real filesystem.
+
+PUBLISH_FILE = OME_DISCOVERY_TASKS / "publish_pxe_mapping.yml"
+
+
+@pytest.fixture(name="outputs")
+def fixture_outputs(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    previous = out / "bmc_pxe_mapping_file_old.csv"
+    current = out / "bmc_pxe_mapping_file_new.csv"
+    previous.write_text("old\n", encoding="utf-8")
+    current.write_text("new\n", encoding="utf-8")
+    link = out / "bmc_pxe_mapping_file.csv"
+    link.symlink_to(previous)
+    return {"dir": tmp_path, "out": out, "previous": previous, "current": current, "link": link}
+
+
+def _publish_vars(outputs):
+    return {
+        "pxe_mapping_output_file": str(outputs["current"]),
+        "pxe_mapping_latest_file": str(outputs["link"]),
+    }
+
+
+def _failing_mv_shim(directory):
+    shim_dir = directory / "shim"
+    shim_dir.mkdir()
+    shim = shim_dir / "mv"
+    shim.write_text("#!/bin/sh\necho simulated rename failure >&2\nexit 1\n", encoding="utf-8")
+    shim.chmod(0o755)
+    return str(shim_dir)
+
+
+PUBLISH_TASK = [{"ansible.builtin.include_tasks": str(PUBLISH_FILE)}]
+
+
+class TestAtomicLinkPublication:
+    """TC-FVT-013 / TC-NFT-008: the canonical link is replaced atomically or not at all."""
+
+    def test_success_advances_the_link_and_leaves_no_temporary_link(self, outputs):
+        result = _run(outputs["dir"], _publish_vars(outputs), PUBLISH_TASK)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert os.readlink(outputs["link"]) == str(outputs["current"])
+        assert sorted(path.name for path in outputs["out"].iterdir()) == sorted(
+            [
+                "bmc_pxe_mapping_file.csv",
+                "bmc_pxe_mapping_file_old.csv",
+                "bmc_pxe_mapping_file_new.csv",
+            ]
+        )
+
+    def test_failed_replacement_keeps_the_previous_link(self, outputs):
+        shim_dir = _failing_mv_shim(outputs["dir"])
+        result = _run(outputs["dir"], _publish_vars(outputs), PUBLISH_TASK, path_prefix=shim_dir)
+        assert result.returncode != 0
+        assert os.readlink(outputs["link"]) == str(outputs["previous"])
+        assert not (outputs["out"] / ".bmc_pxe_mapping_file.csv.new").exists()
+        assert outputs["link"].read_text("utf-8") == "old\n"
+
+    def test_failed_temporary_link_creation_keeps_the_previous_link(self, outputs):
+        blocker = outputs["out"] / ".bmc_pxe_mapping_file.csv.new"
+        blocker.write_text("not a link", encoding="utf-8")
+        result = _run(outputs["dir"], _publish_vars(outputs), PUBLISH_TASK)
+        assert result.returncode != 0
+        assert os.readlink(outputs["link"]) == str(outputs["previous"])
+        assert blocker.read_text("utf-8") == "not a link"
+
+    def test_missing_mapping_keeps_the_previous_link(self, outputs):
+        outputs["current"].unlink()
+        result = _run(outputs["dir"], _publish_vars(outputs), PUBLISH_TASK)
+        assert result.returncode != 0
+        assert "does not exist" in result.stdout + result.stderr
+        assert os.readlink(outputs["link"]) == str(outputs["previous"])
+
+
+def _pipeline_tail(outputs, extra_vars=None):
+    """Run the real publish step, success status and rescue of the discovery role."""
+    block = yaml.safe_load((OME_DISCOVERY_TASKS / "main.yml").read_text("utf-8"))[0]
+    names = [task["name"] for task in block["block"]]
+    tail = block["block"][names.index("Publish the canonical PXE mapping link") :]
+    for task in tail:
+        if "ansible.builtin.include_tasks" in task:
+            task["ansible.builtin.include_tasks"] = str(
+                OME_DISCOVERY_TASKS / task["ansible.builtin.include_tasks"]
+            )
+    play_vars = _publish_vars(outputs)
+    play_vars.update(
+        {
+            "output_project_dir": str(outputs["out"]),
+            "discovery_mechanism": "omrs",
+            "discovery_console_label": "OMRS",
+            "discovered_servers": [{"name": "node1"}],
+        }
+    )
+    play_vars.update(extra_vars or {})
+    return play_vars, [{"block": tail, "rescue": block["rescue"]}]
+
+
+class TestPipelinePublicationStatus:
+    """The success status is written only after the canonical link has advanced."""
+
+    def test_success_status_is_written_after_the_link_advances(self, outputs):
+        play_vars, tasks = _pipeline_tail(outputs)
+        result = _run(outputs["dir"], play_vars, tasks)
+        assert result.returncode == 0, result.stdout + result.stderr
+        status = yaml.safe_load((outputs["out"] / "discovery_status.yml").read_text("utf-8"))
+        assert status["overall_status"] == "success"
+        assert status["discovery_mechanism"] == "omrs"
+        assert os.readlink(outputs["link"]) == str(outputs["current"])
+
+    def test_report_failure_keeps_the_previous_link_and_writes_a_failed_status(self, outputs):
+        block = yaml.safe_load((OME_DISCOVERY_TASKS / "main.yml").read_text("utf-8"))[0]
+        names = [task["name"] for task in block["block"]]
+        tail = block["block"][names.index("Generate BMC discovery report") :]
+        tail[0] = {"name": tail[0]["name"], "ansible.builtin.fail": {"msg": "report write failed"}}
+        for task in tail[1:]:
+            if "ansible.builtin.include_tasks" in task:
+                task["ansible.builtin.include_tasks"] = str(
+                    OME_DISCOVERY_TASKS / task["ansible.builtin.include_tasks"]
+                )
+        play_vars, _ = _pipeline_tail(outputs)
+        result = _run(outputs["dir"], play_vars, [{"block": tail, "rescue": block["rescue"]}])
+        assert result.returncode != 0
+        status = yaml.safe_load((outputs["out"] / "discovery_status.yml").read_text("utf-8"))
+        assert status["overall_status"] == "failed"
+        assert status["failed_task"] == "Generate BMC discovery report"
+        assert os.readlink(outputs["link"]) == str(outputs["previous"])
+        assert not (outputs["out"] / ".bmc_pxe_mapping_file.csv.new").exists()
+
+    def test_failed_replacement_writes_a_failed_status_and_never_success(self, outputs):
+        play_vars, tasks = _pipeline_tail(outputs)
+        shim_dir = _failing_mv_shim(outputs["dir"])
+        result = _run(outputs["dir"], play_vars, tasks, path_prefix=shim_dir)
+        assert result.returncode != 0
+        status = yaml.safe_load((outputs["out"] / "discovery_status.yml").read_text("utf-8"))
+        assert status["overall_status"] == "failed"
+        assert status["failed_task"] == "Replace the canonical mapping link atomically"
+        assert os.readlink(outputs["link"]) == str(outputs["previous"])
 
 
 # Ansible-driven checks run the real task files against a private vault.

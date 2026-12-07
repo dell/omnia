@@ -388,7 +388,7 @@ class OMEClient:
         Returns:
             list: Raw InventoryDetails response value, or empty list on failure.
         """
-        url = f"{self.base_url}/api/GroupService/Groups({group_id})/InventoryDetails"
+        url = f"{self.api_url}/GroupService/Groups({group_id})/InventoryDetails"
         try:
             response = self._request_with_retry("GET", url)
             if response.status_code == 200:
