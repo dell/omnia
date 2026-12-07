@@ -236,13 +236,13 @@ def neutralise_csv_cell(value) -> str:
 
 def write_entries_csv(csv_path, entries, fieldnames=None) -> None:
     "Writing BMC with group details entries to the CSV file"
+    columns = fieldnames or DEFAULT_FIELDNAMES
     os.makedirs(os.path.dirname(csv_path), exist_ok=True)
     with open(csv_path, mode='w', newline='', encoding='utf-8') as csvfile:
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames or DEFAULT_FIELDNAMES,
-                                restval='', extrasaction='ignore')
-        writer.writeheader()
+        writer = csv.writer(csvfile)
+        writer.writerow([neutralise_csv_cell(name) for name in columns])
         for entry in entries.values():
-            writer.writerow({name: neutralise_csv_cell(value) for name, value in entry.items()})
+            writer.writerow([neutralise_csv_cell(entry.get(name, '')) for name in columns])
 
 def delete_bmc_entries(nodes, existing_entries, result) -> None:
     """
