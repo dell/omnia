@@ -673,6 +673,30 @@ def main() -> None:
             if su in su_kube_node_map:
                 row["PARENT_SERVICE_TAG"] = su_kube_node_map[su]
 
+        # Reject duplicate location-based XNAMEs naming the row (FR-6.1, AC-006).
+        # Only non-empty XNAMEs are checked; rows without location data have
+        # an empty XNAME and receive a sequential fallback in Orchestrator.
+        seen_xnames: dict[str, int] = {}
+        duplicate_errors: list[str] = []
+        for idx, row in enumerate(rows, start=1):
+            xname = row.get("XNAME", "")
+            if not xname:
+                continue
+            if xname in seen_xnames:
+                duplicate_errors.append(
+                    f"Row {idx} (SERVICE_TAG={row['SERVICE_TAG']}): "
+                    f"XNAME '{xname}' duplicates row {seen_xnames[xname]}"
+                )
+            else:
+                seen_xnames[xname] = idx
+
+        if duplicate_errors:
+            module.fail_json(
+                msg="Duplicate XNAME values in PXE mapping file — "
+                    "two or more servers share the same physical location "
+                    "(row/rack/slot):\n" + "\n".join(duplicate_errors)
+            )
+
         # Write CSV file with secure permissions (0640: owner rw, group r, no other).
         # The file contains sensitive node inventory data (MAC addresses, BMC IPs,
         # IB addresses, service tags) and must not be world-readable.
