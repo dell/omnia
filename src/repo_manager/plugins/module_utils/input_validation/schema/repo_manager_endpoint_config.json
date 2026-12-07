@@ -7,6 +7,16 @@
       "format": "ipv4",
       "description": "Pulp server IP address (also used for OIM SSH connection)."
     },
+    "pulp_server_hostname": {
+      "type": "string",
+      "format": "hostname",
+      "description": "Optional DNS hostname for dual-stack support. When set, all Pulp URLs use this hostname instead of pulp_server_ip."
+    },
+    "pulp_server_ipv6": {
+      "type": "string",
+      "format": "ipv6",
+      "description": "Optional IPv6 address for native IPv6 Podman binding and TLS certificate IP SAN."
+    },
     "pulp_server_port": {
       "type": "integer",
       "minimum": 1,

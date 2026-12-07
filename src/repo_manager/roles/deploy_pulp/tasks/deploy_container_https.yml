@@ -53,6 +53,26 @@
   register: _pulp_settings_render
   no_log: true
 
+- name: Validate Podman default network has IPv6 subnet
+  block:
+    - name: Inspect Podman default network for IPv6
+      ansible.builtin.command:
+        argv: [podman, network, inspect, podman, --format, "json"]
+      register: _podman_network_inspect
+      changed_when: false
+
+    - name: Fail if Podman network lacks IPv6 subnet
+      ansible.builtin.fail:
+        msg: >-
+          The default Podman network does not have an IPv6 subnet.
+          Dual-stack Pulp requires an IPv6-enabled container network.
+          Run setup (omnia.sh -s) to enable the dual-stack container network
+          before deploying repo_manager with IPv6.
+      when: >-
+        (_podman_network_inspect.stdout | from_json)[0].subnets |
+        selectattr('subnet', 'match', '.*:.*') | list | length == 0
+  when: pulp_server_ipv6 | default('') | length > 0
+
 - name: Deploy Pulp HTTPS Quadlet
   ansible.builtin.template:
     src: https_quadlet.j2
