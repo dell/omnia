@@ -415,6 +415,15 @@ def _pin_distribution(repo_name, version_number, logger):
     return True
 
 
+def _drop_failed_tag(remote_name, tag, logger):
+    """Remove the failed tag from the remote; False when cleanup is incomplete."""
+    try:
+        return _remove_failed_tag_from_remote(remote_name, tag, logger)
+    except ValueError:
+        logger.warning("Unable to read the tags of remote %s", remote_name)
+        return False
+
+
 def rollback_failed_digest_sync(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         repo_name, remote_name, tag, version_before, version_after, logger):
     """Remove the download of a sync whose pinned digest did not match.
@@ -429,9 +438,10 @@ def rollback_failed_digest_sync(  # pylint: disable=too-many-arguments,too-many-
         bool: True when Pulp no longer holds the failed download.
     """
     if isinstance(version_before, str) and version_after == version_before:
-        # The sync added nothing, so Pulp still holds only its earlier content.
-        logger.info("Sync added no new content to %s; nothing to remove", repo_name)
-        return True
+        # The sync added no repository version, but the remote may still
+        # include the failed tag, so a sibling tag sync could pull it again.
+        logger.info("Sync added no new content to %s; no version to remove", repo_name)
+        return _drop_failed_tag(remote_name, tag, logger)
     match = _REPOSITORY_VERSION_NUMBER.search(version_after or "")
     if not isinstance(version_before, str) or not match or match.group(1) == "0":
         logger.warning("No new repository version of %s can be removed", repo_name)
@@ -478,8 +488,4 @@ def rollback_failed_digest_sync(  # pylint: disable=too-many-arguments,too-many-
     )
     if version_before.endswith("/versions/0/"):
         return _delete_new_image(repo_name, remote_name, logger)
-    try:
-        return _remove_failed_tag_from_remote(remote_name, tag, logger)
-    except ValueError:
-        logger.warning("Unable to read the tags of remote %s", remote_name)
-        return False
+    return _drop_failed_tag(remote_name, tag, logger)

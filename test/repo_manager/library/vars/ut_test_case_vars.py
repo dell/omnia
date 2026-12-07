@@ -838,7 +838,7 @@ UT_TEST_CASE_IDS = {
             383: "test_malformed_digest_is_rejected_before_pulp_work",
             384: "test_rollback_moves_serving_distribution_off_failed_version",
             385: "test_rollback_with_unknown_distribution_changes_nothing",
-            386: "test_rollback_without_new_version_changes_nothing",
+            386: "test_rollback_without_new_version_removes_failed_tag",
             387: "test_digest_mismatch_task_is_shown_as_failed",
             388: "test_tag_pointing_to_other_manifest_fails_pinned_digest",
             389: "test_tag_pointing_to_pinned_manifest_passes_with_architecture",
@@ -850,6 +850,9 @@ UT_TEST_CASE_IDS = {
             395: "test_rollback_removes_failed_tag_even_with_earlier_copy",
             396: "test_malformed_digest_status_carries_error_message",
             397: "test_missing_tag_status_carries_error_message",
+            398: "test_rollback_without_new_version_keeps_only_tag",
+            399: "test_rollback_without_new_version_reports_update_failure",
+            400: "test_rollback_without_new_version_with_absent_tag_is_clean",
         },
     ),
 }

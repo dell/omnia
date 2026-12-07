@@ -556,15 +556,49 @@ class ContainerReconciliationTests(unittest.TestCase):
         self.assertFalse(result)
         self.assertEqual(commands, [])
 
-    def test_rollback_without_new_version_changes_nothing(self):
-        """A sync that added nothing leaves Pulp unchanged and is clean."""
-        with patch.object(container_repo_utils, "execute_command") as execute:
+    def _rollback_no_new_version(self, remote_tags, executes=()):
+        with patch.object(
+            container_repo_utils, "execute_command", side_effect=list(executes),
+        ) as execute, patch.object(
+            container_repo_utils, "extract_existing_tags", return_value=remote_tags,
+        ):
             result = container_repo_utils.rollback_failed_digest_sync(
                 "repo", "remote", "1.0", "/repos/1/versions/3/",
                 "/repos/1/versions/3/", self.logger,
             )
+        commands = [call.args[0] for call in execute.call_args_list]
+        self.assertFalse(
+            any(command[1:4] == ["container", "repository", "version"]
+                for command in commands)
+        )
+        return result, commands
+
+    def test_rollback_without_new_version_removes_failed_tag(self):
+        """No version is destroyed, but a sibling sync cannot pull the failed tag."""
+        result, commands = self._rollback_no_new_version(
+            ["0.9", "1.0"], [{"returncode": 0}]
+        )
         self.assertTrue(result)
-        execute.assert_not_called()
+        self.assertEqual(len(commands), 1)
+        self.assertEqual(commands[0][-2:], ["--include-tags", '["0.9"]'])
+
+    def test_rollback_without_new_version_keeps_only_tag(self):
+        """The only tag is kept and the cleanup is reported incomplete."""
+        result, commands = self._rollback_no_new_version(["1.0"])
+        self.assertFalse(result)
+        self.assertEqual(commands, [])
+
+    def test_rollback_without_new_version_reports_update_failure(self):
+        """A failed remote update is reported as incomplete cleanup."""
+        result, commands = self._rollback_no_new_version(["0.9", "1.0"], [False])
+        self.assertFalse(result)
+        self.assertEqual(len(commands), 1)
+
+    def test_rollback_without_new_version_with_absent_tag_is_clean(self):
+        """A failed tag already absent from the remote needs no change."""
+        result, commands = self._rollback_no_new_version(["0.9"])
+        self.assertTrue(result)
+        self.assertEqual(commands, [])
 
     def test_rollback_requires_known_previous_version(self):
         """Without the pre-sync version Pulp is not changed."""

@@ -580,7 +580,7 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_383 | `test_malformed_digest_is_rejected_before_pulp_work` | A malformed digest fails before any download or Pulp change. |
 | RM_UT_384 | `test_rollback_moves_serving_distribution_off_failed_version` | A serving distribution is pinned to the previous version, the failed version destroyed, then the distribution follows the repository again. |
 | RM_UT_385 | `test_rollback_with_unknown_distribution_changes_nothing` | Unreadable distribution state leaves Pulp unchanged. |
-| RM_UT_386 | `test_rollback_without_new_version_changes_nothing` | A sync that added no new version leaves Pulp unchanged and reports it clean. |
+| RM_UT_386 | `test_rollback_without_new_version_removes_failed_tag` | A sync that added no new version destroys no version but removes the failed tag from the remote. |
 | RM_UT_387 | `test_digest_mismatch_task_is_shown_as_failed` | The task table shows FAILED for a digest mismatch; the specific outcome stays in the task output. |
 | RM_UT_388 | `test_tag_pointing_to_other_manifest_fails_pinned_digest` | A tag pointing to another manifest fails the pin even when the pinned manifest is still stored. |
 | RM_UT_389 | `test_tag_pointing_to_pinned_manifest_passes_with_architecture` | The tag's own manifest must carry the pinned digest and the target platform. |
@@ -592,6 +592,9 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_395 | `test_rollback_removes_failed_tag_even_with_earlier_copy` | A failed tag is removed from the remote even when Pulp holds an earlier copy of it. |
 | RM_UT_396 | `test_malformed_digest_status_carries_error_message` | A malformed digest is recorded as Failed with a specific error message. |
 | RM_UT_397 | `test_missing_tag_status_carries_error_message` | An image entry without a tag is recorded as Failed with a specific error message. |
+| RM_UT_398 | `test_rollback_without_new_version_keeps_only_tag` | With no new version, the only remote tag is kept and the cleanup is reported incomplete. |
+| RM_UT_399 | `test_rollback_without_new_version_reports_update_failure` | With no new version, a failed remote update is reported as incomplete cleanup. |
+| RM_UT_400 | `test_rollback_without_new_version_with_absent_tag_is_clean` | With no new version, a failed tag already absent from the remote needs no change. |
 
 ## Registry summary
 
