@@ -135,24 +135,15 @@
             fi
             echo "INFO: NM connection '${NM_CON}' on ${ADMIN_NIC}"
 
-            # Apply IPv6 address
-            nmcli con mod "$NM_CON" ipv6.method manual ipv6.addresses "${MY_IPV6}/${IPV6_PREFIX_LEN}"
-            nmcli con mod "$NM_CON" ipv6.ip6-privacy 0
+            # Apply IPv6 address; disable SLAAC and privacy extensions.
+            nmcli con mod "$NM_CON" \
+                ipv6.method manual \
+                ipv6.addresses "${MY_IPV6}/${IPV6_PREFIX_LEN}" \
+                ipv6.ip6-privacy 0 \
+                ipv6.addr-gen-mode eui64
             nmcli con up "$NM_CON"
 
             echo "SUCCESS: Assigned ${MY_IPV6}/${IPV6_PREFIX_LEN} to ${ADMIN_NIC} via '${NM_CON}'"
-
-        - path: /etc/gai.conf
-          permissions: '0644'
-          content: |
-            label  ::1/128        0
-            label  ::/0           1
-            label  2002::/16      2
-            label  ::/96          3
-            label  ::ffff:0:0/96  4
-            precedence  ::1/128        50
-            precedence  ::/0           40
-            precedence  ::ffff:0:0/96  35
 
       runcmd:
         - /usr/local/bin/configure-admin-ipv6.sh

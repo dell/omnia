@@ -40,19 +40,19 @@
     }
 }
 
+{% if admin_ipv6 | default('') | length > 0 %}
 {{ cluster_name }}.{{ cluster_domain }}:53 {
-    bind {{ cluster_boot_ip }}{% if admin_ipv6 | default('') | length > 0 %} {{ admin_ipv6 }}{% endif %}
+    bind {{ cluster_boot_ip }} {{ admin_ipv6 }}
 
     hosts /dev/null {
         {{ cluster_boot_ip }} {{ cluster_name }}.{{ cluster_domain }}
-{% if admin_ipv6 | default('') | length > 0 %}
         {{ admin_ipv6 }} {{ cluster_name }}.{{ cluster_domain }}
-{% endif %}
         ttl 60
         no_reverse
         reload 0
     }
 }
+{% endif %}
 
 {% for node in mapping_nodes | default([]) %}
 {% if node.HOSTNAME is not regex('^nid\\d+$') %}
