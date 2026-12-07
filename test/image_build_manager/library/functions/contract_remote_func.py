@@ -220,6 +220,18 @@ def run_remote_repo_manager(
                                 tags, timeout, log_callback)
 
 
+def run_remote_image_build_manager(
+    oim_cfg: Dict[str, Any], password: str,
+    timeout: Optional[int] = None, log_callback=None,
+) -> Dict[str, Any]:
+    """Run ``image_build_manager.yml --tags <tags>`` on the external OIM."""
+    tags = oim_cfg["image_build_manager_tags"]
+    if timeout is None:
+        timeout = _STATUS_ONLY_TIMEOUT if tags.strip() == "status" else _DEFAULT_TIMEOUT
+    return _run_remote_playbook(oim_cfg, password, "image_build_manager", "image_build_manager.yml",
+                                tags, timeout, log_callback)
+
+
 def fetch_repo_status(
     oim_cfg: Dict[str, Any],
     password: str,
