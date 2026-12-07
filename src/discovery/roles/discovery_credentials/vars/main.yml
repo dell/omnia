@@ -34,6 +34,9 @@ discovery_credentials:
   omrs:
     mandatory:
       - {username: omrs_username, password: omrs_password}
+  magellan:
+    mandatory:
+      - {username: bmc_username, password: bmc_password}
 
 # Error messages
 credential_encrypt_fail_msg: "Failed to encrypt credential file."

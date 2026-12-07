@@ -35,8 +35,8 @@
 #   --update-creds       Force-update existing SSH password (2x prompt).
 #   --creds-stdin        Read SSH password from standard input.
 #
-# DOMAIN CREDENTIALS (OME or OMRS, selected by DISCOVERY_MECHANISM, default ome):
-#   --set-domain-creds     Interactive prompt for OME or OMRS username/password.
+# DOMAIN CREDENTIALS (OME, OMRS or Magellan, selected by DISCOVERY_MECHANISM):
+#   --set-domain-creds     Interactive prompt for domain-specific credentials.
 #   --update-domain-creds  Force-update domain credentials.
 #   --domain-creds-stdin   Read a non-interactive JSON object from stdin.
 #
@@ -74,9 +74,17 @@ DOMAIN_CREDS_KEY_FILENAME=".discovery_credentials_key"
 DOMAIN_NAME="discovery"
 DOMAIN_DATA_PATH_ENV="DISCOVERY_DATA_PATH"
 
-# Discovery mechanism under test (ome or omrs, as discovery_mechanism in
-# test_config.yml). It selects whose credentials the domain credential file holds.
-DISCOVERY_MECHANISM="${DISCOVERY_MECHANISM:-ome}"
+# Discovery mechanism under test (ome, omrs or magellan, as discovery_mechanism
+# in test_config.yml). It selects whose credentials the domain credential file
+# holds. Auto-read from test_config.yml when not set via environment variable.
+if [ -z "${DISCOVERY_MECHANISM:-}" ] && [ -f "${SCRIPT_DIR}/test_config.yml" ]; then
+    _cfg_mechanism=$(grep -E '^\s*discovery_mechanism\s*:' "${SCRIPT_DIR}/test_config.yml" \
+        | head -1 | sed 's/.*:\s*//;s/[" '\'']*//g;s/\s*$//')
+    DISCOVERY_MECHANISM="${_cfg_mechanism:-ome}"
+    unset _cfg_mechanism
+else
+    DISCOVERY_MECHANISM="${DISCOVERY_MECHANISM:-ome}"
+fi
 case "$DISCOVERY_MECHANISM" in
     ome)
         DOMAIN_CRED_LABEL="OpenManage Enterprise (OME)"
@@ -90,8 +98,14 @@ case "$DISCOVERY_MECHANISM" in
         DOMAIN_CRED_USERNAME_FIELD="omrs_username"
         DOMAIN_CRED_PASSWORD_FIELD="omrs_password"
         ;;
+    magellan)
+        DOMAIN_CRED_LABEL="iDRAC BMC (Magellan)"
+        DOMAIN_CRED_SHORT_LABEL="BMC"
+        DOMAIN_CRED_USERNAME_FIELD="bmc_username"
+        DOMAIN_CRED_PASSWORD_FIELD="bmc_password"
+        ;;
     *)
-        echo "DISCOVERY_MECHANISM must be 'ome' or 'omrs': $DISCOVERY_MECHANISM" >&2
+        echo "DISCOVERY_MECHANISM must be 'ome', 'omrs' or 'magellan': $DISCOVERY_MECHANISM" >&2
         exit 1
         ;;
 esac
@@ -192,11 +206,12 @@ DOMAIN CREDENTIALS (discovery_credentials.yml)
   Created on this machine at:
     $DISCOVERY_DATA_PATH/input/$OMNIA_PROJECT_NAME/, when set;
     otherwise $OMNIA_DATA_PATH/discovery/input/$OMNIA_PROJECT_NAME/.
-  Fields: ome_username, ome_password (DISCOVERY_MECHANISM=ome, default) or
-          omrs_username, omrs_password (DISCOVERY_MECHANISM=omrs).
+  Fields: ome_username, ome_password (DISCOVERY_MECHANISM=ome, default),
+          omrs_username, omrs_password (DISCOVERY_MECHANISM=omrs), or
+          bmc_username, bmc_password (DISCOVERY_MECHANISM=magellan).
   For remote execution, run this command on the target OIM server.
 
-  --set-domain-creds     Interactive prompt for OME or OMRS credentials.
+  --set-domain-creds     Interactive prompt for domain credentials.
   --update-domain-creds  Update an existing valid domain credential store.
   --domain-creds-stdin   Read a JSON object from standard input. Example:
     credential-json-provider | ./setup_env.sh --domain-creds-stdin
