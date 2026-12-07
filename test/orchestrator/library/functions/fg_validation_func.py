@@ -41,6 +41,7 @@ from ..vars.precheck_vars import (
 )
 from ._prepare_helpers import read_yaml_mapping
 from ._pxeboot_helpers import (
+    direct_cloud_init_probe,
     load_runtime_context,
     remote_command,
     runtime_exception,
@@ -102,6 +103,11 @@ def parse_package_requirement(req: str) -> Tuple[str, Optional[str]]:
     constraint = (
         f"{match.group(2)}{match.group(3).strip()}" if match.group(2) else None
     )
+    if not constraint:
+        hyphen_match = re.match(r"^([a-zA-Z0-9_\+\.-]+?)-(\d[\w\.\+~-]*)$", name)
+        if hyphen_match:
+            name = hyphen_match.group(1).strip()
+            constraint = hyphen_match.group(2).strip()
     return name, constraint
 
 
@@ -140,6 +146,25 @@ def _check_build_status_origin(
     return is_external, is_omnia_built
 
 
+def _extract_group_component_packages(
+    group_name: str, groups: Dict[str, Any], pkgs_dict: Dict[str, Any]
+) -> Dict[str, Optional[str]]:
+    """Resolve RPM packages from a catalog group definition."""
+    packages: Dict[str, Optional[str]] = {}
+    if "driver_group" in group_name:
+        return packages
+    group_obj = groups.get(group_name, {}) if isinstance(groups, dict) else {}
+    for pkg_key in group_obj.get("components", []):
+        pkg_info = pkgs_dict.get(pkg_key, {}) if isinstance(pkgs_dict, dict) else {}
+        if pkg_info.get("packagetype") == "rpm":
+            p_name, p_ver = parse_package_requirement(pkg_info.get("name", pkg_key))
+            packages[p_name] = p_ver
+        elif not pkg_info and "/" not in pkg_key:
+            p_name, p_ver = parse_package_requirement(pkg_key)
+            packages[p_name] = p_ver
+    return packages
+
+
 def _extract_catalog_packages(
     catalog_data: Optional[Dict[str, Any]], group: str
 ) -> Tuple[bool, Dict[str, Optional[str]]]:
@@ -148,7 +173,11 @@ def _extract_catalog_packages(
         return False, {}
 
     cat = catalog_data.get("catalog", catalog_data)
-    layers = cat.get("functionallayer", []) if isinstance(cat, dict) else []
+    if not isinstance(cat, dict):
+        return False, {}
+    layers = cat.get("functionallayer", [])
+    groups = cat.get("groups", {})
+    pkgs_dict = cat.get("packages", {})
     if not isinstance(layers, list):
         return False, {}
 
@@ -162,6 +191,10 @@ def _extract_catalog_packages(
                     if isinstance(pkg, str) and pkg.strip():
                         p_name, p_ver = parse_package_requirement(pkg)
                         packages[p_name] = p_ver
+            elif isinstance(comp, str):
+                packages.update(
+                    _extract_group_component_packages(comp, groups, pkgs_dict)
+                )
         return True, packages
 
     return False, {}
@@ -359,7 +392,15 @@ def verify_installed_packages(
             continue
         if exp_constraint:
             inst_ver = installed_packages[exp_pkg]
-            target = exp_constraint.removeprefix("==").removeprefix("=").strip()
+            target = (
+                exp_constraint.removeprefix("==")
+                .removeprefix(">=")
+                .removeprefix("<=")
+                .removeprefix("=")
+                .removeprefix(">")
+                .removeprefix("<")
+                .strip()
+            )
             if target and not inst_ver.startswith(target):
                 mismatched.append(
                     {
@@ -685,25 +726,12 @@ def _check_node_services_and_ci(host, row: Dict[str, str]) -> Tuple[bool, List[T
     node_fields: List[Tuple[str, str]] = []
     failed = False
 
-    ci_cmd = remote_command(host, row, "cloud-init status --format json")
-    if ci_cmd.rc != 0:
-        failed = True
-        node_fields.append((f"  {hostname} cloud-init", "✗ command failed"))
+    ci_ok, ci_detail = direct_cloud_init_probe(host, row)
+    if ci_ok:
+        node_fields.append((f"  {hostname} cloud-init", f"✓ {ci_detail}"))
     else:
-        try:
-            ci_data = json.loads(ci_cmd.stdout)
-            ci_status = ci_data.get("status")
-            if ci_status == "done":
-                node_fields.append((f"  {hostname} cloud-init", "✓ status done"))
-            else:
-                failed = True
-                node_fields.append((f"  {hostname} cloud-init", f"✗ status '{ci_status}'"))
-        except (json.JSONDecodeError, TypeError):
-            if "status: done" in ci_cmd.stdout:
-                node_fields.append((f"  {hostname} cloud-init", "✓ status done"))
-            else:
-                failed = True
-                node_fields.append((f"  {hostname} cloud-init", "✗ unparseable output"))
+        failed = True
+        node_fields.append((f"  {hostname} cloud-init", f"✗ {ci_detail}"))
 
     for svc in ("sshd", "NetworkManager"):
         svc_cmd = remote_command(host, row, f"systemctl is-active '{svc}'")
