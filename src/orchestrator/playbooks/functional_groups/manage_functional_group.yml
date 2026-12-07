@@ -211,6 +211,58 @@
         - fg_operation == 'remove'
         - target_group_nodes | length > 0
 
+    - name: Validate functional_group_config.yml entry exists for target flexible groups
+      ansible.builtin.fail:
+        msg: >-
+          Flexible group '{{ item.name }}' has no entry in functional_group_config.yml.
+      loop: "{{ target_functional_groups }}"
+      loop_control:
+        loop_var: item
+      when:
+        - fg_operation in ['add', 'configure']
+        - (functional_group_config.groups is not defined) or (item.name not in functional_group_config.groups)
+
+    - name: Resolve build_status path for flexible groups
+      ansible.builtin.set_fact:
+        _mfg_bs_path: >-
+          {{ hostvars['localhost']['image_build_manager_output_path']
+             | default((hostvars['localhost']['orchestrator_output_dir'] | default('')) ~ '/../../image_build_manager/output/' ~ (hostvars['localhost']['project_name'] | default('project_default')) ~ '/build_status.yml') }}
+      when: fg_operation in ['add', 'configure']
+
+    - name: Check if build_status.yml exists
+      ansible.builtin.stat:
+        path: "{{ _mfg_bs_path }}"
+      register: _mfg_bs_stat
+      when: fg_operation in ['add', 'configure']
+
+    - name: Load build_status.yml if present
+      ansible.builtin.include_vars:
+        file: "{{ _mfg_bs_path }}"
+        name: _mfg_bs_data
+      when:
+        - fg_operation in ['add', 'configure']
+        - _mfg_bs_stat.stat.exists
+
+    - name: Validate build_status image entry exists for flexible groups without override
+      ansible.builtin.fail:
+        msg: >-
+          Flexible group '{{ item.name }}' has no matching build_status.yml image entry.
+      loop: "{{ target_functional_groups }}"
+      loop_control:
+        loop_var: item
+      vars:
+        _has_override: >-
+          {{ functional_group_config.groups is defined
+             and functional_group_config.groups[item.name] is defined
+             and functional_group_config.groups[item.name].image_override is defined
+             and functional_group_config.groups[item.name].image_override.kernel | default('') | length > 0
+             and functional_group_config.groups[item.name].image_override.initrd | default('') | length > 0
+             and functional_group_config.groups[item.name].image_override.rootfs | default('') | length > 0 }}
+      when:
+        - fg_operation in ['add', 'configure']
+        - not _has_override | bool
+        - (not _mfg_bs_stat.stat.exists) or (_mfg_bs_data is not defined) or (not (item.name | has_matching_build_image(_mfg_bs_data)))
+
     - name: Acquire project mutation lock
       functional_group_lifecycle:
         action: acquire_lock
