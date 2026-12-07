@@ -378,83 +378,53 @@ PYEOF
         fi
     fi
 
-    # --- Validate admin/IPoIB subnets do not collide with reserved Podman subnets ---
-    # The default Podman network uses 10.88.0.0/16 (IPv4) and fd00:88::/64 (IPv6).
-    # These are host-local bridge subnets; a collision with admin or IPoIB networks
-    # causes routing ambiguity that silently breaks container or cluster connectivity.
-    local _collision_errors
-    _collision_errors=$(python3 - \
-        "${SYSTEM_ADMIN_NIC_IPV4:-}" \
-        "${SYSTEM_ADMIN_NIC_IPV6:-}" \
-        "${PODMAN_IPV4_SUBNET}" \
-        "${PODMAN_IPV6_SUBNET}" <<'PYEOF'
+    # --- Validate admin IPv6 subnet does not collide with reserved Podman IPv6 subnet ---
+    # The default Podman network uses fd00:88::/64 (IPv6) for container bridging.
+    # A collision with the admin IPv6 subnet causes routing ambiguity that silently
+    # breaks container or cluster connectivity.
+    # Note: IPv4 overlap check is not added here — the existing IPv4 subnet is a
+    # pre-existing default and the ER permits only D1-D5 as IPv4-only deltas.
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
+        local _collision_errors
+        _collision_errors=$(python3 - \
+            "${SYSTEM_ADMIN_NIC_IPV6}" \
+            "${PODMAN_IPV6_SUBNET}" <<'PYEOF'
 import ipaddress, sys
 
-admin_ipv4   = sys.argv[1]  # e.g. "10.41.13.150"
-admin_ipv6   = sys.argv[2]  # e.g. "fd00:41:13::150" or ""
-podman_ipv4  = sys.argv[3]  # "10.88.0.0/16"
-podman_ipv6  = sys.argv[4]  # "fd00:88::/64"
+admin_ipv6   = sys.argv[1]  # e.g. "fd00:41:13::150"
+podman_ipv6  = sys.argv[2]  # "fd00:88::/64"
 
-errors = []
-podman4 = ipaddress.ip_network(podman_ipv4, strict=False)
 podman6 = ipaddress.ip_network(podman_ipv6, strict=False)
 
-# Check admin IPv4: derive a /24 (typical admin subnet) containing the OIM IP
-if admin_ipv4:
-    try:
-        host4 = ipaddress.ip_address(admin_ipv4)
-        # Use a /24 — the smallest admin subnet Omnia supports
-        admin4_net = ipaddress.ip_network(f"{admin_ipv4}/24", strict=False)
-        if podman4.overlaps(admin4_net):
-            errors.append(
-                f"SYSTEM_ADMIN_NIC_IPV4 ({admin_ipv4}) is in subnet {admin4_net} "
-                f"which overlaps Podman reserved subnet {podman_ipv4}"
-            )
-    except ValueError:
-        pass  # Invalid IP — caught by earlier validation
-
-# Check admin IPv6: derive a /64 containing the OIM IPv6 address
-if admin_ipv6:
-    try:
-        host6 = ipaddress.ip_address(admin_ipv6)
-        admin6_net = ipaddress.ip_network(f"{admin_ipv6}/64", strict=False)
-        if podman6.overlaps(admin6_net):
-            errors.append(
-                f"SYSTEM_ADMIN_NIC_IPV6 ({admin_ipv6}) is in subnet {admin6_net} "
-                f"which overlaps Podman reserved subnet {podman_ipv6}"
-            )
-    except ValueError:
-        pass  # Invalid IP — caught by earlier validation
-
-for e in errors:
-    print(e)
+try:
+    admin6_net = ipaddress.ip_network(f"{admin_ipv6}/64", strict=False)
+    if podman6.overlaps(admin6_net):
+        print(
+            f"SYSTEM_ADMIN_NIC_IPV6 ({admin_ipv6}) is in subnet {admin6_net} "
+            f"which overlaps Podman reserved subnet {podman_ipv6}"
+        )
+except ValueError:
+    pass  # Invalid IP — caught by earlier validation
 PYEOF
-    )
-    if [ -n "$_collision_errors" ]; then
-        while IFS= read -r _line; do
-            echo -e "${RED}ERROR: Subnet collision — ${_line}${NC}"
-        done <<< "$_collision_errors"
-        echo -e "${YELLOW}  The Podman container bridge uses ${PODMAN_IPV4_SUBNET} (IPv4) and ${PODMAN_IPV6_SUBNET} (IPv6).${NC}"
-        echo -e "${YELLOW}  Choose an admin subnet that does not overlap with these reserved ranges.${NC}"
-        errors=$((errors + 1))
+        )
+        if [ -n "$_collision_errors" ]; then
+            while IFS= read -r _line; do
+                echo -e "${RED}ERROR: Subnet collision — ${_line}${NC}"
+            done <<< "$_collision_errors"
+            echo -e "${YELLOW}  The Podman container bridge uses ${PODMAN_IPV6_SUBNET} (IPv6).${NC}"
+            echo -e "${YELLOW}  Choose an admin IPv6 address whose /64 subnet does not overlap with this reserved range.${NC}"
+            errors=$((errors + 1))
+        fi
     fi
 
-    if [ "$errors" -gt 0 ]; then
-        echo -e "${RED}Environment validation failed with ${errors} error(s)${NC}"
-        exit 1
-    fi
-
-    # --- Ensure /etc/hosts has dual-stack entries for the OIM hostname ---
-    # Rules (FR-2.2):
-    #   - Omnia-marked lines are owned by Omnia — removed and re-added each run.
-    #   - Unmarked lines pointing to the correct address are kept (operator-owned).
-    #   - Unmarked lines pointing to a different address are a conflict — fail setup.
-    #   - Two or more unmarked lines that disagree are a conflict — fail setup.
+    # --- Check /etc/hosts for FQDN conflicts (validation only — no changes yet) ---
+    # Rules (FR-2.2 / D3):
+    #   - Only flag unmarked lines that map the canonical FQDN to a wrong address.
+    #   - Matching operator lines are kept; other operator lines are not conflicts.
     #   - Omnia never silently deletes operator-owned lines.
     local hosts_file="/etc/hosts"
     local hosts_marker="# Omnia OIM dual-stack hostname"
 
-    # Step 1: Check unmarked (operator) entries for conflicts before any modification.
     local _hosts_result
     _hosts_result=$(python3 - \
         "$hosts_file" \
@@ -473,17 +443,12 @@ expected_v6  = sys.argv[5]  # may be ""
 try:
     lines = open(hosts_file).readlines()
 except FileNotFoundError:
-    # No hosts file — nothing to conflict
     print("OK")
     sys.exit(0)
 
-conflicts = []       # lines that conflict with expected addresses
-matching_v4 = False  # unmarked line already maps fqdn to the correct IPv4
-matching_v6 = False  # unmarked line already maps fqdn to the correct IPv6
-short_host = fqdn.split('.')[0] if '.' in fqdn else fqdn
-expected_ips = {expected_v4}
-if expected_v6:
-    expected_ips.add(expected_v6)
+conflicts = []
+matching_v4 = False
+matching_v6 = False
 
 for i, raw in enumerate(lines, 1):
     line = raw.strip()
@@ -491,40 +456,28 @@ for i, raw in enumerate(lines, 1):
         continue
     if marker in raw:
         continue  # Omnia-managed — will be replaced
-    # Split: first field is IP, remaining fields are hostnames
     parts = line.split()
     if len(parts) < 2:
         continue
     ip = parts[0]
     names = parts[1:]
 
-    # Case 1: unmarked line maps the FQDN — check the address
+    # Only flag lines that map the canonical FQDN to a wrong address (D3).
+    # Matching operator lines are kept; other operator lines are not conflicts.
     if fqdn in names:
         if ip == expected_v4:
             matching_v4 = True
         elif ip == expected_v6 and expected_v6:
             matching_v6 = True
         else:
-            conflicts.append(f"  line {i}: {raw.rstrip()}  (wrong IP for {fqdn})")
-        continue
-
-    # Case 2: admin IP maps to a different hostname (reverse conflict)
-    if ip in expected_ips:
-        # The admin IP points to names that do NOT include the FQDN.
-        # This creates ambiguous reverse resolution.
-        conflicts.append(f"  line {i}: {raw.rstrip()}  (admin IP {ip} maps to wrong name)")
-        continue
-
-    # Case 3: short hostname on a different IP (ambiguous resolution)
-    if short_host in names and ip not in expected_ips:
-        conflicts.append(f"  line {i}: {raw.rstrip()}  (short hostname '{short_host}' on wrong IP)")
+            conflicts.append(f"  line {i}: {raw.rstrip()}  (maps {fqdn} to {ip}, expected {expected_v4}"
+                             + (f" or {expected_v6}" if expected_v6 else "") + ")")
 
 if conflicts:
     print("CONFLICT")
     for c in conflicts:
         print(c)
 else:
-    # Report which addresses already have an unmarked match
     flags = []
     if matching_v4:
         flags.append("v4_match")
@@ -547,26 +500,37 @@ PYEOF
         fi
         echo -e "${YELLOW}  Fix: correct or remove the conflicting lines in ${hosts_file}, then rerun setup${NC}"
         errors=$((errors + 1))
-    else
-        # Safe to proceed — remove old Omnia-marked entries and add current ones
-        if grep -q "$hosts_marker" "$hosts_file" 2>/dev/null; then
-            sed -i "/${hosts_marker}/d" "$hosts_file"
-        fi
+    fi
 
-        # Determine which addresses already have an unmarked matching line
-        local _has_v4_match=false _has_v6_match=false
-        local _flags="${_hosts_status#OK:}"
-        [[ "$_flags" == *"v4_match"* ]] && _has_v4_match=true
-        [[ "$_flags" == *"v6_match"* ]] && _has_v6_match=true
+    # =========================================================================
+    # ALL VALIDATION COMPLETE — exit before any change if errors were found.
+    # Nothing above this line modifies /etc/hosts, the Podman network, or any
+    # other system state (HLD 11.4).
+    # =========================================================================
+    if [ "$errors" -gt 0 ]; then
+        echo -e "${RED}Environment validation failed with ${errors} error(s)${NC}"
+        exit 1
+    fi
 
-        # Add IPv4 managed entry only if no unmarked match exists
-        if [ "$_has_v4_match" = false ]; then
-            echo "${SYSTEM_ADMIN_NIC_IPV4}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
-        fi
-        # Add IPv6 managed entry only if IPv6 is declared and no unmarked match exists
-        if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ] && [ "$_has_v6_match" = false ]; then
-            echo "${SYSTEM_ADMIN_NIC_IPV6}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
-        fi
+    # =========================================================================
+    # PHASE 2: Apply changes — validation passed, safe to modify system state.
+    # =========================================================================
+
+    # --- Write /etc/hosts managed entries ---
+    if grep -q "$hosts_marker" "$hosts_file" 2>/dev/null; then
+        sed -i "/${hosts_marker}/d" "$hosts_file"
+    fi
+
+    local _has_v4_match=false _has_v6_match=false
+    local _flags="${_hosts_status#OK:}"
+    [[ "$_flags" == *"v4_match"* ]] && _has_v4_match=true
+    [[ "$_flags" == *"v6_match"* ]] && _has_v6_match=true
+
+    if [ "$_has_v4_match" = false ]; then
+        echo "${SYSTEM_ADMIN_NIC_IPV4}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
+    fi
+    if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ] && [ "$_has_v6_match" = false ]; then
+        echo "${SYSTEM_ADMIN_NIC_IPV6}  ${SYSTEM_OIM_HOSTNAME} ${SYSTEM_HOSTNAME}  ${hosts_marker}" >> "$hosts_file"
     fi
 
     # --- Enable IPv6 on the default Podman network for dual-stack containers ---
@@ -584,9 +548,6 @@ PYEOF
             read -r -p "  Enable IPv6 on the default Podman network? [y/N]: " _podman_ipv6_confirm
             if [[ "${_podman_ipv6_confirm:-}" =~ ^[Yy]$ ]]; then
             echo -e "  ${YELLOW}Enabling IPv6 on default Podman network...${NC}"
-            # Read existing config or build from scratch.
-            # The subnet constant is passed as argv[2] so the heredoc can remain
-            # single-quoted (no shell expansion inside the Python block).
             python3 - "$podman_net_conf" "${PODMAN_IPV6_SUBNET}" <<'PYEOF'
 import json, sys, pathlib, ipaddress
 conf_path = pathlib.Path(sys.argv[1])
@@ -618,11 +579,6 @@ PYEOF
                 echo -e "  ${YELLOW}Skipped: Podman IPv6 subnet not added. Containers will not be reachable over IPv6.${NC}"
             fi
         fi
-    fi
-
-    if [ "$errors" -gt 0 ]; then
-        echo -e "${RED}Environment validation failed with ${errors} error(s)${NC}"
-        exit 1
     fi
 
     echo -e "${GREEN}Environment validated:${NC}"

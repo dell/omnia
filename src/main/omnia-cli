@@ -212,6 +212,7 @@ load_env() {
         local _pre_hostname="${SYSTEM_HOSTNAME:-}"
         local _pre_domain="${SYSTEM_DOMAIN_NAME:-}"
         local _pre_admin_ip="${SYSTEM_ADMIN_NIC_IPV4:-}"
+        local _pre_admin_ipv6="${SYSTEM_ADMIN_NIC_IPV6:-}"
         set -a
         # shellcheck disable=SC1090
         . "$system_env"
@@ -223,6 +224,7 @@ load_env() {
         [ -n "$_pre_hostname" ] && SYSTEM_HOSTNAME="$_pre_hostname"
         [ -n "$_pre_domain" ] && SYSTEM_DOMAIN_NAME="$_pre_domain"
         [ -n "$_pre_admin_ip" ] && SYSTEM_ADMIN_NIC_IPV4="$_pre_admin_ip"
+        [ -n "$_pre_admin_ipv6" ] && SYSTEM_ADMIN_NIC_IPV6="$_pre_admin_ipv6"
     fi
 
     # Apply defaults for optional variables
@@ -232,9 +234,45 @@ load_env() {
     SYSTEM_HOSTNAME="${SYSTEM_HOSTNAME:-oim}"
     SYSTEM_DOMAIN_NAME="${SYSTEM_DOMAIN_NAME:-omnia.cluster}"
     SYSTEM_ADMIN_NIC_IPV4="${SYSTEM_ADMIN_NIC_IPV4:-}"
+    SYSTEM_ADMIN_NIC_IPV6="${SYSTEM_ADMIN_NIC_IPV6:-}"
+
+    # Derive canonical OIM hostname
+    SYSTEM_OIM_HOSTNAME="${SYSTEM_HOSTNAME}.${SYSTEM_DOMAIN_NAME}"
+
+    # Validate and canonicalize IPv6 when set (re-validated every run)
+    if [ -n "$SYSTEM_ADMIN_NIC_IPV6" ]; then
+        local _ipv6_result
+        _ipv6_result=$(python3 -c "
+import ipaddress, sys
+raw = sys.argv[1]
+try:
+    addr = ipaddress.ip_address(raw)
+except ValueError:
+    print('INVALID:' + raw + ' is not a valid IPv6 address'); sys.exit(0)
+if not isinstance(addr, ipaddress.IPv6Address):
+    print('INVALID:' + raw + ' is not an IPv6 address'); sys.exit(0)
+if addr.is_link_local:    print('REJECTED:link-local')
+elif addr.is_loopback:    print('REJECTED:loopback')
+elif addr.is_multicast:   print('REJECTED:multicast')
+elif addr.is_unspecified: print('REJECTED:unspecified')
+elif addr.ipv4_mapped:    print('REJECTED:IPv4-mapped')
+elif addr.is_reserved:    print('REJECTED:reserved')
+else:                     print('OK:' + str(addr))
+" "$SYSTEM_ADMIN_NIC_IPV6" 2>/dev/null)
+        local _ipv6_status="${_ipv6_result%%:*}"
+        local _ipv6_msg="${_ipv6_result#*:}"
+        if [ "$_ipv6_status" = "OK" ]; then
+            SYSTEM_ADMIN_NIC_IPV6="$_ipv6_msg"
+        else
+            echo "ERROR: SYSTEM_ADMIN_NIC_IPV6 (${SYSTEM_ADMIN_NIC_IPV6}) — ${_ipv6_msg}" >&2
+            echo "  Fix: correct SYSTEM_ADMIN_NIC_IPV6 in /etc/omnia/omnia.env, or remove it to disable dual-stack" >&2
+            return 1
+        fi
+    fi
 
     export OMNIA_DATA_PATH OMNIA_PROJECT_NAME OMNIA_VENV_PATH
     export SYSTEM_HOSTNAME SYSTEM_DOMAIN_NAME SYSTEM_ADMIN_NIC_IPV4
+    export SYSTEM_ADMIN_NIC_IPV6 SYSTEM_OIM_HOSTNAME
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
