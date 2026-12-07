@@ -33,6 +33,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reported `Failed`, orphan cleanup runs after the group
   finishes, and the failed images are listed at the end of the run.
 - A malformed image digest fails the image before any download.
+- A pinned image is ready only when its tag in Pulp points to the pinned
+  digest; a tag that moved upstream while the old manifest is still stored
+  is now reported as a digest mismatch.
+- A failed pinned tag is always removed from the image remote, so syncing
+  another tag of the same image cannot publish it unverified.
+
+### Upgrade notes
+- Image entries mirrored before digests were recorded have no digest in
+  `pulp_mirror_index.json`, so each pinned image is mirrored once more on the
+  first run after upgrading.
 
 ### Removed
 - Digest-only image mirroring. Pulp remotes filter by tag only, so a

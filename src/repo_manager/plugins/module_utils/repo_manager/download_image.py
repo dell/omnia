@@ -75,7 +75,8 @@ def _write_image_status(status_file_path, package_identifier, package_type,
     )
 
 
-def _image_already_synced(repository_name, tag, logger, architecture=None):
+def _image_already_synced(repository_name, tag, logger, architecture=None,
+                          expected_digest=None):
     """
     Check if a specific tag already exists in the Pulp repository AND distribution exists.
 
@@ -114,7 +115,8 @@ def _image_already_synced(repository_name, tag, logger, architecture=None):
             return False
 
         content_state = verify_container_reference(
-            version_href, tag, architecture, logger, execute_command
+            version_href, tag, architecture, logger, execute_command,
+            expected_digest=expected_digest,
         )
         if content_state is not True:
             return content_state
@@ -158,17 +160,24 @@ def _image_already_synced(repository_name, tag, logger, architecture=None):
 
 
 def _pinned_digest(package):
-    """Return the validated catalog digest pinned to the image tag, if any."""
+    """Return the catalog digest pinned to the image tag, if any.
+
+    Raises:
+        ValueError: The digest is not ``sha256:`` plus 64 lowercase hex digits.
+    """
     digest = package.get("digest")
-    return validate_container_digest(digest) if digest else None
+    if not digest:
+        return None
+    if not _CATALOG_DIGEST.fullmatch(str(digest)):
+        raise ValueError("Catalog image digest is malformed")
+    return digest
 
 
 def _image_ready(repository_name, tag, digest, logger, architecture=None):
-    """Return whether the requested tag, and pinned digest if any, are ready."""
-    tag_state = _image_already_synced(repository_name, tag, logger, architecture)
-    if tag_state is not True or digest is None:
-        return tag_state
-    return _image_already_synced(repository_name, digest, logger, architecture)
+    """Return whether the tag is ready and, when pinned, points to the digest."""
+    return _image_already_synced(
+        repository_name, tag, logger, architecture, expected_digest=digest
+    )
 
 
 def create_container_remote_with_auth(
@@ -562,21 +571,24 @@ def process_image(package, status_file_path, version_variables,
         )
         write_status_to_file(
             status_file_path, package_reference, package.get("type", "image"),
-            "Failed", logger, file_lock
+            "Failed", logger, file_lock,
+            error_message="Image entry has no tag; pinned images need tag and digest",
         )
         return "Failed"
 
-    digest = package.get("digest")
-    if digest and not _CATALOG_DIGEST.fullmatch(str(digest)):
+    try:
+        _pinned_digest(package)
+    except ValueError:
         # Reject a mistyped digest before any download or Pulp change.
         logger.error(
             "Container image %s:%s has invalid digest '%s'; expected sha256: "
             "followed by 64 lowercase hex characters",
-            package_reference, package["tag"], digest,
+            package_reference, package["tag"], package.get("digest"),
         )
         write_status_to_file(
             status_file_path, f"{package_reference}:{package['tag']}",
-            package.get("type", "image"), "Failed", logger, file_lock
+            package.get("type", "image"), "Failed", logger, file_lock,
+            error_message="Image digest is malformed; expected sha256: plus 64 hex characters",
         )
         return "Failed"
 

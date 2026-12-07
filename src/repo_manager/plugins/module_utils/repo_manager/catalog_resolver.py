@@ -600,7 +600,8 @@ def build_global_package_index(catalogs, logger, catalog_context=None):
                             raise CatalogResolutionError(
                                 f"Image '{pkg_name}:{pkg_version}' has different "
                                 f"digests in catalogs '{existing['catalog_name']}' "
-                                f"and '{catalog_id}'"
+                                f"and '{catalog_id}' (an entry without a digest "
+                                f"conflicts with a pinned entry)"
                             )
                         if catalog_id not in existing["catalogs"]:
                             existing["catalogs"].append(catalog_id)

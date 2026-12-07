@@ -269,7 +269,8 @@ remotes can filter by tag only), and then verifies the pinned `digest`:
 - `pulp_mirror_index.json` records the digest of each pinned image, so changing
   only the digest of an existing tag re-mirrors that image on the next run.
 - One `name:tag` with different digests in the selected catalogs fails before
-  any Pulp work.
+  any Pulp work. An entry without a digest counts as different from a pinned
+  entry, so pin the image in every selected catalog or in none.
 - Image entries without a `tag` are rejected; a digest-only Pulp remote would
   mirror every upstream tag.
 

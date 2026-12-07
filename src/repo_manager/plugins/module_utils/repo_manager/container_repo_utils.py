@@ -284,7 +284,8 @@ def sync_container_repository(
                 return False
         if digest is not None:
             digest_state = verify_container_reference(
-                version_after, digest, architecture, logger, execute_command
+                version_after, tag, architecture, logger, execute_command,
+                expected_digest=digest,
             )
             if digest_state is not True:
                 logger.error(
@@ -334,7 +335,11 @@ def _delete_if_present(show_command, delete_command, logger):
 
 
 def _delete_new_image(repo_name, remote_name, logger):
-    """Delete the Pulp objects of an image whose first sync failed."""
+    """Delete the Pulp objects of an image whose first sync failed.
+
+    The caller holds the image's remote lock, so no sibling tag sync is in
+    flight while these objects are deleted.
+    """
     results = [
         _delete_if_present(
             pulp_container_commands["show_distribution"] % repo_name,
@@ -359,23 +364,14 @@ def _delete_new_image(repo_name, remote_name, logger):
     return False
 
 
-def _remove_failed_tag_from_remote(remote_name, tag, version_before, logger):
-    """Stop the remote syncing a tag that has no earlier copy in Pulp.
+def _remove_failed_tag_from_remote(remote_name, tag, logger):
+    """Stop the remote syncing a tag whose download failed verification.
 
     Without this, the next sync of another tag of the same image would pull
-    the failed tag again and publish it unverified.
+    the failed tag again and publish it unverified, whether or not the tag
+    already had an earlier copy in Pulp. Any earlier copy stays in Pulp and
+    the next run of the failed tag adds it back to the remote.
     """
-    tag_state = verify_container_reference(
-        version_before, tag, None, logger, execute_command
-    )
-    if tag_state is True:
-        logger.info(
-            "Tag '%s' keeps its previous content in Pulp; remote tags unchanged", tag
-        )
-        return True
-    if tag_state is None:
-        logger.warning("Unable to read the previous state of tag '%s'", tag)
-        return False
     existing_tags = extract_existing_tags(remote_name, logger)
     if tag not in existing_tags:
         return True
@@ -419,6 +415,15 @@ def _pin_distribution(repo_name, version_number, logger):
     return True
 
 
+def _drop_failed_tag(remote_name, tag, logger):
+    """Remove the failed tag from the remote; False when cleanup is incomplete."""
+    try:
+        return _remove_failed_tag_from_remote(remote_name, tag, logger)
+    except ValueError:
+        logger.warning("Unable to read the tags of remote %s", remote_name)
+        return False
+
+
 def rollback_failed_digest_sync(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         repo_name, remote_name, tag, version_before, version_after, logger):
     """Remove the download of a sync whose pinned digest did not match.
@@ -433,9 +438,10 @@ def rollback_failed_digest_sync(  # pylint: disable=too-many-arguments,too-many-
         bool: True when Pulp no longer holds the failed download.
     """
     if isinstance(version_before, str) and version_after == version_before:
-        # The sync added nothing, so Pulp still holds only its earlier content.
-        logger.info("Sync added no new content to %s; nothing to remove", repo_name)
-        return True
+        # The sync added no repository version, but the remote may still
+        # include the failed tag, so a sibling tag sync could pull it again.
+        logger.info("Sync added no new content to %s; no version to remove", repo_name)
+        return _drop_failed_tag(remote_name, tag, logger)
     match = _REPOSITORY_VERSION_NUMBER.search(version_after or "")
     if not isinstance(version_before, str) or not match or match.group(1) == "0":
         logger.warning("No new repository version of %s can be removed", repo_name)
@@ -482,8 +488,4 @@ def rollback_failed_digest_sync(  # pylint: disable=too-many-arguments,too-many-
     )
     if version_before.endswith("/versions/0/"):
         return _delete_new_image(repo_name, remote_name, logger)
-    try:
-        _remove_failed_tag_from_remote(remote_name, tag, version_before, logger)
-    except ValueError:
-        logger.warning("Unable to read the tags of remote %s", remote_name)
-    return True
+    return _drop_failed_tag(remote_name, tag, logger)
