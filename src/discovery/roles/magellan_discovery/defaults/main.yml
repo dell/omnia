@@ -13,6 +13,27 @@
 # limitations under the License.
 ---
 
+# Default functional group name for discovered nodes (used when admin inventory group is absent)
+default_functional_group: "slurm_node_rhel_10_0_aarch64"
+
+# Default group name prefix
+default_group_name: "grp0"
+
+# Hostname prefix for discovered nodes
+hostname_prefix: "nid"
+
+# Starting hostname number
+hostname_start_number: 1
+
+# Hostname padding (e.g., 3 digits = nid001, must be 3 for orchestrator NID support: nid000-nid999)
+hostname_padding: 3
+
+# OS type and version to embed in functional group names.
+# When set, discovery appends _{os_type}_{os_version} before the architecture
+# suffix (e.g. slurm_node_x86_64 -> slurm_node_rhel_10_0_x86_64).
+# Sourced from the active catalog or set explicitly.
+discovery_os_type: "{{ cluster_os_type | default('') }}"
+discovery_os_version: "{{ cluster_os_version | default('') }}"
 admin_inventory_path: >-
   {{ hostvars['localhost']['discovery_input_dir']
      | default('/opt/omnia/discovery/input/project_default') }}/admin_inventory.csv
@@ -20,18 +41,5 @@ admin_inventory_path: >-
 admin_complete_inventory_path: >-
   {{ hostvars['localhost']['discovery_output_dir']
      | default('/opt/omnia/discovery/output/project_default') }}/admin_complete_inventory.csv
-
-default_functional_group: "slurm_node_rhel_10_0_aarch64"
-
-default_group_name: "grp0"
-
-hostname_prefix: "nid"
-
-hostname_start_number: 1
-
-hostname_padding: 3
-
-discovery_os_type: "{{ cluster_os_type | default('') }}"
-discovery_os_version: "{{ cluster_os_version | default('') }}"
 
 verify_ssl: false
