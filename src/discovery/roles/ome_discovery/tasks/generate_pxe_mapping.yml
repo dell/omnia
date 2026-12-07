@@ -67,10 +67,3 @@
     os_type: "{{ discovery_os_type | default('rhel') }}"
     os_version: "{{ discovery_os_version | default('10_0') }}"
   register: pxe_mapping_result
-
-- name: Create symlink to latest PXE mapping file
-  ansible.builtin.file:
-    src: "{{ pxe_mapping_output_file }}"
-    dest: "{{ pxe_mapping_latest_file }}"
-    state: link
-    force: true
