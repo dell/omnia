@@ -21,15 +21,17 @@ Verifies Kafka performance on TopoLVM local storage:
   - Safety stops: broker disk usage < 60%, host memory < 80%, 0 URP under load.
 
 Test cases:
-    TEL_NFT_027 (TC-NFT-001): Kafka baseline performance (no-load reference, 0 URP)
-    TEL_NFT_028 (TC-NFT-001): Kafka throughput and write latency under load
-    TEL_NFT_029 (TC-NFT-001): Kafka performance safety stops (disk < 60%, memory < 80%)
+    TEL_NFT_028 (TC-NFT-001): Kafka baseline performance (no-load reference, 0 URP)
+    TEL_NFT_029 (TC-NFT-001): Kafka throughput and write latency under load
+    TEL_NFT_030 (TC-NFT-001): Kafka performance safety stops (disk < 60%, memory < 80%)
 """
 
 import pytest
 
 from library.functions import TestLogger
 from library.functions.kafka_local_storage_func import (
+    KAFKA_CLIENT_POD,
+    cleanup_kafka_client_pod,
     cleanup_kafka_test_topic,
     ensure_kafka_client_pod,
     get_kafka_node_storage_metrics,
@@ -44,12 +46,19 @@ SAFETY_MAX_MEM_USED_PCT = 80.0
 BENCHMARK_TOPIC = "loadtest-max-perf"
 
 
+@pytest.fixture(scope="module", autouse=True)
+def teardown_kafka_client_pod(host):
+    """Ensure kafka-client test pod is cleanly removed when the test suite finishes."""
+    yield
+    cleanup_kafka_client_pod(host)
+
+
 @pytest.mark.nft
 @pytest.mark.performance
 @pytest.mark.kafka
 @pytest.mark.order(110)
 def test_kafka_baseline_performance(host):
-    """TEL_NFT_027: Verify Kafka baseline performance (no-load reference, 0 URP).
+    """TEL_NFT_028: Verify Kafka baseline performance (no-load reference, 0 URP).
 
     Asserts that in steady state:
       - 0 partitions are under-replicated.
@@ -89,7 +98,7 @@ def test_kafka_baseline_performance(host):
 @pytest.mark.kafka
 @pytest.mark.order(111)
 def test_kafka_throughput_and_latency(host):
-    """TEL_NFT_028: Verify Kafka throughput and write latency under load.
+    """TEL_NFT_029: Verify Kafka throughput and write latency under load.
 
     Executes a high-throughput producer benchmark against the Kafka local
     storage deployment on omnia-kafka-local and measures latency percentiles.
@@ -132,7 +141,7 @@ def test_kafka_throughput_and_latency(host):
 @pytest.mark.kafka
 @pytest.mark.order(112)
 def test_kafka_safety_stops(host):
-    """TEL_NFT_029: Verify Kafka performance safety stops.
+    """TEL_NFT_030: Verify Kafka performance safety stops.
 
     Ensures that during and after the performance workload:
       - Volume group omnia-kafka-vg usage stays below 60% across all Kafka nodes.
@@ -183,3 +192,8 @@ def test_kafka_safety_stops(host):
     cleanup_ok = cleanup_kafka_test_topic(host, BENCHMARK_TOPIC)
     assert cleanup_ok, f"Failed to clean up test topic {BENCHMARK_TOPIC}"
     tl.passed(f"Cleaned up topic '{BENCHMARK_TOPIC}' successfully", "")
+
+    tl.check(f"Cleaning up temporary test pod '{KAFKA_CLIENT_POD}'")
+    pod_cleaned = cleanup_kafka_client_pod(host)
+    assert pod_cleaned, f"Failed to clean up test pod {KAFKA_CLIENT_POD}"
+    tl.passed(f"Cleaned up test pod '{KAFKA_CLIENT_POD}' successfully", "")

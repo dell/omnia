@@ -720,15 +720,15 @@ TEST_CASES = {
     },
     # -- NFT: Kafka Local Storage Performance (ER-ORCH-011-kafka-performance-test) -
     "nft_kafka_baseline_perf": {
-        "id": "TEL_NFT_027",
+        "id": "TEL_NFT_028",
         "title": "Verify Kafka baseline performance (no-load reference, 0 URP)",
     },
     "nft_kafka_throughput_perf": {
-        "id": "TEL_NFT_028",
+        "id": "TEL_NFT_029",
         "title": "Verify Kafka throughput and write latency under load",
     },
     "nft_kafka_safety_stops": {
-        "id": "TEL_NFT_029",
+        "id": "TEL_NFT_030",
         "title": "Verify Kafka performance safety stops (disk < 60%, memory < 80%, 0 URP)",
     },
     "nft_final_warning": {
