@@ -34,3 +34,12 @@ hostname_padding: 3
 # Sourced from the active catalog or set explicitly.
 discovery_os_type: "{{ cluster_os_type | default('') }}"
 discovery_os_version: "{{ cluster_os_version | default('') }}"
+admin_inventory_path: >-
+  {{ hostvars['localhost']['discovery_input_dir']
+     | default('/opt/omnia/discovery/input/project_default') }}/admin_inventory.csv
+
+admin_complete_inventory_path: >-
+  {{ hostvars['localhost']['discovery_output_dir']
+     | default('/opt/omnia/discovery/output/project_default') }}/admin_complete_inventory.csv
+
+verify_ssl: false
