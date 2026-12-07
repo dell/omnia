@@ -158,6 +158,7 @@
 
       runcmd:
         - /usr/local/bin/set-ssh.sh
+
 {% if dns_enabled | default(true) | bool %}
         - |
           # Restore CoreDNS resolv.conf after set-ssh.sh (nmcli con up may overwrite it)

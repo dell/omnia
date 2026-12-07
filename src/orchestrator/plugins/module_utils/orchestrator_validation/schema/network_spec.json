@@ -30,6 +30,18 @@
                 ],
                 "properties": {
                   "oim_nic_name": { "type": "string" },
+                  "admin_addr_mode": {
+                    "type": "string",
+                    "enum": ["ipv4-only", "dual-stack"],
+                    "default": "ipv4-only",
+                    "description": "Admin network addressing mode. ipv4-only (default) or dual-stack. ipv6-only is not supported for the admin network."
+                  },
+                  "ipv6_node_policy": {
+                    "type": "string",
+                    "enum": ["allow-partial", "require-all"],
+                    "default": "allow-partial",
+                    "description": "In dual-stack, allow-partial (default) permits nodes without ADMIN_IPV6; require-all fails if any node has an empty ADMIN_IPV6."
+                  },
                   "subnet": {
                     "type": "string",
                     "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
@@ -144,6 +156,21 @@
                         }
                       }
                     ]
+                  },
+                  "ipv6_subnet": {
+                    "type": ["string", "null"],
+                    "pattern": "^$|^[fF][cdCD][0-9a-fA-F]{2}:[0-9a-fA-F:]*$|^[2-3][0-9a-fA-F]{3}:[0-9a-fA-F:]*$",
+                    "description": "IPv6 subnet for admin network (e.g. 'fd00:41:13::'). Must be global unicast (2000::/3) or unique-local (fc00::/7). Required in dual-stack."
+                  },
+                  "ipv6_netmask_bits": {
+                    "type": ["string", "null"],
+                    "pattern": "^$|^(6[4-9]|[7-9][0-9]|1[01][0-9]|120)$",
+                    "description": "IPv6 CIDR prefix length (64 to 120). Required in dual-stack."
+                  },
+                  "primary_oim_admin_ipv6": {
+                    "type": ["string", "null"],
+                    "pattern": "^$|^[fF][cdCD][0-9a-fA-F]{2}:[0-9a-fA-F:]*$|^[2-3][0-9a-fA-F]{3}:[0-9a-fA-F:]*$",
+                    "description": "IPv6 address of the OIM on the admin network. Must be global unicast or unique-local and inside ipv6_subnet. Required in dual-stack."
                   }
                 },
                 "additionalProperties": false

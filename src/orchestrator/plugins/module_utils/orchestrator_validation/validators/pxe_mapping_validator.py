@@ -48,7 +48,13 @@ CANONICAL_HEADERS = (
     "IB_NIC_NAME",
     "IB_IPV4",
     "IB_IPV6",
+    "ADMIN_IPV6",
+    "BMC_IPV6",
 )
+# Headers without the IPv6 admin/BMC columns (accepted for backward compat).
+CANONICAL_HEADERS_WITHOUT_IPV6 = CANONICAL_HEADERS[:12]  # up to IB_IPV6
+# Headers with ADMIN_IPV6 but no BMC_IPV6 (transitional).
+CANONICAL_HEADERS_ADMIN_IPV6_ONLY = CANONICAL_HEADERS[:13]  # up to ADMIN_IPV6
 LEGACY_HEADERS = (
     "FUNCTIONAL_GROUP_NAME",
     "GROUP_NAME",
@@ -206,11 +212,13 @@ def _validate_unique_values(
         "ADMIN_IP",
         "IB_IPV4",
         "IB_IPV6",
+        "ADMIN_IPV6",
+        "BMC_IPV6",
     ):
         values = [row.get(field, "") for _, row in rows]
         if field == "ADMIN_MAC":
             values = [value.lower().replace("-", ":") for value in values]
-        elif field == "IB_IPV6":
+        elif field in ("IB_IPV6", "ADMIN_IPV6", "BMC_IPV6"):
             # Normalize IPv6 addresses to canonical form before duplicate check
             normalized = []
             for value in values:
@@ -291,13 +299,14 @@ def _validate_addresses(
                 ),
             )
 
-    ib_ipv6 = row.get("IB_IPV6", "")
-    if ib_ipv6 and not is_valid_ipv6(ib_ipv6):
-        record_error(
-            errors,
-            logger,
-            msg.pxe_mapping_invalid_ipv6_msg("IB_IPV6", ib_ipv6, row_number),
-        )
+    for field in ("IB_IPV6", "ADMIN_IPV6", "BMC_IPV6"):
+        value = row.get(field, "")
+        if value and not is_valid_ipv6(value):
+            record_error(
+                errors,
+                logger,
+                msg.pxe_mapping_invalid_ipv6_msg(field, value, row_number),
+            )
 
 
 def _validate_names(
@@ -708,6 +717,171 @@ def _validate_ib_ipv6_subnet(
             )
 
 
+def _is_global_or_ula(addr: ipaddress.IPv6Address) -> bool:
+    """Return True if the IPv6 address is global unicast or unique-local.
+
+    Python's ipaddress considers multicast ``is_global=True``, so we
+    explicitly exclude multicast, link-local, loopback, and unspecified.
+    """
+    if addr.is_multicast or addr.is_link_local or addr.is_loopback or addr.is_unspecified:
+        return False
+    # Global unicast (2000::/3) or unique-local (fc00::/7).
+    return addr.is_global or addr.is_private
+
+
+def _load_admin_ipv6_config(
+    input_project_dir: str,
+) -> dict:
+    """Load admin IPv6 configuration from network_spec.yml.
+
+    Returns a dict with keys: admin_addr_mode, ipv6_node_policy,
+    ipv6_prefix (IPv6Network or None), primary_oim_admin_ipv6 (str or "").
+    """
+    result = {
+        "admin_addr_mode": "",
+        "ipv6_node_policy": "allow-partial",
+        "ipv6_prefix": None,
+        "primary_oim_admin_ipv6": "",
+    }
+    network_spec_path = os.path.realpath(
+        os.path.join(input_project_dir, "network_spec.yml")
+    )
+    if not os.path.isfile(network_spec_path):
+        return result
+    try:
+        with open(network_spec_path, "r", encoding="utf-8") as network_file:
+            network_data = yaml.safe_load(network_file)
+    except (OSError, UnicodeError, yaml.YAMLError):
+        return result
+    if not isinstance(network_data, dict):
+        return result
+    for entry in network_data.get("Networks", []):
+        if not isinstance(entry, dict):
+            continue
+        admin_config = entry.get("admin_network")
+        if not isinstance(admin_config, dict):
+            continue
+        result["admin_addr_mode"] = admin_config.get("admin_addr_mode", "")
+        result["ipv6_node_policy"] = admin_config.get(
+            "ipv6_node_policy", "allow-partial"
+        )
+        result["primary_oim_admin_ipv6"] = str(
+            admin_config.get("primary_oim_admin_ipv6", "") or ""
+        ).strip()
+        ipv6_subnet = str(
+            admin_config.get("ipv6_subnet", "") or ""
+        ).strip()
+        ipv6_bits = str(
+            admin_config.get("ipv6_netmask_bits", "") or ""
+        ).strip()
+        if ipv6_subnet and ipv6_bits:
+            try:
+                result["ipv6_prefix"] = ipaddress.IPv6Network(
+                    f"{ipv6_subnet}/{ipv6_bits}", strict=False
+                )
+            except (ValueError, TypeError):
+                pass
+        break
+    return result
+
+
+def _validate_admin_ipv6(
+    rows: list[tuple[int, dict[str, str]]],
+    input_project_dir: str,
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Validate ADMIN_IPV6 and BMC_IPV6 columns against admin IPv6 config.
+
+    Checks: mode rejection, prefix containment, OIM collision, address class,
+    and require-all policy.
+    """
+    cfg = _load_admin_ipv6_config(input_project_dir)
+    admin_addr_mode = cfg["admin_addr_mode"]
+    ipv6_prefix = cfg["ipv6_prefix"]
+    oim_ipv6_str = cfg["primary_oim_admin_ipv6"]
+    ipv6_node_policy = cfg["ipv6_node_policy"]
+
+    # Canonicalize OIM IPv6 for collision comparison.
+    oim_ipv6 = None
+    if oim_ipv6_str:
+        try:
+            oim_ipv6 = ipaddress.IPv6Address(oim_ipv6_str)
+        except ValueError:
+            pass
+
+    for row_number, row in rows:
+        admin_ipv6 = row.get("ADMIN_IPV6", "").strip()
+        bmc_ipv6 = row.get("BMC_IPV6", "").strip()
+        hostname = row.get("HOSTNAME", "")
+
+        # Reject ADMIN_IPV6 when mode is ipv4-only.
+        if admin_ipv6 and admin_addr_mode == "ipv4-only":
+            record_error(
+                errors, logger,
+                msg.pxe_mapping_admin_ipv6_in_ipv4_only_msg(row_number),
+            )
+            continue
+
+        if admin_ipv6:
+            try:
+                addr = ipaddress.IPv6Address(admin_ipv6)
+            except ValueError:
+                continue  # format error already caught by _validate_addresses
+
+            # Address class: must be global unicast or unique-local.
+            if not _is_global_or_ula(addr):
+                record_error(
+                    errors, logger,
+                    msg.pxe_mapping_admin_ipv6_not_global_or_ula_msg(
+                        admin_ipv6, row_number
+                    ),
+                )
+
+            # Prefix containment.
+            if ipv6_prefix and addr not in ipv6_prefix:
+                record_error(
+                    errors, logger,
+                    msg.pxe_mapping_admin_ipv6_outside_prefix_msg(
+                        admin_ipv6, row_number, str(ipv6_prefix)
+                    ),
+                )
+
+            # OIM collision.
+            if oim_ipv6 and addr == oim_ipv6:
+                record_error(
+                    errors, logger,
+                    msg.pxe_mapping_admin_ipv6_equals_oim_msg(
+                        admin_ipv6, row_number, oim_ipv6_str
+                    ),
+                )
+
+        # require-all policy: empty ADMIN_IPV6 is an error in dual-stack.
+        if (
+            not admin_ipv6
+            and admin_addr_mode == "dual-stack"
+            and ipv6_node_policy == "require-all"
+        ):
+            record_error(
+                errors, logger,
+                msg.pxe_mapping_admin_ipv6_required_msg(hostname, row_number),
+            )
+
+        # Validate BMC_IPV6 address class.
+        if bmc_ipv6:
+            try:
+                bmc_addr = ipaddress.IPv6Address(bmc_ipv6)
+            except ValueError:
+                continue  # format error already caught by _validate_addresses
+            if not _is_global_or_ula(bmc_addr):
+                record_error(
+                    errors, logger,
+                    msg.pxe_mapping_bmc_ipv6_not_global_or_ula_msg(
+                        bmc_ipv6, row_number
+                    ),
+                )
+
+
 def _load_admin_networks(
     input_project_dir: str,
 ) -> list[ipaddress.IPv4Network]:
@@ -822,14 +996,34 @@ def validate(
         return errors
 
     if raw_header == list(LEGACY_HEADERS):
+        # Legacy IB_IP -> IB_IPV4 rename; pad missing columns.
+        raw_header = list(CANONICAL_HEADERS)
+        header = list(CANONICAL_HEADERS)
+        # Legacy has 11 columns; canonical has 14. Pad with 3 empty columns
+        # (IB_IPV6, ADMIN_IPV6, BMC_IPV6).
+        pad = len(CANONICAL_HEADERS) - len(LEGACY_HEADERS)
+        raw_rows = [
+            (row_number, row + [""] * pad)
+            for row_number, row in raw_rows
+        ]
+    elif raw_header == list(BASE_HEADERS):
+        pass  # IB columns omitted; per-row IB fields will be absent
+    elif raw_header == list(CANONICAL_HEADERS_WITHOUT_IPV6):
+        # Old canonical without ADMIN_IPV6/BMC_IPV6; pad missing columns.
+        raw_header = list(CANONICAL_HEADERS)
+        header = list(CANONICAL_HEADERS)
+        raw_rows = [
+            (row_number, row + ["", ""])
+            for row_number, row in raw_rows
+        ]
+    elif raw_header == list(CANONICAL_HEADERS_ADMIN_IPV6_ONLY):
+        # Has ADMIN_IPV6 but no BMC_IPV6; pad one column.
         raw_header = list(CANONICAL_HEADERS)
         header = list(CANONICAL_HEADERS)
         raw_rows = [
             (row_number, row + [""])
             for row_number, row in raw_rows
         ]
-    elif raw_header == list(BASE_HEADERS):
-        pass  # IB columns omitted; per-row IB fields will be absent
     elif raw_header != list(CANONICAL_HEADERS):
         record_error(
             errors,
@@ -870,4 +1064,5 @@ def validate(
         rows, input_project_dir, errors, logger
     )
     _validate_ib_ipv6_subnet(rows, input_project_dir, errors, logger)
+    _validate_admin_ipv6(rows, input_project_dir, errors, logger)
     return errors
