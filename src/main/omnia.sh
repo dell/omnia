@@ -543,7 +543,12 @@ PYEOF
             echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
             echo -e "  network does not have IPv6 enabled. Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
             echo -e "  to the default Podman network so that published container ports are reachable"
-            echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved.${NC}"
+            echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved."
+            echo -e "  WARNING: enabling IPv6 on the container network enables global IPv6 forwarding"
+            echo -e "  (net.ipv6.conf.all.forwarding=1) on this host and changes Router Advertisement"
+            echo -e "  acceptance on its interfaces, which can drop a Router Advertisement-learned IPv6"
+            echo -e "  default route. Omnia does not verify routes or firewall rules; check them manually."
+            echo -e "  Existing containers must be redeployed before they receive IPv6.${NC}"
             echo ""
             read -r -p "  Enable IPv6 on the default Podman network? [y/N]: " _podman_ipv6_confirm || true
             if [[ "${_podman_ipv6_confirm:-}" =~ ^[Yy]$ ]]; then
