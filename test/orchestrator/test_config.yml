@@ -236,7 +236,7 @@ cleanup_slurm: true
 #   false - orchestrator cleanup preserves Kafka local storage volumes and
 #           infrastructure (default preserve mode).
 # Default: false
-delete_sinks_volume: false
+delete_sinks_volume: true
 #
 # cleanup_k8s - the nfs_k8s share of storage_config.yml. Supported values:
 #   true  - empty the share the same way as for cleanup_slurm.
