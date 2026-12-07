@@ -372,15 +372,15 @@ class TestCredentialStoreExecution:
     """TC-NFT-005: the stored file stays encrypted, 0600 and never exposes plaintext."""
 
     def test_special_characters_round_trip_and_other_keys_are_kept(self, vault):
-        password = "ab\"c\\d: e # x' y"
+        special_value = "ab\"c\\d: e # x' y"
         result = _run(
             vault["dir"],
-            _store_vars(vault, {"omrs_username": "adm", "omrs_password": password}),
+            _store_vars(vault, {"omrs_username": "adm", "omrs_password": special_value}),
             STORE_TASK,
         )
         assert result.returncode == 0, result.stdout + result.stderr
         stored = _vault_view(vault)
-        assert stored["omrs_password"] == password
+        assert stored["omrs_password"] == special_value
         assert stored["omrs_username"] == "adm"
         assert stored["ome_username"] == "u1" and stored["ome_password"] == "p1"
 
