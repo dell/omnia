@@ -64,6 +64,35 @@
       loop_control:
         loop_var: item
 
+    - name: Write compute image storage config
+      ansible.builtin.copy:
+        content: "{{ thrillhouse_compute_storage_conf }}"
+        dest: "{{ thrillhouse_compute_storage_conf_path }}"
+        mode: "{{ dir_permissions_644 }}"
+
+    - name: Probe label-capable build storage
+      ansible.builtin.command: "{{ _compute_storage_probe_cmd }}"
+      register: _storage_probe
+      failed_when: false
+      changed_when: false
+      when: compute_image_label_storage != 'disabled'
+
+    - name: Choose compute build storage
+      ansible.builtin.set_fact:
+        _compute_storage_opts: >-
+          {{ _compute_storage_opts_native
+             if (compute_image_label_storage == 'enabled'
+                 or (compute_image_label_storage == 'auto'
+                     and (_storage_probe.rc | default(1)) == 0))
+             else [] }}
+
+    - name: Warn when SELinux labels cannot be written
+      ansible.builtin.debug:
+        msg: >-
+          Build storage cannot hold SELinux labels; compute images keep
+          fusefs_t labels. Fine in Permissive mode, but Enforcing needs fixing.
+      when: _compute_storage_opts | length == 0
+
     # --- Compute image cache check ---
     # Per-group hash of packages + repo config + build engine to detect changes.
     # Skip groups whose hash matches the previous build (unless force_rebuild
@@ -82,7 +111,8 @@
               ~ '|repos:' ~ ver_repo_hash
               ~ '|image_build_type:' ~ _image_build_type
               ~ '|selinux_relabel:' ~ (thrillhouse_compute_selinux_relabel_commands
-                                       | default([]) | join('|')) -%}
+                                       | default([]) | join('|'))
+              ~ '|storage:' ~ ('native' if _compute_storage_opts | length > 0 else 'fuse') -%}
             {% set _ = result.update({
               fg_name: cache_input | hash('sha256')
             }) -%}
@@ -235,6 +265,7 @@
             {{ aws_checksum_env }}
             {{ _privilege_opts | join(' ') }}
             {{ _cert_opts | join(' ') }}
+            {{ _compute_storage_opts | join(' ') }}
             -v {{ openchami_work_dir }}/images/rhel-{{ item.key }}{{ compute_image_suffix }}-{{
             item.value.os_version | default(rhel_tag, true) }}.yaml:{{ _config_mount_path }}:z
             {{ ochami_image | join(' ') }}

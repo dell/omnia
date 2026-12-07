@@ -97,3 +97,19 @@ def test_compute_image_cache_key_tracks_relabel_step():
     for arch in ("x86_64", "aarch64"):
         tasks = _read(_ROLE / "tasks" / f"build_compute_image_{arch}.yml")
         assert "'|selinux_relabel:' ~ (thrillhouse_compute_selinux_relabel_commands" in tasks
+
+
+def test_compute_build_uses_probed_label_capable_storage():
+    import yaml
+
+    role_vars = yaml.safe_load(_read(_ROLE / "vars" / "main.yml"))
+    conf = role_vars["thrillhouse_compute_storage_conf"]
+    assert 'driver = "overlay"' in conf and "mount_program" not in conf
+    assert "-v /var/lib/containers" in role_vars["_compute_storage_opts_native"]
+    assert "chcon" in role_vars["_compute_storage_probe_cmd"]
+    for arch in ("x86_64", "aarch64"):
+        tasks = _read(_ROLE / "tasks" / f"build_compute_image_{arch}.yml")
+        assert "Probe label-capable build storage" in tasks
+        assert "{{ _compute_storage_opts | join(' ') }}" in tasks
+        assert "'|storage:' ~ (" in tasks
+        assert tasks.index("Probe label-capable build storage") < tasks.index("Compute per-group package hashes")

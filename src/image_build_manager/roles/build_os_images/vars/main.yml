@@ -57,6 +57,28 @@ _privilege_opts:
   - "--cap-add=SYS_ADMIN --cap-add=SETUID --cap-add=SETGID"
   - "--security-opt seccomp=unconfined --security-opt label=disable"
 _cert_opts: "{{ ([_cert_mount] if (repo_cert_path | default('') | length > 0) else []) }}"
+
+# Compute builds: kernel overlayfs on a host-backed volume, so the SELinux
+# relabel step can write file labels (fuse-overlayfs cannot store them).
+# "-v /var/lib/containers" is an anonymous volume removed by --rm.
+# compute_image_label_storage: auto (probe, fall back to the old storage),
+# enabled (always use it), disabled (never use it).
+compute_image_label_storage: "{{ hostvars['localhost']['compute_image_label_storage'] | default('auto') }}"
+thrillhouse_compute_storage_conf_path: "{{ openchami_work_dir }}/images/thrillhouse-compute-storage.conf"
+thrillhouse_compute_storage_conf: |
+  [storage]
+  driver = "overlay"
+  runroot = "/run/containers/storage"
+  graphroot = "/var/lib/containers/storage"
+_compute_storage_opts_native:
+  - "-v /var/lib/containers"
+  - "-v {{ thrillhouse_compute_storage_conf_path }}:/etc/containers/storage.conf:ro,z"
+_compute_storage_probe_cmd: >-
+  podman run --rm --user 0 --privileged --security-opt label=disable
+  -v /var/lib/containers --entrypoint sh localhost/{{ local_tag }}
+  -c 'cd /var/lib/containers && mkdir l u w m && touch l/f &&
+  mount -t overlay overlay -o lowerdir=l,upperdir=u,workdir=w m &&
+  chcon system_u:object_r:bin_t:s0 m/f && umount m'
 ochami_common_mounts: "{{ _privilege_opts + _cert_opts }}"
 ochami_mounts: >-
   {{ ochami_common_mounts

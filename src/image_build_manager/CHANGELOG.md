@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   WARNING and does not fail the build. The step is part of the compute image
   cache key, so the first build after upgrading rebuilds all compute images
   (#1707).
+- Compute images are built on kernel overlayfs (host volume) so the relabel
+  can write labels. A probe checks this first (`compute_image_label_storage`:
+  auto, enabled, disabled); if unsupported the old storage is used with a
+  warning. Compute images rebuild once more (#1707).
 
 ## [2.3.0] - 2026-09-01
 
