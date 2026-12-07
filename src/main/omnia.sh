@@ -579,6 +579,30 @@ PYEOF
                 echo -e "  ${YELLOW}Skipped: Podman IPv6 subnet not added. Containers will not be reachable over IPv6.${NC}"
             fi
         fi
+    else
+        # IPv6 value not set — check if Podman still has an IPv6 subnet and advise
+        local _podman_v6_check
+        _podman_v6_check=$(podman network inspect podman 2>/dev/null \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
+        if [ "$_podman_v6_check" = "True" ]; then
+            local _podman_v6_subnet
+            _podman_v6_subnet=$(podman network inspect podman 2>/dev/null \
+                | python3 -c "
+import sys, json
+data = json.load(sys.stdin)[0]
+for s in data.get('subnets', []):
+    if ':' in s.get('gateway', ''):
+        print(s.get('subnet', ''))
+        break
+" 2>/dev/null || echo "unknown")
+            echo -e "  ${YELLOW}NOTE: SYSTEM_ADMIN_NIC_IPV6 is not set but the default Podman network"
+            echo -e "  still has an IPv6 subnet (${_podman_v6_subnet:-unknown}). Omnia does not remove"
+            echo -e "  this subnet automatically because it cannot determine whether it was added by"
+            echo -e "  Omnia or configured independently by the operator."
+            echo -e "  If IPv6 container forwarding is no longer desired, remove it manually:"
+            echo -e "    podman network update podman --subnet-remove <subnet>"
+            echo -e "  or edit /etc/containers/networks/podman.json${NC}"
+        fi
     fi
 
     echo -e "${GREEN}Environment validated:${NC}"
