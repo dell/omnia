@@ -175,9 +175,10 @@
 - name: Include common vars
   ansible.builtin.include_vars: "{{ role_path }}/../../vars/common_vars.yml"
 
-# Step 7a: Resolve the discovery mechanism (ome or omrs) from the loaded
-# configuration. discovery_mechanism is optional and defaults to ome. Cleanup
-# runs without loading the configuration, so it has no mechanism to resolve.
+# Step 7a: Resolve the discovery mechanism (ome, omrs or magellan) from the
+# loaded configuration. discovery_mechanism is optional and defaults to ome.
+# Cleanup runs without loading the configuration, so it has no mechanism to
+# resolve.
 - name: Resolve the discovery mechanism
   ansible.builtin.set_fact:
     discovery_mechanism: "{{ discovery_mechanism | default(discovery_mechanism_default) }}"
@@ -197,8 +198,8 @@
     discovery_console_label: "{{ discovery_mechanism_profiles[discovery_mechanism].label }}"
     discovery_console_description: "{{ discovery_mechanism_profiles[discovery_mechanism].description }}"
     discovery_console_ip: >-
-      {{ (lookup('ansible.builtin.vars', discovery_mechanism_profiles[discovery_mechanism].ip_var, default=''))
-         | string | trim }}
+      {{ (lookup('ansible.builtin.vars', discovery_mechanism_profiles[discovery_mechanism].ip_var, default='') | string | trim)
+         if discovery_mechanism_profiles[discovery_mechanism].ip_var else '' }}
     discovery_console_ip_var: "{{ discovery_mechanism_profiles[discovery_mechanism].ip_var }}"
     discovery_console_username_var: "{{ discovery_mechanism_profiles[discovery_mechanism].username_var }}"
     discovery_console_password_var: "{{ discovery_mechanism_profiles[discovery_mechanism].password_var }}"

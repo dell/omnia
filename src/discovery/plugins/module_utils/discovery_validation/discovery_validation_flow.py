@@ -24,12 +24,15 @@ import ipaddress
 # Mechanism used when discovery_mechanism is absent from discovery_config.yml.
 DEFAULT_DISCOVERY_MECHANISM = "ome"
 
-# Supported discovery mechanisms: "ome" is Dell OpenManage Enterprise and "omrs"
-# is Dell OpenManage Rack Scale. Each maps to the discovery_config.yml key
-# holding its console IP; ``label`` is only used in operator-facing messages.
+# Supported discovery mechanisms. "ome" is Dell OpenManage Enterprise and "omrs"
+# is Dell OpenManage Rack Scale: both are consoles reached at a console IP, so
+# each maps to the discovery_config.yml key holding that IP. "magellan" discovers
+# iDRACs directly over Redfish and has no console IP, so its ``ip_key`` is None.
+# ``label`` is only used in operator-facing messages.
 DISCOVERY_MECHANISMS = {
     "ome": {"ip_key": "ome_ip", "label": "OME"},
     "omrs": {"ip_key": "omrs_ip", "label": "OMRS"},
+    "magellan": {"ip_key": None, "label": "Magellan"},
 }
 
 # Address classes that can never be a reachable console, checked in order.
@@ -77,7 +80,9 @@ def validate_console_ip_reachability(config_data, mechanism, errors, logger=None
     Validate the console IP of the selected discovery mechanism.
 
     Rules:
-    - The IP key of the selected mechanism (ome_ip / omrs_ip) is required.
+    - Mechanisms with no console IP (e.g. magellan, which reaches iDRACs directly
+      over Redfish) are skipped — there is no console address to validate.
+    - Otherwise the IP key of the selected mechanism (ome_ip / omrs_ip) is required.
     - It must be a valid IPv4 address.
     - Must not be loopback, link-local, reserved, multicast, or unspecified.
     - The IP of the other mechanism is not required and is not checked here;
@@ -85,6 +90,9 @@ def validate_console_ip_reachability(config_data, mechanism, errors, logger=None
     """
     profile = DISCOVERY_MECHANISMS[mechanism]
     key, label = profile["ip_key"], profile["label"]
+    if key is None:
+        # No console IP for this mechanism (magellan: direct iDRAC Redfish).
+        return
     value = config_data.get(key, "")
     if not isinstance(value, str) or not value:
         _report(
@@ -122,7 +130,7 @@ def validate_discovery_config(config_data, logger=None):
     Run all L2 validation rules on discovery_config.yml data.
 
     Args:
-        config_data (dict): Parsed discovery_config.yml content.
+        config_data (dict): Parsed configuration data.
         logger: Optional logger instance.
 
     Returns:
