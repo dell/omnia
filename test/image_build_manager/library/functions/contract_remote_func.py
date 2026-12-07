@@ -31,12 +31,12 @@ from typing import Any, Dict, Optional
 import paramiko
 import yaml
 
-from library.vars.test_case_vars import (
-    TEST_CASES,
-    ORCHESTRATOR_REMOTE_TIMEOUT,
-    ORCHESTRATOR_INVENTORY_FILENAME,
-    ORCHESTRATOR_BMC_GROUP_FILENAME,
-)
+from library.vars.test_case_vars import TEST_CASES
+
+# Phase 4: telemetry remote constants
+_ORCHESTRATOR_REMOTE_TIMEOUT = 10800  # orchestrator provision + pxeboot
+_ORCHESTRATOR_INVENTORY_FILENAME = "orchestrator_inventory.yml"
+_ORCHESTRATOR_BMC_GROUP_FILENAME = "bmc_group_data.csv"
 
 _REPO_STATUS_FILENAME = "repo_status.yml"
 _CERT_LOCAL_NAME = "pulp_certificate.pem"
