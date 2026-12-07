@@ -545,7 +545,7 @@ PYEOF
             echo -e "  to the default Podman network so that published container ports are reachable"
             echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved.${NC}"
             echo ""
-            read -r -p "  Enable IPv6 on the default Podman network? [y/N]: " _podman_ipv6_confirm
+            read -r -p "  Enable IPv6 on the default Podman network? [y/N]: " _podman_ipv6_confirm || true
             if [[ "${_podman_ipv6_confirm:-}" =~ ^[Yy]$ ]]; then
             echo -e "  ${YELLOW}Enabling IPv6 on default Podman network...${NC}"
             python3 - "$podman_net_conf" "${PODMAN_IPV6_SUBNET}" <<'PYEOF'

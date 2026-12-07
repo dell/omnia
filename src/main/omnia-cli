@@ -268,6 +268,23 @@ else:                     print('OK:' + str(addr))
             echo "  Fix: correct SYSTEM_ADMIN_NIC_IPV6 in /etc/omnia/omnia.env, or remove it to disable dual-stack" >&2
             return 1
         fi
+
+        # Same-interface check: IPv6 must be on the same interface as IPv4
+        if [ -n "$SYSTEM_ADMIN_NIC_IPV4" ]; then
+            local _admin_if
+            _admin_if=$(ip -4 -o addr show to "$SYSTEM_ADMIN_NIC_IPV4" 2>/dev/null | awk '{print $2}' | head -1)
+            if [ -z "$_admin_if" ]; then
+                echo "ERROR: SYSTEM_ADMIN_NIC_IPV4 (${SYSTEM_ADMIN_NIC_IPV4}) not found on any interface" >&2
+                return 1
+            fi
+            local _ipv6_on_if
+            _ipv6_on_if=$(ip -6 -o addr show to "$SYSTEM_ADMIN_NIC_IPV6" dev "$_admin_if" 2>/dev/null | awk '{print $2}')
+            if [ -z "$_ipv6_on_if" ]; then
+                echo "ERROR: SYSTEM_ADMIN_NIC_IPV6 (${SYSTEM_ADMIN_NIC_IPV6}) is not assigned to interface ${_admin_if} (the interface of SYSTEM_ADMIN_NIC_IPV4)" >&2
+                echo "  Fix: assign ${SYSTEM_ADMIN_NIC_IPV6} to ${_admin_if}, or change SYSTEM_ADMIN_NIC_IPV6 to an address on ${_admin_if}" >&2
+                return 1
+            fi
+        fi
     fi
 
     export OMNIA_DATA_PATH OMNIA_PROJECT_NAME OMNIA_VENV_PATH
@@ -1948,7 +1965,7 @@ _domain_from_arg() {
 # Main Dispatch
 # ─────────────────────────────────────────────────────────────────────────────
 main() {
-    load_env
+    load_env || exit 1
 
     local command="${1:-help}"
     shift || true
