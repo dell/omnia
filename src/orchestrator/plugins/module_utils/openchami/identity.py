@@ -29,6 +29,13 @@ MAC_RE = re.compile(r"^[0-9a-f]{12}$")
 SERVICE_TAG_RE = re.compile(r"^[A-Z0-9]+$")
 IDENTITY_LOCK_PATH = "/run/lock/omnia-openchami-identity.lock"
 
+# Sequential XNAME encoding constants (shared with generate_xname_in_mapping_file)
+_SLOTS_PER_CHASSIS = 256
+_CHASSIS_PER_CABINET = 8
+_NODES_PER_CABINET = _SLOTS_PER_CHASSIS * _CHASSIS_PER_CABINET  # 2048
+_CABINET_BASE = 1000
+_CABINET_MAX = 9999
+
 
 class IdentityError(RuntimeError):
     """Base error for SMD identity reconciliation."""
@@ -76,6 +83,30 @@ def node_bmc_xname(node_xname: str) -> str:
     if not XNAME_RE.fullmatch(node_xname):
         raise IdentityError(f"Unsupported Node XNAME: {node_xname!r}")
     return node_xname[:-2]
+
+
+def sequential_xname(index: int) -> str:
+    """Generate a sequential fallback XNAME for the given index.
+
+    The encoding satisfies CSM/HMS xname validation:
+      - cabinet: 1000 + (index // (8 * 256))  -> 1000-9999
+      - chassis: (index // 256) % 8            -> 0-7
+      - slot:    index % 256                   -> 0-255
+      - bmc:     0 (fixed for sequential)
+      - node:    0
+
+    Capacity: (9999 - 1000 + 1) * 8 * 256 = 18,432,000 nodes.
+    """
+    cabinet = _CABINET_BASE + (index // _NODES_PER_CABINET)
+    if cabinet > _CABINET_MAX:
+        raise IdentityError(
+            f"Cannot allocate sequential XNAME: cabinet {cabinet} exceeds "
+            f"the maximum ({_CABINET_MAX}). The deployment requires more "
+            "nodes than the XNAME address space supports."
+        )
+    chassis = (index // _SLOTS_PER_CHASSIS) % _CHASSIS_PER_CABINET
+    slot = index % _SLOTS_PER_CHASSIS
+    return f"x{cabinet}c{chassis}s{slot}b0n0"
 
 
 class SMDIdentityResolver:
@@ -493,10 +524,7 @@ class SMDIdentityResolver:
     ) -> str:
         index = 0
         while True:
-            c_index = index // 100
-            s_index = (index // 10) % 10
-            b_index = index % 10
-            candidate = f"x1000c{c_index}s{s_index}b{b_index}n0"
+            candidate = sequential_xname(index)
             if (
                 candidate not in used_node_xnames
                 and node_bmc_xname(candidate) not in used_component_xnames
