@@ -47,11 +47,43 @@ build_stream_port: 8010
 #   Source: gitlab_config.yml
 # ==========================================================================
 
-# Mandatory: Target host for GitLab deployment / cleanup
+# Mandatory: GitLab deployment mode (no default; set it explicitly)
+# Accepted values:
+#   hosted - Omnia deploys GitLab CE (Omnibus) and a runner on gitlab_host
+#   external    - Omnia connects to a customer-managed GitLab (CE/EE 17.x-19.x).
+#                 Omnia does NOT install GitLab or deploy a runner; you must
+#                 provide a pre-registered, online runner for the project.
+# Upgrade note: existing deployments must add gitlab_mode: "hosted".
+gitlab_mode: ""
+
+# Target host for GitLab deployment / cleanup
+# Required when gitlab_mode is hosted; ignored (with a warning) when external
 # Accepted values: IP address of the server where GitLab will be installed
 # Notes:
 #   - Must be accessible from the OIM server
 gitlab_host: ""
+
+# --------------------------------------------------------------------------
+# External GitLab (required when gitlab_mode: external)
+#   The personal access token (scopes: api, write_repository) is NOT set
+#   here; it is stored as gitlab_api_token in the Vault credential file
+#   (build_stream_credentials.yml).
+# --------------------------------------------------------------------------
+
+# HTTPS URL of the customer-managed GitLab instance
+# Example: "https://gitlab.example.com"
+gitlab_external_url: ""
+
+# GitLab group/namespace in which the project is created (the token user needs
+# the Owner or Maintainer role on it)
+# Example: "infra/omnia-builds"
+gitlab_project_namespace: ""
+
+# Optional: PEM CA bundle used for Omnia's own HTTPS calls to the external
+# GitLab (root-owned, mode 0644 or stricter). When unset, the system trust
+# store is used. Configure the same CA on your runner yourself.
+# Example: "/etc/pki/tls/certs/gitlab-ca.pem"
+gitlab_ca_cert_path: ""
 
 # Name of the GitLab project Omnia will create / manage
 # Default: "omnia-catalog"
@@ -231,3 +263,42 @@ log_query_max_concurrent: 5
 # Accepted values: integer between 1 and log_tail_lines_max
 # Default: 50
 log_ci_preview_lines: 50
+
+# ==========================================================================
+# REDACTION POLICY (ER-BSM-003 FR-3.3)
+# ==========================================================================
+# Adds secret key names and secret patterns to the redaction of execution
+# logs. The built-in rules always apply: GitLab tokens, JWTs, Bearer values,
+# passwords in URLs, the key = value rule for the standard key names, and the
+# IPv4, IPv6 and e-mail identifiers. Entries here add to them and cannot
+# remove or weaken them.
+#
+# additional_secret_key_names: up to 50 names. A name is redacted in
+#   "name = value" and "name: value" lines, ignoring case. Each name starts
+#   with a letter and has at most 40 letters, digits, "_", "." or "-".
+#   Duplicate names are ignored.
+# additional_secret_patterns: up to 50 entries with "id", "pattern" and an
+#   optional "description" (200 characters at most). Each match is replaced
+#   with ***REDACTED***.
+#     id: lowercase, starts with a letter, 2 to 41 characters of a-z, 0-9 and
+#         "-". It must not reuse the id of a built-in or baseline rule.
+#     pattern: 256 characters at most, and it must compile. It must not have
+#         unbounded quantifiers (*, +, {n,}), group references (\1, (?P=name)),
+#         a quantified group that contains a quantifier or an alternation
+#         (write (?:a|b){1,9} as [ab]{1,9}), more than 4096 match paths (the
+#         quantifier ranges multiplied; \d{1,100}\d{1,100} has 10000), a match
+#         on an empty string, or a match on the ***REDACTED*** marker itself.
+#
+# Configuration validation rejects unsafe entries and names the rule id. At
+# start, an invalid entry is skipped and the built-in rules still apply.
+# After a change, restart the BuildStream API service and playbook-watcher.service.
+#
+# Example (uncomment to use):
+#   additional_secret_key_names: ["vault_pass"]
+#   additional_secret_patterns:
+#     - id: acme-token
+#       description: ACME API token
+#       pattern: "acme-[A-Za-z0-9]{16}"
+redaction:
+  additional_secret_key_names: []
+  additional_secret_patterns: []
