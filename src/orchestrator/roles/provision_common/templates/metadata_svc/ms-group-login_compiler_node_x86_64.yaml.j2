@@ -35,62 +35,6 @@
           content: |
             {{ lookup('template', 'templates/doca-ofed/configure-ib-network.sh.j2') | indent(12) }}
 
-{% if admin_ipv6 is defined and admin_ipv6 | length > 0 %}
-        - path: /usr/local/bin/configure-admin-ipv6.sh
-          owner: root:root
-          permissions: '{{ file_mode_755 }}'
-          content: |
-            #!/bin/bash
-            set -euo pipefail
-            OIM_IP="{{ hostvars['localhost']['admin_nic_ip'] }}"
-            OIM_HOST="{{ cluster_name }}.{{ cluster_domain }}"
-            OIM_PORT="8443"
-            IPV6_PREFIX_LEN="{{ hostvars['localhost']['ipv6_netmask_bits'] | default('64') }}"
-            ADMIN_NIC=$(ip route | grep "^default via ${OIM_IP}" | awk '{print $5}' | head -1)
-            if [ -z "$ADMIN_NIC" ]; then
-                echo "ERROR: Cannot find admin NIC (no default route via ${OIM_IP})"
-                exit 1
-            fi
-            MY_MAC=$(cat "/sys/class/net/${ADMIN_NIC}/address")
-            if [ -z "$MY_MAC" ]; then
-                echo "ERROR: Could not read MAC from ${ADMIN_NIC}"
-                exit 1
-            fi
-            RESPONSE=$(curl -sf --max-time 30 --retry 5 --retry-delay 5 \
-                --resolve "${OIM_HOST}:${OIM_PORT}:${OIM_IP}" \
-                -k "https://${OIM_HOST}:${OIM_PORT}/hsm/v2/Inventory/EthernetInterfaces?MACAddress=${MY_MAC}" 2>&1) || {
-                echo "ERROR: Failed to query SMD: ${RESPONSE}"
-                exit 1
-            }
-            MY_IPV6=$(echo "$RESPONSE" | jq -r '.[0].IPAddresses[] | select(.IPAddress | startswith("{{ admin_ipv6 | regex_replace('::[^:]*$', '::') }}")) | .IPAddress' 2>/dev/null)
-            if [ -z "$MY_IPV6" ] || [ "$MY_IPV6" = "null" ]; then
-                echo "INFO: No admin_ipv6 address found in SMD for MAC ${MY_MAC}. Skipping."
-                exit 0
-            fi
-            NM_CON=$(nmcli -t -f NAME,DEVICE con show --active | grep ":${ADMIN_NIC}$" | cut -d: -f1)
-            if [ -z "$NM_CON" ]; then
-                echo "ERROR: No active NM connection found for ${ADMIN_NIC}"
-                exit 1
-            fi
-            nmcli con mod "$NM_CON" ipv6.method manual ipv6.addresses "${MY_IPV6}/${IPV6_PREFIX_LEN}"
-            nmcli con mod "$NM_CON" ipv6.ip6-privacy 0
-            nmcli con up "$NM_CON"
-            echo "SUCCESS: Assigned ${MY_IPV6}/${IPV6_PREFIX_LEN} to ${ADMIN_NIC} via '${NM_CON}'"
-
-        - path: /etc/gai.conf
-          owner: root:root
-          permissions: '0644'
-          content: |
-            label  ::1/128        0
-            label  ::/0           1
-            label  2002::/16      2
-            label  ::/96          3
-            label  ::ffff:0:0/96  4
-            precedence  ::1/128        50
-            precedence  ::/0           40
-            precedence  ::ffff:0:0/96  35
-{% endif %}
-
         - path: /usr/local/bin/set-ssh.sh
           permissions: '0755'
           content: |
@@ -258,9 +202,7 @@
 
       runcmd:
         - /usr/local/bin/set-ssh.sh
-{% if admin_ipv6 is defined and admin_ipv6 | length > 0 %}
-        - /usr/local/bin/configure-admin-ipv6.sh
-{% endif %}
+
 {% if dns_enabled | default(true) | bool %}
         - |
           # Restore CoreDNS resolv.conf after set-ssh.sh (nmcli con up may overwrite it)

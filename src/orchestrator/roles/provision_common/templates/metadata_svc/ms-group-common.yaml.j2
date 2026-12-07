@@ -118,14 +118,17 @@
                 exit 1
             }
 
-            # Extract admin_ipv6 address
-            MY_IPV6=$(echo "$RESPONSE" | jq -r '.[0].IPAddresses[] | select(.IPAddress | startswith("{{ admin_ipv6 | regex_replace('::[^:]*$', '::') }}")) | .IPAddress' 2>/dev/null)
-
-            if [ -z "$MY_IPV6" ] || [ "$MY_IPV6" = "null" ]; then
-                echo "INFO: No admin_ipv6 address found in SMD for MAC ${MY_MAC}. Skipping."
-                exit 0
-            fi
-            echo "INFO: Found IPv6 address ${MY_IPV6} from SMD"
+            # Extract admin_ipv6 address — use python3 ipaddress for proper
+            # subnet comparison instead of a fragile text prefix match.
+            IPV6_PREFIX="{{ admin_ipv6_subnet | default('') }}/${IPV6_PREFIX_LEN}"
+            ALL_IPS=$(echo "$RESPONSE" | jq -r '.[0].IPAddresses[].IPAddress' 2>/dev/null)
+            MY_IPV6=""
+            for CANDIDATE in $ALL_IPS; do
+                if python3 -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); n=ipaddress.ip_network(sys.argv[2],strict=False); sys.exit(0 if a in n else 1)" "$CANDIDATE" "$IPV6_PREFIX" 2>/dev/null; then
+                    MY_IPV6="$CANDIDATE"
+                    break
+                fi
+            done
 
             # Find the NetworkManager connection for the admin NIC
             NM_CON=$(nmcli -t -f NAME,DEVICE con show --active | grep ":${ADMIN_NIC}$" | cut -d: -f1)
@@ -134,6 +137,15 @@
                 exit 1
             fi
             echo "INFO: NM connection '${NM_CON}' on ${ADMIN_NIC}"
+
+            if [ -z "$MY_IPV6" ]; then
+                # No static IPv6 assigned — set link-local only (no SLAAC).
+                echo "INFO: No admin_ipv6 in SMD for MAC ${MY_MAC}. Setting link-local only."
+                nmcli con mod "$NM_CON" ipv6.method link-local
+                nmcli con up "$NM_CON"
+                exit 0
+            fi
+            echo "INFO: Found IPv6 address ${MY_IPV6} from SMD"
 
             # Apply IPv6 address; disable SLAAC and privacy extensions.
             nmcli con mod "$NM_CON" \
