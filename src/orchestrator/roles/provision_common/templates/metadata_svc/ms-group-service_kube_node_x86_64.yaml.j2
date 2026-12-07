@@ -33,6 +33,14 @@
           content: |
             {{ lookup('template', 'templates/doca-ofed/configure-ib-network.sh.j2') | indent(12) }}
 
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+        - path: /usr/local/bin/k8s-apiserver-lb.sh
+          owner: root:root
+          permissions: '0755'
+          content: |
+            {{ lookup('template', 'templates/k8s-scripts/k8s-apiserver-lb.sh.j2') | indent(12) }}
+
+{% endif %}
         - path: /usr/local/bin/set-ssh.sh
           permissions: '0755'
           content: |
@@ -335,7 +343,11 @@
               exit 1
             fi
             kubeadm config images pull --kubernetes-version={{ service_k8s_version }}
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            /usr/local/bin/k8s-apiserver-lb.sh
+{% else %}
             systemctl start kubelet.service
+{% endif %}
 
             K8S_CLIENT_MOUNT_PATH="{{ k8s_client_mount_path }}"
             NODE_NAME="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
@@ -351,6 +363,14 @@
               sleep 10
             done
             echo "Join command file detected: $JOIN_CMD_FILE"
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            echo "Checking that the API server is reachable through the local load balancer..."
+            until curl -sk -m 3 https://127.0.0.1:{{ k8s_apiserver_lb_port }}/readyz | grep -q ok; do
+              echo "API server not reachable through 127.0.0.1:{{ k8s_apiserver_lb_port }} yet. Retrying in 10 seconds..."
+              sleep 10
+            done
+            echo "API server is reachable through the local load balancer. Joining this service_kube_node_x86_64 to the cluster now."
+{% else %}
             echo "Checking if kube-vip (${KUBE_VIP}) is reachable..."
             # Keep pinging kube-vip until it is reachable
             while ! ping -c 1 -W 2 "$KUBE_VIP" >/dev/null 2>&1; do
@@ -358,6 +378,7 @@
               sleep 10
             done
             echo "kube-vip (${KUBE_VIP}) is reachable. Joining this service_kube_node_x86_64 to the cluster now."
+{% endif %}
 
             # Validate file exists and is non-empty
             if [ ! -s "$JOIN_CMD_FILE" ]; then
@@ -380,7 +401,14 @@
             fi
 
             echo "Executing join command from: $JOIN_CMD_FILE"
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            # The standalone kubelet drop-in must go before kubeadm restarts the kubelet.
+            rm -f /etc/systemd/system/kubelet.service.d/20-standalone.conf
+            systemctl daemon-reload
+            bash -c "$JOIN_CMD_CONTENT --node-name ${NODE_NAME} --ignore-preflight-errors=Port-10250"
+{% else %}
             bash -c "$JOIN_CMD_CONTENT --node-name ${NODE_NAME}"
+{% endif %}
             sleep 30
             echo "Updating the kubelet arguments."
             sed -i 's/^shutdownGracePeriod:.*/shutdownGracePeriod: 30s/' /var/lib/kubelet/config.yaml
@@ -388,6 +416,7 @@
             systemctl daemon-reload
             systemctl restart kubelet
             systemctl restart nfs-client.target
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
             if [ -f /etc/kubernetes/kubelet.conf ]; then
               cp /etc/kubernetes/kubelet.conf /etc/kubernetes/kubelet.conf.bak
               sed -i "s#server: https://[^:]*:6443#server: https://{{ kube_vip }}:6443#" /etc/kubernetes/kubelet.conf
@@ -395,6 +424,7 @@
             else
               echo "WARNING: /etc/kubernetes/kubelet.conf not found. Kubelet may not be initialized yet."
             fi
+{% endif %}
             
             #update the kubelet config.yaml
             CONFIG_FILE="/var/lib/kubelet/config.yaml"
@@ -429,7 +459,11 @@
             echo "Reapplying kubelet feature gate: ChangeContainerStatusOnKubeletRestart=true"
             echo 'KUBELET_EXTRA_ARGS="--feature-gates=ChangeContainerStatusOnKubeletRestart=true"' > /etc/sysconfig/kubelet
             systemctl daemon-reload
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            /usr/local/bin/k8s-apiserver-lb.sh
+{% else %}
             systemctl restart kubelet
+{% endif %}
             
             # CRI and kubelet already enabled above
             systemctl status kubelet

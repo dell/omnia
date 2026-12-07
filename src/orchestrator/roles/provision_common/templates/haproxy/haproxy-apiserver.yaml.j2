@@ -1,0 +1,100 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: haproxy-apiserver
+  namespace: kube-system
+  labels:
+    component: haproxy-apiserver
+    tier: control-plane
+spec:
+  hostNetwork: true
+  priorityClassName: system-node-critical
+  containers:
+    - name: haproxy
+      image: "{{ haproxy_image }}"
+      imagePullPolicy: IfNotPresent
+      securityContext:
+        runAsUser: 99
+        runAsGroup: 99
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      args:
+        - haproxy
+        - -W
+        - -S
+        - /var/run/haproxy/haproxy-master.sock
+        - -f
+        - /etc/haproxy/haproxy.cfg
+      resources:
+        requests:
+          cpu: 50m
+          memory: 32Mi
+      livenessProbe:
+        tcpSocket:
+          host: 127.0.0.1
+          port: {{ k8s_apiserver_lb_port }}
+        initialDelaySeconds: 5
+        periodSeconds: 10
+        failureThreshold: 3
+      volumeMounts:
+        - name: haproxy-config
+          mountPath: /etc/haproxy
+          readOnly: true
+        - name: haproxy-run
+          mountPath: /var/run/haproxy
+    - name: config-reloader
+      image: "{{ haproxy_image }}"
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          CFG=/etc/haproxy/haproxy.cfg
+          SOCK=/var/run/haproxy/haproxy-master.sock
+          LAST=$(md5sum "$CFG" | cut -d' ' -f1)
+          echo "watching $CFG (md5 $LAST)"
+          while true; do
+            sleep 30
+            CUR=$(md5sum "$CFG" 2>/dev/null | cut -d' ' -f1)
+            if [ -z "$CUR" ] || [ "$CUR" = "$LAST" ]; then continue; fi
+            if ! haproxy -c -f "$CFG" >/dev/null 2>&1; then
+              echo "invalid config md5 $CUR, keeping the running configuration"
+              LAST=$CUR
+              continue
+            fi
+            if echo reload | socat stdio "$SOCK" 2>&1 | grep -q 'Success=1'; then
+              echo "reloaded haproxy through the master socket (md5 $CUR)"
+              LAST=$CUR
+            else
+              echo "reload through $SOCK failed, retrying on the next check"
+            fi
+          done
+      securityContext:
+        runAsUser: 99
+        runAsGroup: 99
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      resources:
+        requests:
+          cpu: 10m
+          memory: 8Mi
+      volumeMounts:
+        - name: haproxy-config
+          mountPath: /etc/haproxy
+          readOnly: true
+        - name: haproxy-run
+          mountPath: /var/run/haproxy
+  volumes:
+    - name: haproxy-config
+      hostPath:
+        path: {{ k8s_client_mount_path }}/haproxy
+        type: Directory
+    - name: haproxy-run
+      emptyDir: {}

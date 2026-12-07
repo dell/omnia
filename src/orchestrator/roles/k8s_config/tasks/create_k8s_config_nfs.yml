@@ -174,6 +174,22 @@
         {{ primary_net }}
       {%- endif -%}
 
+# A floating VIP only works inside one layer-2 subnet. When the Kubernetes nodes sit in more
+# than one admin subnet the API endpoint is a node-local HAProxy static pod instead. A single
+# subnet keeps the existing kube-vip behaviour untouched.
+- name: Resolve Kubernetes API endpoint mode and HAProxy backends
+  ansible.builtin.set_fact:
+    k8s_api_endpoint_mode: "{{ 'haproxy' if (calico_cidr.split(',') | length > 1) else 'vip' }}"
+    k8s_apiserver_lb_port: 16443
+    k8s_apiserver_lb_backends: >-
+      {%- set ns = namespace(items=[]) -%}
+      {%- for row in pxe_data_for_cidr.list
+          | selectattr('FUNCTIONAL_GROUP_NAME', 'match', '^service_kube_control_plane')
+          | sort(attribute='ADMIN_IP') -%}
+      {%- set ns.items = ns.items + [{'name': row.HOSTNAME, 'ip': row.ADMIN_IP}] -%}
+      {%- endfor -%}
+      {{ ns.items }}
+
 - name: Fetch server_ip and server_share_path from list when nfs sever is localhost
   ansible.builtin.set_fact:
     nfs_server_ip: "{{ hostvars['127.0.0.1']['admin_nic_ip'] }}"
@@ -218,6 +234,63 @@
     - name: Fail with NFS export advice
       ansible.builtin.fail:
         msg: "{{ nfs_export_help_msg }}"
+
+# One central HAProxy configuration for every node (read by the static pods and reloaded by
+# their sidecar). Written only here, on the OIM, through a temporary file and an atomic rename.
+- name: Publish the central API server load balancer configuration
+  when: k8s_api_endpoint_mode == 'haproxy'
+  block:
+    - name: Create the load balancer configuration directory on the NFS share
+      ansible.builtin.file:
+        path: "{{ k8s_client_mount_path }}/haproxy"
+        state: directory
+        mode: "{{ folder_mode }}"
+        owner: root
+        group: root
+
+    - name: Render the new central load balancer configuration next to the live one
+      ansible.builtin.template:
+        src: haproxy.cfg.j2
+        dest: "{{ k8s_client_mount_path }}/haproxy/haproxy.cfg.new"
+        mode: "{{ file_mode }}"
+        owner: root
+        group: root
+
+    - name: Get checksums of the live and the new central load balancer configuration
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop:
+        - "{{ k8s_client_mount_path }}/haproxy/haproxy.cfg"
+        - "{{ k8s_client_mount_path }}/haproxy/haproxy.cfg.new"
+      register: _haproxy_cfg_stat
+
+    - name: Publish the central load balancer configuration only when it changed
+      when: >-
+        not _haproxy_cfg_stat.results[0].stat.exists or
+        _haproxy_cfg_stat.results[0].stat.checksum != _haproxy_cfg_stat.results[1].stat.checksum
+      block:
+        - name: Keep the previous central load balancer configuration
+          ansible.builtin.copy:
+            src: "{{ k8s_client_mount_path }}/haproxy/haproxy.cfg"
+            dest: "{{ k8s_client_mount_path }}/haproxy/haproxy.cfg.prev"
+            remote_src: true
+            mode: "{{ file_mode }}"
+          when: _haproxy_cfg_stat.results[0].stat.exists
+
+        - name: Replace the live central load balancer configuration atomically
+          ansible.builtin.copy:
+            src: "{{ k8s_client_mount_path }}/haproxy/haproxy.cfg.new"
+            dest: "{{ k8s_client_mount_path }}/haproxy/haproxy.cfg"
+            remote_src: true
+            mode: "{{ file_mode }}"
+            owner: root
+            group: root
+
+    - name: Remove the temporary central load balancer configuration
+      ansible.builtin.file:
+        path: "{{ k8s_client_mount_path }}/haproxy/haproxy.cfg.new"
+        state: absent
 
 - name: Creating the persist folders in nfs share
   ansible.builtin.include_tasks: create_node_dir.yml
@@ -344,6 +417,8 @@
     whereabouts_pkg: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'git') | selectattr('package', 'search', 'whereabouts') | map(attribute='package') | join }}" # noqa: yaml[line-length]
     kube_vip_package: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'image') | selectattr('package', 'search', 'kube-vip') | map(attribute='package') | join }}" # noqa: yaml[line-length]
     kube_vip_tag: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'image') | selectattr('package', 'search', 'kube-vip') | map(attribute='tag') | join }}" # noqa: yaml[line-length]
+    haproxy_package: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'image') | selectattr('package', 'search', 'haproxy') | map(attribute='package') | join }}" # noqa: yaml[line-length]
+    haproxy_tag: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'image') | selectattr('package', 'search', 'haproxy') | map(attribute='tag') | join }}" # noqa: yaml[line-length]
   when: _k8s_pkg_json_stat.stat.exists
 
 - name: Extract K8s package names from catalog (fallback when JSON missing)
@@ -396,11 +471,24 @@
          | selectattr('packagetype', 'equalto', 'image')
          | selectattr('name', 'search', 'kube-vip')
          | map(attribute='tag') | first | default('latest') }}
+    haproxy_package: >-
+      {{ hostvars['localhost']['catalog_data'].catalog.packages.values()
+         | selectattr('packagetype', 'defined')
+         | selectattr('packagetype', 'equalto', 'image')
+         | selectattr('name', 'search', 'haproxy')
+         | map(attribute='name') | first | default('docker.io/library/haproxy') }}
+    haproxy_tag: >-
+      {{ hostvars['localhost']['catalog_data'].catalog.packages.values()
+         | selectattr('packagetype', 'defined')
+         | selectattr('packagetype', 'equalto', 'image')
+         | selectattr('name', 'search', 'haproxy')
+         | map(attribute='tag') | first | default('3.4.9-alpine') }}
   when: not _k8s_pkg_json_stat.stat.exists
 
 - name: Compose kube-vip image reference from package and tag
   ansible.builtin.set_fact:
     kube_vip_image: "{{ kube_vip_package }}:{{ kube_vip_tag }}"
+    haproxy_image: "{{ haproxy_package | default('docker.io/library/haproxy', true) }}:{{ haproxy_tag | default('3.4.9-alpine', true) }}"
 
 - name: Copy pulp webserver certificate to target host
   ansible.builtin.copy:
