@@ -148,6 +148,8 @@ from requests.exceptions import (
 )
 packages.urllib3.disable_warnings()
 
+CSV_FORMULA_PREFIXES = ('=', '+', '-', '@')
+
 def is_bmc_reachable_or_auth(ip, username, password, module) -> tuple:
     """
     Check if the BMC is reachable and if the credentials are valid.
@@ -242,6 +244,17 @@ def delete_bmc_entries(nodes, existing_entries, result) -> None:
             del existing_entries[bmc_ip]
             result['deleted'].append(bmc_ip)
             result['changed'] = True
+
+def check_csv_safe_fields(nodes) -> None:
+    """
+    Reject node values that spreadsheets would treat as formulas (SEC-22).
+    The value is not echoed, so only the field name appears in the error.
+    """
+    for node in nodes:
+        for key in ('bmc_ip', 'group_name', 'parent'):
+            if str(node.get(key) or '').lstrip().startswith(CSV_FORMULA_PREFIXES):
+                raise ValueError(
+                    f"'{key}' starts with a spreadsheet formula character (=, +, -, @)")
 
 def add_bmc_entries(nodes, existing_entries, bmc_creds, module, result,
                     fieldnames=None, primary_column='BMC_IP') -> None:
@@ -339,6 +352,7 @@ def main() -> None:
             delete_bmc_entries(nodes, existing_entries, result)
             write_entries_csv(csv_path, existing_entries, fieldnames)
         else:
+            check_csv_safe_fields(nodes)
             add_bmc_entries(nodes, existing_entries, bmc_creds, module, result,
                             fieldnames, primary_column)
             write_entries_csv(csv_path, existing_entries, fieldnames)

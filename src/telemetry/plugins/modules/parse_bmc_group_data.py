@@ -15,6 +15,16 @@
 #!/usr/bin/python
 """Ansible module to parse bmc_group_data.csv and select one address per BMC."""
 
+import os
+from ansible.module_utils.basic import AnsibleModule
+# pylint: disable=import-error,no-name-in-module
+from ansible.module_utils.bmc_address import (
+    parse_bmc_entries,
+    parent_tags_from_text,
+    select_bmc_addresses,
+)
+# pylint: enable=import-error,no-name-in-module
+
 DOCUMENTATION = r'''
 ---
 module: parse_bmc_group_data
@@ -102,17 +112,6 @@ invalid_entries:
   returned: always
 '''
 
-import os
-from ansible.module_utils.basic import AnsibleModule
-# pylint: disable=import-error,no-name-in-module
-from ansible.module_utils.bmc_address import (
-    parse_bmc_entries,
-    parent_tags_from_text,
-    select_bmc_addresses,
-)
-# pylint: enable=import-error,no-name-in-module
-
-
 def main() -> None:
     """Parse the BMC inventory and select one address per BMC."""
     module_args = {
@@ -132,10 +131,12 @@ def main() -> None:
             text = csv_file.read()
         _, entries, invalid_entries = parse_bmc_entries(text)
         parent_tags = parent_tags_from_text(text)
+    except (OSError, UnicodeDecodeError) as exc:
+        module.fail_json(
+            msg=f"Failed to read BMC group data file {csv_path}: {type(exc).__name__}: {exc}"
+        )
     except ValueError as exc:
         module.fail_json(msg=f"Invalid BMC group data file {csv_path}: {exc}")
-    except (OSError, UnicodeDecodeError) as exc:
-        module.fail_json(msg=f"Failed to read BMC group data file {csv_path}: {type(exc).__name__}: {exc}")
 
     selection = select_bmc_addresses(
         entries,
@@ -147,7 +148,8 @@ def main() -> None:
 
     for item in invalid_entries:
         module.warn(
-            f"Skipping invalid {item['column']} value '{item['value']}' on line {item['line']} of {csv_path}."
+            f"Skipping invalid {item['column']} value '{item['value']}' "
+            f"on line {item['line']} of {csv_path}."
         )
 
     module.exit_json(
