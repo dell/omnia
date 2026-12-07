@@ -148,6 +148,8 @@ from requests.exceptions import (
 )
 packages.urllib3.disable_warnings()
 
+CSV_FORMULA_PREFIXES = ('=', '+', '-', '@')
+
 def is_bmc_reachable_or_auth(ip, username, password, module) -> tuple:
     """
     Check if the BMC is reachable and if the credentials are valid.
@@ -222,15 +224,25 @@ def read_entries_csv(csv_path, module) -> tuple:
     return entries, fieldnames, primary_column
 
 
+def neutralise_csv_cell(value) -> str:
+    """
+    Neutralise a CSV cell that spreadsheets would read as a formula (SEC-22).
+    A leading apostrophe is added to values starting with =, +, - or @, so
+    the cell is stored as text. Values already starting with an apostrophe
+    are unchanged, so repeated writes do not add more.
+    """
+    text = '' if value is None else str(value)
+    return "'" + text if text.lstrip().startswith(CSV_FORMULA_PREFIXES) else text
+
 def write_entries_csv(csv_path, entries, fieldnames=None) -> None:
     "Writing BMC with group details entries to the CSV file"
+    columns = fieldnames or DEFAULT_FIELDNAMES
     os.makedirs(os.path.dirname(csv_path), exist_ok=True)
     with open(csv_path, mode='w', newline='', encoding='utf-8') as csvfile:
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames or DEFAULT_FIELDNAMES,
-                                restval='', extrasaction='ignore')
-        writer.writeheader()
+        writer = csv.writer(csvfile)  # nosec SEC-22: every cell goes through neutralise_csv_cell
+        writer.writerow([neutralise_csv_cell(name) for name in columns])
         for entry in entries.values():
-            writer.writerow(entry)
+            writer.writerow([neutralise_csv_cell(entry.get(name, '')) for name in columns])
 
 def delete_bmc_entries(nodes, existing_entries, result) -> None:
     """
