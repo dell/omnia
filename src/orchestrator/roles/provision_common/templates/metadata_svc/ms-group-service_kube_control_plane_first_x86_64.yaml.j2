@@ -53,6 +53,14 @@
             {{ lookup('template', 'templates/powerscale/deploy_powerscale_csi.sh.j2') | indent(12) }}
 {% endif %}
 
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+        - path: /usr/local/bin/k8s-apiserver-lb.sh
+          owner: root:root
+          permissions: '0755'
+          content: |
+            {{ lookup('template', 'templates/k8s-scripts/k8s-apiserver-lb.sh.j2') | indent(12) }}
+
+{% endif %}
         - path: /usr/local/bin/set-ssh.sh
           permissions: '0755'
           content: |
@@ -215,6 +223,7 @@
 {% endfor %}
 {% endif %}
 
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
         - path: /tmp/kube-vip.yaml
           owner: root:root
           permissions: '0644'
@@ -293,6 +302,7 @@
                 name: kubeconfig
             status: {}
 
+{% endif %}
         - path: /usr/local/bin/k8s-cluster-setup.sh
           permissions: '0755'
           content: |
@@ -304,8 +314,14 @@
               --apiserver-advertise-address={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }} \
               --node-name {{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }} \
               --cri-socket=unix:///var/run/crio/crio.sock \
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+              --control-plane-endpoint=127.0.0.1:{{ k8s_apiserver_lb_port }} \
+              --apiserver-cert-extra-sans 127.0.0.1 \
+              --ignore-preflight-errors=Port-10250
+{% else %}
               --control-plane-endpoint={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}:6443 \
               --apiserver-cert-extra-sans {{ kube_vip }}
+{% endif %}
         
         - path: /tmp/generate-control-plane-join.sh
           permissions: '0744'
@@ -576,6 +592,13 @@
               exit 1
             fi
             kubeadm config images pull --kubernetes-version={{ service_k8s_version }}
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            # Node-local API server load balancer (static pod) must answer before kubeadm init.
+            /usr/local/bin/k8s-apiserver-lb.sh
+            # The standalone kubelet drop-in must go before kubeadm restarts the kubelet.
+            rm -f /etc/systemd/system/kubelet.service.d/20-standalone.conf
+            systemctl daemon-reload
+{% else %}
             systemctl start kubelet.service
 
             NODE_IP="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
@@ -585,6 +608,7 @@
             sed -i "s/value: vip_interface/value: ${VIP_IFACE}/" /tmp/kube-vip.yaml
             mkdir -p /etc/kubernetes/manifests/
             cp /tmp/kube-vip.yaml /etc/kubernetes/manifests/kube-vip.yaml
+{% endif %}
 
             /usr/local/bin/k8s-cluster-setup.sh
             mkdir -p /root/.kube
@@ -789,6 +813,7 @@
             echo "Listing all Kubernetes pods in all namespaces:"
             kubectl get pods --all-namespaces -o wide
 
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
             kube_vip="{{ kube_vip }}"
             kubectl get configmap kubeadm-config -n kube-system -o yaml > /tmp/kubeadm-config.yaml
             if grep -q 'controlPlaneEndpoint:' /tmp/kubeadm-config.yaml; then
@@ -838,6 +863,7 @@
               echo "FAIL: kube_vip (${KUBE_VIP}) is NOT set in kubeconfig."
             fi
 
+{% endif %}
             K8S_CLIENT_MOUNT_PATH="{{ k8s_client_mount_path }}"
 
             # Get the certificate key
@@ -988,7 +1014,11 @@
             echo "Reapplying kubelet feature gate: ChangeContainerStatusOnKubeletRestart=true"
             echo 'KUBELET_EXTRA_ARGS="--feature-gates=ChangeContainerStatusOnKubeletRestart=true"' > /etc/sysconfig/kubelet
             systemctl daemon-reload
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            /usr/local/bin/k8s-apiserver-lb.sh
+{% else %}
             systemctl restart kubelet
+{% endif %}
             
             # CRI and kubelet already enabled above
             # You can log health status etc if you wish:

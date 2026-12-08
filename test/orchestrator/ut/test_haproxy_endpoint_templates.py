@@ -1,0 +1,206 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Contracts for the node-local HAProxy API endpoint templates and publication tasks."""
+
+import json
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from jinja2 import Environment, StrictUndefined
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+ORCHESTRATOR_ROOT = REPO_ROOT / "src" / "orchestrator"
+PROVISION_COMMON = ORCHESTRATOR_ROOT / "roles" / "provision_common"
+K8S_CONFIG = ORCHESTRATOR_ROOT / "roles" / "k8s_config"
+CATALOG_ROOT = REPO_ROOT / "src" / "main" / "samples"
+
+HAPROXY_IMAGE = "docker.io/library/haproxy:3.4.9-alpine"
+MOUNT_PATH = "/mnt/k8s"
+LB_PORT = 16443
+MASTER_SOCKET = "/var/run/haproxy/haproxy-master.sock"
+CONFIG_PATH = "/etc/haproxy/haproxy.cfg"
+PUBLISH_BLOCK_NAME = "Publish the central API server load balancer configuration"
+
+
+def _render(path: Path, **variables: Any) -> str:
+    """Render a role template with strict variables and an Ansible-style template lookup."""
+    environment = Environment(undefined=StrictUndefined, keep_trailing_newline=True)
+
+    def lookup(kind: str, name: str) -> str:
+        assert kind == "template"
+        return _render(PROVISION_COMMON / name, **variables)
+
+    environment.globals["lookup"] = lookup
+    return environment.from_string(path.read_text(encoding="utf-8")).render(**variables)
+
+
+def _pod_variables() -> dict[str, Any]:
+    return {
+        "haproxy_image": HAPROXY_IMAGE,
+        "k8s_apiserver_lb_port": LB_PORT,
+        "k8s_client_mount_path": MOUNT_PATH,
+    }
+
+
+def _static_pod() -> dict[str, Any]:
+    rendered = _render(
+        PROVISION_COMMON / "templates" / "haproxy" / "haproxy-apiserver.yaml.j2",
+        **_pod_variables(),
+    )
+    return yaml.safe_load(rendered)
+
+
+def _containers(pod: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {container["name"]: container for container in pod["spec"]["containers"]}
+
+
+@pytest.mark.parametrize("backend_count", [1, 3])
+def test_haproxy_config_lists_every_control_plane_backend(backend_count: int) -> None:
+    """ORCH_UT_392 (TC-UT-011): the proxy listens on loopback and lists every control plane."""
+    backends = [
+        {"name": f"cp-{index}", "ip": f"198.51.{index}.10"}
+        for index in range(1, backend_count + 1)
+    ]
+    rendered = _render(
+        K8S_CONFIG / "templates" / "haproxy.cfg.j2",
+        k8s_apiserver_lb_port=LB_PORT,
+        k8s_apiserver_lb_backends=backends,
+    )
+    assert f"bind 127.0.0.1:{LB_PORT}" in rendered
+    assert "mode tcp" in rendered
+    assert "http-check send meth GET uri /readyz" in rendered
+    assert "check-ssl verify none" in rendered
+    assert "inter 3s fall 3 rise 2" in rendered
+    assert re.findall(r"^\s+server (\S+) (\S+)$", rendered, re.M) == [
+        (backend["name"], f"{backend['ip']}:6443") for backend in backends
+    ]
+
+
+def test_static_pod_reloads_haproxy_through_the_master_socket() -> None:
+    """ORCH_UT_393 (TC-UT-011): HAProxy runs in master-worker mode and reloads over its socket."""
+    pod = _static_pod()
+    containers = _containers(pod)
+    assert set(containers) == {"haproxy", "config-reloader"}
+    assert "shareProcessNamespace" not in pod["spec"]
+    assert containers["haproxy"]["args"] == [
+        "haproxy", "-W", "-S", MASTER_SOCKET, "-f", CONFIG_PATH,
+    ]
+    reloader = containers["config-reloader"]["args"][0]
+    assert f"CFG={CONFIG_PATH}" in reloader
+    assert f"SOCK={MASTER_SOCKET}" in reloader
+    assert 'haproxy -c -f "$CFG"' in reloader
+    assert 'socat stdio "$SOCK"' in reloader and "Success=1" in reloader
+    assert "kill -USR2" not in reloader and "pgrep" not in reloader
+
+
+def test_static_pod_mounts_config_directory_and_socket_volume() -> None:
+    """ORCH_UT_394 (TC-UT-011): config directory is read-only; the socket volume is shared."""
+    pod = _static_pod()
+    volumes = {volume["name"]: volume for volume in pod["spec"]["volumes"]}
+    assert volumes["haproxy-config"]["hostPath"] == {
+        "path": f"{MOUNT_PATH}/haproxy",
+        "type": "Directory",
+    }
+    assert volumes["haproxy-run"] == {"name": "haproxy-run", "emptyDir": {}}
+    for container in pod["spec"]["containers"]:
+        assert container["image"] == HAPROXY_IMAGE
+        mounts = {mount["name"]: mount for mount in container["volumeMounts"]}
+        assert mounts["haproxy-config"]["mountPath"] == "/etc/haproxy"
+        assert mounts["haproxy-config"]["readOnly"] is True
+        assert mounts["haproxy-run"]["mountPath"] == "/var/run/haproxy"
+
+
+def test_static_pod_runs_hardened_on_the_host_network() -> None:
+    """ORCH_UT_395 (TC-UT-011): non-root, read-only root filesystem, no capabilities."""
+    pod = _static_pod()
+    assert pod["spec"]["hostNetwork"] is True
+    assert pod["spec"]["priorityClassName"] == "system-node-critical"
+    for container in pod["spec"]["containers"]:
+        security = container["securityContext"]
+        assert security["runAsNonRoot"] is True and security["runAsUser"] == 99
+        assert security["readOnlyRootFilesystem"] is True
+        assert security["allowPrivilegeEscalation"] is False
+        assert security["capabilities"] == {"drop": ["ALL"]}
+
+
+def test_bootstrap_script_checks_config_and_waits_for_the_listener() -> None:
+    """ORCH_UT_396 (TC-UT-011): the pre-join script validates the config and stops on failure."""
+    script = _render(
+        PROVISION_COMMON / "templates" / "k8s-scripts" / "k8s-apiserver-lb.sh.j2",
+        **_pod_variables(),
+    )
+    syntax = subprocess.run(
+        ["bash", "-n"], input=script, capture_output=True, text=True, check=False
+    )
+    assert syntax.returncode == 0, syntax.stderr
+    assert f'CENTRAL_DIR="{MOUNT_PATH}/haproxy"' in script
+    assert f'IMAGE="{HAPROXY_IMAGE}"' in script
+    assert '-v "$CENTRAL_DIR:/etc/haproxy:ro"' in script
+    assert 'haproxy -c -f /etc/haproxy/haproxy.cfg' in script
+    assert "mv -f \"$STAGING\" \"$MANIFEST\"" in script
+    assert "haproxy-apiserver.yaml" in script
+    assert script.rstrip().endswith("exit 1")
+    assert f"LB_PORT={LB_PORT}" in script
+
+
+def _publish_tasks() -> list[dict[str, Any]]:
+    tasks = yaml.safe_load(
+        (K8S_CONFIG / "tasks" / "create_k8s_config_nfs.yml").read_text(encoding="utf-8")
+    )
+    block = next(task for task in tasks if task.get("name") == PUBLISH_BLOCK_NAME)
+    assert block["when"] == "k8s_api_endpoint_mode == 'haproxy'"
+    return block["block"]
+
+
+def test_central_config_is_published_only_when_it_changes() -> None:
+    """ORCH_UT_397: publication keeps the previous config and replaces the live file atomically."""
+    tasks = _publish_tasks()
+    names = [task["name"] for task in tasks]
+    assert names[0] == "Create the load balancer configuration directory on the NFS share"
+    render = tasks[1]["ansible.builtin.template"]
+    assert render["dest"].endswith("/haproxy/haproxy.cfg.new")
+    compare = tasks[2]
+    assert compare["ansible.builtin.stat"]["checksum_algorithm"] == "sha256"
+    assert len(compare["loop"]) == 2
+    publish = tasks[3]
+    assert "checksum !=" in publish["when"] and "stat.exists" in publish["when"]
+    keep_previous, replace_live = publish["block"]
+    assert keep_previous["ansible.builtin.copy"]["dest"].endswith("/haproxy/haproxy.cfg.prev")
+    assert keep_previous["ansible.builtin.copy"]["remote_src"] is True
+    assert keep_previous["when"] == "_haproxy_cfg_stat.results[0].stat.exists"
+    assert replace_live["ansible.builtin.copy"]["src"].endswith("/haproxy/haproxy.cfg.new")
+    assert replace_live["ansible.builtin.copy"]["dest"].endswith("/haproxy/haproxy.cfg")
+    cleanup = tasks[4]["ansible.builtin.file"]
+    assert cleanup["path"].endswith("/haproxy/haproxy.cfg.new") and cleanup["state"] == "absent"
+
+
+def test_fallback_haproxy_image_tag_matches_the_catalogs() -> None:
+    """ORCH_UT_398: the fallback tag used without a catalog entry equals the catalog tag."""
+    tasks_text = (K8S_CONFIG / "tasks" / "create_k8s_config_nfs.yml").read_text(encoding="utf-8")
+    fallback_tags = set(re.findall(r"default\('(\d+\.\d+\.\d+-alpine)'", tasks_text))
+    assert len(fallback_tags) == 1
+    catalog_tags = set()
+    for catalog in CATALOG_ROOT.rglob("*.json"):
+        text = catalog.read_text(encoding="utf-8")
+        if "docker.io/library/haproxy" not in text:
+            continue
+        package = json.loads(text)["catalog"]["packages"]["docker.io/library/haproxy"]
+        assert package["packagetype"] == "image"
+        catalog_tags.add(package["tag"])
+    assert catalog_tags == fallback_tags

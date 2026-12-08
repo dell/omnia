@@ -75,7 +75,10 @@
     kube_vip: >-
       {{ hostvars['localhost']['service_k8s_deployed_cluster']
          .virtual_ip_address | default('') }}
-  when: k8s_groups_in_mapping | default(false)
+  when:
+    - k8s_groups_in_mapping | default(false)
+    # No floating VIP exists when the API endpoint is the node-local HAProxy.
+    - k8s_api_endpoint_mode | default('vip') != 'haproxy'
 
 # Ensure kube_vip is always defined so the template task vars block
 # does not self-reference an undefined variable (Jinja2 recursion error).

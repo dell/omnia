@@ -14,6 +14,8 @@
 
 """Immutable contracts for PXE boot and post-boot cluster verification."""
 
+import re
+
 ORCHESTRATOR_STATUS = "orchestrator_status.yml"
 OMNIA_CONFIG = "omnia_config.yml"
 STORAGE_CONFIG = "storage_config.yml"
@@ -139,6 +141,23 @@ KUBERNETES_PREFIX = "service_kube_"
 KUBERNETES_CONTROL_PLANE_PREFIX = "service_kube_control_plane_"
 KUBERNETES_PRIMARY_CONTROL_PLANE_PREFIX = "service_kube_control_plane_first_"
 KUBERNETES_NODE_PREFIX = "service_kube_node_"
+
+# Kubernetes API endpoint modes: one admin subnet keeps the kube-vip VIP, several
+# admin subnets use a node-local HAProxy at the loopback address.
+KUBERNETES_ENDPOINT_MODE_VIP = "vip"
+KUBERNETES_ENDPOINT_MODE_HAPROXY = "haproxy"
+KUBERNETES_LOCAL_ENDPOINT_HOST = "127.0.0.1"
+KUBERNETES_LOCAL_ENDPOINT_PORT = 16443
+KUBERNETES_LOCAL_ENDPOINT_URL = (
+    f"https://{KUBERNETES_LOCAL_ENDPOINT_HOST}:{KUBERNETES_LOCAL_ENDPOINT_PORT}"
+)
+KUBERNETES_HAPROXY_MANIFEST = "/etc/kubernetes/manifests/haproxy-apiserver.yaml"
+KUBERNETES_KUBE_VIP_MANIFEST = "/etc/kubernetes/manifests/kube-vip.yaml"
+KUBERNETES_CA_CERT = "/etc/kubernetes/pki/ca.crt"
+KUBERNETES_KUBELET_KUBECONFIG = "/etc/kubernetes/kubelet.conf"
+KUBERNETES_HAPROXY_POD_PREFIX = "haproxy-apiserver-"
+KUBERNETES_CONTROL_PLANE_ENDPOINT_PATTERN = re.compile(r"controlPlaneEndpoint:\s*(\S+)")
+KUBERNETES_KUBECONFIG_SERVER_PATTERN = re.compile(r"server:\s*(\S+)")
 
 SLURM_CONTROL_PREFIX = "slurm_control_node_"
 SLURM_COMPUTE_PREFIX = "slurm_node_"
@@ -327,6 +346,36 @@ PXEBOOT_COMMANDS: dict[str, str] = {
     ),
     "kubernetes_readyz": (
         "KUBECONFIG=/etc/kubernetes/admin.conf kubectl get --raw='/readyz?verbose'"
+    ),
+    "kubernetes_endpoint_configmaps": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get configmap -n kube-system kubeadm-config kube-proxy -o json"
+    ),
+    # One fixed node probe that prints key=value lines: static pod manifest,
+    # kube-vip manifest, certificate verification against the cluster CA,
+    # 127.0.0.1 in the served certificate SANs, /readyz through the local
+    # proxy, and the kubelet kubeconfig server. No client-side verification
+    # is disabled.
+    "kubernetes_endpoint_probe": "; ".join(
+        [
+            f"echo manifest=$(test -f {KUBERNETES_HAPROXY_MANIFEST} "
+            "&& echo present || echo missing)",
+            f"echo kube_vip=$(test -f {KUBERNETES_KUBE_VIP_MANIFEST} "
+            "&& echo present || echo missing)",
+            f"echo tls=$(openssl s_client -connect {KUBERNETES_LOCAL_ENDPOINT_HOST}"
+            f":{KUBERNETES_LOCAL_ENDPOINT_PORT} -CAfile {KUBERNETES_CA_CERT} "
+            "-verify_return_error -brief </dev/null 2>&1 "
+            "| grep -q 'Verification: OK' && echo ok || echo failed)",
+            f"echo san=$(echo | openssl s_client -connect {KUBERNETES_LOCAL_ENDPOINT_HOST}"
+            f":{KUBERNETES_LOCAL_ENDPOINT_PORT} 2>/dev/null "
+            "| openssl x509 -noout -ext subjectAltName 2>/dev/null "
+            f"| grep -q 'IP Address:{KUBERNETES_LOCAL_ENDPOINT_HOST}' "
+            "&& echo ok || echo missing)",
+            f"echo readyz=$(curl -sS --max-time 5 --cacert {KUBERNETES_CA_CERT} "
+            f"{KUBERNETES_LOCAL_ENDPOINT_URL}/readyz 2>/dev/null)",
+            "echo kubelet_server=$(grep -E '^[[:space:]]+server:' "
+            f"{KUBERNETES_KUBELET_KUBECONFIG} | head -1 | tr -d ' ' | cut -d: -f2-)",
+        ]
     ),
     "kubernetes_storage_classes": (
         "KUBECONFIG=/etc/kubernetes/admin.conf kubectl get storageclass -o json"
