@@ -46,7 +46,10 @@ INJECTED = {
     "forbidden": "denied: requested access to the resource is denied (HTTP 403)",
     "quota": "insufficient storage: quota exceeded (HTTP 507)",
     "immutable_tag": "tag is immutable: cannot overwrite (HTTP 412)",
-    "timeout": "Get https://registry.example.com/v2/: context deadline exceeded (Client.Timeout exceeded)",
+    "timeout": (
+        "Get https://registry.example.com/v2/: context deadline exceeded "
+        "(Client.Timeout exceeded)"
+    ),
 }
 
 
@@ -69,7 +72,7 @@ def test_real_fault_yields_one_class(args, expected):
     """A real regctl failure maps to exactly one class with a remediation and no credential."""
     text = _regctl_stderr(*args)
     error_class = classify_error(text)
-    assert error_class == expected, f"{error_class!r} != {expected!r}: {text[:160]}"
+    assert error_class == expected, f"{error_class!r} != {expected!r}: {text[:120]}"
     assert REMEDIATIONS[error_class]
     assert not CREDENTIAL.search(REMEDIATIONS[error_class])
 
