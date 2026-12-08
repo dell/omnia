@@ -292,6 +292,49 @@ TEST_LOG_MSGS = {
     "powerscale_channel_all_passed": (
         "All PowerScale metrics/logs channel transitions validated"
     ),
+
+    # Phase 4: external contract telemetry setup
+    "telemetry_remote_oim_ready": "External OIM ready: {details}",
+    "telemetry_remote_oim_failed": "External OIM not ready: {error}",
+    "telemetry_remote_repo_manager_started": (
+        "Running repo_manager on external OIM {ip} (tags={tags})"
+    ),
+    "telemetry_remote_repo_manager_failed": (
+        "repo_manager failed on external OIM (rc={rc}, duration={duration:.1f}s)"
+    ),
+    "telemetry_remote_imgbm_failed": (
+        "image_build_manager failed on external OIM (rc={rc}): {error}"
+    ),
+    "telemetry_remote_orchestrator_started": (
+        "Running orchestrator (provision+pxeboot) on external OIM {ip}"
+    ),
+    "telemetry_remote_orchestrator_failed": (
+        "Orchestrator failed on external OIM (rc={rc}): {error}"
+    ),
+    "telemetry_remote_deploy_ok": (
+        "repo_manager, image_build_manager and orchestrator completed on {ip}"
+    ),
+    "telemetry_fetch_outputs_started": (
+        "Fetching orchestrator outputs from OIM1 ({ip})..."
+    ),
+    "telemetry_fetch_outputs_failed": (
+        "Failed to fetch orchestrator outputs: {error}"
+    ),
+    "telemetry_configure_packages_started": (
+        "Configuring telemetry_packages.yml for OIM1 cluster..."
+    ),
+    "telemetry_configure_packages_failed": (
+        "Failed to configure telemetry_packages.yml: {error}"
+    ),
+    "telemetry_ssh_keys_started": (
+        "Propagating SSH keys to K8s nodes..."
+    ),
+    "telemetry_ssh_keys_failed": (
+        "Failed to propagate SSH keys to nodes: {error}"
+    ),
+    "telemetry_fetch_configure_ok": (
+        "Outputs fetched from {ip}, telemetry configured, SSH keys on {nodes} node(s)"
+    ),
 }
 
 # --- Assertion Messages ---
@@ -841,6 +884,36 @@ TEST_ASSERT_MSGS = {
         "[{step}] PowerScale status mismatch: expected "
         "metrics={expected_metrics}, logs={expected_logs}; got "
         "metrics={actual_metrics}, logs={actual_logs}"
+    ),
+
+    # Phase 4: external contract telemetry setup
+    "telemetry_remote_oim_not_ready": (
+        "External OIM not ready: {error}. "
+        "Verify OIM1 is reachable and Omnia is installed."
+    ),
+    "telemetry_remote_repo_manager_failed": (
+        "repo_manager failed on external OIM {ip} (rc={rc}, duration={duration:.1f}s). "
+        "Check the repo_manager logs on the external OIM."
+    ),
+    "telemetry_remote_imgbm_failed": (
+        "image_build_manager failed on external OIM (rc={rc}). "
+        "Check the image_build_manager logs on the external OIM."
+    ),
+    "telemetry_remote_orchestrator_failed": (
+        "Orchestrator failed on external OIM (rc={rc}): {error}. "
+        "Check the orchestrator logs on the external OIM."
+    ),
+    "telemetry_fetch_outputs_failed": (
+        "Failed to fetch orchestrator outputs from external OIM: {error}. "
+        "Verify orchestrator completed successfully on OIM1."
+    ),
+    "telemetry_configure_packages_failed": (
+        "Failed to configure telemetry_packages.yml: {error}. "
+        "Verify telemetry input files exist and are writable."
+    ),
+    "telemetry_ssh_keys_failed": (
+        "Failed to propagate SSH keys to K8s nodes: {error}. "
+        "Verify nodes are reachable and SVT_NODE_PASSWORD is set."
     ),
 }
 
