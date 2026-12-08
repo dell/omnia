@@ -5,6 +5,20 @@ All notable changes to the `omnia.orchestrator` collection will be documented in
 ## [Unreleased]
 
 ### Changed
+- Provisioned RHEL-family nodes boot with SELinux enabled in Permissive mode
+  (`selinux=1 enforcing=0`) instead of `selinux=0 apparmor=0`. The defaults
+  live in `boot_svc_params_security`; Ubuntu gets `apparmor=1 security=apparmor`
+  instead. `boot_kernel_params` still overrides them (for example
+  `enforcing=1` or `selinux=0`) (#1707).
+- Slurm, login, login-compiler and Kubernetes cloud-init no longer run
+  `setenforce 0` or rewrite `/etc/selinux/config` to permissive (#1707).
+  This is safe only while nodes boot Permissive.
+
+### Known limitations
+- SELinux **Enforcing mode is not yet supported** for the Kubernetes and Slurm
+  roles. Setting `boot_kernel_params: "enforcing=1"` is expected to cause
+  denials for CRI-O/kubelet, munge/slurmd/MariaDB and sssd/oddjob. Stay in
+  Permissive mode and review `ausearch -m avc` output before enabling it (#1707).
 - `additional_images_collector` keeps pre-pulling catalog images by tag when
   an entry has both `tag` and `digest`, and carries the digest in the result;
   digest-only entries still pull by digest.

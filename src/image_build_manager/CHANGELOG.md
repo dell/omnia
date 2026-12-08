@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [Unreleased]
+
+### Added
+- Compute images get a final SELinux relabel step (`setfiles`), so diskless
+  nodes booted with `selinux=1` have correct file labels. A failure logs a
+  WARNING and does not fail the build. The step is part of the compute image
+  cache key, so the first build after upgrading rebuilds all compute images
+  (#1707).
+- Compute images are built on kernel overlayfs (host volume) so the relabel
+  can write labels. A probe checks this first (`compute_image_label_storage`:
+  auto, enabled, disabled); if unsupported the old storage is used with a
+  warning. Compute images rebuild once more (#1707).
+- The relabel result is written into each compute image as
+  `/etc/omnia-selinux-relabel` (`ok`, `failed` or `skipped`). Check it on a
+  node before moving to SELinux Enforcing. The probe now uses the same podman
+  options as the build, runs only in `auto` mode, and its error is shown in
+  the fallback warning (#1707).
+- Native build storage needs about one uncompressed image of extra space per
+  running compute build under the build host's `/var/lib/containers`; use
+  `build_image_max_parallel` to limit it (#1707).
+
 ## [2.3.0] - 2026-09-01
 
 ### Added

@@ -68,9 +68,50 @@
       delegate_to: "{{ aarch64_build_host }}"
       connection: ssh
 
+    - name: Write compute image storage config
+      ansible.builtin.copy:
+        content: "{{ thrillhouse_compute_storage_conf }}"
+        dest: "{{ thrillhouse_compute_storage_conf_path }}"
+        mode: "{{ file_permissions_644 }}"
+      delegate_to: "{{ aarch64_build_host }}"
+      connection: ssh
+
+    - name: Probe label-capable build storage
+      ansible.builtin.command: "{{ _compute_storage_probe_cmd }}"
+      register: _storage_probe
+      failed_when: false
+      changed_when: false
+      when: compute_image_label_storage == 'auto'
+      delegate_to: "{{ aarch64_build_host }}"
+      connection: ssh
+
+    - name: Choose compute build storage
+      ansible.builtin.set_fact:
+        _compute_storage_opts: >-
+          {{ _compute_storage_opts_native
+             if (compute_image_label_storage == 'enabled'
+                 or (compute_image_label_storage == 'auto'
+                     and (_storage_probe.rc | default(1)) == 0))
+             else [] }}
+
+    - name: Warn when SELinux labels cannot be written
+      ansible.builtin.debug:
+        msg: >-
+          Build storage cannot hold SELinux labels; compute images keep
+          fusefs_t labels. Fine in Permissive mode, but Enforcing needs fixing.
+          Reason: {{ 'compute_image_label_storage is disabled'
+                     if compute_image_label_storage == 'disabled'
+                     else 'probe rc=' ~ (_storage_probe.rc | default('n/a')) ~ ': '
+                          ~ ((_storage_probe.stderr | default('')) | trim | truncate(500)) }}
+      when: _compute_storage_opts | length == 0
+
     # --- Compute image cache check ---
     # Include the pinned Image Thrillhouse runtime so version changes trigger
     # the required rebuild.
+    # selinux_relabel: the relabel commands appended to every image in
+    # thrillhouse-compute-config.yaml.j2. storage: native or fuse; images
+    # rebuild when the probe result changes, so a fuse (unlabeled) image is
+    # never kept as a cache hit after storage starts to support labels.
     - name: Compute per-group package hashes
       ansible.builtin.set_fact:
         _compute_pkg_hashes: >-
@@ -82,7 +123,10 @@
             {% set cache_input = (fg_data.packages | sort | join(','))
               ~ '|os_version:' ~ ver
               ~ '|repos:' ~ ver_repo_hash
-              ~ '|image_build_type:' ~ _image_build_type -%}
+              ~ '|image_build_type:' ~ _image_build_type
+              ~ '|selinux_relabel:' ~ (thrillhouse_compute_selinux_relabel_commands
+                                       | default([]) | join('|'))
+              ~ '|storage:' ~ ('native' if _compute_storage_opts | length > 0 else 'fuse') -%}
             {% set _ = result.update({
               fg_name: cache_input | hash('sha256')
             }) -%}
@@ -233,6 +277,7 @@
             {{ aws_checksum_env }}
             {{ _privilege_opts | join(' ') }}
             {{ _cert_opts | join(' ') }}
+            {{ _compute_storage_opts | join(' ') }}
             -v {{ openchami_work_dir }}/images/rhel-{{ item.key }}{{ compute_image_suffix }}-{{
             item.value.os_version | default(rhel_tag, true) }}.yaml:{{ _config_mount_path }}:z
             {{ ochami_image | join(' ') }}
