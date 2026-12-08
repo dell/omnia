@@ -24,3 +24,33 @@ file_permissions_600: "0600"
 file_permissions_400: "0400"
 job_retry: "240"
 job_delay: "30"
+
+# Discovery mechanisms. discovery_mechanism in discovery_config.yml selects one
+# entry (default: discovery_mechanism_default). Each entry names the
+# discovery_config.yml key that holds the console IP and the
+# discovery_credentials.yml keys that hold its credentials. The REST API prefix
+# of each console (/api for OME, /api/v1 for OMRS) is owned by the
+# ome_server_inventory module so it is defined in a single place.
+# "magellan" discovers iDRACs directly over Redfish, so it has no console IP
+# (ip_var is empty) and uses the generic BMC credentials (bmc_username /
+# bmc_password) shared with other direct-BMC flows.
+discovery_mechanism_default: "ome"
+discovery_mechanism_profiles:
+  ome:
+    label: "OME"
+    description: "Dell OpenManage Enterprise (OME)"
+    ip_var: "ome_ip"
+    username_var: "ome_username"
+    password_var: "ome_password"
+  omrs:
+    label: "OMRS"
+    description: "Dell OpenManage Rack Scale (OMRS)"
+    ip_var: "omrs_ip"
+    username_var: "omrs_username"
+    password_var: "omrs_password"
+  magellan:
+    label: "Magellan"
+    description: "Direct iDRAC Redfish (Magellan)"
+    ip_var: ""
+    username_var: "bmc_username"
+    password_var: "bmc_password"

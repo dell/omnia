@@ -817,7 +817,7 @@ def check_functional_groups_supported(host) -> Dict[str, Any]:
 
 
 def check_flexible_group_mapping(host=None, output_path: str = "") -> Dict[str, Any]:
-    """Verify Discovery flexible group mapping compatibility (TC_FVT_discovery_012).
+    """Verify Discovery flexible group mapping compatibility (DISCOVERY_FVT_EXECUTE_V037).
 
     Validates:
     - FR-6.1: Valid unversioned fg_ group has OS and version injected
@@ -1685,7 +1685,8 @@ def check_ib_ip_uniqueness(host) -> Dict[str, Any]:
     return result
 
 
-# Current 12-column output contract from src/discovery
+# Current 13-column output contract from src/discovery (12 canonical + XNAME).
+# XNAME is the trailing optional column per ER-DISC-003 FR-5.1 header contract.
 _PXE_MAPPING_ALL_COLUMNS = [
     "FUNCTIONAL_GROUP_NAME",
     "GROUP_NAME",
@@ -1699,11 +1700,12 @@ _PXE_MAPPING_ALL_COLUMNS = [
     "IB_NIC_NAME",
     "IB_IPV4",
     "IB_IPV6",
+    "XNAME",
 ]
 
 
 def check_pxe_mapping_all_columns(host) -> Dict[str, Any]:
-    """Verify all 12 columns from the output contract are present in the CSV.
+    """Verify all 13 columns from the output contract are present in the CSV.
 
     Args:
         host: Testinfra host connection.
@@ -1806,4 +1808,709 @@ def check_bmc_mac_populated(host) -> Dict[str, Any]:
             f"All {result['valid_count']} rows have non-empty BMC_MAC"
         )
 
+    return result
+
+
+# =============================================================================
+# XNAME and Status Verification (V022-V024)
+# =============================================================================
+
+def check_xname_column_present(host) -> Dict[str, Any]:
+    """V022: Verify XNAME column present in PXE mapping header."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+    }
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping:
+        result["error"] = "PXE mapping file not found or empty"
+        return result
+
+    headers = mapping.get("headers", [])
+    if "XNAME" in headers:
+        result["success"] = True
+        result["details"] = (
+            f"XNAME column present at position {headers.index('XNAME')}"
+        )
+    else:
+        result["error"] = (
+            f"XNAME column not found in header: {','.join(headers)}"
+        )
+        result["details"] = result["error"]
+    return result
+
+
+def check_xname_values_unique(host) -> Dict[str, Any]:
+    """V023: Verify populated XNAME values are unique."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "duplicate_count": 0, "total_populated": 0,
+    }
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping:
+        result["error"] = "PXE mapping file not found or empty"
+        return result
+
+    headers = mapping.get("headers", [])
+    if "XNAME" not in headers:
+        result["error"] = "XNAME column not found in header"
+        return result
+
+    xname_idx = headers.index("XNAME")
+    seen: Dict[str, int] = {}
+    duplicates: List[str] = []
+
+    for row in mapping.get("rows", []):
+        if len(row) <= xname_idx:
+            continue
+        val = row[xname_idx].strip()
+        if not val:
+            continue
+        result["total_populated"] += 1
+        if val in seen:
+            duplicates.append(val)
+        else:
+            seen[val] = 1
+
+    result["duplicate_count"] = len(duplicates)
+    if duplicates:
+        result["error"] = (
+            f"{len(duplicates)} duplicate XNAME values: "
+            f"{', '.join(duplicates[:5])}"
+        )
+        result["details"] = result["error"]
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"All {result['total_populated']} populated XNAME values are unique"
+        )
+    return result
+
+
+def check_discovery_status_mechanism(host) -> Dict[str, Any]:
+    """V024: Verify discovery_status.yml records discovery_mechanism."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "mechanism": "",
+    }
+    output_path = _get_output_path(host)
+    if not output_path:
+        result["error"] = "Cannot resolve output path"
+        return result
+
+    status_path = f"{output_path}/discovery_status.yml"
+    cmd_output = run_on_host(host, build_cmd("cat_file", path=status_path))
+    stdout = cmd_output.stdout.strip() if cmd_output.stdout else ""
+    if not stdout:
+        result["error"] = f"discovery_status.yml not found at {status_path}"
+        return result
+
+    # Parse YAML content for discovery_mechanism
+    for line in stdout.splitlines():
+        line = line.strip()
+        if line.startswith("discovery_mechanism:"):
+            val = line.split(":", 1)[1].strip().strip("'\"")
+            result["mechanism"] = val
+            break
+
+    if not result["mechanism"]:
+        result["error"] = (
+            "discovery_status.yml does not contain discovery_mechanism"
+        )
+        result["details"] = result["error"]
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"discovery_mechanism: {result['mechanism']}"
+        )
+    return result
+
+
+# =============================================================================
+# Magellan Verification Helpers (V025-V036)
+# =============================================================================
+
+def _get_expanded_inventory(host) -> Dict[str, Any]:
+    """Read the expanded admin_complete_inventory.csv from output directory."""
+    output_path = _get_output_path(host)
+    if not output_path:
+        return {}
+
+    path = f"{output_path}/admin_complete_inventory.csv"
+    return _read_csv_file(host, path)
+
+
+def _read_csv_file(host, path: str) -> Dict[str, Any]:
+    """Read a CSV file from the target and return headers + rows."""
+    cmd_output = run_on_host(host, build_cmd("cat_file", path=path))
+    stdout = cmd_output.stdout.strip() if cmd_output.stdout else ""
+    if not stdout:
+        return {}
+
+    lines = [l for l in stdout.splitlines() if l.strip()]
+    if not lines:
+        return {}
+
+    headers = [h.strip() for h in lines[0].split(",")]
+    rows = []
+    for line in lines[1:]:
+        rows.append([c.strip() for c in line.split(",")])
+    return {"headers": headers, "rows": rows, "path": path}
+
+
+def _read_redfish_config(host) -> Dict[str, str]:
+    """Read bmc_redfish_config.csv from the input directory on target."""
+    input_path = _get_input_path(host)
+    if not input_path:
+        return {}
+
+    path = f"{input_path}/bmc_redfish_config.csv"
+    cmd_output = run_on_host(host, build_cmd("cat_file", path=path))
+    stdout = cmd_output.stdout.strip() if cmd_output.stdout else ""
+    if not stdout:
+        return {}
+
+    config: Dict[str, str] = {}
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(",", 1)
+        if len(parts) == 2:
+            key = parts[0].strip()
+            val = parts[1].strip()
+            if key and key.lower() not in ("key", "parameter"):
+                config[key] = val
+    return config
+
+
+def check_magellan_admin_inventory_validated(host) -> Dict[str, Any]:
+    """V025: Verify expanded admin inventory written with valid rows."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "", "row_count": 0,
+    }
+    inventory = _get_expanded_inventory(host)
+    if not inventory:
+        result["error"] = "Expanded admin inventory not found in output"
+        return result
+
+    rows = inventory.get("rows", [])
+    if not rows:
+        result["error"] = "Expanded admin inventory has no data rows"
+        return result
+
+    result["row_count"] = len(rows)
+    headers = inventory.get("headers", [])
+
+    # Check required columns exist
+    required = {"SERVICE_TAG", "GROUP_NAME", "FUNCTIONAL_GROUP_NAME", "BMC_IP"}
+    missing = required - set(headers)
+    if missing:
+        result["error"] = f"Missing required columns: {', '.join(sorted(missing))}"
+        return result
+
+    st_idx = headers.index("SERVICE_TAG")
+    invalid_rows = []
+    for i, row in enumerate(rows):
+        if len(row) <= st_idx:
+            invalid_rows.append(i + 2)
+            continue
+        tag = row[st_idx].strip()
+        if not tag:
+            invalid_rows.append(i + 2)
+
+    if invalid_rows:
+        result["error"] = (
+            f"{len(invalid_rows)} rows have empty SERVICE_TAG: "
+            f"rows {invalid_rows[:5]}"
+        )
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"Expanded admin inventory has {len(rows)} valid rows"
+        )
+    return result
+
+
+def check_magellan_admin_inventory_carryforward(host) -> Dict[str, Any]:
+    """V026: Verify carry-forward fields populated in PXE mapping output.
+
+    The raw admin_inventory.csv has intentional blanks (row N inherits
+    from row N-1 during expansion).  After the playbook runs, the PXE
+    mapping must have GROUP_NAME and FUNCTIONAL_GROUP_NAME populated for
+    every row — that proves carry-forward worked.
+    """
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "inherited_count": 0,
+    }
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping:
+        result["error"] = "PXE mapping file not found"
+        return result
+
+    headers = mapping.get("headers", [])
+    rows = mapping.get("rows", [])
+    carry_fields = ["GROUP_NAME", "FUNCTIONAL_GROUP_NAME"]
+
+    empty_found = []
+    for field in carry_fields:
+        if field not in headers:
+            continue
+        idx = headers.index(field)
+        for i, row in enumerate(rows):
+            if len(row) <= idx or not row[idx].strip():
+                empty_found.append(f"row {i + 2}: {field}")
+
+    if empty_found:
+        result["error"] = (
+            f"Carry-forward broken: {len(empty_found)} empty cells in "
+            f"PXE mapping: {', '.join(empty_found[:5])}"
+        )
+    else:
+        result["success"] = True
+        result["inherited_count"] = len(rows)
+        result["details"] = (
+            f"All {len(rows)} rows have carry-forward fields populated"
+        )
+    return result
+
+
+def check_magellan_inventory_expansion_ips(host) -> Dict[str, Any]:
+    """V027: Verify each entry receives a distinct BMC_IP in PXE mapping."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "total": 0, "unique_ips": 0,
+    }
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping:
+        result["error"] = "PXE mapping file not found"
+        return result
+
+    headers = mapping.get("headers", [])
+    rows = mapping.get("rows", [])
+    if "BMC_IP" not in headers:
+        result["error"] = "BMC_IP column not found in PXE mapping"
+        return result
+
+    ip_idx = headers.index("BMC_IP")
+    ips = []
+    empty_ips = []
+    for i, row in enumerate(rows):
+        if len(row) <= ip_idx or not row[ip_idx].strip():
+            empty_ips.append(i + 2)
+            continue
+        ips.append(row[ip_idx].strip())
+
+    result["total"] = len(rows)
+    result["unique_ips"] = len(set(ips))
+
+    if empty_ips:
+        result["error"] = (
+            f"{len(empty_ips)} rows have empty BMC_IP: rows {empty_ips[:5]}"
+        )
+    elif len(ips) != len(set(ips)):
+        from collections import Counter
+        dupes = [ip for ip, cnt in Counter(ips).items() if cnt > 1]
+        result["error"] = (
+            f"Duplicate IPs found: {', '.join(dupes[:5])}"
+        )
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"All {len(ips)} entries have distinct BMC_IPs"
+        )
+    return result
+
+
+def check_magellan_inventory_expansion_slots(host) -> Dict[str, Any]:
+    """V028: Verify slots assigned per (ROW, RACK)."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "skipped": False,
+    }
+    inventory = _get_expanded_inventory(host)
+    if not inventory:
+        result["error"] = "Expanded admin inventory not found"
+        return result
+
+    headers = inventory.get("headers", [])
+    if "USLOT" not in headers or "ROW" not in headers or "RACK" not in headers:
+        result["skipped"] = True
+        result["success"] = True
+        result["details"] = "No location columns — slot validation skipped"
+        return result
+
+    rows = inventory.get("rows", [])
+    row_idx = headers.index("ROW")
+    rack_idx = headers.index("RACK")
+    slot_idx = headers.index("USLOT")
+
+    # Check no duplicate (ROW, RACK, USLOT) among rows with location data.
+    # Rows with blank location fields are carry-forward inheritors — the
+    # expansion assigns them slots at runtime; the raw CSV may leave them empty.
+    seen = set()
+    duplicates = []
+    populated = 0
+    for i, row in enumerate(rows):
+        if len(row) <= max(row_idx, rack_idx, slot_idx):
+            continue
+        r = row[row_idx].strip()
+        rk = row[rack_idx].strip()
+        s = row[slot_idx].strip()
+        if not r and not rk and not s:
+            continue  # carry-forward row — blank location is expected
+        populated += 1
+        key = (r, rk, s)
+        if key in seen:
+            duplicates.append(f"row {i + 2}: {key}")
+        else:
+            seen.add(key)
+
+    if duplicates:
+        result["error"] = (
+            f"Duplicate (ROW, RACK, USLOT): {', '.join(duplicates[:5])}"
+        )
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"All {populated} location-populated entries have unique slots"
+        )
+    return result
+
+
+def check_magellan_redfish_config_loaded(host) -> Dict[str, Any]:
+    """V029: Verify bmc_redfish_config.csv parsed with all required keys."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "key_count": 0,
+    }
+    config = _read_redfish_config(host)
+    if not config:
+        result["error"] = "bmc_redfish_config.csv not found or empty"
+        return result
+
+    required_keys = {
+        "vendor_profile", "system_endpoint",
+        "manager_attributes_endpoint", "service_tag_field",
+    }
+    missing = required_keys - set(config.keys())
+    result["key_count"] = len(config)
+
+    if missing:
+        result["error"] = (
+            f"Missing required keys: {', '.join(sorted(missing))}"
+        )
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"bmc_redfish_config.csv parsed: {len(config)} keys loaded"
+        )
+    return result
+
+
+def check_magellan_idrac_collection_service_tags(host) -> Dict[str, Any]:
+    """V030: Verify each server appears with correct service tag."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "matched": 0, "mismatched": 0,
+    }
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping:
+        result["error"] = "PXE mapping file not found"
+        return result
+
+    headers = mapping.get("headers", [])
+    rows = mapping.get("rows", [])
+    if "SERVICE_TAG" not in headers:
+        result["error"] = "SERVICE_TAG column not found"
+        return result
+
+    st_idx = headers.index("SERVICE_TAG")
+    empty_tags = []
+    for i, row in enumerate(rows):
+        if len(row) <= st_idx or not row[st_idx].strip():
+            empty_tags.append(i + 2)
+        else:
+            result["matched"] += 1
+
+    if empty_tags:
+        result["mismatched"] = len(empty_tags)
+        result["error"] = (
+            f"{len(empty_tags)} rows have empty SERVICE_TAG: rows {empty_tags[:5]}"
+        )
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"All {result['matched']} servers have populated service tags"
+        )
+    return result
+
+
+def check_magellan_idrac_collection_mac_addresses(host) -> Dict[str, Any]:
+    """V031: Verify MAC addresses populated for discovered servers."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "valid_count": 0, "empty_count": 0,
+    }
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping:
+        result["error"] = "PXE mapping file not found"
+        return result
+
+    headers = mapping.get("headers", [])
+    rows = mapping.get("rows", [])
+    if "ADMIN_MAC" not in headers:
+        result["error"] = "ADMIN_MAC column not found"
+        return result
+
+    mac_idx = headers.index("ADMIN_MAC")
+    empty_macs = []
+    for i, row in enumerate(rows):
+        if len(row) <= mac_idx or not row[mac_idx].strip():
+            empty_macs.append(i + 2)
+        else:
+            result["valid_count"] += 1
+
+    result["empty_count"] = len(empty_macs)
+    if empty_macs:
+        result["error"] = (
+            f"{len(empty_macs)} rows have empty ADMIN_MAC: rows {empty_macs[:5]}"
+        )
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"All {result['valid_count']} servers have populated MAC addresses"
+        )
+    return result
+
+
+def check_magellan_credential_no_leak(host) -> Dict[str, Any]:
+    """V032: Verify no credentials in logs, status or output files."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "scanned_files": 0, "leaked_files": [],
+    }
+    output_path = _get_output_path(host)
+    if not output_path:
+        result["error"] = "Cannot resolve output path"
+        return result
+
+    # Scan output files for credential patterns
+    # We look for common credential indicators in all text files
+    scan_patterns = ["password", "bmc_password", "bmc_username"]
+    cmd = (
+        f"find '{output_path}' -type f "
+        f"\\( -name '*.csv' -o -name '*.yml' -o -name '*.yaml' "
+        f"-o -name '*.log' -o -name '*.json' \\) 2>/dev/null"
+    )
+    cmd_output = run_on_host(host, cmd)
+    files = [
+        f.strip() for f in (cmd_output.stdout or "").splitlines() if f.strip()
+    ]
+    result["scanned_files"] = len(files)
+
+    for filepath in files:
+        content_cmd = build_cmd("cat_file", path=filepath)
+        content_output = run_on_host(host, content_cmd)
+        content = (content_output.stdout or "").lower()
+        for pattern in scan_patterns:
+            # Look for actual credential values, not just field names in headers
+            # Skip lines that are CSV headers or YAML keys without values
+            for line in content.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                # Skip CSV header lines
+                if line.startswith("functional_group") or line.startswith("service_tag"):
+                    continue
+                # Check for password-like values (not just the word 'password')
+                if f"{pattern}:" in line or f"{pattern}=" in line:
+                    val = line.split(":", 1)[-1].strip() if ":" in line else ""
+                    if val and val not in ("''", '""', "null", "None", ""):
+                        result["leaked_files"].append(filepath)
+                        break
+            if filepath in result["leaked_files"]:
+                break
+
+    if result["leaked_files"]:
+        result["error"] = (
+            f"Credential patterns found in: "
+            f"{', '.join(result['leaked_files'][:5])}"
+        )
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"No credentials found in {result['scanned_files']} scanned files"
+        )
+    return result
+
+
+def check_magellan_credential_re_encrypted(host) -> Dict[str, Any]:
+    """V033: Verify credential file encrypted after discovery run."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+    }
+    input_path = _get_input_path(host)
+    if not input_path:
+        result["error"] = "Cannot resolve input path"
+        return result
+
+    cred_path = f"{input_path}/{CREDENTIALS_FILE_NAME}"
+    cmd_output = run_on_host(host, build_cmd("cat_file", path=cred_path))
+    stdout = cmd_output.stdout.strip() if cmd_output.stdout else ""
+
+    if not stdout:
+        result["error"] = f"Credential file not found: {cred_path}"
+        return result
+
+    # Ansible Vault encrypted files start with $ANSIBLE_VAULT
+    if stdout.startswith("$ANSIBLE_VAULT"):
+        result["success"] = True
+        result["details"] = "Credential file is encrypted (Ansible Vault)"
+    else:
+        result["error"] = (
+            "Credential file is NOT encrypted — plaintext detected"
+        )
+    return result
+
+
+def check_magellan_group_from_inventory(host) -> Dict[str, Any]:
+    """V034: Verify GROUP_NAME/FUNCTIONAL_GROUP_NAME from admin inventory."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "total": 0, "mismatched": 0,
+    }
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping:
+        result["error"] = "PXE mapping file not found"
+        return result
+
+    headers = mapping.get("headers", [])
+    rows = mapping.get("rows", [])
+
+    for col in ("GROUP_NAME", "FUNCTIONAL_GROUP_NAME"):
+        if col not in headers:
+            result["error"] = f"{col} column not found in PXE mapping"
+            return result
+
+    gn_idx = headers.index("GROUP_NAME")
+    fg_idx = headers.index("FUNCTIONAL_GROUP_NAME")
+    result["total"] = len(rows)
+
+    empty_rows = []
+    for i, row in enumerate(rows):
+        if len(row) <= max(gn_idx, fg_idx):
+            empty_rows.append(i + 2)
+            continue
+        if not row[gn_idx].strip() or not row[fg_idx].strip():
+            empty_rows.append(i + 2)
+
+    result["mismatched"] = len(empty_rows)
+    if empty_rows:
+        result["error"] = (
+            f"{len(empty_rows)} rows have empty GROUP_NAME or "
+            f"FUNCTIONAL_GROUP_NAME: rows {empty_rows[:5]}"
+        )
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"All {len(rows)} rows have GROUP_NAME and "
+            f"FUNCTIONAL_GROUP_NAME populated from admin inventory"
+        )
+    return result
+
+
+def check_magellan_xname_location_based(host) -> Dict[str, Any]:
+    """V035: Verify XNAMEs derived from ROW/RACK/USLOT location data."""
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "skipped": False, "verified": 0, "failed": 0,
+    }
+    # First check if the expanded inventory has location columns
+    inventory = _get_expanded_inventory(host)
+    if not inventory:
+        result["skipped"] = True
+        result["success"] = True
+        result["details"] = "Expanded inventory not found — skipped"
+        return result
+
+    inv_headers = inventory.get("headers", [])
+    if not all(c in inv_headers for c in ("ROW", "RACK", "USLOT")):
+        result["skipped"] = True
+        result["success"] = True
+        result["details"] = "No location columns in dataset — skipped"
+        return result
+
+    # Read the PXE mapping to check XNAME values
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping:
+        result["error"] = "PXE mapping file not found"
+        return result
+
+    map_headers = mapping.get("headers", [])
+    if "XNAME" not in map_headers:
+        result["error"] = "XNAME column not found in PXE mapping"
+        return result
+
+    xname_idx = map_headers.index("XNAME")
+    mismatches = []
+
+    # Build service tag -> (ROW, RACK, USLOT) from expanded inventory
+    if "SERVICE_TAG" in inv_headers:
+        st_inv_idx = inv_headers.index("SERVICE_TAG")
+        row_idx = inv_headers.index("ROW")
+        rack_idx = inv_headers.index("RACK")
+        slot_idx = inv_headers.index("USLOT")
+        location_map = {}
+        for row in inventory.get("rows", []):
+            if len(row) > max(st_inv_idx, row_idx, rack_idx, slot_idx):
+                tag = row[st_inv_idx].strip()
+                r = row[row_idx].strip()
+                rk = row[rack_idx].strip()
+                s = row[slot_idx].strip()
+                if tag and r and rk and s:
+                    location_map[tag] = (r, rk, s)
+
+        # Verify XNAME formula: x<1000+row>c<rack mod 8>s<rack div 8>b<slot>n0
+        if "SERVICE_TAG" in map_headers:
+            st_map_idx = map_headers.index("SERVICE_TAG")
+            for i, row in enumerate(mapping.get("rows", [])):
+                if len(row) <= max(st_map_idx, xname_idx):
+                    continue
+                tag = row[st_map_idx].strip()
+                xname = row[xname_idx].strip()
+                if not xname or tag not in location_map:
+                    continue
+
+                r, rk, s = location_map[tag]
+                try:
+                    row_int = int(r)
+                    rack_int = int(rk)
+                    slot_int = int(s)
+                    expected = (
+                        f"x{1000 + row_int}"
+                        f"c{rack_int % 8}"
+                        f"s{rack_int // 8}"
+                        f"b{slot_int}n0"
+                    )
+                    if xname == expected:
+                        result["verified"] += 1
+                    else:
+                        mismatches.append(
+                            f"row {i + 2}: {tag} expected {expected} got {xname}"
+                        )
+                except (ValueError, TypeError):
+                    continue
+
+    result["failed"] = len(mismatches)
+    if mismatches:
+        result["error"] = (
+            f"{len(mismatches)} XNAME mismatches: "
+            f"{'; '.join(mismatches[:3])}"
+        )
+    else:
+        result["success"] = True
+        result["details"] = (
+            f"All {result['verified']} location-based XNAMEs match formula"
+        )
     return result

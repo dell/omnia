@@ -5,8 +5,10 @@ __pycache__/
 reports/
 test_creds.yml
 test_creds.yml.bak
+test_creds.yml.lock
 .test_creds.key
 .test_creds.key.bak
+.test_creds.key.lock
 .image_build_credentials_key
 .run_validation_rc
 datasets/*/output/
