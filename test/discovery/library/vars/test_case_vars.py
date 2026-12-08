@@ -107,19 +107,19 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     # ── Execute — OME Integration Validation (V010-V013) ────────────────────
     "ome_static_groups_match": {
         "id": "DISCOVERY_FVT_EXECUTE_V010",
-        "title": "Verify OME static groups match PXE mapping functional groups",
+        "title": "Verify OME/OMRS static groups match PXE mapping functional groups",
     },
     "ome_unassigned_devices": {
         "id": "DISCOVERY_FVT_EXECUTE_V011",
-        "title": "Verify OME devices without static group assignment",
+        "title": "Verify OME/OMRS devices without static group assignment",
     },
     "admin_mac_validation": {
         "id": "DISCOVERY_FVT_EXECUTE_V012",
-        "title": "Verify ADMIN_MAC matches OME first active non-iDRAC NIC",
+        "title": "Verify ADMIN_MAC matches OME/OMRS first active non-iDRAC NIC",
     },
     "ib_nic_name_validation": {
         "id": "DISCOVERY_FVT_EXECUTE_V013",
-        "title": "Verify IB_NIC_NAME matches OME first active InfiniBand NIC",
+        "title": "Verify IB_NIC_NAME matches OME/OMRS first active InfiniBand NIC",
     },
 
     # ── Execute — Contract Tests (V014) ─────────────────────────────────────
@@ -218,12 +218,6 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "Verify discovery_status.yml records discovery_mechanism magellan",
     },
 
-    # ── Discovery (Full Run) ────────────────────────────────────────────────
-    "deploy_discovery": {
-        "id": "DISCOVERY_FVT_DISCOVERY_E001",
-        "title": "Deploy discovery.yml (full run)",
-    },
-
     # ── Cleanup ────────────────────────────────────────────────────────────
     "deploy_cleanup": {
         "id": "DISCOVERY_FVT_CLEANUP_E001",
@@ -274,28 +268,86 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "Verify log files are preserved when cleanup_logs=false",
     },
 
-    # ── NFT — Performance ──────────────────────────────────────────────────
+    # ── NFT (see TEST_ORDER_BLOCKS for the execution order) ────────────────
     "precheck_performance": {
         "id": "DISCOVERY_NFT_001",
-        "title": "NFT: Precheck completes within threshold",
+        "title": "Measure Discovery precheck duration",
     },
     "execute_performance": {
         "id": "DISCOVERY_NFT_002",
-        "title": "NFT: Execute completes within threshold",
+        "title": "Measure Discovery execute duration",
     },
     "cleanup_performance": {
         "id": "DISCOVERY_NFT_003",
-        "title": "NFT: Cleanup completes within threshold",
+        "title": "Measure Discovery cleanup duration",
     },
-
-    # ── NFT — Idempotency ──────────────────────────────────────────────────
     "precheck_idempotent": {
         "id": "DISCOVERY_NFT_004",
-        "title": "NFT: Precheck idempotent (two runs succeed)",
+        "title": "Verify Discovery precheck idempotency",
     },
     "cleanup_idempotent": {
         "id": "DISCOVERY_NFT_005",
-        "title": "NFT: Cleanup idempotent (two runs succeed, state clean)",
+        "title": "Verify Discovery cleanup idempotency",
+    },
+    "execute_idempotent": {
+        "id": "DISCOVERY_NFT_006",
+        "title": "Verify Discovery execute idempotency",
+    },
+    "invalid_input_before_connection": {
+        "id": "DISCOVERY_NFT_007",
+        "title": "Verify invalid console address fails before any connection",
+    },
+    "unreachable_console_publishes_nothing": {
+        "id": "DISCOVERY_NFT_008",
+        "title": "Verify unreachable console fails and publishes nothing",
+    },
+    "failed_page_no_partial_inventory": {
+        "id": "DISCOVERY_NFT_009",
+        "title": "Verify failed inventory page returns no partial inventory",
+    },
+    "inventory_failure_keeps_link": {
+        "id": "DISCOVERY_NFT_010",
+        "title": "Verify inventory failure keeps the canonical mapping link",
+    },
+    "report_failure_keeps_link": {
+        "id": "DISCOVERY_NFT_011",
+        "title": "Verify report write failure keeps the canonical mapping link",
+    },
+    "link_update_failure_status": {
+        "id": "DISCOVERY_NFT_012",
+        "title": "Verify link update failure writes a failed status",
+    },
+    "no_credentials_exposed": {
+        "id": "DISCOVERY_NFT_013",
+        "title": "Verify no credential appears in messages, logs, status or outputs",
+    },
+    "failed_credential_flow_protects_file": {
+        "id": "DISCOVERY_NFT_014",
+        "title": "Verify failed credential flow keeps the credential file protected",
+    },
+    "successful_credential_flow_protects_file": {
+        "id": "DISCOVERY_NFT_015",
+        "title": "Verify successful credential flow keeps the credential file protected",
+    },
+    "pipeline_names_console": {
+        "id": "DISCOVERY_NFT_016",
+        "title": "Verify pipeline task names use the selected console label",
+    },
+    "failure_names_console": {
+        "id": "DISCOVERY_NFT_017",
+        "title": "Verify failures name only the selected console",
+    },
+    "status_records_console": {
+        "id": "DISCOVERY_NFT_018",
+        "title": "Verify status records the selected console",
+    },
+    "inventory_logs_name_console": {
+        "id": "DISCOVERY_NFT_019",
+        "title": "Verify inventory log lines name the selected console",
+    },
+    "compat_surface_unchanged": {
+        "id": "DISCOVERY_NFT_020",
+        "title": "Verify previous-release surface is unchanged",
     },
     "deploy_full_playbook": {
         "id": "DISCOVERY_FVT_FULL_PLAYBOOK_E001",
@@ -304,12 +356,66 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
 
     # ── Flexible Group Mapping Compatibility (ER-ORCH-009 / AC-009) ────────
     "discovery_flexible_group_mapping": {
-        "id": (
-            "TC_FVT_discovery_012"
-        ),
-        "title": (
-            "Verify Discovery flexible group mapping compatibility "
-            "(exact fg_ identity and rejection evidence)"
-        ),
+        "id": "DISCOVERY_FVT_EXECUTE_V037",
+        "title": "Verify flexible functional group mapping compatibility",
+    },
+    "discovery_flexible_group_identity_emission": {
+        "id": "DISCOVERY_FVT_EXECUTE_V038",
+        "title": "Verify exact fg_ identity emission and preservation",
+    },
+    "discovery_flexible_group_rejection_evidence": {
+        "id": "DISCOVERY_FVT_EXECUTE_V039",
+        "title": "Verify invalid flexible groups are rejected with truthful evidence",
+    },
+    "discovery_flexible_mapping_file_permissions": {
+        "id": "DISCOVERY_FVT_EXECUTE_V040",
+        "title": "Verify flexible group mapping headers and 0640 file permissions",
+    },
+}
+
+
+# =====================================================================
+# Pytest execution order blocks
+# =====================================================================
+# Every test's @pytest.mark.order value lies inside its suite's block:
+#
+#   block start = lifecycle base + suite slot * ORDER_BLOCK_SIZE
+#   order       = block start + position in suite (1..99)
+#
+# Lifecycle bases are 10000 apart, so values are unique across lifecycles.
+# "root" holds the lifecycle execution case at the block start itself. Add a
+# test by taking the next free number in its suite block; add a suite by
+# appending a new block. Never reuse an order value.
+#
+# Exceptions: the cleanup lifecycle interleaves each cleanup variant with the
+# checks that follow it, so its tests share the root block in that sequence.
+# The NFT "lifecycle" block follows the lifecycle phase each contract
+# exercises (precheck, execute, cleanup); the "mechanism" block holds the
+# fault-injection contracts of the console mechanisms, which run on localhost.
+ORDER_BLOCK_SIZE = 100
+
+TEST_ORDER_BLOCKS: Dict[str, Dict[str, int]] = {
+    "precheck": {
+        "root": 10000,
+    },
+    "validate": {
+        "root": 20000,
+        "status": 20100,
+    },
+    "credentials": {
+        "root": 30000,
+    },
+    "execute": {
+        "root": 40000,
+        "output": 40100,
+        "ome_omrs": 40200,
+        "magellan": 40300,
+    },
+    "cleanup": {
+        "root": 60000,
+    },
+    "nft": {
+        "lifecycle": 70000,
+        "mechanism": 70100,
     },
 }
