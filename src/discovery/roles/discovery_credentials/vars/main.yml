@@ -40,4 +40,11 @@ discovery_credentials:
 
 # Error messages
 credential_encrypt_fail_msg: "Failed to encrypt credential file."
+credential_store_fail_msg: >-
+  Failed to store the discovery credentials. The previous encrypted credential
+  file is unchanged. Verify the vault key and the write access to the input
+  directory, then re-run the playbook.
+
+# Plaintext credentials are written only to memory-backed storage (tmpfs), never to disk.
+credential_store_tmp_dir: "/dev/shm"
 mandatory_credentials_msg: "Failed. Please provide valid credential for mandatory input."

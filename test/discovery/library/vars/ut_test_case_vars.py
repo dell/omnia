@@ -262,6 +262,92 @@ UT_TEST_CASE_IDS = {
             108: "test_every_entry_point_reaches_the_guard",
         },
     ),
+    # ── ER-DISC-002 review requirements (test_er_disc_002_review_gaps.py) ────
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestInventoryPageFailure",
+        {
+            109: "test_complete_inventory_is_returned",
+            110: "test_later_page_failure_fails_the_collection",
+            111: "test_first_page_failure_fails_the_collection",
+            112: "test_failure_is_reported_for_group_inventory_too",
+            113: "test_log_lines_name_the_selected_console",
+            114: "test_retry_warning_names_the_selected_console",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestPublicationOrder",
+        {
+            115: "test_link_is_advanced_after_the_report_and_before_success",
+            116: "test_mapping_task_does_not_advance_the_link",
+            117: "test_publish_task_replaces_the_link_with_a_rename",
+            118: "test_a_failure_in_the_pipeline_writes_a_failed_status",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestCredentialFileHandling",
+        {
+            119: "test_no_in_place_decrypt_in_credential_tasks",
+            120: "test_load_uses_the_shared_tmpfs_decrypt_task",
+            121: "test_update_validates_the_password_with_the_console_rule",
+            122: "test_update_stores_values_only_after_every_validation",
+            123: "test_password_length_rule_per_console",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestCredentialStoreExecution",
+        {
+            124: "test_special_characters_round_trip_and_other_keys_are_kept",
+            125: "test_file_stays_encrypted_with_mode_0600_and_no_plaintext_remains",
+            126: "test_failed_encryption_leaves_the_previous_file_unchanged",
+            127: "test_wrong_vault_key_leaves_the_file_unchanged",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestCredentialLoadExecution",
+        {
+            128: "test_load_keeps_the_file_encrypted_and_removes_the_temporary_file",
+            129: "test_failed_load_leaves_the_file_encrypted_and_no_plaintext",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestConnectivityGuardExecution",
+        {
+            130: "test_unusable_address_fails_before_the_probe",
+            131: "test_empty_address_fails_before_the_probe",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestGroupInventoryPrefix",
+        {
+            132: "test_group_inventory_details_use_the_console_prefix",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestAtomicLinkPublication",
+        {
+            133: "test_success_advances_the_link_and_leaves_no_temporary_link",
+            134: "test_failed_replacement_keeps_the_previous_link",
+            135: "test_failed_temporary_link_creation_keeps_the_previous_link",
+            136: "test_missing_mapping_keeps_the_previous_link",
+        },
+    ),
+    **_class_cases(
+        "test_er_disc_002_review_gaps.py",
+        "TestPipelinePublicationStatus",
+        {
+            137: "test_success_status_is_written_after_the_link_advances",
+            138: "test_failed_replacement_writes_a_failed_status_and_never_success",
+            139: "test_report_failure_keeps_the_previous_link_and_writes_a_failed_status",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

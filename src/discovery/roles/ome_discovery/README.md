@@ -11,7 +11,8 @@ In order:
 3. Collects server inventory from the console (`collect_inventory.yml`) through the `ome_server_inventory` module, passing `discovery_mechanism` so it uses the right REST API prefix.
 4. Generates the PXE mapping (`generate_pxe_mapping.yml`).
 5. Generates the BMC discovery report (`generate_discovery_report.yml`).
-6. Writes `discovery_status.yml` with `overall_status`, the `discovery_mechanism` used, the mapping file path, and the number of servers discovered. On any failure it writes a failed status and stops with the failure message.
+6. Advances the canonical `bmc_pxe_mapping_file.csv` link to this run's mapping (`publish_pxe_mapping.yml`), only after the mapping and the report exist.
+7. Writes `discovery_status.yml` with `overall_status`, the `discovery_mechanism` used, the mapping file path, and the number of servers discovered. On any failure it writes a failed status and stops with the failure message.
 
 ## Outputs
 
