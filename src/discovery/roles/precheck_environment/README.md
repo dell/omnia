@@ -4,7 +4,7 @@
 
 Performs non-mutating prerequisite checks for Discovery. The role runs only
 when the Discovery entry point is called with `--tags precheck`. It does not
-read credentials, authenticate to OME, call the OME API, or modify system
+read credentials, authenticate to OME or OMRS, call their APIs, or modify system
 configuration.
 
 ## Checks
@@ -13,9 +13,10 @@ configuration.
   warning because Discovery also supports an explicitly exported environment.
 - Validates the resolved `DISCOVERY_DATA_PATH` without creating it. The
   component path defaults to `$OMNIA_DATA_PATH/discovery`.
-- Verifies that the configured OME IP is reachable from the OIM host on TCP
-  port 443.
-- Displays the resolved Discovery project and a consolidated result.
+- Verifies that the IP of the selected `discovery_mechanism` (`ome_ip` or
+  `omrs_ip`) is reachable from the OIM host on TCP port 443.
+- Displays the resolved Discovery project, the discovery mechanism, and a
+  consolidated result.
 
 ## Usage
 

@@ -23,7 +23,11 @@ import re
 from typing import Any, Dict, List
 
 from omnia_auto import load_test_config, get_module_root
-from ..vars.common_vars import SRC_INPUT_DIR
+from ..vars.common_vars import (
+    DEFAULT_DISCOVERY_MECHANISM,
+    DISCOVERY_MECHANISM_PROFILES,
+    SRC_INPUT_DIR,
+)
 
 
 class ConfigValidationError(Exception):
@@ -45,6 +49,14 @@ def validate_test_config() -> Dict[str, Any]:
         val = config.get(field, "")
         if not val or not str(val).strip():
             errors.append(f"'{field}' is required and cannot be empty")
+
+    # discovery_mechanism must name a supported console (ome by default)
+    mechanism = str(config.get("discovery_mechanism") or DEFAULT_DISCOVERY_MECHANISM)
+    if mechanism.strip() not in DISCOVERY_MECHANISM_PROFILES:
+        errors.append(
+            f"discovery_mechanism must be one of "
+            f"{', '.join(DISCOVERY_MECHANISM_PROFILES)}: {mechanism}"
+        )
 
     # clone_path is required for remote execution
     server_ip = config.get("oim_server_ip", "")

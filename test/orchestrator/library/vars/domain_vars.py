@@ -79,9 +79,11 @@ MARKERS: list[str] = [
     "ipoib",
     "fault_injection",
     "reprovision",
+    "local_storage",
     "node_remove",
     "node_add",
     "token_renew",
+    "topolvm",
 ]
 
 # =====================================================================

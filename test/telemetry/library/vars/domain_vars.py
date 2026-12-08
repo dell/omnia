@@ -56,6 +56,7 @@ FVT_TAGS: List[str] = [
 MARKERS: List[str] = [
     "sanity",
     "functional",
+    "resilience",
     "precheck",
     "sink",
     "source",
@@ -67,6 +68,7 @@ MARKERS: List[str] = [
     "vast",
     "sfm",
     "ufm",
+    "kafka",
     "nft",
     "performance",
     "idempotency",
@@ -103,7 +105,7 @@ ALL_EXEC_TAGS: List[str] = ["precheck", "validate", "deploy"]
 ALL_EXEC_MARKER: str = ""
 
 # Markers excluded from broad verification runs.
-ALL_VERIFY_EXCLUDE_MARKERS: List[str] = []
+ALL_VERIFY_EXCLUDE_MARKERS: List[str] = ["resilience"]
 
 # Tags restricted to verify-only mode.
 VERIFY_ONLY_TAGS: List[str] = []

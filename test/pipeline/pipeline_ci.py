@@ -561,7 +561,7 @@ def cleanup_playbook_vars(cluster: str, domain: str) -> List[str]:
 
     if domain == "orchestrator":
         return [f"{k}={text(flag(k, True))}" for k in ("cleanup_credentials", "cleanup_slurm",
-                                                       "cleanup_k8s")]
+                                                       "cleanup_k8s", "delete_sinks_volume")]
     if domain == "build_stream":
         return [f"postgres_backup={text(flag('postgres_backup', False, 'cleanup'))}",
                 f"cleanup_credentials={text(flag('cleanup_credentials', True, 'cleanup'))}"]

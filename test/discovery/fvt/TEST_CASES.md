@@ -1,108 +1,121 @@
-# Discovery — Test Case Registry
+# Discovery — FVT Test Case Registry
 
-> All test cases for the discovery domain FVT automation.
+> Every FVT test case of the discovery domain, generated from `library/vars/test_case_vars.py`.
+> [README.md](README.md) holds the validation and pass criteria of each case.
 
 ## Test Case ID Convention
 
-| Area | Prefix | Description |
-|------|--------|-------------|
-| Precheck | `TC_PC_` | Environment precheck tests |
-| Validate | `TC_VL_` | Input validation tests |
-| Credentials | `TC_CR_` | Credential management tests |
-| Execute | `TC_EX_` | Execute (OME discovery) tests |
-| Discovery | `TC_DS_` | End-to-end discovery tests (full run) |
-| Cleanup | `TC_CL_` | Cleanup tests |
+IDs use `DISCOVERY_FVT_<PHASE>_<TYPE><SEQ>`:
+
+| Segment | Meaning | Values or example |
+|---|---|---|
+| `DISCOVERY` | Discovery domain | Fixed domain code |
+| `FVT` | Functional Verification Test level | Fixed test-level code |
+| `PHASE` | Lifecycle phase | `PRECHECK`, `VALIDATE`, `CREDENTIALS`, `EXECUTE`, `CLEANUP`, `FULL_PLAYBOOK` |
+| `TYPE` | Whether the case changes or inspects state | `E` runs a playbook; `V` verifies postconditions |
+| `SEQ` | Stable sequence appended to the type | Three digits, starting at `001` |
+
+NFT IDs use `DISCOVERY_NFT_<NUMBER>` (see [../nft/README.md](../nft/README.md)) and unit-test IDs use `DISC_UT_<NUMBER>` (see [../ut/README.md](../ut/README.md)). A number is never reused, and the order of a test (`@pytest.mark.order`) lies in its lifecycle and suite block, as described in [README.md](README.md).
+
+The earlier `TC_PC_`, `TC_VL_`, `TC_CR_`, `TC_EX_`, `TC_DS_` and `TC_CL_` IDs no longer exist.
 
 ---
 
-## Precheck Scenario (`fvt/precheck/`)
+## Precheck (`fvt/precheck/`)
 
-| TC ID | Test Function | Description | Marker |
-|-------|---------------|-------------|--------|
-| TC_PC_000 | `test_deploy_precheck` | Validate data path and conditional OME TCP/443 reachability | deploy, sanity |
-
----
-
-## Validate Scenario (`fvt/validate/`)
-
-| TC ID | Test Function | Description | Marker |
-|-------|---------------|-------------|--------|
-| TC_VL_000 | `test_deploy_validate` | Deploy discovery.yml --tags validate | deploy, sanity |
-| TC_VL_001 | `test_input_config_exists` | Verify discovery_config.yml exists | sanity |
-| TC_VL_002 | `test_network_spec_exists` | Verify network_spec.yml exists | sanity |
-| TC_VL_003 | `test_credentials_present` | Verify credentials file present | sanity |
+| Order | TC ID | Test Function | Suite | Marker | Description |
+|---:|---|---|---|---|---|
+| 10000 | `DISCOVERY_FVT_PRECHECK_E001` | `test_deploy_precheck` | — | deploy, sanity | Deploy discovery.yml --tags precheck |
 
 ---
 
-## Credentials Scenario (`fvt/credentials/`)
+## Validate (`fvt/validate/`)
 
-| TC ID | Test Function | Description | Marker |
-|-------|---------------|-------------|--------|
-| TC_CR_000 | `test_deploy_credentials` | Deploy discovery.yml --tags credentials | deploy, sanity |
-
----
-
-## Execute Scenario (`fvt/execute/`)
-
-| TC ID | Test Function | Description | Marker |
-|-------|---------------|-------------|--------|
-| TC_EX_000 | `test_deploy_execute` | Deploy discovery.yml --tags execute | deploy, sanity |
-| TC_EX_001 | `test_output_dir_exists` | Verify output directory created | sanity |
-| TC_EX_002 | `test_pxe_mapping_created` | Verify PXE mapping CSV created | sanity |
-| TC_EX_003 | `test_pxe_mapping_columns` | Verify required CSV columns | functional |
-| TC_EX_004 | `test_pxe_mapping_has_rows` | Verify CSV has data rows | functional |
-| TC_EX_005 | `test_pxe_mapping_symlink` | Verify symlink to latest file | sanity |
-| TC_EX_006 | `test_discovery_report_created` | Verify discovery report CSV | functional |
-
-### PXE Mapping Validation (`fvt/execute/output/test_pxe_validation.py`)
-
-| TC ID | Test Function | Description | Marker |
-|-------|---------------|-------------|--------|
-| DISCOVERY_FVT_EXECUTE_V007 | `test_functional_groups_supported` | Verify all functional groups are Omnia-supported | functional |
-| DISCOVERY_FVT_EXECUTE_V008 | `test_ip_correlation` | Verify ADMIN_IP/IB_IPV4 correlation with BMC_IP | functional |
-| DISCOVERY_FVT_EXECUTE_V009 | `test_parent_service_tag` | Verify PARENT_SERVICE_TAG rules for slurm_node groups | functional |
-| DISCOVERY_FVT_EXECUTE_V014 | `test_pxe_mapping_orchestrator_contract` | Verify PXE mapping CSV format for Orchestrator | functional, contract |
-
-### IB and Column Validation (`fvt/execute/output/test_ib_validation.py`)
-
-| TC ID | Test Function | Description | Marker |
-|-------|---------------|-------------|--------|
-| DISCOVERY_FVT_EXECUTE_V016 | `test_ib_conditional_population` | Verify IB columns populated consistently with IB_NIC_NAME | functional |
-| DISCOVERY_FVT_EXECUTE_V017 | `test_ib_ipv4_format` | Verify IB_IPV4 values are valid IPv4 addresses | functional |
-| DISCOVERY_FVT_EXECUTE_V018 | `test_ib_ipv6_format` | Verify IB_IPV6 values are valid IPv6 addresses | functional |
-| DISCOVERY_FVT_EXECUTE_V019 | `test_ib_ip_uniqueness` | Verify IB IP addresses are unique, no collisions with ADMIN/BMC IPs | functional |
-| DISCOVERY_FVT_EXECUTE_V020 | `test_pxe_mapping_all_columns` | Verify all 12 output contract columns present in PXE mapping | functional |
-| DISCOVERY_FVT_EXECUTE_V021 | `test_bmc_mac_populated` | Verify BMC_MAC populated for every row | functional |
-
-### OME Integration Validation (`fvt/execute/ome/test_ome_validation.py`)
-
-| TC ID | Test Function | Description | Marker |
-|-------|---------------|-------------|--------|
-| DISCOVERY_FVT_EXECUTE_V010 | `test_ome_static_groups_match` | Verify OME static groups match PXE mapping | functional, ome |
-| DISCOVERY_FVT_EXECUTE_V011 | `test_ome_unassigned_devices` | Verify OME devices without static group | functional, ome |
-| DISCOVERY_FVT_EXECUTE_V012 | `test_admin_mac_validation` | Verify ADMIN_MAC matches OME first active NIC | functional, ome |
-| DISCOVERY_FVT_EXECUTE_V013 | `test_ib_nic_name_validation` | Verify IB_NIC_NAME matches OME first active IB NIC | functional, ome |
-
-> **Note:** OME integration tests require OME connectivity and credentials configured in `test_config.yml`. Tests are skipped if OME is not configured.
+| Order | TC ID | Test Function | Suite | Marker | Description |
+|---:|---|---|---|---|---|
+| 20000 | `DISCOVERY_FVT_VALIDATE_E001` | `test_deploy_validate` | — | deploy, sanity | Deploy discovery.yml --tags validate |
+| 20101 | `DISCOVERY_FVT_VALIDATE_V001` | `test_input_config_exists` | `status` | sanity | Verify discovery_config.yml exists on target |
+| 20102 | `DISCOVERY_FVT_VALIDATE_V002` | `test_network_spec_exists` | `status` | sanity | Verify network_spec.yml exists on target |
+| 20103 | `DISCOVERY_FVT_VALIDATE_V003` | `test_credentials_present` | `status` | sanity | Verify credentials file present on target |
 
 ---
 
-## Discovery Scenario (`fvt/discovery/`) — Full Run
+## Credentials (`fvt/credentials/`)
 
-| TC ID | Test Function | Description | Marker |
-|-------|---------------|-------------|--------|
-| TC_DS_000 | `test_deploy_discovery` | Deploy discovery.yml full run | deploy, sanity |
-| TC_DS_001 | `test_output_dir_exists` | Verify output directory created | sanity |
-| TC_DS_002 | `test_pxe_mapping_created` | Verify PXE mapping CSV created | sanity |
-| TC_DS_003 | `test_pxe_mapping_columns` | Verify required CSV columns | functional |
-| TC_DS_004 | `test_pxe_mapping_has_rows` | Verify CSV has data rows | functional |
-| TC_DS_005 | `test_pxe_mapping_symlink` | Verify symlink to latest file | sanity |
-| TC_DS_006 | `test_discovery_report_created` | Verify discovery report CSV | functional |
+| Order | TC ID | Test Function | Suite | Marker | Description |
+|---:|---|---|---|---|---|
+| 30000 | `DISCOVERY_FVT_CREDENTIALS_E001` | `test_deploy_credentials` | — | deploy, sanity | Deploy discovery.yml --tags credentials |
 
 ---
 
-## Cleanup Scenario (`fvt/cleanup/`)
+## Execute (`fvt/execute/`)
 
-| TC ID | Test Function | Description | Marker |
-|-------|---------------|-------------|--------|
-| TC_CL_000 | `test_deploy_cleanup` | Deploy discovery.yml --tags cleanup | deploy, sanity |
+| Order | TC ID | Test Function | Suite | Marker | Description |
+|---:|---|---|---|---|---|
+| 40000 | `DISCOVERY_FVT_EXECUTE_E001` | `test_deploy_execute` | — | deploy, sanity | Deploy discovery.yml --tags execute (OME discovery) |
+| 40101 | `DISCOVERY_FVT_EXECUTE_V001` | `test_output_dir_exists` | `output` | sanity | Verify output directory exists |
+| 40102 | `DISCOVERY_FVT_EXECUTE_V002` | `test_pxe_mapping_created` | `output` | sanity | Verify PXE mapping CSV created |
+| 40103 | `DISCOVERY_FVT_EXECUTE_V003` | `test_pxe_mapping_columns` | `output` | functional | Verify PXE mapping CSV has required columns |
+| 40104 | `DISCOVERY_FVT_EXECUTE_V004` | `test_pxe_mapping_has_rows` | `output` | functional | Verify PXE mapping CSV has data rows |
+| 40105 | `DISCOVERY_FVT_EXECUTE_V005` | `test_pxe_mapping_symlink` | `output` | sanity | Verify PXE mapping symlink points to latest |
+| 40106 | `DISCOVERY_FVT_EXECUTE_V006` | `test_discovery_report_created` | `output` | functional | Verify discovery report CSV created |
+| 40107 | `DISCOVERY_FVT_EXECUTE_V022` | `test_xname_column_present` | `output` | functional | Verify XNAME column present in PXE mapping header |
+| 40108 | `DISCOVERY_FVT_EXECUTE_V007` | `test_functional_groups_supported` | `output` | functional | Verify all functional groups follow Omnia 2.3 pattern |
+| 40109 | `DISCOVERY_FVT_EXECUTE_V023` | `test_xname_values_unique` | `output` | functional | Verify populated XNAME values are unique |
+| 40110 | `DISCOVERY_FVT_EXECUTE_V008` | `test_ip_correlation` | `output` | functional | Verify ADMIN_IP/IB_IPV4 correlation with BMC_IP |
+| 40111 | `DISCOVERY_FVT_EXECUTE_V024` | `test_discovery_status_mechanism` | `output` | functional | Verify discovery_status.yml records discovery_mechanism |
+| 40112 | `DISCOVERY_FVT_EXECUTE_V009` | `test_parent_service_tag` | `output` | functional | Verify PARENT_SERVICE_TAG references (optional - validate if present) |
+| 40113 | `DISCOVERY_FVT_EXECUTE_V037` | `test_discovery_flexible_group_mapping` | `output` | functional, fvt | Verify flexible functional group mapping compatibility |
+| 40114 | `DISCOVERY_FVT_EXECUTE_V038` | `test_discovery_flexible_group_identity_emission` | `output` | functional, fvt | Verify exact fg_ identity emission and preservation |
+| 40115 | `DISCOVERY_FVT_EXECUTE_V039` | `test_discovery_flexible_group_rejection_evidence` | `output` | functional, fvt | Verify invalid flexible groups are rejected with truthful evidence |
+| 40116 | `DISCOVERY_FVT_EXECUTE_V014` | `test_pxe_mapping_orchestrator_contract` | `output` | functional, contract | Verify PXE mapping CSV format for Orchestrator compatibility |
+| 40117 | `DISCOVERY_FVT_EXECUTE_V040` | `test_discovery_flexible_mapping_file_permissions_and_headers` | `output` | functional, fvt, contract | Verify flexible group mapping headers and 0640 file permissions |
+| 40118 | `DISCOVERY_FVT_EXECUTE_V016` | `test_ib_conditional_population` | `output` | functional | Verify IB columns populated consistently with IB_NIC_NAME |
+| 40119 | `DISCOVERY_FVT_EXECUTE_V017` | `test_ib_ipv4_format` | `output` | functional | Verify IB_IPV4 values are valid IPv4 addresses |
+| 40120 | `DISCOVERY_FVT_EXECUTE_V018` | `test_ib_ipv6_format` | `output` | functional | Verify IB_IPV6 values are valid IPv6 addresses |
+| 40121 | `DISCOVERY_FVT_EXECUTE_V019` | `test_ib_ip_uniqueness` | `output` | functional | Verify IB IP addresses are unique across PXE mapping |
+| 40122 | `DISCOVERY_FVT_EXECUTE_V020` | `test_pxe_mapping_all_columns` | `output` | functional | Verify all 13 output contract columns present in PXE mapping |
+| 40123 | `DISCOVERY_FVT_EXECUTE_V021` | `test_bmc_mac_populated` | `output` | functional | Verify BMC_MAC populated for every row |
+| 40201 | `DISCOVERY_FVT_EXECUTE_V010` | `test_ome_static_groups_match` | `ome_omrs` | functional, ome, omrs | Verify OME/OMRS static groups match PXE mapping functional groups |
+| 40202 | `DISCOVERY_FVT_EXECUTE_V011` | `test_ome_unassigned_devices` | `ome_omrs` | functional, ome, omrs | Verify OME/OMRS devices without static group assignment |
+| 40203 | `DISCOVERY_FVT_EXECUTE_V012` | `test_admin_mac_validation` | `ome_omrs` | functional, ome, omrs | Verify ADMIN_MAC matches OME/OMRS first active non-iDRAC NIC |
+| 40204 | `DISCOVERY_FVT_EXECUTE_V013` | `test_ib_nic_name_validation` | `ome_omrs` | functional, ome, omrs | Verify IB_NIC_NAME matches OME/OMRS first active InfiniBand NIC |
+| 40301 | `DISCOVERY_FVT_EXECUTE_V025` | `test_admin_inventory_validated` | `magellan` | functional, magellan | Verify expanded admin inventory written with valid rows |
+| 40302 | `DISCOVERY_FVT_EXECUTE_V026` | `test_admin_inventory_carryforward` | `magellan` | functional, magellan | Verify blank cells carry forward from previous row |
+| 40303 | `DISCOVERY_FVT_EXECUTE_V027` | `test_inventory_expansion_ips` | `magellan` | functional, magellan | Verify each entry receives a distinct IP from range |
+| 40304 | `DISCOVERY_FVT_EXECUTE_V028` | `test_inventory_expansion_slots` | `magellan` | functional, magellan | Verify slots assigned per (ROW, RACK) |
+| 40305 | `DISCOVERY_FVT_EXECUTE_V029` | `test_redfish_config_loaded` | `magellan` | functional, magellan | Verify bmc_redfish_config.csv parsed with all required keys |
+| 40306 | `DISCOVERY_FVT_EXECUTE_V030` | `test_idrac_collection_service_tags` | `magellan` | functional, magellan | Verify each server appears with correct service tag |
+| 40307 | `DISCOVERY_FVT_EXECUTE_V031` | `test_idrac_collection_mac_addresses` | `magellan` | functional, magellan | Verify MAC addresses populated for discovered servers |
+| 40308 | `DISCOVERY_FVT_EXECUTE_V032` | `test_credential_no_leak` | `magellan` | functional, magellan | Verify no credentials in logs, status or output files |
+| 40309 | `DISCOVERY_FVT_EXECUTE_V033` | `test_credential_re_encrypted` | `magellan` | functional, magellan | Verify credential file encrypted after discovery run |
+| 40310 | `DISCOVERY_FVT_EXECUTE_V034` | `test_magellan_group_from_inventory` | `magellan` | functional, magellan | Verify GROUP_NAME and FUNCTIONAL_GROUP_NAME from admin inventory |
+| 40311 | `DISCOVERY_FVT_EXECUTE_V035` | `test_magellan_xname_location_based` | `magellan` | functional, magellan | Verify XNAMEs derived from ROW/RACK/USLOT location data |
+| 40312 | `DISCOVERY_FVT_EXECUTE_V036` | `test_magellan_status_mechanism` | `magellan` | functional, magellan | Verify discovery_status.yml records discovery_mechanism magellan |
+
+---
+
+## Cleanup (`fvt/cleanup/`)
+
+| Order | TC ID | Test Function | Suite | Marker | Description |
+|---:|---|---|---|---|---|
+| 60000 | `DISCOVERY_FVT_CLEANUP_E001` | `test_deploy_cleanup` | — | deploy, sanity | Deploy discovery.yml --tags cleanup (full cleanup) |
+| 60001 | `DISCOVERY_FVT_CLEANUP_V001` | `test_output_dir_removed` | `status` | sanity | Verify output directory is empty after cleanup |
+| 60002 | `DISCOVERY_FVT_CLEANUP_E002` | `test_deploy_cleanup_preserve_credentials` | — | deploy, functional | Deploy discovery.yml --tags cleanup -e cleanup_credentials=false |
+| 60003 | `DISCOVERY_FVT_CLEANUP_V002` | `test_credentials_removed` | `status` | sanity | Verify credentials file is removed after cleanup |
+| 60004 | `DISCOVERY_FVT_CLEANUP_E003` | `test_deploy_cleanup_preserve_logs` | — | deploy, functional | Deploy discovery.yml --tags cleanup -e cleanup_logs=false (preserve logs) |
+| 60005 | `DISCOVERY_FVT_CLEANUP_V003` | `test_credentials_preserved` | `status` | functional | Verify credentials file is preserved when cleanup_credentials=false |
+| 60006 | `DISCOVERY_FVT_CLEANUP_E004` | `test_deploy_cleanup_idempotent` | — | deploy, functional | Deploy discovery.yml --tags cleanup (idempotency test) |
+| 60007 | `DISCOVERY_FVT_CLEANUP_V004` | `test_pxe_mapping_files_removed` | `status` | functional | Verify PXE mapping files are removed after cleanup |
+| 60008 | `DISCOVERY_FVT_CLEANUP_V005` | `test_discovery_report_files_removed` | `status` | functional | Verify discovery report files are removed after cleanup |
+| 60009 | `DISCOVERY_FVT_CLEANUP_V006` | `test_status_files_removed` | `status` | functional | Verify discovery status files are removed after cleanup |
+| 60010 | `DISCOVERY_FVT_CLEANUP_V007` | `test_log_files_removed` | `status` | functional | Verify log files are removed after cleanup |
+| 60011 | `DISCOVERY_FVT_CLEANUP_V008` | `test_log_files_preserved` | `status` | functional | Verify log files are preserved when cleanup_logs=false |
+
+---
+
+## Full playbook (`fvt/test_playbook.py`)
+
+| Order | TC ID | Test Function | Marker | Description |
+|---:|---|---|---|---|
+| 0 | `DISCOVERY_FVT_FULL_PLAYBOOK_E001` | `test_deploy_full_playbook` | deploy | Deploy discovery (complete playbook, no tags) |
