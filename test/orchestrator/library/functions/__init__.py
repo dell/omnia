@@ -212,6 +212,11 @@ from .fg_validation_func import (
     resolve_fg_scope,
     verify_installed_packages,
 )
+from .fg_recovery_func import (
+    RecoveryValidationOutcome,
+    check_fg_recovery_validation,
+    evaluate_recovery_validation,
+)
 from .nfs_cleanup_func import (
     can_run_locally,
     check_nfs_share_detached,

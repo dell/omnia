@@ -1930,6 +1930,11 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify flexible group validation independence from Pulp and repo_status.yml",
         "component": "FG non-Pulp repositories",
     },
+    "fg_recovery_validation": {
+        "id": "ORCH_FVT_PXEBOOT_V728",
+        "title": "Verify flexible group validation after ER-ORCH-009 recovery",
+        "component": "FG recovery validation",
+    },
 }
 
 CLEANUP_TEST_CASES: dict[str, dict[str, str]] = {
