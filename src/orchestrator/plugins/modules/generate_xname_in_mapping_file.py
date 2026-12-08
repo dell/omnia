@@ -21,7 +21,6 @@ column is absent, it is added and all rows receive sequential xnames.
 """
 
 import csv
-import os
 import re
 from ansible.module_utils.basic import AnsibleModule
 

@@ -2295,12 +2295,6 @@ def check_magellan_credential_no_leak(host) -> Dict[str, Any]:
         result["error"] = "Cannot resolve output path"
         return result
 
-    # Get credential field names to scan for
-    input_path = _get_input_path(host)
-    cred_path = ""
-    if input_path:
-        cred_path = f"{input_path}/{CREDENTIALS_FILE_NAME}"
-
     # Scan output files for credential patterns
     # We look for common credential indicators in all text files
     scan_patterns = ["password", "bmc_password", "bmc_username"]

@@ -204,10 +204,7 @@ def format_ib_nic_name(function_id, port_id=""):
     if m:
         return f"InfiniBand.Slot.{m.group(1)}-1"
 
-    if name:
-        return "InfiniBand.Single-1"
-
-    return ""
+    return "InfiniBand.Single-1"
 
 
 def is_infiniBand_function(func_data, adapter_data):
