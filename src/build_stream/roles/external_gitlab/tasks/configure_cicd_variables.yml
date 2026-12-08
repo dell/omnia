@@ -35,6 +35,7 @@
     headers: "{{ _egl_headers }}"
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
+    follow_redirects: none
     status_code: "{{ external_gitlab_status_codes.var_check }}"
   register: _egl_var_check
   loop: "{{ _egl_variables }}"
@@ -49,6 +50,7 @@
     headers: "{{ _egl_headers }}"
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
+    follow_redirects: none
     body_format: json
     body:
       key: "{{ item.item.key }}"
@@ -70,6 +72,7 @@
     headers: "{{ _egl_headers }}"
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
+    follow_redirects: none
     body_format: json
     body:
       value: "{{ item.item.value }}"
@@ -103,6 +106,7 @@
     headers: "{{ _egl_headers }}"
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
+    follow_redirects: none
     status_code: "{{ external_gitlab_status_codes.var_check }}"
   register: _egl_runtime_check
   loop: "{{ external_gitlab_runtime_variables }}"
@@ -115,6 +119,7 @@
     headers: "{{ _egl_headers }}"
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
+    follow_redirects: none
     body_format: json
     body:
       value: "{{ item.json.value }}"

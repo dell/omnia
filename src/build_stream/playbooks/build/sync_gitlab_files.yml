@@ -134,7 +134,9 @@
         method: GET
         headers:
           PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
         status_code: [200]
       register: project_search
       no_log: true

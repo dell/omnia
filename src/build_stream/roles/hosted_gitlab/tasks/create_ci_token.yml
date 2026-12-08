@@ -24,7 +24,9 @@
     method: GET
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
     status_code: [200, 404]
   register: _gitlab_branch_protection
   no_log: true
@@ -43,7 +45,9 @@
           name: "{{ gitlab_default_branch }}"
           push_access_level: 40
           merge_access_level: 40
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
         status_code: [201]
       no_log: true
   rescue:
@@ -57,7 +61,9 @@
     method: GET
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
     status_code: [200]
   register: _gitlab_existing_ci_tokens
   no_log: true
@@ -87,7 +93,9 @@
                  second=(now(utc=true).timestamp() | int)
                  + (gitlab_ci_token_expiry_days | int) * 86400,
                  utc=true) }}
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
         status_code: [201]
       register: _gitlab_new_ci_token
       no_log: true

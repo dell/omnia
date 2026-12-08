@@ -19,7 +19,8 @@
       ansible.builtin.uri:
         url: "{{ gitlab_external_url_computed }}/api/v4/version"
         method: GET
-        validate_certs: false
+        validate_certs: true
+        ca_path: "{{ gitlab_ca_cert_file }}"
         status_code: "{{ gitlab_default_status_codes.api_version }}"
       register: api_check
       retries: "{{ gitlab_api_check_retries }}"
@@ -66,7 +67,9 @@
         method: GET
         headers:
           PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
         status_code: "{{ gitlab_default_status_codes.project_search }}"
       register: project_search
       no_log: true
@@ -95,7 +98,9 @@
           initialize_with_readme: true
           default_branch: "{{ gitlab_default_branch }}"
         status_code: "{{ gitlab_default_status_codes.project_create }}"
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       register: new_project
       no_log: true
   rescue:
@@ -173,7 +178,9 @@
         body:
           build_timeout: "{{ gitlab_project_ci_timeout }}"
         status_code: "{{ gitlab_default_status_codes.project_update }}"
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
   rescue:
     - name: Fail when project timeout update API call fails
@@ -203,7 +210,9 @@
           tag_list:
             - "{{ gitlab_runner_tags }}"
           run_untagged: true
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
         status_code: "{{ gitlab_default_status_codes.runner_create }}"
       register: runner_creation
       no_log: true
