@@ -140,7 +140,10 @@ class TestRepoStructure:
                     f"Role '{role_dir.name}' missing tasks/main.yml"
                 )
 
-DOMAINS = ("build_stream", "discovery", "image_build_manager", "main", "orchestrator", "repo_manager", "telemetry", "utils")
+DOMAINS = (
+    "build_stream", "discovery", "image_build_manager", "main",
+    "orchestrator", "repo_manager", "telemetry", "utils",
+)
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 ROLE_CALL = re.compile(r"(include_role|import_role)\s*:")
 ROLE_NAME = re.compile(r"name:\s*[\"']?([A-Za-z0-9_.]+)")
@@ -163,5 +166,6 @@ class TestNoCrossDomainRoleImports:
                         continue
                     target = match.group(1).split(".")[0]
                     if target in DOMAINS and target != domain:
-                        offenders.append(f"{path.relative_to(REPO_ROOT)}:{index + 1} -> {match.group(1)}")
+                        location = f"{path.relative_to(REPO_ROOT)}:{index + 1}"
+                        offenders.append(f"{location} -> {match.group(1)}")
         assert not offenders, "cross-domain role calls: " + "; ".join(offenders)
