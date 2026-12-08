@@ -22,6 +22,8 @@ from collections import defaultdict
 from logging import Logger
 from typing import Any
 
+import yaml
+
 from ..messages import orchestrator_messages as msg
 from .network_spec_validator import record_error
 from .pxe_mapping_validator import (
@@ -31,6 +33,35 @@ from .pxe_mapping_validator import (
     read_mapping,
     resolve_mapping_path,
 )
+
+try:
+    from ...hybrid_group_resolver import (
+        is_complete_image_override,
+        is_flexible_group,
+        is_valid_flexible_group_name,
+        load_build_status_images,
+        match_image_entry,
+        resolve_build_status_path,
+    )
+except ImportError:
+    try:
+        from hybrid_group_resolver import (
+            is_complete_image_override,
+            is_flexible_group,
+            is_valid_flexible_group_name,
+            load_build_status_images,
+            match_image_entry,
+            resolve_build_status_path,
+        )
+    except ImportError:
+        from ansible.module_utils.hybrid_group_resolver import (
+            is_complete_image_override,
+            is_flexible_group,
+            is_valid_flexible_group_name,
+            load_build_status_images,
+            match_image_entry,
+            resolve_build_status_path,
+        )
 
 BUILTIN_FUNCTIONAL_GROUPS = {
     "service_kube_control_plane_first_x86_64",
@@ -304,6 +335,37 @@ def _validate_swap(
             )
 
 
+def _is_valid_hybrid_flexible_group(
+    group: str,
+    orchestrator_data: dict[str, Any],
+    input_project_dir: str,
+) -> bool:
+    """Check if a non-catalog flexible group satisfies hybrid requirements."""
+    if not is_valid_flexible_group_name(group):
+        return False
+
+    fg_config_path = os.path.join(input_project_dir, "functional_group_config.yml")
+    if not os.path.isfile(fg_config_path):
+        return False
+    try:
+        with open(fg_config_path, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f)
+            if not isinstance(cfg, dict):
+                return False
+            groups = cfg.get("groups")
+            if not isinstance(groups, dict) or group not in groups:
+                return False
+            scope = groups.get(group)
+            if is_complete_image_override(scope if isinstance(scope, dict) else {}):
+                return True
+    except (OSError, UnicodeError, yaml.YAMLError):
+        return False
+
+    bs_path = resolve_build_status_path(orchestrator_data, input_project_dir)
+    bs_images = load_build_status_images(bs_path)
+    return match_image_entry(group, bs_images) is not None
+
+
 def validate(
     storage_data: Any,
     orchestrator_data: dict[str, Any],
@@ -322,9 +384,17 @@ def validate(
     if mapping_targets is not None:
         mapped_functional_groups, mapped_groups = mapping_targets
 
+    catalog_fgs = _catalog_functional_groups(orchestrator_data)
     known_functional_groups = set(BUILTIN_FUNCTIONAL_GROUPS)
-    known_functional_groups.update(mapped_functional_groups)
-    known_functional_groups.update(_catalog_functional_groups(orchestrator_data))
+    known_functional_groups.update(catalog_fgs)
+
+    for fg in mapped_functional_groups:
+        if not is_flexible_group(fg):
+            known_functional_groups.add(fg)
+        elif fg in catalog_fgs:
+            known_functional_groups.add(fg)
+        elif _is_valid_hybrid_flexible_group(fg, orchestrator_data, input_project_dir):
+            known_functional_groups.add(fg)
 
     effective_storage_data = _effective_storage_data(
         storage_data,
