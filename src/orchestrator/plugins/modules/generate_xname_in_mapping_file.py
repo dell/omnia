@@ -23,6 +23,17 @@ column is absent, it is added and all rows receive sequential xnames.
 import csv
 import re
 from ansible.module_utils.basic import AnsibleModule
+try:
+    from ansible.module_utils.csv_sanitizer import check_csv_injection
+except ImportError:
+    # Fallback for direct imports outside Ansible (e.g. unit tests).
+    import importlib.util as _ilu
+    import pathlib as _pl
+    _san_path = _pl.Path(__file__).resolve().parent.parent / "module_utils" / "csv_sanitizer.py"
+    _san_spec = _ilu.spec_from_file_location("csv_sanitizer", str(_san_path))
+    _san_mod = _ilu.module_from_spec(_san_spec)
+    _san_spec.loader.exec_module(_san_mod)
+    check_csv_injection = _san_mod.check_csv_injection
 
 DOCUMENTATION = r'''
 ---
@@ -45,7 +56,7 @@ author:
 EXAMPLES = r'''
 - name: Populate xnames in mapping file
   generate_xname_in_mapping_file:
-    mapping_file_path: /tmp/temp_pxe_mapping.csv
+    mapping_file_path: "{{ omnia_data_path }}/openchami/temp_pxe_file.csv"
 '''
 
 RETURN = r'''
@@ -95,6 +106,17 @@ def generate_xname_in_mapping_file(mapping_file_path, module):
 
         if not rows:
             module.fail_json(msg="PXE mapping file has no data rows.")
+
+        # Reject any cell that starts with a CSV formula-injection
+        # character (CWE-1236).  This module rewrites the entire file,
+        # so a "'" prefix would corrupt values on the next read.
+        injection_errors = check_csv_injection(rows)
+        if injection_errors:
+            module.fail_json(
+                msg="CSV formula-injection characters detected in PXE "
+                    "mapping file (CWE-1236). Fix the input before "
+                    "retrying:\n" + "\n".join(injection_errors)
+            )
 
         # Determine if XNAME column exists
         has_xname_col = "XNAME" in fieldnames

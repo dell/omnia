@@ -201,8 +201,8 @@
       {{ (lookup('ansible.builtin.vars', discovery_mechanism_profiles[discovery_mechanism].ip_var, default='') | string | trim)
          if discovery_mechanism_profiles[discovery_mechanism].ip_var else '' }}
     discovery_console_ip_var: "{{ discovery_mechanism_profiles[discovery_mechanism].ip_var }}"
-    discovery_console_username_var: "{{ discovery_mechanism_profiles[discovery_mechanism].username_var }}"
-    discovery_console_password_var: "{{ discovery_mechanism_profiles[discovery_mechanism].password_var }}"
+    discovery_console_username_var: "{{ discovery_mechanism_profiles[discovery_mechanism].credential_prefix }}_username"
+    discovery_console_password_var: "{{ discovery_mechanism_profiles[discovery_mechanism].credential_prefix }}_password"
     cacheable: true
   when: not discovery_cleanup_requested | bool
 
