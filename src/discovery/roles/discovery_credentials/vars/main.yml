@@ -25,13 +25,26 @@ credential_file:
 # Module utils path for credential validation
 module_utils_path: "{{ role_path }}/../../plugins/module_utils"
 
-# Credential definitions for discovery
-# Discovery only needs OME credentials
+# Credential definitions for discovery, per discovery_mechanism.
+# Only the mandatory credentials of the selected mechanism are requested.
 discovery_credentials:
-  discovery:
+  ome:
     mandatory:
       - {username: ome_username, password: ome_password}
+  omrs:
+    mandatory:
+      - {username: omrs_username, password: omrs_password}
+  magellan:
+    mandatory:
+      - {username: bmc_username, password: bmc_password}
 
 # Error messages
 credential_encrypt_fail_msg: "Failed to encrypt credential file."
+credential_store_fail_msg: >-
+  Failed to store the discovery credentials. The previous encrypted credential
+  file is unchanged. Verify the vault key and the write access to the input
+  directory, then re-run the playbook.
+
+# Plaintext credentials are written only to memory-backed storage (tmpfs), never to disk.
+credential_store_tmp_dir: "/dev/shm"
 mandatory_credentials_msg: "Failed. Please provide valid credential for mandatory input."
