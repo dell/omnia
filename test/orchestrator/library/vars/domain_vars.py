@@ -134,6 +134,7 @@ SUITES: dict[str, list[str]] = {
         "kubernetes_lifecycle",
         "ipoib_network",
         "ipoib_resilience",
+        "flexible_groups",
     ],
     "cleanup": [
         "openchami",
