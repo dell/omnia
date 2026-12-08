@@ -229,6 +229,15 @@ cleanup_credentials: true
 # Default: true
 cleanup_slurm: true
 #
+# delete_sinks_volume:
+#   true  - orchestrator cleanup wipes Kafka local storage (VG, TopoLVM,
+#           StorageClass, node labels). Must match the value passed to the
+#           ansible-playbook --extra-vars delete_sinks_volume=true invocation.
+#   false - orchestrator cleanup preserves Kafka local storage volumes and
+#           infrastructure (default preserve mode).
+# Default: false
+delete_sinks_volume: true
+#
 # cleanup_k8s - the nfs_k8s share of storage_config.yml. Supported values:
 #   true  - empty the share the same way as for cleanup_slurm.
 #   false - keep the data: nothing is mounted or deleted.

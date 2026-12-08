@@ -37,7 +37,7 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 @pytest.mark.deploy
 @pytest.mark.sanity
-@pytest.mark.order(0)
+@pytest.mark.order(60000)
 def test_deploy_cleanup(host):
     """DISCOVERY_FVT_CLEANUP_E001: Deploy discovery.yml --tags cleanup (full cleanup)."""
     tc = TC["deploy_cleanup"]
@@ -66,7 +66,7 @@ def test_deploy_cleanup(host):
 
 @pytest.mark.deploy
 @pytest.mark.functional
-@pytest.mark.order(1)
+@pytest.mark.order(60002)
 def test_deploy_cleanup_preserve_credentials(host):
     """DISCOVERY_FVT_CLEANUP_E002: Deploy discovery.yml --tags cleanup \
         -e cleanup_credentials=false (preserve credentials)."""
@@ -96,7 +96,7 @@ def test_deploy_cleanup_preserve_credentials(host):
 
 @pytest.mark.deploy
 @pytest.mark.functional
-@pytest.mark.order(2)
+@pytest.mark.order(60004)
 def test_deploy_cleanup_preserve_logs(host):
     """DISCOVERY_FVT_CLEANUP_E003: Deploy discovery.yml --tags cleanup \
         -e cleanup_logs=false (preserve logs)."""
@@ -126,7 +126,7 @@ def test_deploy_cleanup_preserve_logs(host):
 
 @pytest.mark.deploy
 @pytest.mark.functional
-@pytest.mark.order(3)
+@pytest.mark.order(60006)
 def test_deploy_cleanup_idempotent(host):
     """DISCOVERY_FVT_CLEANUP_E004: Deploy discovery.yml --tags cleanup \
         (idempotency test - run cleanup twice)."""

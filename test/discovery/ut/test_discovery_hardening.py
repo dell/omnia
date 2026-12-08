@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for the ER-DISC-002 review requirements.
+"""Unit tests for failure handling, link publication and credential hardening.
 
 Covers a failed inventory page failing the whole run (TC-FVT-013, TC-NFT-008),
 the order in which the canonical mapping link is published (TC-FVT-013,
@@ -64,9 +64,9 @@ def _load_module(name, path):
     return module
 
 
-inventory = _load_module("ome_server_inventory_review_gaps", MODULES / "ome_server_inventory.py")
+inventory = _load_module("ome_server_inventory_hardening", MODULES / "ome_server_inventory.py")
 credentials_module = _load_module(
-    "validate_credentials_review_gaps", MODULES / "validate_credentials.py"
+    "validate_credentials_hardening", MODULES / "validate_credentials.py"
 )
 
 

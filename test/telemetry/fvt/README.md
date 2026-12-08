@@ -79,6 +79,16 @@ in each section's header, or in the Marker column where they differ.
 | TEL_FVT_DEPLOY_V005 | Verify VMAgent pods running | sink, sanity |
 | TEL_FVT_DEPLOY_V006 | Verify VictoriaLogs cluster pods running | sink, sanity |
 | TEL_FVT_DEPLOY_V007 | Verify VLAgent pods running | sink, sanity |
+| TEL_FVT_DEPLOY_V116 | Verify every Kafka PVC is Bound on omnia-kafka-local (TC-FVT-015) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V117 | Verify Kafka pods run only on Kafka-labelled nodes with per-role anti-affinity (TC-FVT-016) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V118 | Verify Kafka pods run as UID/GID 1001 with no group 0 or hostPath (TC-FVT-017) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V119 | Verify non-Kafka telemetry PVCs keep the default StorageClass (TC-FVT-024) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V120 | Verify KafkaNodePools carry the class and label affinity but no node names (TC-FVT-016) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V121 | Verify switch-off KafkaNodePools have no class or affinity (TC-FVT-029) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V122 | Verify Kafka single broker failure resilience (TC-FVT-023) | sink, functional, resilience |
+| TEL_FVT_DEPLOY_V123 | Verify Kafka quorum loss refuses writes with acks=all (TC-FVT-023) | sink, functional, resilience |
+| TEL_FVT_DEPLOY_V124 | Verify Kafka broker recovery restores cluster Ready and partition sync (TC-FVT-023) | sink, functional, resilience |
+| TEL_FVT_DEPLOY_V125 | Verify Kafka data persistence and volume reactivation across node reboot (TC-FVT-022) | sink, functional, resilience |
 
 Selective sink configuration via `test_config.yml`:
 ```yaml
