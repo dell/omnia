@@ -15,7 +15,7 @@
 """
 Discovery Precheck -- Deploy.
 
-TC_PC_000: Deploy discovery.yml --tags precheck
+DISCOVERY_FVT_PRECHECK_E001: Deploy discovery.yml --tags precheck
 """
 
 import pytest
@@ -31,9 +31,9 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 @pytest.mark.deploy
 @pytest.mark.sanity
-@pytest.mark.order(0)
+@pytest.mark.order(10000)
 def test_deploy_precheck(host):
-    """TC_PC_000: Deploy discovery.yml --tags precheck."""
+    """DISCOVERY_FVT_PRECHECK_E001: Deploy discovery.yml --tags precheck."""
     tc = TC["deploy_precheck"]
     tl = TestLogger(
         TEST_NAMES["deploy_precheck"], tc["id"]

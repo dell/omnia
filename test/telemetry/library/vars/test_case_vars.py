@@ -120,6 +120,57 @@ TEST_CASES = {
         "id": "TEL_FVT_DEPLOY_V003",
         "title": "Verify Kafka bridge pod running",
     },
+    # -- Sinks: Kafka on local disks (ER-ORCH-011-telemetry-kafka-wiring) ---
+    "kafka_local_pvcs_bound": {
+        "id": "TEL_FVT_DEPLOY_V116",
+        "title": "Verify every Kafka PVC is Bound on omnia-kafka-local (TC-FVT-015)",
+    },
+    "kafka_local_placement": {
+        "id": "TEL_FVT_DEPLOY_V117",
+        "title": (
+            "Verify Kafka pods run only on Kafka-labelled nodes with "
+            "per-role anti-affinity (TC-FVT-016)"
+        ),
+    },
+    "kafka_local_security_context": {
+        "id": "TEL_FVT_DEPLOY_V118",
+        "title": "Verify Kafka pods run as UID/GID 1001 with no group 0 or hostPath (TC-FVT-017)",
+    },
+    "kafka_local_non_kafka_pvcs": {
+        "id": "TEL_FVT_DEPLOY_V119",
+        "title": "Verify non-Kafka telemetry PVCs keep the default StorageClass (TC-FVT-024)",
+    },
+    "kafka_local_node_pools_static": {
+        "id": "TEL_FVT_DEPLOY_V120",
+        "title": (
+            "Verify KafkaNodePools carry the class and label affinity but "
+            "no node names (TC-FVT-016)"
+        ),
+    },
+    "kafka_switch_off_node_pools": {
+        "id": "TEL_FVT_DEPLOY_V121",
+        "title": "Verify switch-off KafkaNodePools have no class or affinity (TC-FVT-029)",
+    },
+    "kafka_ha_single_broker_failure": {
+        "id": "TEL_FVT_DEPLOY_V122",
+        "title": "Verify Kafka produces and consumes without loss during single broker failure",
+    },
+    "kafka_ha_second_broker_failure": {
+        "id": "TEL_FVT_DEPLOY_V123",
+        "title": "Verify Kafka writes with acks=all are refused when majority quorum is lost",
+    },
+    "kafka_ha_broker_recovery": {
+        "id": "TEL_FVT_DEPLOY_V124",
+        "title": "Verify Kafka broker recovery restores quorum and preserves acknowledged messages",
+    },
+    "kafka_reboot_persistence": {
+        "id": "TEL_FVT_DEPLOY_V125",
+        "title": "Verify Kafka data persistence and volume reactivation across node reboot",
+    },
+    "kafka_rolling_reboot_persistence": {
+        "id": "TEL_FVT_DEPLOY_V126",
+        "title": "Verify Kafka data persistence across rolling reboot of all Kafka nodes",
+    },
     # -- Sinks: VictoriaMetrics ---------------------------------------------
     "vm_cluster_pods": {
         "id": "TEL_FVT_DEPLOY_V004",
@@ -670,6 +721,19 @@ TEST_CASES = {
     "nft_idrac_bmc_inventory": {
         "id": "TEL_NFT_026",
         "title": "iDRAC BMC delete/re-add in bmc_group_data.csv reflected in MySQL",
+    },
+    # -- NFT: Kafka Local Storage Performance (ER-ORCH-011-kafka-performance-test) -
+    "nft_kafka_baseline_perf": {
+        "id": "TEL_NFT_028",
+        "title": "Verify Kafka baseline performance (no-load reference, 0 URP)",
+    },
+    "nft_kafka_throughput_perf": {
+        "id": "TEL_NFT_029",
+        "title": "Verify Kafka throughput and write latency under load",
+    },
+    "nft_kafka_safety_stops": {
+        "id": "TEL_NFT_030",
+        "title": "Verify Kafka performance safety stops (disk < 60%, memory < 80%, 0 URP)",
     },
     "nft_final_warning": {
         "id": "TEL_NFT_019",

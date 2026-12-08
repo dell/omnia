@@ -23,7 +23,7 @@ scenarios:
     marker: "sanity"
     suite: ""
 
-  discovery:
+  execute:
     run: true
     marker: ""
     suite: ""

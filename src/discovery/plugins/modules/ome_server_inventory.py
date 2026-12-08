@@ -13,7 +13,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Ansible module to collect server inventory from Dell OpenManage Enterprise (OME)."""
+"""Ansible module to collect server inventory from OME or OMRS.
+
+OME is Dell OpenManage Enterprise and OMRS is Dell OpenManage Rack Scale.
+"""
 
 import json
 import logging
@@ -52,25 +55,40 @@ except ImportError:
 DOCUMENTATION = r'''
 ---
 module: ome_server_inventory
-short_description: Collect server inventory from Dell OME
+short_description: Collect server inventory from Dell OME or Dell OpenManage Rack Scale (OMRS)
 description:
-    - This module connects to Dell OpenManage Enterprise (OME) and collects
-      server inventory information including service tags, iDRAC details,
-      and network interface information.
+    - This module connects to Dell OpenManage Enterprise (OME) or Dell OpenManage Rack Scale (OMRS)
+      and collects server inventory information including service tags,
+      iDRAC details, and network interface information.
+    - OME serves its REST API under C(/api) and OMRS under C(/api/v1).
+      The O(discovery_mechanism) option selects the console type and, with it,
+      the API prefix. Both consoles expose the same resource model.
 options:
-    ome_ip:
-        description: IP address or hostname of the OME server
+    discovery_mechanism:
+        description:
+            - Console type to query.
+            - C(ome) uses the OME REST API prefix C(/api).
+            - C(omrs) uses the OMRS REST API prefix C(/api/v1).
+        required: false
+        type: str
+        choices: [ome, omrs]
+        default: ome
+    console_ip:
+        description: IP address or hostname of the OME or OMRS server
         required: true
         type: str
-    ome_username:
-        description: Username for OME authentication
+        aliases: [ome_ip]
+    console_username:
+        description: Username for OME or OMRS authentication
         required: true
         type: str
-    ome_password:
-        description: Password for OME authentication
+        aliases: [ome_username]
+    console_password:
+        description: Password for OME or OMRS authentication
         required: true
         type: str
         no_log: true
+        aliases: [ome_password]
     device_type:
         description: Device type to filter (1000 for servers)
         required: false
@@ -93,18 +111,26 @@ author:
 '''
 
 EXAMPLES = r'''
-- name: Collect server inventory from OME
+- name: Collect server inventory from OME (default mechanism)
   ome_server_inventory:
-    ome_ip: "192.168.1.100"
-    ome_username: "admin"
-    ome_password: "password"
+    console_ip: "192.168.1.100"
+    console_username: "admin"
+    console_password: "password"
+  register: inventory_result
+
+- name: Collect server inventory from OMRS
+  ome_server_inventory:
+    discovery_mechanism: omrs
+    console_ip: "192.168.1.101"
+    console_username: "admin"
+    console_password: "password"
   register: inventory_result
 
 - name: Collect with custom page size for large environments
   ome_server_inventory:
-    ome_ip: "192.168.1.100"
-    ome_username: "admin"
-    ome_password: "password"
+    console_ip: "192.168.1.100"
+    console_username: "admin"
+    console_password: "password"
     page_size: 500
   register: inventory_result
 '''
@@ -127,16 +153,36 @@ devices:
 '''
 
 
+# Default mechanism, kept in sync with discovery_config.yml and the role vars.
+DEFAULT_DISCOVERY_MECHANISM = "ome"
+
+# Supported discovery mechanisms: "ome" is Dell OpenManage Enterprise and "omrs"
+# is Dell OpenManage Rack Scale. ``api_prefix`` is the REST API root served by
+# the console and ``label`` is the console name used in messages.
+DISCOVERY_MECHANISMS = {
+    "ome": {"api_prefix": "/api", "label": "OME"},
+    "omrs": {"api_prefix": "/api/v1", "label": "OMRS"},
+}
+
+
 class OMEClient:
-    """Client for interacting with Dell OpenManage Enterprise REST API."""
+    """Client for the Dell OpenManage Enterprise (OME) and Dell OpenManage Rack Scale (OMRS) REST API."""
 
     # Maximum retries for transient HTTP failures (5xx / timeouts)
     MAX_RETRIES = 3
     # Initial backoff delay in seconds; doubles on each retry
     BACKOFF_BASE = 2
 
-    def __init__(self, ip, username, password, verify_ssl=False, page_size=200, module=None):
+    def __init__(self, ip, username, password, verify_ssl=False, page_size=200, module=None,
+                 discovery_mechanism=DEFAULT_DISCOVERY_MECHANISM):
+        if discovery_mechanism not in DISCOVERY_MECHANISMS:
+            raise ValueError(f"Unsupported discovery_mechanism '{discovery_mechanism}'")
+        profile = DISCOVERY_MECHANISMS[discovery_mechanism]
+        self.discovery_mechanism = discovery_mechanism
+        self.label = profile["label"]
         self.base_url = f"https://{ip}"
+        # REST API root, e.g. https://<ip>/api (OME) or https://<ip>/api/v1 (OMRS)
+        self.api_url = f"{self.base_url}{profile['api_prefix']}"
         self.username = username
         self.password = password
         self.verify_ssl = verify_ssl
@@ -145,6 +191,7 @@ class OMEClient:
         self.session = requests.Session()
         self.session.verify = verify_ssl
         self.auth_token = None
+        self.auth_status = None
         self.module = module
         if not verify_ssl:
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -154,8 +201,8 @@ class OMEClient:
                 logger.warning("SSL verification disabled — connections are not secure")
 
     def authenticate(self):
-        """Authenticate with OME and obtain session token."""
-        auth_url = f"{self.base_url}/api/SessionService/Sessions"
+        """Authenticate with the console and obtain the session token."""
+        auth_url = f"{self.api_url}/SessionService/Sessions"
         auth_payload = {
             "UserName": self.username,
             "Password": self.password,
@@ -169,6 +216,7 @@ class OMEClient:
             # Clear password from memory after authentication attempt
             self.password = None
             del auth_payload
+        self.auth_status = response.status_code
         if response.status_code in [200, 201]:
             self.auth_token = response.headers.get("X-Auth-Token")
             self.session.headers.update({"X-Auth-Token": self.auth_token})
@@ -179,7 +227,7 @@ class OMEClient:
         """Logout and invalidate the session."""
         if self.auth_token:
             try:
-                logout_url = f"{self.base_url}/api/SessionService/Sessions('current')"
+                logout_url = f"{self.api_url}/SessionService/Sessions('current')"
                 self.session.delete(logout_url)
             except Exception:
                 pass
@@ -193,8 +241,8 @@ class OMEClient:
                 response = self.session.request(method, url, allow_redirects=False, **kwargs)
                 if response.status_code < 500:
                     return response
-                logger.warning("OME returned %s for %s (attempt %d/%d)",
-                               response.status_code, url, attempt, self.MAX_RETRIES)
+                logger.warning("%s returned %s for %s (attempt %d/%d)",
+                               self.label, response.status_code, url, attempt, self.MAX_RETRIES)
             except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
                 logger.warning("Transient error fetching %s (attempt %d/%d): %s",
                                url, attempt, self.MAX_RETRIES, type(exc).__name__)
@@ -218,6 +266,10 @@ class OMEClient:
             tuple: (all_results, pagination_stats) where pagination_stats
                    is a dict with total_devices, page_size, total_pages,
                    and pages_fetched.
+
+        Raises:
+            requests.exceptions.HTTPError: a page returned a non-200 status after
+                the retries; no partial result is returned.
         """
         page_size = self.page_size
         skip = 0
@@ -233,8 +285,14 @@ class OMEClient:
 
             response = self._request_with_retry("GET", paginated_url)
             if response.status_code != 200:
-                logger.error("OME API returned HTTP %s for %s", response.status_code, paginated_url)
-                break
+                # A page that still fails after the retries fails the whole collection: returning
+                # the pages read so far would publish a partial inventory as if it were complete.
+                logger.error("%s API returned HTTP %s for %s",
+                             self.label, response.status_code, paginated_url)
+                raise requests.exceptions.HTTPError(
+                    f"{self.label} returned HTTP {response.status_code} for {paginated_url}",
+                    response=response,
+                )
 
             data = response.json()
 
@@ -242,21 +300,21 @@ class OMEClient:
             if total is None:
                 if "@odata.count" not in data:
                     raise ValueError(
-                        f"OME response for {url} is missing '@odata.count'. "
+                        f"{self.label} response for {url} is missing '@odata.count'. "
                         "Cannot determine total number of records for safe pagination."
                     )
                 total = data["@odata.count"]
                 total_pages = math.ceil(total / page_size) if total > 0 else 1
-                logger.info("OME pagination: total=%d, page_size=%d, total_pages=%d",
-                            total, page_size, total_pages)
+                logger.info("%s pagination: total=%d, page_size=%d, total_pages=%d",
+                            self.label, total, page_size, total_pages)
 
             page_items = data.get("value", [])
             all_results.extend(page_items)
             pages_fetched += 1
 
             current_page = (skip // page_size) + 1
-            logger.info("OME page %d/%d fetched: %d items (skip=%d, accumulated=%d/%d)",
-                        current_page, total_pages, len(page_items), skip,
+            logger.info("%s page %d/%d fetched: %d items (skip=%d, accumulated=%d/%d)",
+                        self.label, current_page, total_pages, len(page_items), skip,
                         len(all_results), total)
 
             # Stop when the page is smaller than requested (last page)
@@ -287,7 +345,7 @@ class OMEClient:
         Returns:
             tuple: (devices, pagination_stats)
         """
-        url = f"{self.base_url}/api/DeviceService/Devices"
+        url = f"{self.api_url}/DeviceService/Devices"
         devices, pagination_stats = self.get_paginated(url)
         if device_type:
             filtered = [d for d in devices if d.get("Type") == device_type]
@@ -298,7 +356,7 @@ class OMEClient:
 
     def get_device_inventory(self, device_id, inventory_type):
         """Get specific inventory type for a device."""
-        url = f"{self.base_url}/api/DeviceService/Devices({device_id})/InventoryDetails('{inventory_type}')"
+        url = f"{self.api_url}/DeviceService/Devices({device_id})/InventoryDetails('{inventory_type}')"
         try:
             response = self.session.get(url)
             if response.status_code == 200:
@@ -314,11 +372,91 @@ class OMEClient:
 
     def get_device_management_info(self, device_id):
         """Get device management info including iDRAC details."""
-        url = f"{self.base_url}/api/DeviceService/Devices({device_id})/DeviceManagement"
+        url = f"{self.api_url}/DeviceService/Devices({device_id})/DeviceManagement"
         response = self.session.get(url)
         if response.status_code == 200:
             return response.json().get("value", [])
         return []
+
+    def get_group_inventory_details(self, group_id):
+        """Fetch InventoryDetails for all devices in a group (bulk).
+
+        Uses the group-level InventoryDetails endpoint which returns
+        inventory data for every device in the group in a single call,
+        avoiding per-device API requests.
+
+        Returns:
+            list: Raw InventoryDetails response value, or empty list on failure.
+        """
+        url = f"{self.api_url}/GroupService/Groups({group_id})/InventoryDetails"
+        try:
+            response = self._request_with_retry("GET", url)
+            if response.status_code == 200:
+                data = response.json()
+                return data.get("value", data) if isinstance(data, dict) else data
+        except Exception as exc:
+            logger.warning("Failed to fetch group %s InventoryDetails: %s",
+                           group_id, type(exc).__name__)
+        return []
+
+    def build_device_location_map(self, target_groups, device_ids):
+        """Build a device_id -> location dict from OME deviceLocation inventory.
+
+        Strategy:
+          1. Bulk fetch: one GET Groups({id})/InventoryDetails per static group,
+             filter for InventoryType == "deviceLocation".
+          2. Per-device fallback: for any device_id not covered by group responses,
+             GET Devices({id})/InventoryDetails('deviceLocation').
+
+        Args:
+            target_groups: list of OME group dicts (must have 'Id' key).
+            device_ids: set of all device IDs that need location data.
+
+        Returns:
+            dict: device_id -> {"aisle": str, "rack": str, "rackslot": str}
+        """
+        location_map = {}
+
+        # Step 1: bulk fetch per group
+        for group in target_groups:
+            group_id = group.get("Id")
+            if not group_id:
+                continue
+            inventory_entries = self.get_group_inventory_details(group_id)
+            if not isinstance(inventory_entries, list):
+                continue
+            for entry in inventory_entries:
+                dev_id = entry.get("DeviceId")
+                if not dev_id or dev_id in location_map:
+                    continue
+                for inv in entry.get("InventoryDetails", []):
+                    if inv.get("InventoryType") != "deviceLocation":
+                        continue
+                    for item in inv.get("InventoryInfo", []):
+                        location_map[dev_id] = {
+                            "aisle": str(item.get("Aisle", "") or "").strip(),
+                            "rack": str(item.get("Rack", "") or "").strip(),
+                            "rackslot": str(item.get("Rackslot", "") or "").strip(),
+                        }
+                        break  # first deviceLocation entry per device
+                    break  # first deviceLocation inventory block
+
+        # Step 2: per-device fallback for devices not found in group responses
+        missing_ids = device_ids - set(location_map)
+        for dev_id in missing_ids:
+            loc_inv = self.get_device_inventory(dev_id, "deviceLocation")
+            info_list = loc_inv.get("InventoryInfo", [])
+            if info_list and isinstance(info_list, list):
+                item = info_list[0]
+                location_map[dev_id] = {
+                    "aisle": str(item.get("Aisle", "") or "").strip(),
+                    "rack": str(item.get("Rack", "") or "").strip(),
+                    "rackslot": str(item.get("Rackslot", "") or "").strip(),
+                }
+            else:
+                location_map[dev_id] = {"aisle": "", "rack": "", "rackslot": ""}
+
+        return location_map
 
     def build_device_group_map(self):
         """Build a device_id -> group_name map from Custom Groups -> Static Groups in OME.
@@ -328,16 +466,17 @@ class OMEClient:
         Fallback: skip well-known OME system/container group names and use any group
         that has at least one device.
 
-        Returns (device_group_map, conflicts, debug):
+        Returns (device_group_map, conflicts, debug, target_groups):
             device_group_map: dict mapping device_id -> first group_name
             conflicts: dict mapping device_id -> list of all group_names (only for
                        devices found in more than one static group)
             debug: diagnostic info dict
+            target_groups: list of target group dicts (for location fetch)
         """
         device_group_map = {}
         device_all_groups = {}
 
-        all_groups_url = f"{self.base_url}/api/GroupService/Groups"
+        all_groups_url = f"{self.api_url}/GroupService/Groups"
         all_groups, _ = self.get_paginated(all_groups_url)
 
         # Names of OME built-in container/system groups to always skip
@@ -375,7 +514,7 @@ class OMEClient:
             # Resolve relative to base_url and validate same-origin to prevent
             # SSRF / X-Auth-Token leak if OME returns a foreign absolute URL.
             nav_link = group.get("Devices@odata.navigationLink", "")
-            fallback_url = f"{self.base_url}/api/GroupService/Groups({group_id})/Devices"
+            fallback_url = f"{self.api_url}/GroupService/Groups({group_id})/Devices"
             if nav_link:
                 resolved_url = urljoin(self.base_url + "/", nav_link)
                 parsed = urlparse(resolved_url)
@@ -419,10 +558,10 @@ class OMEClient:
             "empty_groups": empty_groups,
             "conflicting_device_count": len(conflicts),
         }
-        return device_group_map, conflicts, debug
+        return device_group_map, conflicts, debug, target_groups
 
 
-def extract_server_info(client, device, device_group_map=None):
+def extract_server_info(client, device, device_group_map=None, device_location_map=None):
     """Extract required fields from device and its inventory."""
     device_id = device.get("Id")
 
@@ -438,7 +577,10 @@ def extract_server_info(client, device, device_group_map=None):
         "first_nic_link_status": "",
         "group_name": "",
         "ib_nic_name": "",
-        "ib_nic_link_status": ""
+        "ib_nic_link_status": "",
+        "aisle": "",
+        "rack": "",
+        "rackslot": ""
     }
 
     # Get management IP from device info
@@ -568,15 +710,33 @@ def extract_server_info(client, device, device_group_map=None):
     if device_group_map:
         info["group_name"] = device_group_map.get(device_id, "")
 
+    # Get physical location from pre-built device→location map
+    if device_location_map:
+        location = device_location_map.get(device_id, {})
+        info["aisle"] = location.get("aisle", "")
+        info["rack"] = location.get("rack", "")
+        info["rackslot"] = location.get("rackslot", "")
+
     return info
 
 
 def main():
     """Main function for the Ansible module."""
     module_args = {
-        "ome_ip": {"type": "str", "required": True},
-        "ome_username": {"type": "str", "required": True},
-        "ome_password": {"type": "str", "required": True, "no_log": True},
+        "discovery_mechanism": {
+            "type": "str",
+            "required": False,
+            "default": DEFAULT_DISCOVERY_MECHANISM,
+            "choices": list(DISCOVERY_MECHANISMS),
+        },
+        "console_ip": {"type": "str", "required": True, "aliases": ["ome_ip"]},
+        "console_username": {"type": "str", "required": True, "aliases": ["ome_username"]},
+        "console_password": {
+            "type": "str",
+            "required": True,
+            "no_log": True,
+            "aliases": ["ome_password"],
+        },
         "device_type": {"type": "int", "required": False, "default": 1000},
         "verify_ssl": {"type": "bool", "required": False, "default": False},
         "page_size": {"type": "int", "required": False, "default": 200}
@@ -590,40 +750,47 @@ def main():
     if not HAS_REQUESTS:
         module.fail_json(msg="The 'requests' Python library is required for this module")
 
-    ome_ip = module.params['ome_ip']
+    console_ip = module.params['console_ip']
+    discovery_mechanism = module.params['discovery_mechanism']
     device_type = module.params['device_type']
     verify_ssl = module.params['verify_ssl']
     page_size = module.params['page_size']
 
     client = OMEClient(
-        ome_ip,
-        module.params['ome_username'],
-        module.params['ome_password'],
+        console_ip,
+        module.params['console_username'],
+        module.params['console_password'],
         verify_ssl,
         page_size,
-        module
+        module,
+        discovery_mechanism
     )
+    label = client.label
 
     try:
         if not client.authenticate():
             module.fail_json(msg=(
-                f"Failed to authenticate with OME at {ome_ip}. "
-                "Please verify the ome_username and ome_password provided in "
-                "discovery_credentials.yml (managed via discovery_credentials role) and rerun the playbook."
+                f"Failed to authenticate with {label} at {console_ip} "
+                f"(HTTP {client.auth_status}, REST API {client.api_url}). "
+                f"Please verify the {discovery_mechanism}_username and "
+                f"{discovery_mechanism}_password provided in "
+                "discovery_credentials.yml (managed via discovery_credentials role) "
+                "and that discovery_mechanism in discovery_config.yml matches the "
+                "console at this IP, then rerun the playbook."
             ))
 
         devices, pagination_stats = client.get_all_devices(device_type)
-        device_group_map, conflicts, group_debug = client.build_device_group_map()
+        device_group_map, conflicts, group_debug, target_groups = client.build_device_group_map()
 
         if not group_debug["static_container_found"]:
-            module.warn("OME: 'Static Groups' container not found under Custom Groups. "
+            module.warn(f"{label}: 'Static Groups' container not found under Custom Groups. "
                         "Group names will not be assigned to any device.")
         elif not group_debug["target_group_names"]:
-            module.warn("OME: 'Static Groups' container found but contains no groups. "
+            module.warn(f"{label}: 'Static Groups' container found but contains no groups. "
                         "Group names will not be assigned to any device.")
         elif group_debug["empty_groups"]:
             for grp in group_debug["empty_groups"]:
-                module.warn(f"OME: Static group '{grp}' exists but has no devices assigned. "
+                module.warn(f"{label}: Static group '{grp}' exists but has no devices assigned. "
                             f"Devices in this group will fall back to the default functional group.")
 
         # Fail if any device belongs to multiple static groups
@@ -636,16 +803,20 @@ def main():
                 tag = svc_tag_map.get(dev_id, str(dev_id))
                 conflict_lines.append(f"  Device {tag}: member of groups [{', '.join(groups)}]")
             module.fail_json(msg=(
-                "Conflicting OME static group assignments detected. "
+                f"Conflicting {label} static group assignments detected. "
                 "Each server must belong to exactly one static group. "
                 "The following devices are assigned to multiple groups:\n"
                 + "\n".join(conflict_lines)
-                + "\nPlease fix the group assignments in OME and rerun discovery."
+                + f"\nPlease fix the group assignments in {label} and rerun discovery."
             ))
+
+        # Fetch physical location data (aisle/rack/rackslot) for all devices
+        all_device_ids = {d.get("Id") for d in devices if d.get("Id")}
+        device_location_map = client.build_device_location_map(target_groups, all_device_ids)
 
         server_info_list = []
         for device in devices:
-            info = extract_server_info(client, device, device_group_map)
+            info = extract_server_info(client, device, device_group_map, device_location_map)
             if info["service_tag"]:  # Only include devices with valid service tags
                 server_info_list.append(info)
 
@@ -658,19 +829,19 @@ def main():
         )
 
     except ConnectionError:
-        module.fail_json(msg="Error collecting OME inventory: Failed to connect to OME. Check network connectivity and OME server status.")
+        module.fail_json(msg=f"Error collecting {label} inventory: Failed to connect to {label}. Check network connectivity and {label} server status.")
     except Timeout:
-        module.fail_json(msg="Error collecting OME inventory: Connection to OME timed out. Check network latency and OME server responsiveness.")
+        module.fail_json(msg=f"Error collecting {label} inventory: Connection to {label} timed out. Check network latency and {label} server responsiveness.")
     except SSLError:
-        module.fail_json(msg="Error collecting OME inventory: SSL certificate validation failed. Check OME certificate configuration.")
+        module.fail_json(msg=f"Error collecting {label} inventory: SSL certificate validation failed. Check {label} certificate configuration.")
     except HTTPError as e:
-        module.fail_json(msg=f"Error collecting OME inventory: OME returned HTTP error {e.response.status_code}. Check OME server logs.")
+        module.fail_json(msg=f"Error collecting {label} inventory: {label} returned HTTP error {e.response.status_code}. Check {label} server logs.")
     except TooManyRedirects:
-        module.fail_json(msg="Error collecting OME inventory: Too many redirects. Check OME URL configuration.")
+        module.fail_json(msg=f"Error collecting {label} inventory: Too many redirects. Check {label} URL configuration.")
     except RequestException:
-        module.fail_json(msg="Error collecting OME inventory: Failed to communicate with OME. Check OME server and network configuration.")
+        module.fail_json(msg=f"Error collecting {label} inventory: Failed to communicate with {label}. Check {label} server and network configuration.")
     except Exception:
-        module.fail_json(msg="Error collecting OME inventory: An unexpected error occurred. Check OME server logs and module configuration.")
+        module.fail_json(msg=f"Error collecting {label} inventory: An unexpected error occurred. Check {label} server logs and module configuration.")
     finally:
         client.logout()
 

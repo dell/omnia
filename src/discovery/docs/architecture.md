@@ -3,7 +3,7 @@
 ## Overview
 
 The Discovery domain (`omnia.discovery`) is responsible for discovering bare-metal
-servers via Dell OpenManage Enterprise (OME) and producing mapping artifacts for
+servers via Dell OpenManage Enterprise (OME) or Dell OpenManage Rack Scale (OMRS) and producing mapping artifacts for
 downstream domains. It does **not** provision or register nodes — it produces
 mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 
@@ -30,7 +30,7 @@ mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 │         │                   │                   │                           │
 │         │                   ▼                   │                           │
 │         │         ┌──────────────────┐          │                           │
-│         │         │   OME API        │          │                           │
+│         │         │ OME/OMRS API  │          │                           │
 │         └────────▶│   Integration    │◀─────────┘                           │
 │                   │                  │                                      │
 │                   │ - Server list    │                                      │
@@ -59,19 +59,19 @@ mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 
 | Component | Description |
 |-----------|-------------|
-| `discovery_config.yml` | OME IP, project name, hostname settings |
+| `discovery_config.yml` | `discovery_mechanism` (`ome` or `omrs`), OME or OMRS IP, project name, hostname settings |
 | `network_spec.yml` | Network topology (admin, BMC, IB subnets) |
-| `discovery_credentials.yml` | OME username/password (Ansible Vault encrypted) |
+| `discovery_credentials.yml` | OME or OMRS username/password of the selected mechanism (Ansible Vault encrypted) |
 
 ### 2. Roles
 
 | Role | Purpose |
 |------|---------|
 | `discovery_setup` | Initialize environment, validate tags, set paths |
-| `discovery_credentials` | Collect and encrypt OME credentials |
+| `discovery_credentials` | Collect and encrypt OME or OMRS credentials |
 | `precheck_environment` | Validate system environment (hostname, IP, env vars) |
 | `discovery_validate` | Validate input configuration against schemas |
-| `ome_discovery` | Query OME API, generate PXE mapping and report |
+| `ome_discovery` | Query the OME or OMRS API, generate PXE mapping and report |
 | `discovery_cleanup` | Remove outputs, logs, and/or credentials |
 | `discovery_common` | Shared utilities (encrypt/decrypt) |
 
@@ -79,7 +79,7 @@ mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 
 | Module | Purpose |
 |--------|---------|
-| `ome_server_inventory` | Query OME for server list and NIC inventory |
+| `ome_server_inventory` | Query OME or OMRS for server list and NIC inventory |
 | `generate_pxe_mapping` | Generate PXE mapping CSV from server data |
 | `generate_discovery_report` | Generate discovery report CSV with NIC status |
 | `validate_discovery_config` | Validate configuration against JSON schemas |
@@ -90,18 +90,18 @@ mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 
 ```
 1. PRECHECK
-   └── Validate: OMNIA_DATA_PATH, hostname, admin IP, OME connectivity
+   └── Validate: OMNIA_DATA_PATH, hostname, admin IP, OME/OMRS connectivity
 
 2. VALIDATE
    └── Validate: discovery_config.yml, network_spec.yml against schemas
 
 3. CREDENTIALS
-   └── Collect OME credentials → Encrypt with Ansible Vault
+   └── Collect OME or OMRS credentials → Encrypt with Ansible Vault
 
 4. EXECUTE
-   ├── Query OME API for server inventory
+   ├── Query OME or OMRS API for server inventory
    ├── Extract NIC information (BMC, Ethernet, InfiniBand)
-   ├── Map servers to functional groups based on OME static groups
+   ├── Map servers to functional groups based on OME or OMRS static groups
    ├── Calculate ADMIN_IP, IB_IPV4, and IB_IPV6 from network_spec
    ├── Generate hostnames (nid001, nid002, ...)
    ├── Write bmc_pxe_mapping_file_<timestamp>.csv
@@ -114,7 +114,7 @@ mapping/report artifacts for an operator-mediated handoff to Orchestrator.
 
 ## Functional Group Handling
 
-Discovery determines `FUNCTIONAL_GROUP_NAME` for each server based on OME static groups:
+Discovery determines `FUNCTIONAL_GROUP_NAME` for each server based on OME or OMRS static groups:
 
 ### Valid Functional Group Pattern
 
@@ -138,9 +138,9 @@ All functional groups **MUST** follow this pattern:
 
 | Scenario | Result |
 |----------|--------|
-| Valid OME static group | Uses OME group name as-is |
-| Invalid OME static group | Warning logged, falls back to default |
-| No OME static group | Falls back to default |
+| Valid static group | Uses the group name as-is |
+| Invalid static group | Warning logged, falls back to default |
+| No static group | Falls back to default |
 
 **Default functional group:** `slurm_node_rhel_10_0_aarch64`
 
@@ -153,7 +153,7 @@ All functional groups **MUST** follow this pattern:
 
 | Column | Description |
 |--------|-------------|
-| `FUNCTIONAL_GROUP_NAME` | From OME static group (if valid) or default `slurm_node_rhel_10_0_aarch64` |
+| `FUNCTIONAL_GROUP_NAME` | From the console static group (if valid) or default `slurm_node_rhel_10_0_aarch64` |
 | `SERVICE_TAG` | Dell service tag |
 | `HOSTNAME` | Generated hostname (nidXXX) |
 | `ADMIN_MAC` | First active non-iDRAC NIC MAC |
@@ -179,7 +179,7 @@ Contains NIC link status for each server:
 | Dependency | Description |
 |------------|-------------|
 | `omnia.sh --setup-venv` | Environment setup (OMNIA_DATA_PATH, etc.) |
-| OME Server | OpenManage Enterprise with discovered servers |
+| OME or OMRS Server | OpenManage Enterprise or OMRS with discovered servers |
 
 ### Downstream Consumers
 
@@ -190,7 +190,7 @@ Contains NIC link status for each server:
 
 ## Security Considerations
 
-1. **Credential Protection**: OME credentials are stored in Ansible Vault encrypted files
+1. **Credential Protection**: OME and OMRS credentials are stored in Ansible Vault encrypted files
 2. **No Hardcoded Secrets**: All credentials loaded from encrypted files at runtime
 3. **Credential Cleanup**: `--tags cleanup_credentials` removes credential files
 4. **Audit Logging**: All operations logged to `$OMNIA_DATA_PATH/discovery/log/`

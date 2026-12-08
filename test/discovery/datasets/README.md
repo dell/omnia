@@ -31,8 +31,9 @@ cd datasets/generator/
   --profile defaults
 ```
 
-The `defaults` profile contains standard OME discovery configuration parameters.
-Custom profiles can override OME IP, network settings, and other parameters.
+The `defaults` profile contains standard OME and OMRS discovery configuration parameters
+(`discovery_mechanism`, `ome_ip`, `omrs_ip`).
+Custom profiles can override the console IPs, network settings, and other parameters.
 
 Generated YAML retains applicable source headings and guidance. Environment-specific
 dummy values have inline `# REPLACE WITH REAL VALUE` guidance; the dataset README
