@@ -15,7 +15,7 @@
 """
 Discovery Validate — Deploy.
 
-TC_VL_000: Deploy discovery.yml (validate inputs)
+DISCOVERY_FVT_VALIDATE_E001: Deploy discovery.yml (validate inputs)
 """
 
 import pytest
@@ -31,9 +31,9 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 @pytest.mark.deploy
 @pytest.mark.sanity
-@pytest.mark.order(0)
+@pytest.mark.order(20000)
 def test_deploy_validate(host):
-    """TC_VL_000: Deploy discovery.yml (validate inputs)."""
+    """DISCOVERY_FVT_VALIDATE_E001: Deploy discovery.yml (validate inputs)."""
     tc = TC["deploy_validate"]
     tl = TestLogger(
         TEST_NAMES["deploy_validate"], tc["id"]
