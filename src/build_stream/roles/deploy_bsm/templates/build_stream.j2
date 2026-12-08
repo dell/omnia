@@ -24,7 +24,7 @@ Wants=network-online.target
 [Container]
 ContainerName={{ build_stream_container_name }}
 HostName={{ build_stream_container_name }}
-Image={{ build_stream_image_name }}:{{ build_stream_image_tag }}
+Image={{ build_stream_image_name }}:{{ build_stream_image_tag }}{{ ('@' ~ build_stream_image_digest) if build_stream_image_digest | default('') else '' }}
 Network=host
 
 # Environment variables

@@ -161,6 +161,10 @@ catalog_invalid_fail_msg: >-
   Invalid catalog at '{{ catalog_file_path }}'. The catalog must contain
   catalog.groups, catalog.functionallayer, catalog.packages, and a baseos
   group with non-empty os and os_version values.
+catalog_image_digest_fail_msg: >-
+  Invalid image digest in the catalog at '{{ catalog_file_path }}'. Every image
+  digest must be sha256: followed by 64 lowercase hex characters. Fix the
+  digest in the catalog and re-run the playbook.
 # Centralized failure messages
 domain_name_regex: '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\Z'
 domain_name_invalid_fail_msg: >-

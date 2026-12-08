@@ -23,6 +23,24 @@
       {{ gitlab_runner_helper_image_registry }}:{{ gitlab_runner_helper_arch
         }}-{{ gitlab_runner_image | regex_search('v[0-9]+\.[0-9]+\.[0-9]+') | default(gitlab_runner_helper_image_version) }}
 
+- name: Resolve pinned runner image references
+  ansible.builtin.set_fact:
+    _gitlab_pinned_images:
+      runner:
+        image: "{{ gitlab_runner_image | regex_replace(':[^:/]+$', '') }}"
+        tag: "{{ gitlab_runner_image | regex_replace('^.*:', '') }}"
+        digest: "{{ gitlab_runner_image_digest | default('') }}"
+      helper:
+        image: "{{ gitlab_runner_helper_image_resolved | regex_replace(':[^:/]+$', '') }}"
+        tag: "{{ gitlab_runner_helper_image_resolved | regex_replace('^.*:', '') }}"
+        digest: >-
+          {{ (gitlab_runner_helper_image_digests | default({}))
+             .get(gitlab_runner_helper_image_resolved | regex_replace('^.*:', ''), '') }}
+      job:
+        image: "{{ gitlab_runner_default_image | regex_replace(':[^:/]+$', '') }}"
+        tag: "{{ gitlab_runner_default_image | regex_replace('^.*:', '') }}"
+        digest: "{{ gitlab_runner_default_image_digest | default('') }}"
+
 - name: Remove ALL existing GitLab runner images (any version) before deployment
   ansible.builtin.shell: |
     set -o pipefail
@@ -56,6 +74,34 @@
       until: _runner_image_pull is succeeded
       retries: "{{ gitlab_image_pull_retries }}"
       delay: "{{ gitlab_image_pull_delay }}"
+      when: _gitlab_pinned_images.runner.digest | length == 0
+
+    - name: Check pinned GitLab runner image is present
+      ansible.builtin.command:
+        argv: [podman, image, exists, "{{ _gitlab_pinned_images.runner.image }}@{{ _gitlab_pinned_images.runner.digest }}"]
+      register: _runner_pinned_present
+      changed_when: false
+      failed_when: false
+      when: _gitlab_pinned_images.runner.digest | length > 0
+
+    - name: Pull GitLab runner image by tag and digest
+      ansible.builtin.command:
+        argv: [podman, pull, "{{ _gitlab_pinned_images.runner.image }}:{{ _gitlab_pinned_images.runner.tag }}@{{ _gitlab_pinned_images.runner.digest }}"]
+      register: _runner_pinned_pull
+      changed_when: true
+      until: _runner_pinned_pull.rc == 0
+      retries: "{{ gitlab_image_pull_retries }}"
+      delay: "{{ gitlab_image_pull_delay }}"
+      when:
+        - _gitlab_pinned_images.runner.digest | length > 0
+        - (_runner_force_pull | bool) or _runner_pinned_present.rc != 0
+
+    - name: Point the GitLab runner image tag at the pinned image
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ _gitlab_pinned_images.runner.image }}@{{ _gitlab_pinned_images.runner.digest }}",
+               "{{ _gitlab_pinned_images.runner.image }}:{{ _gitlab_pinned_images.runner.tag }}"]
+      changed_when: false
+      when: _gitlab_pinned_images.runner.digest | length > 0
   rescue:
     - name: Fail with detailed error message for runner image
       ansible.builtin.fail:
@@ -72,6 +118,34 @@
       until: _helper_image_pull is succeeded
       retries: "{{ gitlab_image_pull_retries }}"
       delay: "{{ gitlab_image_pull_delay }}"
+      when: _gitlab_pinned_images.helper.digest | length == 0
+
+    - name: Check pinned GitLab runner helper image is present
+      ansible.builtin.command:
+        argv: [podman, image, exists, "{{ _gitlab_pinned_images.helper.image }}@{{ _gitlab_pinned_images.helper.digest }}"]
+      register: _helper_pinned_present
+      changed_when: false
+      failed_when: false
+      when: _gitlab_pinned_images.helper.digest | length > 0
+
+    - name: Pull GitLab runner helper image by tag and digest
+      ansible.builtin.command:
+        argv: [podman, pull, "{{ _gitlab_pinned_images.helper.image }}:{{ _gitlab_pinned_images.helper.tag }}@{{ _gitlab_pinned_images.helper.digest }}"]
+      register: _helper_pinned_pull
+      changed_when: true
+      until: _helper_pinned_pull.rc == 0
+      retries: "{{ gitlab_image_pull_retries }}"
+      delay: "{{ gitlab_image_pull_delay }}"
+      when:
+        - _gitlab_pinned_images.helper.digest | length > 0
+        - true or _helper_pinned_present.rc != 0
+
+    - name: Point the GitLab runner helper image tag at the pinned image
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ _gitlab_pinned_images.helper.image }}@{{ _gitlab_pinned_images.helper.digest }}",
+               "{{ _gitlab_pinned_images.helper.image }}:{{ _gitlab_pinned_images.helper.tag }}"]
+      changed_when: false
+      when: _gitlab_pinned_images.helper.digest | length > 0
   rescue:
     - name: Fail with detailed error message for helper image
       ansible.builtin.fail:
@@ -87,6 +161,34 @@
       until: _default_image_pull is succeeded
       retries: "{{ gitlab_image_pull_retries }}"
       delay: "{{ gitlab_image_pull_delay }}"
+      when: _gitlab_pinned_images.job.digest | length == 0
+
+    - name: Check pinned default CI job image is present
+      ansible.builtin.command:
+        argv: [podman, image, exists, "{{ _gitlab_pinned_images.job.image }}@{{ _gitlab_pinned_images.job.digest }}"]
+      register: _default_pinned_present
+      changed_when: false
+      failed_when: false
+      when: _gitlab_pinned_images.job.digest | length > 0
+
+    - name: Pull default CI job image by tag and digest
+      ansible.builtin.command:
+        argv: [podman, pull, "{{ _gitlab_pinned_images.job.image }}:{{ _gitlab_pinned_images.job.tag }}@{{ _gitlab_pinned_images.job.digest }}"]
+      register: _default_pinned_pull
+      changed_when: true
+      until: _default_pinned_pull.rc == 0
+      retries: "{{ gitlab_image_pull_retries }}"
+      delay: "{{ gitlab_image_pull_delay }}"
+      when:
+        - _gitlab_pinned_images.job.digest | length > 0
+        - _default_pinned_present.rc != 0
+
+    - name: Point the default CI job image tag at the pinned image
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ _gitlab_pinned_images.job.image }}@{{ _gitlab_pinned_images.job.digest }}",
+               "{{ _gitlab_pinned_images.job.image }}:{{ _gitlab_pinned_images.job.tag }}"]
+      changed_when: false
+      when: _gitlab_pinned_images.job.digest | length > 0
   rescue:
     - name: Fail with detailed error message for default image
       ansible.builtin.fail:

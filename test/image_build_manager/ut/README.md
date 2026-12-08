@@ -7,7 +7,7 @@ Manager.
 ## Test identification
 
 Each unit-test method has a stable ID in the range `IMGBM_UT_001` through
-`IMGBM_UT_154`. The centralized mapping is maintained in
+`IMGBM_UT_169`. The centralized mapping is maintained in
 `library/vars/ut_test_case_vars.py`; pytest method names remain descriptive
 and unchanged.
 
@@ -37,6 +37,7 @@ and unchanged.
 | `IMGBM_UT_159`–`160` | `test_input_validation_fail_closed.py` | Standalone `build_image_x86_64.yml` and `build_image_aarch64.yml` accept every tag their plays and roles define |
 | `IMGBM_UT_161` | `test_input_validation_fail_closed.py` | Empty values written by the credential template are placeholders, not validation errors |
 | `IMGBM_UT_162`–`164` | `test_runner_lifecycle_safety.py` | catalog_reuse E2E suite is skipped unless selected explicitly with `--suite catalog_reuse` |
+| `IMGBM_UT_165`–`169` | `test_oim_image_pinning.py` | MinIO, registry and Image Thrillhouse pulled by tag+digest: quadlet `Image=` lines, check/pull/re-tag order (run with a fake podman), registry restart rule, Thrillhouse digest equal to every catalog, local-image digest gate |
 
 The runner resolves each ID from the test file, class, and method portion of
 the pytest node ID and displays it in the summary and generated reports.
