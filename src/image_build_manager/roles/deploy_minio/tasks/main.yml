@@ -66,6 +66,27 @@
         mode: "{{ s3cfg_permissions }}"
       no_log: true
 
+# --- Validate Podman network has IPv6 when dual-stack is requested ---
+- name: Validate Podman default network has IPv6 subnet
+  when: admin_nic_ipv6 | default('') | length > 0
+  block:
+    - name: Inspect Podman default network for IPv6
+      ansible.builtin.command:
+        argv: [podman, network, inspect, podman, --format, "json"]
+      register: _podman_network_inspect
+      changed_when: false
+
+    - name: Fail if Podman network lacks IPv6 subnet
+      ansible.builtin.fail:
+        msg: >-
+          The default Podman network does not have an IPv6 subnet.
+          Dual-stack MinIO requires an IPv6-enabled container network.
+          Run setup (omnia.sh -s) to enable the dual-stack container network
+          before deploying image_build_manager with IPv6.
+      when: >-
+        (_podman_network_inspect.stdout | from_json)[0].subnets |
+        selectattr('subnet', 'match', '.*:.*') | list | length == 0
+
 - name: Validate S3 secret key is not empty
   ansible.builtin.assert:
     that:
@@ -136,15 +157,26 @@
             - minio_container_status.containers | length > 0
             - minio_container_status.containers[0].State.Status == 'running'
 
-        - name: Wait for MinIO health endpoint to be ready
+        - name: Wait for MinIO health endpoint to be ready (IPv4)
           ansible.builtin.uri:
-            url: "http://localhost:{{ minio_port }}/minio/health/live"
+            url: "http://{{ admin_nic_ip }}:{{ minio_port }}/minio/health/live"
             method: GET
             status_code: 200
           register: minio_health
           retries: "{{ health_check_retries }}"
           delay: "{{ health_check_delay }}"
           until: minio_health.status == 200
+
+        - name: Wait for MinIO health endpoint to be ready (IPv6)
+          ansible.builtin.uri:
+            url: "http://[{{ admin_nic_ipv6 }}]:{{ minio_port }}/minio/health/live"
+            method: GET
+            status_code: 200
+          register: minio_health_ipv6
+          retries: "{{ health_check_retries }}"
+          delay: "{{ health_check_delay }}"
+          until: minio_health_ipv6.status == 200
+          when: admin_nic_ipv6 | default('') | length > 0
 
     - name: Install s3cmd and configure S3 buckets
       ansible.builtin.include_tasks: s3_bucket.yml

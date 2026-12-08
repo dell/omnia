@@ -16,6 +16,16 @@
                 "endpoint_url": {
                     "type": "string",
                     "description": "S3 endpoint URL. Must be empty for 'minio' and a valid HTTP(S) URL for 'powerscale'."
+                },
+                "boot_endpoint_url": {
+                    "type": "string",
+                    "description": "Optional IPv4-reachable S3 endpoint for PXE boot initrd. Must be a hostname or IPv4 literal, never an IPv6 literal. When absent, derived from endpoint_url (MinIO: admin IPv4; PowerScale: endpoint_url if not IPv6).",
+                    "default": ""
+                },
+                "bucket": {
+                    "type": "string",
+                    "description": "S3 bucket name for boot images. Defaults to 'boot-images'.",
+                    "default": "boot-images"
                 }
             },
             "required": ["provider", "endpoint_url"],
