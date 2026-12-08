@@ -817,7 +817,7 @@ def check_functional_groups_supported(host) -> Dict[str, Any]:
 
 
 def check_flexible_group_mapping(host=None, output_path: str = "") -> Dict[str, Any]:
-    """Verify Discovery flexible group mapping compatibility (TC_FVT_discovery_012).
+    """Verify Discovery flexible group mapping compatibility (DISCOVERY_FVT_EXECUTE_V037).
 
     Validates:
     - FR-6.1: Valid unversioned fg_ group has OS and version injected

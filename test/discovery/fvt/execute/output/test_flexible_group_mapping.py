@@ -15,10 +15,16 @@
 """
 Discovery — Flexible Group Mapping Compatibility FVT Tests.
 
-Test Case:
-- TC_FVT_discovery_012: Verify Discovery accepts and preserves exact fg_ names
-  with OS/version/architecture suffixes through the operator-reviewed mapping
-  handoff, and rejects invalid flexible identities with truthful evidence.
+Test Cases:
+- DISCOVERY_FVT_EXECUTE_V037: Verify flexible functional group mapping compatibility.
+- DISCOVERY_FVT_EXECUTE_V038: Verify exact fg_ identity emission and preservation.
+- DISCOVERY_FVT_EXECUTE_V039: Verify invalid flexible groups are rejected with
+  truthful evidence.
+- DISCOVERY_FVT_EXECUTE_V040: Verify mapping headers and 0640 file permissions.
+
+Together they verify that Discovery accepts and preserves exact fg_ names with
+OS/version/architecture suffixes through the operator-reviewed mapping handoff,
+and rejects invalid flexible identities with truthful evidence.
 """
 
 import csv
@@ -48,9 +54,9 @@ from generate_pxe_mapping import resolve_functional_group  # pylint: disable=wro
 
 @pytest.mark.functional
 @pytest.mark.fvt
-@pytest.mark.order(12)
+@pytest.mark.order(40113)
 def test_discovery_flexible_group_mapping(host):
-    """TC_FVT_discovery_012: Verify Discovery flexible group mapping compatibility.
+    """DISCOVERY_FVT_EXECUTE_V037: Verify Discovery flexible group mapping compatibility.
 
     Validates:
     - FR-6.1: Valid unversioned fg_ name with arch suffix has OS/version injected
@@ -79,7 +85,7 @@ def test_discovery_flexible_group_mapping(host):
 
 @pytest.mark.functional
 @pytest.mark.fvt
-@pytest.mark.order(13)
+@pytest.mark.order(40114)
 @pytest.mark.parametrize(
     ("input_group", "expected_group", "os_type", "os_version"),
     [
@@ -93,9 +99,9 @@ def test_discovery_flexible_group_mapping(host):
 def test_discovery_flexible_group_identity_emission(
     host, input_group, expected_group, os_type, os_version  # pylint: disable=unused-argument
 ):
-    """TC_FVT_discovery_012: Verify exact identity emission and preservation for operator review."""
-    tc = TC["discovery_flexible_group_mapping"]
-    tl = TestLogger(TEST_NAMES["discovery_flexible_group_mapping"], tc["id"])
+    """DISCOVERY_FVT_EXECUTE_V038: Verify exact identity emission and preservation for operator review."""
+    tc = TC["discovery_flexible_group_identity_emission"]
+    tl = TestLogger(TEST_NAMES["discovery_flexible_group_identity_emission"], tc["id"])
     is_valid, resolved, error = resolve_functional_group(
         input_group, os_type=os_type, os_version=os_version
     )
@@ -106,7 +112,7 @@ def test_discovery_flexible_group_identity_emission(
 
 @pytest.mark.functional
 @pytest.mark.fvt
-@pytest.mark.order(14)
+@pytest.mark.order(40115)
 @pytest.mark.parametrize(
     ("invalid_group", "expected_phrase"),
     [
@@ -120,9 +126,9 @@ def test_discovery_flexible_group_identity_emission(
 def test_discovery_flexible_group_rejection_evidence(
     host, invalid_group, expected_phrase  # pylint: disable=unused-argument
 ):
-    """TC_FVT_discovery_012: Verify invalid flexible groups rejected with truthful evidence."""
-    tc = TC["discovery_flexible_group_mapping"]
-    tl = TestLogger(TEST_NAMES["discovery_flexible_group_mapping"], tc["id"])
+    """DISCOVERY_FVT_EXECUTE_V039: Verify invalid flexible groups rejected with truthful evidence."""
+    tc = TC["discovery_flexible_group_rejection_evidence"]
+    tl = TestLogger(TEST_NAMES["discovery_flexible_group_rejection_evidence"], tc["id"])
     is_valid, _resolved, error = resolve_functional_group(invalid_group)
     assert is_valid is False
     assert expected_phrase.lower() in error.lower()
@@ -132,13 +138,13 @@ def test_discovery_flexible_group_rejection_evidence(
 @pytest.mark.functional
 @pytest.mark.fvt
 @pytest.mark.contract
-@pytest.mark.order(15)
+@pytest.mark.order(40117)
 def test_discovery_flexible_mapping_file_permissions_and_headers(
     host,  # pylint: disable=unused-argument
 ):
-    """TC_FVT_discovery_012: Verify mapping CSV headers and 0640 secure permissions."""
-    tc = TC["discovery_flexible_group_mapping"]
-    tl = TestLogger(TEST_NAMES["discovery_flexible_group_mapping"], tc["id"])
+    """DISCOVERY_FVT_EXECUTE_V040: Verify mapping CSV headers and 0640 secure permissions."""
+    tc = TC["discovery_flexible_mapping_file_permissions"]
+    tl = TestLogger(TEST_NAMES["discovery_flexible_mapping_file_permissions"], tc["id"])
 
     with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False) as tf:
         temp_csv = tf.name
