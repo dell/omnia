@@ -148,6 +148,7 @@ UT_TEST_CASE_IDS = {
             66: "test_playbook_wrapper_uses_supported_verbosity_keyword",
             67: "test_pytest_entrypoint_can_import_shared_ut_loader",
             68: "test_pytest_reporting_hooks_are_defined_once",
+            401: "test_repo_sync_is_explicit_only",
             69: "test_runner_entrypoint_dependencies_are_importable",
             70: "test_selected_suite_is_forwarded_to_execution",
             71: "test_shell_entrypoint_prefers_the_local_virtual_environment",
@@ -853,6 +854,24 @@ UT_TEST_CASE_IDS = {
             398: "test_rollback_without_new_version_keeps_only_tag",
             399: "test_rollback_without_new_version_reports_update_failure",
             400: "test_rollback_without_new_version_with_absent_tag_is_clean",
+        },
+    ),
+    # ── Flexible Group Catalog Fixtures ─────────────────────────────────────
+    **_class_cases(
+        "test_flexible_group_catalog_fixtures.py",
+        "FlexibleGroupCatalogFixturesTests",
+        {
+            402: "test_baseos_group_missing",
+            403: "test_count_boundary_exceeded_rejected",
+            404: "test_manual_valid_catalog_passes",
+            405: "test_missing_fg_prefix_rejected",
+            406: "test_missing_suffix_rejected",
+            407: "test_referential_integrity_broken_group",
+            408: "test_referential_integrity_broken_package",
+            409: "test_reviewed_generated_catalog_passes",
+            410: "test_unreviewed_generated_catalog_rejected",
+            411: "test_unsupported_architecture_rejected",
+            412: "test_warning_os_version_produces_warning_not_error",
         },
     ),
 }

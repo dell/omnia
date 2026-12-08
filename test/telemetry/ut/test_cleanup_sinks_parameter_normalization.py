@@ -18,40 +18,51 @@ Unit Tests — Cleanup Sinks Parameter Normalization.
 Tests the normalize_extra_args() function in omnia.sh that converts
 short-form sink parameters to Ansible-compatible format.
 
-Test Coverage:
-    UT_CLEANUP_PARAM_001: Single sink normalization (-e kafka → -e kafka=true)
-    UT_CLEANUP_PARAM_002: Comma-separated normalization (-e kafka,vm → -e sinks=...)
-    UT_CLEANUP_PARAM_003: Separate flags
-    UT_CLEANUP_PARAM_004: Explicit form (no change needed)
-    UT_CLEANUP_PARAM_005: Invalid sink names (should not normalize)
-    UT_CLEANUP_PARAM_006: Mixed valid and invalid (should not normalize)
-    UT_CLEANUP_PARAM_007: Case sensitivity (Kafka vs kafka)
-    UT_CLEANUP_PARAM_008: Whitespace handling
-    UT_CLEANUP_PARAM_009: Multiple normalization in one command
-    UT_CLEANUP_PARAM_010: Edge cases
+Test cases:
+    TEL_UT_120: Single sink Kafka normalization
+    TEL_UT_121: Single sink VictoriaMetrics normalization
+    TEL_UT_122: Comma-separated normalization
+    TEL_UT_123: Comma-separated all three sinks
+    TEL_UT_124: Explicit form no change
+    TEL_UT_125: Separate flags normalization
+    TEL_UT_126: Case insensitive Kafka
+    TEL_UT_127: Case insensitive VictoriaMetrics
+    TEL_UT_128: Whitespace in comma-separated
+    TEL_UT_138: Invalid sink name is not normalized
+    TEL_UT_139: Mixed valid and invalid sink names are not normalized
+    TEL_UT_129: Other flags unchanged
+    TEL_UT_130: Multiple -e flags normalization
+    TEL_UT_131: Empty value after -e
+    TEL_UT_132: Normalization preserves order
+    TEL_UT_133: Valid sink names
+    TEL_UT_134: Invalid sink names
+    TEL_UT_135: Marker variable null default
+    TEL_UT_136: Short-form detection logic
 """
 
 import subprocess
+from pathlib import Path
 
 import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 class TestParameterNormalization:
     """Test suite for omnia.sh parameter normalization."""
 
     @staticmethod
-    def run_normalization_test(args):
-        """Run a bash script to test parameter normalization.
+    def run_normalization_script(args):
+        """Run normalize_extra_args on args inside omnia.sh.
 
         Args:
             args: List of arguments to normalize
 
         Returns:
-            String output from bash script, or None if test is skipped
+            (returncode, output): stdout when the call succeeded, stdout and stderr otherwise
         """
         bash_script = '''
         set -e
-        cd /root/automation_testing/omnia
         source ./src/main/omnia.sh
 
         # Test the normalize_extra_args function
@@ -67,23 +78,31 @@ class TestParameterNormalization:
                 ['bash', '-c', bash_script, '--'] + args,
                 capture_output=True,
                 text=True,
-                check=True,
                 timeout=10,
-                cwd='/root/automation_testing/omnia'
+                cwd=REPO_ROOT
             )
-            return result.stdout.strip()
-        except subprocess.CalledProcessError as e:
-            pytest.skip(f"Bash script failed: {e.stderr}")
-            return None
         except (subprocess.TimeoutExpired, FileNotFoundError) as e:
             pytest.skip(f"Could not run bash test: {e}")
-            return None
+        if result.returncode != 0:
+            return result.returncode, (result.stdout + result.stderr).strip()
+        return 0, result.stdout.strip()
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V046")
+    @staticmethod
+    def run_normalization_test(args):
+        """Run normalize_extra_args and return its output; a failed call fails the test.
 
+        Args:
+            args: List of arguments to normalize
+
+        Returns:
+            String output from bash script
+        """
+        returncode, output = TestParameterNormalization.run_normalization_script(args)
+        assert returncode == 0, f"normalize_extra_args failed (rc={returncode}): {output}"
+        return output
 
     def test_single_sink_kafka_normalization(self):
-        """UT_CLEANUP_PARAM_001: Single sink normalization (-e kafka).
+        """TEL_UT_120: Single sink normalization (-e kafka).
 
         GIVEN: -e kafka
         WHEN: normalize_extra_args is called
@@ -96,11 +115,8 @@ class TestParameterNormalization:
             f"Should convert kafka to kafka=true, got: {result}"
         )
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V047")
-
-
     def test_single_sink_victoria_metrics_normalization(self):
-        """UT_CLEANUP_PARAM_002: Victoria Metrics normalization.
+        """TEL_UT_121: Victoria Metrics normalization.
 
         GIVEN: -e victoria_metrics
         WHEN: normalize_extra_args is called
@@ -112,11 +128,8 @@ class TestParameterNormalization:
             f"Should normalize victoria_metrics, got: {result}"
         )
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V048")
-
-
     def test_comma_separated_normalization(self):
-        """UT_CLEANUP_PARAM_003: Comma-separated normalization.
+        """TEL_UT_122: Comma-separated normalization.
 
         GIVEN: -e kafka,victoria_metrics
         WHEN: normalize_extra_args is called
@@ -128,11 +141,8 @@ class TestParameterNormalization:
             f"Should normalize comma-separated, got: {result}"
         )
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V049")
-
-
     def test_comma_separated_all_three_sinks(self):
-        """UT_CLEANUP_PARAM_004: All three sinks comma-separated.
+        """TEL_UT_123: All three sinks comma-separated.
 
         GIVEN: -e kafka,victoria_metrics,victoria_logs
         WHEN: normalize_extra_args is called
@@ -144,11 +154,8 @@ class TestParameterNormalization:
             f"Should normalize all three, got: {result}"
         )
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V050")
-
-
     def test_explicit_form_no_change(self):
-        """UT_CLEANUP_PARAM_005: Explicit form should not change.
+        """TEL_UT_124: Explicit form should not change.
 
         GIVEN: -e sinks=kafka
         WHEN: normalize_extra_args is called
@@ -160,11 +167,8 @@ class TestParameterNormalization:
             f"Should keep explicit form unchanged, got: {result}"
         )
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V051")
-
-
     def test_separate_flags_normalization(self):
-        """UT_CLEANUP_PARAM_006: Separate flags normalization.
+        """TEL_UT_125: Separate flags normalization.
 
         GIVEN: -e kafka -e victoria_metrics
         WHEN: normalize_extra_args is called
@@ -179,11 +183,8 @@ class TestParameterNormalization:
             f"Should normalize victoria_metrics, got: {result}"
         )
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V052")
-
-
     def test_case_insensitive_kafka(self):
-        """UT_CLEANUP_PARAM_007: Case insensitive - Kafka (capital K).
+        """TEL_UT_126: Case insensitive - Kafka (capital K).
 
         GIVEN: -e Kafka
         WHEN: normalize_extra_args is called
@@ -195,11 +196,8 @@ class TestParameterNormalization:
             f"Should handle case variation, got: {result}"
         )
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V053")
-
-
     def test_case_insensitive_victoria_metrics(self):
-        """UT_CLEANUP_PARAM_008: Case insensitive - Victoria_metrics.
+        """TEL_UT_127: Case insensitive - Victoria_metrics.
 
         GIVEN: -e Victoria_metrics
         WHEN: normalize_extra_args is called
@@ -211,11 +209,8 @@ class TestParameterNormalization:
             f"Should handle case variation, got: {result}"
         )
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V054")
-
-
     def test_whitespace_in_comma_separated(self):
-        """UT_CLEANUP_PARAM_009: Whitespace handling in comma-separated.
+        """TEL_UT_128: Whitespace handling in comma-separated.
 
         GIVEN: -e "kafka, victoria_metrics"
         WHEN: normalize_extra_args is called
@@ -229,38 +224,35 @@ class TestParameterNormalization:
         )
 
     def test_invalid_sink_name_no_normalization(self):
-        """UT_CLEANUP_PARAM_010: Invalid sink name should not normalize.
+        """TEL_UT_138: Invalid sink name should not normalize.
 
         GIVEN: -e invalid_sink
         WHEN: normalize_extra_args is called
-        THEN: Should NOT normalize (not a valid sink name)
+        THEN: The script exits non-zero with an invalid-sink error and does not normalize
         """
-        result = self.run_normalization_test(["-e", "invalid_sink"])
-        assert result is not None
-        # Should NOT convert to invalid_sink=true (should error or pass through)
-        assert "invalid_sink=true" not in result, (
-            f"Should reject invalid sink, got: {result}"
+        returncode, output = self.run_normalization_script(["-e", "invalid_sink"])
+        assert returncode != 0, f"Should reject invalid sink, got: {output}"
+        assert "Invalid telemetry sink 'invalid_sink'" in output, (
+            f"Should name the invalid sink, got: {output}"
         )
+        assert "invalid_sink=true" not in output
 
     def test_mixed_valid_invalid_no_normalization(self):
-        """UT_CLEANUP_PARAM_011: Mixed valid/invalid should not normalize.
+        """TEL_UT_139: Mixed valid/invalid should not normalize.
 
         GIVEN: -e kafka,invalid_sink
         WHEN: normalize_extra_args is called
-        THEN: Should NOT normalize (contains invalid sink)
+        THEN: The script exits non-zero with an invalid-sink error and does not normalize
         """
-        result = self.run_normalization_test(["-e", "kafka,invalid_sink"])
-        assert result is not None
-        # Should NOT convert to sinks=...
-        assert "sinks=kafka,invalid_sink" not in result, (
-            f"Should reject mixed valid/invalid, got: {result}"
+        returncode, output = self.run_normalization_script(["-e", "kafka,invalid_sink"])
+        assert returncode != 0, f"Should reject mixed valid/invalid, got: {output}"
+        assert "Invalid telemetry sink 'invalid_sink'" in output, (
+            f"Should name the invalid sink, got: {output}"
         )
-
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V055")
-
+        assert "sinks=kafka,invalid_sink" not in output
 
     def test_other_flags_unchanged(self):
-        """UT_CLEANUP_PARAM_012: Other flags should remain unchanged.
+        """TEL_UT_129: Other flags should remain unchanged.
 
         GIVEN: --tags cleanup_sinks -e kafka --some-other-flag
         WHEN: normalize_extra_args is called
@@ -279,11 +271,8 @@ class TestParameterNormalization:
             f"Should normalize kafka, got: {result}"
         )
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V056")
-
-
     def test_multiple_e_flags_normalization(self):
-        """UT_CLEANUP_PARAM_013: Multiple -e flags.
+        """TEL_UT_130: Multiple -e flags.
 
         GIVEN: -e kafka -e victoria_metrics -e victoria_logs
         WHEN: normalize_extra_args is called
@@ -303,11 +292,8 @@ class TestParameterNormalization:
             f"Should normalize victoria_logs, got: {result}"
         )
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V057")
-
-
     def test_empty_value_after_e(self):
-        """UT_CLEANUP_PARAM_014: Empty value after -e.
+        """TEL_UT_131: Empty value after -e.
 
         GIVEN: -e "" (empty string)
         WHEN: normalize_extra_args is called
@@ -317,11 +303,8 @@ class TestParameterNormalization:
         assert result is not None
         # Should not normalize empty string
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V058")
-
-
     def test_normalization_preserves_order(self):
-        """UT_CLEANUP_PARAM_015: Normalization preserves argument order.
+        """TEL_UT_132: Normalization preserves argument order.
 
         GIVEN: --tags cleanup_sinks -e kafka --some-flag
         WHEN: normalize_extra_args is called
@@ -342,11 +325,8 @@ class TestParameterNormalization:
 class TestParameterValidation:
     """Test suite for parameter validation logic."""
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V059")
-
-
     def test_valid_sink_names(self):
-        """Verify valid sink names are recognized."""
+        """TEL_UT_133: Verify valid sink names are recognized."""
         valid_names = [
             "kafka", "Kafka",
             "victoria_metrics", "Victoria_metrics",
@@ -366,11 +346,8 @@ class TestParameterValidation:
             )
             assert "valid" in result.stdout, f"{name} should be valid"
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V060")
-
-
     def test_invalid_sink_names(self):
-        """Verify invalid sink names are rejected."""
+        """TEL_UT_134: Verify invalid sink names are rejected."""
         invalid_names = [
             "kafka_bridge",
             "victoria",
@@ -398,13 +375,10 @@ class TestParameterValidation:
 class TestAnsibleVariableDetection:
     """Test suite for Ansible variable detection logic."""
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V061")
-
-
     def test_marker_variable_null_default(self):
-        """Verify marker variables have null defaults."""
+        """TEL_UT_135: Verify marker variables have null defaults."""
         with open(
-            '/root/automation_testing/omnia/src/telemetry/roles/cleanup/vars/main.yml',
+            REPO_ROOT / 'src/telemetry/roles/cleanup/vars/main.yml',
             'r',
             encoding='utf-8'
         ) as f:
@@ -414,13 +388,10 @@ class TestAnsibleVariableDetection:
         assert 'victoria_metrics: null' in content, "victoria_metrics should default to null"
         assert 'victoria_logs: null' in content, "victoria_logs should default to null"
 
-    @pytest.mark.test_id("TEL_UT_CLEANUP_V062")
-
-
     def test_short_form_detection_logic(self):
-        """Verify short-form detection logic in initialize.yml."""
+        """TEL_UT_136: Verify short-form detection logic in initialize.yml."""
         with open(
-            '/root/automation_testing/omnia/src/telemetry/roles/cleanup/tasks/initialize.yml',
+            REPO_ROOT / 'src/telemetry/roles/cleanup/tasks/initialize.yml',
             'r',
             encoding='utf-8'
         ) as f:

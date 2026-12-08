@@ -1,3 +1,5 @@
+{{- $ldmsUid := .Values.ldmsUid | default 10001 }}
+{{- $ldmsGid := .Values.ldmsGid | default 10001 }}
 {{- range .Values.statefulSet.store }}
 ---
 apiVersion: apps/v1
@@ -20,6 +22,50 @@ spec:
     spec:
       {{- if $.Values.imagePullSecretsOption }}
       {{- toYaml $.Values.imagePullSecretsOption | nindent 6 }}
+      {{- end }}
+      {{- if $.Values.authVolMountOption }}
+      initContainers:
+        # Kubernetes mounts secrets owned by root. munged and ldms_auth_ovis
+        # require the secret to be owned by the runtime UID with no group/other
+        # bits, so copy them into an in-memory emptyDir first. The secrets are
+        # mounted 0440 with group fsGroup, so this runs as the same non-root
+        # UID and the copies are owned by it without any chown.
+        - name: ldms-auth-init
+          {{- with $.Values.image }}
+          image: {{ .registry }}{{ .repository }}:{{ .tag }}
+          {{- end }}
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              shopt -s nullglob
+              for src in /ldms_auth_src/*/; do
+                dst="/ldms_auth/$(basename "$src")"
+                mkdir -p "$dst"
+                chmod 0700 "$dst"
+                for f in "$src"*; do
+                  cp -L "$f" "$dst/"
+                  chmod 0400 "$dst/$(basename "$f")"
+                done
+              done
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: {{ $ldmsUid }}
+            runAsGroup: {{ $ldmsGid }}
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: ldms-auth
+              mountPath: /ldms_auth
+            {{- range $.Values.authVolMountOption }}
+            - name: {{ .name }}
+              mountPath: /ldms_auth_src/{{ .name }}
+              readOnly: true
+            {{- end }}
       {{- end }}
       containers:
         - name: store
@@ -45,7 +91,13 @@ spec:
                   apiVersion: v1
                   fieldPath: spec.nodeName
           securityContext:
+            runAsNonRoot: true
+            runAsUser: {{ $ldmsUid }}
+            runAsGroup: {{ $ldmsGid }}
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           volumeMounts:
             - name: ldms-conf
               mountPath: /ldms_conf
@@ -54,13 +106,17 @@ spec:
             - name: kafkapump-certs
               mountPath: /ldms_certs
               readOnly: true
-{{- if $.Values.authVolMountOption }}
-{{- toYaml $.Values.authVolMountOption | nindent 12 }}
-{{- end }}
+            {{- range $.Values.authVolMountOption }}
+            - name: ldms-auth
+              mountPath: {{ .mountPath }}
+              subPath: {{ .name }}
+              readOnly: true
+            {{- end }}
       priority: 0
       restartPolicy: Always
       schedulerName: default-scheduler
       securityContext:
+        fsGroup: {{ $ldmsGid }}
         seccompProfile:
           type: RuntimeDefault
       serviceAccount: default
@@ -83,7 +139,13 @@ spec:
         - name: ldms-bin
           configMap:
             name: nersc-ldms-bin
-            defaultMode: 0500
+            defaultMode: 0550
+        {{- if $.Values.authVolMountOption }}
+        - name: ldms-auth
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        {{- end }}
         - name: kafkapump-certs
           projected:
             sources:

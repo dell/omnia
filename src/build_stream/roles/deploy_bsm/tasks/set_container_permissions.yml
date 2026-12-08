@@ -1,0 +1,136 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+---
+
+# The API container runs as uid/gid build_stream_container_uid/gid (non-root).
+# Everything stays root-owned; the container gets access through its GID only
+# on the paths it needs. The application code, credentials directory and every
+# other file keep their existing root-only ownership. Idempotent: safe to
+# re-run after upgrades and credential updates.
+
+# -------------------------------------------------------------------
+# 1) Runtime state written by the API (job logs, artifacts, shared inputs)
+# -------------------------------------------------------------------
+- name: Grant container group access to existing runtime data
+  ansible.builtin.script: >-
+    safe_grant_group_access.py
+    --gid {{ build_stream_container_gid | quote }}
+    {{ build_stream_container_rw_dirs | map('quote') | join(' ') }}
+  args:
+    executable: "{{ ansible_python.executable | default('/usr/bin/python3') }}"
+  register: bs_safe_grant
+  changed_when: "'CHANGED' in bs_safe_grant.stdout"
+
+- name: Make runtime data directories group-writable with inherited group
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ build_stream_container_gid }}"
+    mode: "2775"
+  loop: "{{ build_stream_container_rw_dirs }}"
+
+# -------------------------------------------------------------------
+# 2) Upload destinations (PUT /jobs/{id}/upload)
+# -------------------------------------------------------------------
+- name: Make upload directories writable by the container group
+  ansible.builtin.file:
+    path: "{{ omnia_path }}/{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ build_stream_container_gid }}"
+    mode: "2775"
+  loop: "{{ build_stream_upload_dirs }}"
+
+- name: Find existing uploadable files
+  ansible.builtin.find:
+    paths: "{{ build_stream_upload_dirs | map('regex_replace', '^', omnia_path ~ '/') | list }}"
+    patterns: "{{ build_stream_upload_files }}"
+    file_type: file
+    recurse: false
+  register: bs_upload_files
+
+- name: Keep the uploadable files readable by the container group, never writable
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: root
+    group: "{{ build_stream_container_gid }}"
+    mode: "0640"
+  loop: "{{ bs_upload_files.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+# -------------------------------------------------------------------
+# 3) Playbook queue shared with the root watcher
+# -------------------------------------------------------------------
+- name: Set playbook queue base directory permissions
+  ansible.builtin.file:
+    path: "{{ build_stream_watcher_playbook_queue_base }}"
+    state: directory
+    owner: root
+    group: "{{ build_stream_container_gid }}"
+    mode: "{{ build_stream_queue_base_mode }}"
+
+- name: Set playbook queue subdirectory permissions
+  ansible.builtin.file:
+    path: "{{ build_stream_watcher_playbook_queue_base }}/{{ item.path }}"
+    state: directory
+    owner: root
+    group: "{{ build_stream_container_gid if item.shared else 'root' }}"
+    mode: "{{ item.mode }}"
+  loop: "{{ build_stream_queue_subdirs }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+# -------------------------------------------------------------------
+# 4) Secrets: read-only for the container group
+# -------------------------------------------------------------------
+- name: Restrict JWT key parent directories to read-only for the container group
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ build_stream_container_gid }}"
+    mode: "0750"
+  loop:
+    - "{{ build_stream_jwt_keys_dir | dirname | dirname }}"
+    - "{{ build_stream_jwt_keys_dir | dirname }}"
+    - "{{ build_stream_jwt_keys_dir }}"
+  no_log: true
+
+- name: Set JWT key permissions
+  ansible.builtin.file:
+    path: "{{ build_stream_jwt_keys_dir }}/{{ item.name }}"
+    owner: root
+    group: "{{ build_stream_container_gid }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {name: jwt_private.pem, mode: "0640"}
+    - {name: jwt_public.pem, mode: "0644"}
+  no_log: true
+
+- name: Set TLS directory and certificate permissions
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: root
+    group: "{{ build_stream_container_gid }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ build_stream_ssl_dir }}", mode: "0750"}
+    - {path: "{{ build_stream_ssl_key }}", mode: "0640"}
+    - {path: "{{ build_stream_ssl_cert }}", mode: "0644"}
+  no_log: true
+
+- name: Set vault key and credentials file access for the container
+  ansible.builtin.include_tasks: fix_credential_ownership.yml

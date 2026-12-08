@@ -24,11 +24,18 @@ Wants=network-online.target
 [Container]
 ContainerName={{ build_stream_container_name }}
 HostName={{ build_stream_container_name }}
-Image={{ build_stream_image_name }}:{{ build_stream_image_tag }}
-Network=host
+Image={{ build_stream_image_ref }}
+Network=omnia_build_stream.network
+PublishPort={{ build_stream_host_ip }}:{{ build_stream_port }}:{{ build_stream_port }}
+
+# Run unprivileged; must match BS_UID/BS_GID in the Containerfile
+User={{ build_stream_container_uid }}
+Group={{ build_stream_container_gid }}
+NoNewPrivileges=true
+DropCapability=ALL
 
 # Environment variables
-Environment=HOST={{ build_stream_host_ip }}
+Environment=HOST={{ build_stream_container_listen_host }}
 Environment=PORT={{ build_stream_port }}
 
 # Build Stream SSL certificates (for HTTPS server)
@@ -36,7 +43,7 @@ Environment=SSL_KEYFILE=/etc/ssl/omnia/bs_key.pem
 Environment=SSL_CERTFILE=/etc/ssl/omnia/bs_cert.pem
 
 # Database configuration
-Environment=DATABASE_URL=postgresql://{{ postgres_user }}:{{ postgres_password }}@localhost:5432/{{ postgres_db_name }}
+Environment=DATABASE_URL=postgresql://{{ postgres_user }}:{{ postgres_password }}@{{ build_stream_db_host }}:5432/{{ postgres_db_name }}
 
 # MinIO S3 configuration for s3cmd
 Environment=MINIO_ACCESS_KEY={{ minio_s3_username }}
