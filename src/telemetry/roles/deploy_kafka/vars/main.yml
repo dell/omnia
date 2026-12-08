@@ -71,6 +71,29 @@ kafka_file_mode: "0644"
 # 1001 matches the UID the Strimzi Kafka container runs as; the fsGroup grants GID 1001 as a supplementary group.
 kafka_pod_fs_group: 1001
 
+# =============================================================================
+# Kafka on local disks (ER-ORCH-011-telemetry-kafka-wiring)
+# =============================================================================
+# Switch and opt-in from telemetry_config.yml (FR-1.3); both default to false.
+kafka_on_local_disk: >-
+  {{ hostvars['localhost']['telemetry_config'].telemetry_sinks.kafka.kafka_on_local_disk
+     | default(false) | bool }}
+kafka_two_node_opt_in: >-
+  {{ hostvars['localhost']['telemetry_config'].telemetry_sinks.kafka.two_node_opt_in
+     | default(false) | bool }}
+
+# Cross-domain contract with Orchestrator (HLD section 8). Names only; no
+# Orchestrator role is imported.
+kafka_local_storage_class: "omnia-kafka-local"
+kafka_local_volume_group: "omnia-kafka-vg"
+kafka_node_label_key: "omnia.dell.com/kafka-storage"
+kafka_node_label_value: "true"
+kafka_disk_map_dir: "{{ k8s_cluster_mount }}/local_disk_mapping"
+
+# UID/GID for Kafka pods on the local path (FR-4.3). Never 0.
+kafka_pod_run_as_user: 1001
+kafka_pod_run_as_group: 1001
+
 # Error messages
 kafka_strimzi_tarball_not_found_msg: >-
   Strimzi Kafka operator tarball not found at

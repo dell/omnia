@@ -23,11 +23,6 @@ from typing import Dict
 
 # =============================================================================
 TEST_NAMES: Dict[str, str] = {
-    # Deploy (full run)
-    "deploy_playbook": (
-        "Deploy: discovery.yml -e discovery_mechanism={mechanism}"
-    ),
-
     # Deploy (per-tag)
     "deploy_precheck": (
         "Deploy: discovery.yml --tags precheck"
@@ -99,7 +94,16 @@ TEST_NAMES: Dict[str, str] = {
         "Verify PXE mapping CSV format for Orchestrator compatibility"
     ),
     "discovery_flexible_group_mapping": (
-        "Verify Discovery flexible group mapping compatibility (exact fg_ identity and rejection evidence)"
+        "Verify Discovery flexible group mapping compatibility"
+    ),
+    "discovery_flexible_group_identity_emission": (
+        "Verify Discovery flexible group exact identity emission and preservation"
+    ),
+    "discovery_flexible_group_rejection_evidence": (
+        "Verify Discovery rejects invalid flexible groups with truthful evidence"
+    ),
+    "discovery_flexible_mapping_file_permissions": (
+        "Verify Discovery flexible group mapping headers and 0640 permissions"
     ),
 
     # IB Validation (V016-V021)
@@ -122,18 +126,67 @@ TEST_NAMES: Dict[str, str] = {
         "Verify BMC_MAC populated for every row"
     ),
 
-    # OME Integration (V010-V013)
+    # XNAME and Status (V022-V024)
+    "xname_column_present": (
+        "Verify XNAME column present in PXE mapping header"
+    ),
+    "xname_values_unique": (
+        "Verify populated XNAME values are unique"
+    ),
+    "discovery_status_mechanism": (
+        "Verify discovery_status.yml records discovery_mechanism"
+    ),
+
+    # Magellan Validation (V025-V036)
+    "magellan_admin_inventory_validated": (
+        "Verify expanded admin inventory written with valid rows"
+    ),
+    "magellan_admin_inventory_carryforward": (
+        "Verify blank cells carry forward from previous row"
+    ),
+    "magellan_inventory_expansion_ips": (
+        "Verify each entry receives a distinct IP from range"
+    ),
+    "magellan_inventory_expansion_slots": (
+        "Verify slots assigned per (ROW, RACK)"
+    ),
+    "magellan_redfish_config_loaded": (
+        "Verify bmc_redfish_config.csv parsed with all required keys"
+    ),
+    "magellan_idrac_collection_service_tags": (
+        "Verify each server appears with correct service tag"
+    ),
+    "magellan_idrac_collection_mac_addresses": (
+        "Verify MAC addresses populated for discovered servers"
+    ),
+    "magellan_credential_no_leak": (
+        "Verify no credentials in logs, status or output files"
+    ),
+    "magellan_credential_re_encrypted": (
+        "Verify credential file encrypted after discovery run"
+    ),
+    "magellan_group_from_inventory": (
+        "Verify GROUP_NAME and FUNCTIONAL_GROUP_NAME from admin inventory"
+    ),
+    "magellan_xname_location_based": (
+        "Verify XNAMEs derived from ROW/RACK/USLOT location data"
+    ),
+    "magellan_status_mechanism": (
+        "Verify discovery_status.yml records discovery_mechanism magellan"
+    ),
+
+    # OME/OMRS Integration (V010-V013)
     "ome_static_groups_match": (
-        "Verify OME static groups match PXE mapping functional groups"
+        "Verify OME/OMRS static groups match PXE mapping functional groups"
     ),
     "ome_unassigned_devices": (
-        "Verify OME devices without static group assignment"
+        "Verify OME/OMRS devices without static group assignment"
     ),
     "admin_mac_validation": (
-        "Verify ADMIN_MAC matches OME first active non-iDRAC NIC"
+        "Verify ADMIN_MAC matches OME/OMRS first active non-iDRAC NIC"
     ),
     "ib_nic_name_validation": (
-        "Verify IB_NIC_NAME matches OME first active InfiniBand NIC"
+        "Verify IB_NIC_NAME matches OME/OMRS first active InfiniBand NIC"
     ),
 
     # Clone / sync
@@ -240,17 +293,116 @@ TEST_LOG_MSGS: Dict[str, str] = {
     "bmc_mac_failed": "{count} rows have empty BMC_MAC",
     "ib_skipped": "No IB subnet configured — skipping IB validation",
 
-    # OME Integration (V010-V013)
-    "ome_groups_match_ok": (
-        "All {count} PXE functional groups match OME static groups"
+    # XNAME and Status (V022-V024)
+    "xname_column_ok": "XNAME column present in PXE mapping header",
+    "xname_column_missing": "XNAME column not found in PXE mapping header",
+    "xname_unique_ok": "All {count} populated XNAME values are unique",
+    "xname_duplicate_found": "{count} duplicate XNAME values found",
+    "status_mechanism_ok": (
+        "discovery_status.yml records discovery_mechanism: {mechanism}"
     ),
-    "ome_groups_mismatch": "PXE groups not in OME: {groups}",
+    "status_mechanism_missing": (
+        "discovery_status.yml missing or does not contain discovery_mechanism"
+    ),
+    "status_mechanism_mismatch": (
+        "discovery_status.yml has discovery_mechanism={actual}, "
+        "expected {expected}"
+    ),
+
+    # Magellan Validation (V025-V036)
+    "magellan_skipped": (
+        "Magellan-only test — current mechanism: {mechanism}"
+    ),
+    "magellan_admin_inventory_ok": (
+        "Expanded admin inventory has {count} valid rows"
+    ),
+    "magellan_admin_inventory_missing": (
+        "Expanded admin inventory not found in output directory"
+    ),
+    "magellan_admin_inventory_empty": (
+        "Expanded admin inventory has no data rows"
+    ),
+    "magellan_carryforward_ok": (
+        "Carry-forward verified: {count} rows with inherited values"
+    ),
+    "magellan_carryforward_failed": (
+        "Carry-forward broken: {count} rows have empty required fields"
+    ),
+    "magellan_expansion_ips_ok": (
+        "All {count} entries have distinct IPs from their group range"
+    ),
+    "magellan_expansion_ips_failed": (
+        "{count} entries have duplicate or out-of-range IPs"
+    ),
+    "magellan_expansion_slots_ok": (
+        "All entries have valid slots per (ROW, RACK)"
+    ),
+    "magellan_expansion_slots_failed": (
+        "{count} entries have invalid or duplicate slots"
+    ),
+    "magellan_expansion_slots_skipped": (
+        "No location columns in dataset — slot validation skipped"
+    ),
+    "magellan_redfish_config_ok": (
+        "bmc_redfish_config.csv parsed: {count} keys loaded"
+    ),
+    "magellan_redfish_config_missing": (
+        "bmc_redfish_config.csv not found on target"
+    ),
+    "magellan_redfish_config_failed": (
+        "bmc_redfish_config.csv missing required keys: {missing}"
+    ),
+    "magellan_service_tags_ok": (
+        "All {count} servers have matching service tags"
+    ),
+    "magellan_service_tags_failed": (
+        "{count} servers have mismatched or missing service tags"
+    ),
+    "magellan_mac_ok": (
+        "All {count} servers have populated MAC addresses"
+    ),
+    "magellan_mac_failed": (
+        "{count} servers have missing MAC addresses"
+    ),
+    "magellan_cred_no_leak_ok": (
+        "No credentials found in {count} scanned files"
+    ),
+    "magellan_cred_no_leak_failed": (
+        "Credentials found in output files: {files}"
+    ),
+    "magellan_cred_encrypted_ok": (
+        "Credential file is encrypted after discovery run"
+    ),
+    "magellan_cred_encrypted_failed": (
+        "Credential file is NOT encrypted after discovery run"
+    ),
+    "magellan_groups_ok": (
+        "GROUP_NAME and FUNCTIONAL_GROUP_NAME match admin inventory for all {count} rows"
+    ),
+    "magellan_groups_failed": (
+        "{count} rows have GROUP_NAME or FUNCTIONAL_GROUP_NAME not from admin inventory"
+    ),
+    "magellan_xname_location_ok": (
+        "All {count} rows have XNAMEs derived from location data"
+    ),
+    "magellan_xname_location_failed": (
+        "{count} rows have XNAMEs not matching location formula"
+    ),
+    "magellan_xname_location_skipped": (
+        "No location columns in dataset — location XNAME verification skipped"
+    ),
+
+    # OME/OMRS Integration (V010-V013)
+    "ome_groups_match_ok": (
+        "All {count} PXE functional groups match the console static groups (OME/OMRS)"
+    ),
+    "ome_groups_mismatch": "PXE groups not in the console (OME/OMRS): {groups}",
     "ome_unassigned_ok": "{count} devices without static group assignment",
     "admin_mac_ok": "All {count} sampled rows have valid ADMIN_MAC",
     "admin_mac_failed": "{count} rows have ADMIN_MAC validation issues",
     "ib_nic_ok": "All {count} sampled rows have valid IB_NIC_NAME",
     "ib_nic_failed": "{count} rows have IB_NIC_NAME validation issues",
-    "ome_skipped": "OME not configured - skipping OME validation",
+    "ome_skipped": "OME/OMRS console not configured - skipping console validation",
 
     # Deploy
     "playbook_success": (
@@ -310,7 +462,7 @@ TEST_ASSERT_MSGS: Dict[str, str] = {
         "\u2551\n"
         "\u2551 HOW TO FIX:\n"
         "\u2551   1. Copy template: src/discovery/input/discovery_config.yml\n"
-        "\u2551   2. Edit with your OME IP and settings\n"
+        "\u2551   2. Edit with your OME or OMRS IP and settings\n"
         "\u2551   3. Place in /opt/omnia/discovery/input/<project>/\n"
         "\u255a" + _BORDER + "\u255d\n"
     ),
@@ -336,7 +488,7 @@ TEST_ASSERT_MSGS: Dict[str, str] = {
         "\u2551\n"
         "\u2551 HOW TO FIX:\n"
         "\u2551   1. Check discovery playbook ran successfully\n"
-        "\u2551   2. Verify OME connectivity and credentials\n"
+        "\u2551   2. Verify OME/OMRS connectivity and credentials\n"
         "\u2551   3. Re-run: ansible-playbook discovery.yml\n"
         "\u255a" + _BORDER + "\u255d\n"
     ),

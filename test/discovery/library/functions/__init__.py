@@ -77,6 +77,22 @@ from .discovery_func import (
     check_ib_ip_uniqueness,
     check_pxe_mapping_all_columns,
     check_bmc_mac_populated,
+    # XNAME and Status Validation (V022-V024)
+    check_xname_column_present,
+    check_xname_values_unique,
+    check_discovery_status_mechanism,
+    # Magellan Validation (V025-V036)
+    check_magellan_admin_inventory_validated,
+    check_magellan_admin_inventory_carryforward,
+    check_magellan_inventory_expansion_ips,
+    check_magellan_inventory_expansion_slots,
+    check_magellan_redfish_config_loaded,
+    check_magellan_idrac_collection_service_tags,
+    check_magellan_idrac_collection_mac_addresses,
+    check_magellan_credential_no_leak,
+    check_magellan_credential_re_encrypted,
+    check_magellan_group_from_inventory,
+    check_magellan_xname_location_based,
 )
 
 # --- OME Integration (V010-V013) ---
@@ -87,6 +103,7 @@ from .ome_func import (
     check_ib_nic_name_validation,
     clear_ome_cache,
     close_ome_session,
+    get_discovery_mechanism,
 )
 
 # --- Validation ---

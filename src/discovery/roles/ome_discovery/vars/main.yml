@@ -13,10 +13,12 @@
 # limitations under the License.
 ---
 
-# OME API endpoints
-ome_session_url: "https://{{ ome_ip }}/api/SessionService/Sessions"
-ome_devices_url: "https://{{ ome_ip }}/api/DeviceService/Devices"
-ome_device_inventory_url: "https://{{ ome_ip }}/api/DeviceService/Devices({{ device_id }})/InventoryDetails"
+# Console API endpoints. The REST API prefix is /api for OME and /api/v1 for
+# OMRS; the ome_server_inventory module selects it from discovery_mechanism.
+discovery_api_prefix: "{{ '/api/v1' if discovery_mechanism | default('ome') == 'omrs' else '/api' }}"
+ome_session_url: "https://{{ discovery_console_ip }}{{ discovery_api_prefix }}/SessionService/Sessions"
+ome_devices_url: "https://{{ discovery_console_ip }}{{ discovery_api_prefix }}/DeviceService/Devices"
+ome_device_inventory_url: "https://{{ discovery_console_ip }}{{ discovery_api_prefix }}/DeviceService/Devices({{ device_id }})/InventoryDetails"
 
 # Discovery credential file (populated by discovery_credentials role)
 discovery_credentials_file: "{{ input_project_dir }}/discovery_credentials.yml"
@@ -33,15 +35,15 @@ pxe_mapping_headers:  # yamllint disable-line rule:line-length
 
 # Messages
 ome_credentials_prompt_msg: |
-  OME credentials are required for discovery.
-  Please provide the OME IP address, username, and password.
+  {{ discovery_console_label }} credentials are required for discovery.
+  Please provide the {{ discovery_console_label }} IP address, username, and password.
 
-ome_connection_success_msg: "Successfully connected to OME at {{ ome_ip }}"
-ome_connection_fail_msg: "Failed to connect to OME at {{ ome_ip }}. Please verify credentials and network connectivity."
+ome_connection_success_msg: "Successfully connected to {{ discovery_console_label }} at {{ discovery_console_ip }}"
+ome_connection_fail_msg: "Failed to connect to {{ discovery_console_label }} at {{ discovery_console_ip }}. Please verify credentials and network connectivity."
 
 discovery_complete_msg:
   - "============================================================"
-  - "OME Discovery Complete"
+  - "{{ discovery_console_label }} Discovery Complete"
   - "============================================================"
   - "BMC PXE mapping file generated: {{ pxe_mapping_output_file | default('N/A') }}"
   - "Total servers discovered: {{ discovered_servers | default([]) | length }}"
@@ -53,5 +55,5 @@ discovery_complete_msg:
   - "============================================================"
 
 no_servers_found_msg: |
-  No servers found in OME inventory.
-  Please verify that servers are discovered and managed by OME.
+  No servers found in {{ discovery_console_label }} inventory.
+  Please verify that servers are discovered and managed by {{ discovery_console_label }}.
