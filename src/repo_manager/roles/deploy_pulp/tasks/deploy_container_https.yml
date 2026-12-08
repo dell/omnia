@@ -54,6 +54,7 @@
   no_log: true
 
 - name: Validate Podman default network has IPv6 subnet
+  when: pulp_server_ipv6 | default('') | length > 0
   block:
     - name: Inspect Podman default network for IPv6
       ansible.builtin.command:
@@ -71,7 +72,6 @@
       when: >-
         (_podman_network_inspect.stdout | from_json)[0].subnets |
         selectattr('subnet', 'match', '.*:.*') | list | length == 0
-  when: pulp_server_ipv6 | default('') | length > 0
 
 - name: Deploy Pulp HTTPS Quadlet
   ansible.builtin.template:
