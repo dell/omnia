@@ -978,7 +978,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "hpc_benchmarks_prerequisites": {
         "id": "ORCH_FVT_PXEBOOT_V225",
-        "title": "Verify benchmark prerequisites: script, platform, tools list, mount (NFS export informational)",
+        "title": (
+            "Verify benchmark prerequisites: script, platform, tools list, "
+            "mount (NFS export informational)"
+        ),
         "component": "HPC benchmarks prerequisites",
     },
     "hpc_benchmarks_staging_fingerprint_idempotency": {
@@ -1916,7 +1919,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "fg_validation_results": {
         "id": "ORCH_FVT_PXEBOOT_V706",
-        "title": "Ensure flexible group validation results are structured per-node, per-stage, and redacted",
+        "title": (
+            "Ensure flexible group validation results are structured per-node, "
+            "per-stage, and redacted"
+        ),
         "component": "FG validation results",
     },
     "fg_non_pulp_repositories": {
