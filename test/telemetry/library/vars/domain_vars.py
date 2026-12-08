@@ -78,7 +78,7 @@ MARKERS: List[str] = [
 
 SUITES: Dict[str, List[str]] = {
     "precheck": ["cluster"],
-    "validate": ["input"],
+    "validate": ["input", "contract_telemetry"],
     "deploy": ["sinks", "sources"],
     "deploy_sinks": [],
     "cleanup": ["cleanup", "status"],
@@ -115,7 +115,9 @@ REQUIRED_SUITE_TAGS: List[str] = []
 VERIFY_ONLY_SUITES: Dict[str, List[str]] = {}
 
 # Suites that manage their own playbook execution.
-SUITE_EXEC_OWNERS: Dict[str, List[str]] = {}
+SUITE_EXEC_OWNERS: Dict[str, List[str]] = {
+    "validate": ["contract_telemetry"],
+}
 
 # =====================================================================
 # Tags excluded from "all" verify (run only when explicit)
