@@ -1891,34 +1891,34 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify ordered Kubernetes cluster shutdown and power-on",
         "component": "Kubernetes ordered cluster reboot",
     },
-    # ── Flexible group composition validation (V700 series, ER-MAIN-003) ──
+    # ── Flexible group composition validation (V720 series, ER-MAIN-003) ──
     "fg_expected_packages": {
-        "id": "ORCH_FVT_PXEBOOT_V701",
+        "id": "ORCH_FVT_PXEBOOT_V721",
         "title": "Derive expected package list from software definition",
         "component": "FG expected package list",
     },
     "fg_scoped_validation": {
-        "id": "ORCH_FVT_PXEBOOT_V702",
+        "id": "ORCH_FVT_PXEBOOT_V722",
         "title": "Verify scoped flexible group validation and rejection of unknown groups",
         "component": "FG scoped validation",
     },
     "fg_installed_packages": {
-        "id": "ORCH_FVT_PXEBOOT_V703",
+        "id": "ORCH_FVT_PXEBOOT_V723",
         "title": "Verify installed packages on deployed flexible group nodes",
         "component": "FG installed packages",
     },
     "fg_services_and_cloudinit": {
-        "id": "ORCH_FVT_PXEBOOT_V704",
+        "id": "ORCH_FVT_PXEBOOT_V724",
         "title": "Verify service health and cloud-init completion on flexible group nodes",
         "component": "FG services and cloud-init",
     },
     "fg_unreachable_partial": {
-        "id": "ORCH_FVT_PXEBOOT_V705",
+        "id": "ORCH_FVT_PXEBOOT_V725",
         "title": "Handle unreachable flexible group nodes with partial status",
         "component": "FG unreachable and partial",
     },
     "fg_validation_results": {
-        "id": "ORCH_FVT_PXEBOOT_V706",
+        "id": "ORCH_FVT_PXEBOOT_V726",
         "title": (
             "Ensure flexible group validation results are structured per-node, "
             "per-stage, and redacted"
@@ -1926,7 +1926,7 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "component": "FG validation results",
     },
     "fg_non_pulp_repositories": {
-        "id": "ORCH_FVT_PXEBOOT_V707",
+        "id": "ORCH_FVT_PXEBOOT_V727",
         "title": "Verify flexible group validation independence from Pulp and repo_status.yml",
         "component": "FG non-Pulp repositories",
     },
