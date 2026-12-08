@@ -62,18 +62,18 @@
   ansible.builtin.command:
     argv:
       - firewall-cmd
-      - --query-port={{ pulp_server_port }}/tcp
+      - --query-service=omnia-pulp
   register: _pulp_firewall_ipv6_check
   changed_when: false
   failed_when: false
   when: pulp_server_ipv6 | default('') | length > 0
 
-- name: Warn if firewall port query failed for IPv6
+- name: Warn if firewall service query failed for IPv6
   ansible.builtin.debug:
     msg:
-      - "WARNING: firewall-cmd --query-port={{ pulp_server_port }}/tcp returned"
+      - "WARNING: firewall-cmd --query-service=omnia-pulp returned"
       - "  rc={{ _pulp_firewall_ipv6_check.rc | default('N/A') }}."
-      - "  The Pulp port may not be open in the firewall for IPv6 traffic."
+      - "  The Pulp service may not be enabled in the firewall for IPv6 traffic."
       - "  Verify that the omnia-pulp service is enabled in the active zone."
   when:
     - pulp_server_ipv6 | default('') | length > 0

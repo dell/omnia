@@ -294,7 +294,9 @@
       - "  (image_build_manager built images, Orchestrator provisioned nodes,"
       - "  aarch64 build hosts) will fail TLS verification until they receive"
       - "  the new certificate through reprovisioning or refresh (ER-ORCH-013 FR-8.2)."
-  when: not (_pulp_certificate_valid | bool)
+  when:
+    - not (_pulp_certificate_valid | bool)
+    - _pulp_tls_files.results[0].stat.exists
 
 - name: Enforce Pulp TLS file permissions
   ansible.builtin.file:
