@@ -169,3 +169,20 @@ class TestNoCrossDomainRoleImports:
                         location = f"{path.relative_to(REPO_ROOT)}:{index + 1}"
                         offenders.append(f"{location} -> {match.group(1)}")
         assert not offenders, "cross-domain role calls: " + "; ".join(offenders)
+
+class TestRegistrySettingsPerDomain:
+    """TC-UT-017 part 2: only image_build_manager reads the external registry settings."""
+
+    def test_external_oci_registry_is_read_only_by_image_build_manager(self):
+        """No domain other than image_build_manager references the external_oci_registry section."""
+        offenders = []
+        for domain in DOMAINS:
+            if domain == "image_build_manager":
+                continue
+            for path in (REPO_ROOT / "src" / domain).rglob("*"):
+                if not path.is_file() or "__pycache__" in path.parts or path.suffix in {".md", ".pyc"}:
+                    continue
+                if "external_oci_registry" in path.read_text(encoding="utf-8", errors="ignore"):
+                    offenders.append(str(path.relative_to(REPO_ROOT)))
+        assert not offenders, "external_oci_registry read outside image_build_manager: " + ", ".join(offenders)
+
