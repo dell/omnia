@@ -75,8 +75,15 @@ class TestDiscoveryConfigSchemaFile:
         assert "$schema" in data
 
     def test_schema_requires_ome_ip(self):
+        """ome_ip stays required for the default (ome) mechanism.
+
+        The requirement is conditional on discovery_mechanism, so it lives in
+        the first allOf branch instead of the top-level ``required`` list.
+        """
         data = _load_schema("discovery_config.json")
-        assert "ome_ip" in data.get("required", [])
+        ome_branch = data["allOf"][0]
+        assert "ome_ip" in ome_branch["then"]["required"]
+        assert "ome_ip" not in data.get("required", [])
 
     def test_credential_rules_file_exists(self):
         assert (SCHEMA_DIR / "credential_rules.json").exists()
@@ -153,6 +160,112 @@ def test_config_allows_additional_properties(valid_config):
     assert not _validate(config, "discovery_config.json")
 
 
+# ─── discovery_mechanism (ome | omrs) ────────────────────────────────────
+
+
+def test_discovery_mechanism_defaults_to_ome(valid_config):
+    """A config without discovery_mechanism is treated as ome."""
+    assert "discovery_mechanism" not in valid_config
+    assert not _validate(valid_config, "discovery_config.json")
+    assert any(
+        "ome_ip" in e for e in _validate({}, "discovery_config.json")
+    )
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"discovery_mechanism": "ome", "ome_ip": "192.168.1.100"},
+        {"discovery_mechanism": "omrs", "omrs_ip": "192.168.1.101"},
+    ],
+)
+def test_discovery_mechanism_accepts_supported_values(config):
+    assert not _validate(config, "discovery_config.json")
+
+
+@pytest.mark.parametrize("mechanism", ["", "OME", "OMRS", "oem", None, 1])
+def test_discovery_mechanism_rejects_unsupported_values(valid_config, mechanism):
+    config = copy.deepcopy(valid_config)
+    config["discovery_mechanism"] = mechanism
+    assert _validate(config, "discovery_config.json")
+
+
+def test_omrs_requires_omrs_ip():
+    config = {"discovery_mechanism": "omrs", "ome_ip": "192.168.1.100"}
+    errors = _validate(config, "discovery_config.json")
+    assert any("omrs_ip" in e for e in errors)
+
+
+def test_omrs_does_not_require_ome_ip():
+    config = {
+        "discovery_mechanism": "omrs",
+        "omrs_ip": "192.168.1.101",
+        "ome_ip": "",
+    }
+    assert not _validate(config, "discovery_config.json")
+
+
+def test_ome_does_not_require_omrs_ip():
+    config = {
+        "discovery_mechanism": "ome",
+        "ome_ip": "192.168.1.100",
+        "omrs_ip": "",
+    }
+    assert not _validate(config, "discovery_config.json")
+
+
+INACTIVE_MALFORMED_VALUES = ["not-an-ip", "999.999.999.999", "192.168.1", "::1", 12345]
+
+
+@pytest.mark.parametrize("stale_ome_ip", INACTIVE_MALFORMED_VALUES)
+def test_omrs_ignores_malformed_inactive_ome_ip(stale_ome_ip):
+    config = {
+        "discovery_mechanism": "omrs",
+        "omrs_ip": "192.168.1.101",
+        "ome_ip": stale_ome_ip,
+    }
+    assert not _validate(config, "discovery_config.json")
+
+
+@pytest.mark.parametrize("stale_omrs_ip", INACTIVE_MALFORMED_VALUES)
+def test_ome_ignores_malformed_inactive_omrs_ip(stale_omrs_ip):
+    config = {
+        "discovery_mechanism": "ome",
+        "ome_ip": "192.168.1.100",
+        "omrs_ip": stale_omrs_ip,
+    }
+    assert not _validate(config, "discovery_config.json")
+
+
+def test_default_mechanism_ignores_malformed_omrs_ip():
+    config = {"ome_ip": "192.168.1.100", "omrs_ip": "not-an-ip"}
+    assert not _validate(config, "discovery_config.json")
+
+
+def test_selected_malformed_address_is_still_rejected_when_inactive_is_valid():
+    omrs = {"discovery_mechanism": "omrs", "omrs_ip": "not-an-ip", "ome_ip": "192.168.1.100"}
+    ome = {"discovery_mechanism": "ome", "ome_ip": "not-an-ip", "omrs_ip": "192.168.1.101"}
+    assert any("omrs_ip" in e or "not-an-ip" in e for e in _validate(omrs, "discovery_config.json"))
+    assert any("ome_ip" in e or "not-an-ip" in e for e in _validate(ome, "discovery_config.json"))
+
+
+@pytest.mark.parametrize(
+    "invalid_ip",
+    ["", "not-an-ip", "999.999.999.999", "192.168.1", "abc.def.ghi.jkl"],
+)
+def test_omrs_ip_rejects_invalid_addresses(invalid_ip):
+    config = {"discovery_mechanism": "omrs", "omrs_ip": invalid_ip}
+    assert _validate(config, "discovery_config.json")
+
+
+@pytest.mark.parametrize(
+    "valid_ip", ["10.0.0.1", "192.168.1.101", "172.16.0.1", "10.20.30.40"]
+)
+def test_omrs_ip_accepts_valid_addresses(valid_ip):
+    config = {"discovery_mechanism": "omrs", "omrs_ip": valid_ip}
+    assert not _validate(config, "discovery_config.json")
+
+
 # ─── credential_rules.json validation ───────────────────────────────────────
 
 
@@ -170,6 +283,18 @@ class TestCredentialRulesSchema:
             (SCHEMA_DIR / "credential_rules.json").read_text(encoding="utf-8")
         )
         assert "ome_password" in rules
+
+    def test_omrs_username_rule_exists(self):
+        rules = json.loads(
+            (SCHEMA_DIR / "credential_rules.json").read_text(encoding="utf-8")
+        )
+        assert "omrs_username" in rules
+
+    def test_omrs_password_rule_exists(self):
+        rules = json.loads(
+            (SCHEMA_DIR / "credential_rules.json").read_text(encoding="utf-8")
+        )
+        assert "omrs_password" in rules
 
     def test_each_rule_has_min_length(self):
         rules = json.loads(

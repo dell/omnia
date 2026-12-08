@@ -539,19 +539,22 @@ THEMES: Dict[str, Dict] = {
                        "Phase 2: cleanup on both OIMs.  "
                        "Phase 3: Repo Manager + Image Build Manager on OIM1, fetch both "
                        "contracts, Orchestrator on OIM2.  "
+                       "Phase 4: cleanup, then all three on OIM1, fetch orchestrator "
+                       "outputs, deploy and verify Telemetry on OIM2.  "
                        "Needs the external_oim block, orchestrator credentials, and "
                        "bare-metal nodes reachable from OIM2.",
         "profile": "external_contract",
         "cleanup_steps": CLEANUP_STEPS,
         "nfs_shares": {"slurm_share": "nfs_slurm", "k8s_share": "nfs_k8s"},
-        "fvt_domains": ("image_build_manager", "orchestrator"),
+        "fvt_domains": ("image_build_manager", "orchestrator", "telemetry"),
         "credential_domains": ("image_build_manager", "orchestrator"),
         "creds_suite": "build_stream",
         "cleanup_requires": {},
         "cleanup_when_deployed": (),
-        "stages": ("image_build_manager", "cleanup", "orchestrator"),
+        "stages": ("image_build_manager", "cleanup", "orchestrator",
+                   "cleanup_pre_telemetry", "telemetry"),
         "soft_stages": (),
-        "run_domains": ("orchestrator",),
+        "run_domains": ("orchestrator", "telemetry"),
         "stage_info": {
             "image_build_manager": (
                 "Phase 1: Image Build Manager",
@@ -565,6 +568,15 @@ THEMES: Dict[str, Dict] = {
                 "Phase 3: Orchestrator",
                 "Run repo_manager and image_build_manager on OIM1, fetch both contracts "
                 "to OIM2, then orchestrator precheck, provision and PXE boot on OIM2"),
+            "cleanup_pre_telemetry": (
+                "Phase 4a: Cleanup Before Telemetry",
+                "Clean orchestrator, image_build_manager and repo_manager on both OIMs "
+                "to prepare for a fresh telemetry deployment from OIM1"),
+            "telemetry": (
+                "Phase 4b: Telemetry",
+                "Run repo_manager, image_build_manager and orchestrator on OIM1, fetch "
+                "orchestrator outputs to OIM2, configure telemetry inputs, deploy and "
+                "verify telemetry on OIM2 against the OIM1 cluster"),
         },
         "state_probe": None,
         "fvt_settings": {
@@ -584,6 +596,15 @@ THEMES: Dict[str, Dict] = {
                 "orchestrator", "external_oim", "omnia_path", "text"),
             "orch_external_oim_project_name": (
                 "orchestrator", "external_oim", "project_name", "text"),
+            "tel_external_oim_ip": ("telemetry", "external_oim", "ip", "text"),
+            "tel_external_oim_ssh_user": (
+                "telemetry", "external_oim", "ssh_user", "text"),
+            "tel_external_oim_ssh_port": (
+                "telemetry", "external_oim", "ssh_port", "text"),
+            "tel_external_oim_omnia_path": (
+                "telemetry", "external_oim", "omnia_path", "text"),
+            "tel_external_oim_project_name": (
+                "telemetry", "external_oim", "project_name", "text"),
         },
         "derived_fvt_settings": {
             "orch_external_oim_ip": "external_oim_ip",
@@ -591,6 +612,11 @@ THEMES: Dict[str, Dict] = {
             "orch_external_oim_ssh_port": "external_oim_ssh_port",
             "orch_external_oim_omnia_path": "external_oim_omnia_path",
             "orch_external_oim_project_name": "external_oim_project_name",
+            "tel_external_oim_ip": "external_oim_ip",
+            "tel_external_oim_ssh_user": "external_oim_ssh_user",
+            "tel_external_oim_ssh_port": "external_oim_ssh_port",
+            "tel_external_oim_omnia_path": "external_oim_omnia_path",
+            "tel_external_oim_project_name": "external_oim_project_name",
         },
     },
 }

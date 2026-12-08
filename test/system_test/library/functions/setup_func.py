@@ -102,6 +102,8 @@ from ..vars.common_vars import (
     POWERSCALE_ENABLE_KEY,
     POWERSCALE_EXAMPLES_DIR,
     POWERSCALE_FILES,
+    PRODUCT_REQUIREMENTS,
+    PULP_CLI_IMPORT,
     REPO_ROOT,
     REQUIREMENTS_MARKER,
     SETUP_RECORD,
@@ -423,6 +425,35 @@ def _omnia_setup_command(force: bool, emit: Emit) -> List[str]:
     return arguments
 
 
+def _pulp_cli_importable(venv: str) -> bool:
+    """Return whether the Omnia venv's Python can import pulp_cli."""
+    try:
+        result = subprocess.run(  # nosec B603  # fixed argument list, no shell
+            [os.path.join(venv, "bin", "python"), "-c", PULP_CLI_IMPORT],
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def ensure_pulp_cli(venv: str, no_input: bool, emit: Emit, rows: List[Dict[str, Any]]) -> str:
+    """Install the pinned product requirements when pulp_cli is missing; return an error."""
+    if _pulp_cli_importable(venv):
+        rows.append(row("pulp-cli in the Omnia venv", "PASSED", details="already importable"))
+        return ""
+    emit(SETUP_MSGS["pulp_cli_missing"].format(venv=venv, requirements=PRODUCT_REQUIREMENTS))
+    result = tee_command([os.path.join(venv, "bin", "pip"), "install", "-r", PRODUCT_REQUIREMENTS],
+                         cwd=OMNIA_SH_DIR, env=venv_env(venv), drop_venv=True, no_input=no_input)
+    rows.append(result_row(f"pip install -r {PRODUCT_REQUIREMENTS}", result,
+                           details="pinned pulp-cli for the Omnia venv"))
+    if not result["success"]:
+        return SETUP_MSGS["pulp_cli_install_failed"].format(rc=result["rc"])
+    if not _pulp_cli_importable(venv):
+        return SETUP_MSGS["pulp_cli_still_missing"].format(venv=venv,
+                                                           requirements=PRODUCT_REQUIREMENTS)
+    return ""
+
+
 def install(config: Dict[str, Any], emit: Emit, force: bool = False,
             assume_yes: bool = False) -> Dict[str, Any]:
     """Run omnia.sh -s, then install the theme suites' test requirements into the Omnia venv."""
@@ -452,6 +483,9 @@ def install(config: Dict[str, Any], emit: Emit, force: bool = False,
         if error:
             return _failed(error, rows=rows)
     venv = omnia_venv_path()
+    error = ensure_pulp_cli(venv, no_input, emit, rows)
+    if error:
+        return _failed(error, rows=rows)
     stale = _check_inputs(theme, venv, no_input, emit, rows)
     installed = install_requirements(theme, venv, emit, force)
     rows.extend(installed.pop("rows", []))

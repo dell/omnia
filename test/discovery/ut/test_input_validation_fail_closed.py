@@ -133,3 +133,34 @@ def test_encrypted_input_without_key_is_unvalidated(dirs, tmp_path):
     assert _names(result["unvalidated_files"]) == ["network_spec.yml"]
     assert "network_spec.yml" not in _names(result["valid_files"])
     assert result["validation_failed"] is True
+
+
+INACTIVE_ADDRESS_CASES = [
+    ("omrs", "omrs_ip: 192.168.1.101\nome_ip: not-an-ip\n"),
+    ("omrs", "omrs_ip: 192.168.1.101\nome_ip: 999.999.999.999\n"),
+    ("ome", "ome_ip: 192.168.1.100\nomrs_ip: not-an-ip\n"),
+    ("ome", "ome_ip: 192.168.1.100\nomrs_ip: 999.999.999.999\n"),
+]
+
+
+@pytest.mark.parametrize("mechanism,addresses", INACTIVE_ADDRESS_CASES)
+def test_inactive_console_address_is_ignored_by_the_module(dirs, mechanism, addresses):
+    """The shipped schema and validators ignore a malformed inactive address."""
+    project, _, logs = dirs
+    (project / "discovery_config.yml").write_text(
+        f"discovery_mechanism: {mechanism}\n{addresses}", encoding="utf-8")
+    result, _ = _validate(project, SCHEMA_DIR, logs)
+    assert "discovery_config.yml" not in _names(result["invalid_files"])
+    assert not [err for err in result["errors"] if "ome_ip" in err or "omrs_ip" in err]
+
+
+@pytest.mark.parametrize("mechanism,key", [("omrs", "omrs_ip"), ("ome", "ome_ip")])
+def test_selected_console_address_is_still_validated_by_the_module(dirs, mechanism, key):
+    """A malformed selected address fails even when the inactive one is valid."""
+    project, _, logs = dirs
+    other = "ome_ip" if key == "omrs_ip" else "omrs_ip"
+    (project / "discovery_config.yml").write_text(
+        f"discovery_mechanism: {mechanism}\n{key}: not-an-ip\n{other}: 192.168.1.50\n",
+        encoding="utf-8")
+    result, _ = _validate(project, SCHEMA_DIR, logs)
+    assert any(key in err for err in result["errors"])

@@ -147,11 +147,75 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     },
     "pxe_mapping_all_columns": {
         "id": "DISCOVERY_FVT_EXECUTE_V020",
-        "title": "Verify all 12 output contract columns present in PXE mapping",
+        "title": "Verify all 13 output contract columns present in PXE mapping",
     },
     "bmc_mac_populated": {
         "id": "DISCOVERY_FVT_EXECUTE_V021",
         "title": "Verify BMC_MAC populated for every row",
+    },
+
+    # ── Execute — XNAME and Status Validation (V022-V024) ───────────────────
+    "xname_column_present": {
+        "id": "DISCOVERY_FVT_EXECUTE_V022",
+        "title": "Verify XNAME column present in PXE mapping header",
+    },
+    "xname_values_unique": {
+        "id": "DISCOVERY_FVT_EXECUTE_V023",
+        "title": "Verify populated XNAME values are unique",
+    },
+    "discovery_status_mechanism": {
+        "id": "DISCOVERY_FVT_EXECUTE_V024",
+        "title": "Verify discovery_status.yml records discovery_mechanism",
+    },
+
+    # ── Execute — Magellan Validation (V025-V036) ───────────────────────────
+    "magellan_admin_inventory_validated": {
+        "id": "DISCOVERY_FVT_EXECUTE_V025",
+        "title": "Verify expanded admin inventory written with valid rows",
+    },
+    "magellan_admin_inventory_carryforward": {
+        "id": "DISCOVERY_FVT_EXECUTE_V026",
+        "title": "Verify blank cells carry forward from previous row",
+    },
+    "magellan_inventory_expansion_ips": {
+        "id": "DISCOVERY_FVT_EXECUTE_V027",
+        "title": "Verify each entry receives a distinct IP from range",
+    },
+    "magellan_inventory_expansion_slots": {
+        "id": "DISCOVERY_FVT_EXECUTE_V028",
+        "title": "Verify slots assigned per (ROW, RACK)",
+    },
+    "magellan_redfish_config_loaded": {
+        "id": "DISCOVERY_FVT_EXECUTE_V029",
+        "title": "Verify bmc_redfish_config.csv parsed with all required keys",
+    },
+    "magellan_idrac_collection_service_tags": {
+        "id": "DISCOVERY_FVT_EXECUTE_V030",
+        "title": "Verify each server appears with correct service tag",
+    },
+    "magellan_idrac_collection_mac_addresses": {
+        "id": "DISCOVERY_FVT_EXECUTE_V031",
+        "title": "Verify MAC addresses populated for discovered servers",
+    },
+    "magellan_credential_no_leak": {
+        "id": "DISCOVERY_FVT_EXECUTE_V032",
+        "title": "Verify no credentials in logs, status or output files",
+    },
+    "magellan_credential_re_encrypted": {
+        "id": "DISCOVERY_FVT_EXECUTE_V033",
+        "title": "Verify credential file encrypted after discovery run",
+    },
+    "magellan_group_from_inventory": {
+        "id": "DISCOVERY_FVT_EXECUTE_V034",
+        "title": "Verify GROUP_NAME and FUNCTIONAL_GROUP_NAME from admin inventory",
+    },
+    "magellan_xname_location_based": {
+        "id": "DISCOVERY_FVT_EXECUTE_V035",
+        "title": "Verify XNAMEs derived from ROW/RACK/USLOT location data",
+    },
+    "magellan_status_mechanism": {
+        "id": "DISCOVERY_FVT_EXECUTE_V036",
+        "title": "Verify discovery_status.yml records discovery_mechanism magellan",
     },
 
     # ── Discovery (Full Run) ────────────────────────────────────────────────

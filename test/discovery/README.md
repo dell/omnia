@@ -7,7 +7,8 @@ Unit Tests (UT) for the `discovery` domain.
 
 - Python 3.12+
 - `omnia-auto` wheel (from `test/plugins/dist/`)
-- Access to an OIM server with OME configured (for FVT and NFT live tests)
+- Access to an OIM server with OME or OMRS configured (for FVT and NFT live tests)
+- `discovery_mechanism` in `test_config.yml` (`ome`, the default, or `omrs`) selects which console the FVT deploys against and verifies; set the matching `ome_ip` / `omrs_ip` and credentials on the OIM (`DISCOVERY_MECHANISM=omrs ./setup_env.sh --set-domain-creds` for OMRS)
 
 ## Setup
 
@@ -59,10 +60,10 @@ vi test_config.yml             # Set oim_server_ip, dataset, etc.
 
 | Scenario | Description |
 |----------|-------------|
-| `precheck` | Validate the data path and OME TCP/443 reachability |
+| `precheck` | Validate the data path and OME/OMRS TCP/443 reachability |
 | `validate` | Verify input files (discovery_config.yml, network_spec.yml) |
-| `credentials` | Create or update encrypted OME credentials |
-| `execute` | Run the tagged OME discovery flow and verify outputs |
+| `credentials` | Create or update encrypted OME or OMRS credentials |
+| `execute` | Run the tagged discovery flow (OME or OMRS) and verify outputs |
 | `discovery` | Full end-to-end: deploy discovery.yml + verify outputs |
 | (no tag) | Complete `discovery.yml` without `--tags`: `fvt/test_playbook.py`, run with `./run_validation.sh fvt_discovery exec` |
 | `cleanup` | Run cleanup and verify output/credential behavior |
@@ -90,7 +91,8 @@ See [nft/README.md](nft/README.md) for NFT details and thresholds.
 | Test File | Description |
 |-----------|-------------|
 | `test_input_validation_schema.py` | Schema and credential rules validation |
-| `test_discovery_config_validator.py` | L2 semantic validator (OME IP) |
+| `test_discovery_config_validator.py` | L2 semantic validator (OME / OMRS IP, mechanism) |
+| `test_discovery_mechanism.py` | `discovery_mechanism` (ome / omrs): live validation flow, inventory client REST API prefix, and cross-component contract |
 | `test_standalone_independence.py` | Standalone independence and repo structure |
 
 See [ut/README.md](ut/README.md) for UT details and test-case IDs.

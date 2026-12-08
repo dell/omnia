@@ -1,24 +1,24 @@
 # Omnia Discovery
 
-Discovery (`omnia.discovery`) finds bare-metal nodes through Dell OpenManage Enterprise (OME) and produces a PXE mapping and a discovery report for operator hand-off. It does not provision or register nodes; that is Orchestrator's role.
+Discovery (`omnia.discovery`) finds bare-metal nodes through Dell OpenManage Enterprise (OME) or Dell OpenManage Rack Scale (OMRS) and produces a PXE mapping and a discovery report for operator hand-off. It does not provision or register nodes; that is Orchestrator's role.
 
 ## Overview
 
 Discovery automates hardware inventory discovery for HPC and AI clusters by:
 
-- Connecting to Dell OpenManage Enterprise (OME) to query BMC endpoints
+- Connecting to Dell OpenManage Enterprise (OME) or Dell OpenManage Rack Scale (OMRS) to query BMC endpoints
 - Collecting server inventory including hardware specifications and network information
 - Generating PXE mapping files that map physical nodes to functional groups and network configurations
 - Creating discovery reports for operator review and validation
-- Assigning functional group names based on OME static groups or default patterns
+- Assigning functional group names based on OME or OMRS static groups or default patterns
 
 ### What Discovery does
 
-Discovery only queries OME and writes local artifacts. It:
-- Discovers BMC endpoints through OME API
+Discovery only queries OME or OMRS and writes local artifacts. It:
+- Discovers BMC endpoints through the OME or OMRS REST API
 - Generates `bmc_pxe_mapping_file_<timestamp>.csv` (with a `bmc_pxe_mapping_file.csv` symlink to the latest) for operator review and hand-off to Orchestrator
 - Produces discovery reports with inventory details
-- Validates OME connectivity and data path readiness
+- Validates OME or OMRS connectivity and data path readiness
 
 Discovery does **not**:
 - Provision nodes
@@ -44,11 +44,11 @@ Roles are invoked as `omnia.discovery.<role>`.
 | Role | Description |
 |------|-------------|
 | [`discovery_cleanup`](roles/discovery_cleanup/README.md) | Remove Discovery-owned outputs, logs, and optional credential artifacts |
-| [`discovery_common`](roles/discovery_common/README.md) | Shared task library (Vault and OME endpoint helpers); included with `tasks_from`, not run standalone |
-| [`discovery_credentials`](roles/discovery_credentials/README.md) | Prompt for, validate, encrypt, and Vault-store OME credentials |
+| [`discovery_common`](roles/discovery_common/README.md) | Shared task library (Vault and OME/OMRS endpoint helpers); included with `tasks_from`, not run standalone |
+| [`discovery_credentials`](roles/discovery_credentials/README.md) | Prompt for, validate, encrypt, and Vault-store OME or OMRS credentials |
 | [`discovery_setup`](roles/discovery_setup/README.md) | Set up project directories, load configuration, and validate tags |
-| [`ome_discovery`](roles/ome_discovery/README.md) | Collect inventory from OME and generate the PXE mapping and discovery report |
-| [`precheck_environment`](roles/precheck_environment/README.md) | Validate the Discovery data path and OME endpoint readiness |
+| [`ome_discovery`](roles/ome_discovery/README.md) | Collect inventory from OME or OMRS and generate the PXE mapping and discovery report |
+| [`precheck_environment`](roles/precheck_environment/README.md) | Validate the Discovery data path and OME/OMRS endpoint readiness |
 | [`validate_discovery_input`](roles/validate_discovery_input/README.md) | L1 schema and L2 logic validation of `discovery_config.yml` |
 
 ### Modules
@@ -59,7 +59,7 @@ Modules are invoked as `omnia.discovery.<module>`.
 |--------|-------------|
 | `generate_discovery_report` | Generate BMC discovery report from server inventory |
 | `generate_pxe_mapping` | Generate PXE mapping file from server inventory |
-| `ome_server_inventory` | Collect server inventory from Dell OME |
+| `ome_server_inventory` | Collect server inventory from Dell OME or Dell OpenManage Rack Scale (OMRS) |
 | `validate_credentials` | Validate credential input against rules |
 | `validate_discovery_config` | Validate discovery configuration files |
 | `validate_system_environment` | Validate the Discovery system environment |
@@ -78,7 +78,7 @@ Modules are invoked as `omnia.discovery.<module>`.
 | Python | 3.12+ | Shared Omnia virtual environment |
 | Ansible | ansible-core 2.20+ | Pinned in `requirements.txt` |
 | Ansible collections | Installed from `requirements.yml` | Versions are pinned there |
-| OME | Reachable from the OIM | HTTPS port 443 |
+| OME or OMRS | Reachable from the OIM (the console selected by `discovery_mechanism`) | HTTPS port 443 |
 
 ## Installation
 
@@ -128,19 +128,56 @@ cd src/discovery
 ansible-playbook playbooks/discovery.yml --tags <tag>
 ```
 
+### Discovery mechanism
+
+`discovery_mechanism` in `discovery_config.yml` selects the console that
+Discovery queries. Set the IP of that console and leave the other one empty.
+
+| `discovery_mechanism` | Console | IP key | Credential keys | REST API prefix |
+|-----------------------|---------|--------|-----------------|-----------------|
+| `ome` (default) | Dell OpenManage Enterprise | `ome_ip` | `ome_username`, `ome_password` | `/api` |
+| `omrs` | Dell OpenManage Rack Scale (OMRS) | `omrs_ip` | `omrs_username`, `omrs_password` | `/api/v1` |
+
+```yaml
+# OME (default; the key may be omitted)
+discovery_mechanism: "ome"
+ome_ip: "192.168.1.100"
+
+# OMRS
+discovery_mechanism: "omrs"
+omrs_ip: "192.168.1.101"
+```
+
+- Only the selected mechanism is validated, probed, and authenticated; the IP of
+  the other mechanism is ignored.
+- The `credentials` tag prompts only for the username and password of the
+  selected mechanism. Switching mechanism later prompts only for the missing
+  pair; stored credentials of the other console are kept.
+- The mechanism can be overridden for one run with
+  `-e discovery_mechanism=omrs`. The override is validated and executed the
+  same way as a value in `discovery_config.yml`.
+- The mechanism must match the console at the IP. A mismatch fails
+  authentication and the error names the mechanism, the REST API URL, and the
+  HTTP status (for example `HTTP 401` or `HTTP 404`).
+- The outcome of a run, including the mechanism used, is recorded in
+  `discovery_status.yml`.
+
 ### Playbook flows
 
-Discovery uses OME as its only backend. No discovery-mechanism extra variable
-is required.
+Discovery queries one console, selected by `discovery_mechanism` in
+`discovery_config.yml` (see [Discovery mechanism](#discovery-mechanism)). OME is
+the default, so existing configurations need no change. No extra variable is
+required.
 
 ```bash
 # Validate the Discovery input only; do not load credentials.
 ./omnia.sh --run discovery --tags validate
 
-# Load stored credentials or collect any missing OME username/password.
+# Load stored credentials or collect any missing username/password of the
+# selected console (OME or OMRS).
 ./omnia.sh --run discovery --tags credentials
 
-# Validate input, collect missing credentials, and run OME discovery.
+# Validate input, collect missing credentials, and run discovery.
 ./omnia.sh --run discovery --tags execute
 ```
 
@@ -158,16 +195,17 @@ execution-tag alias.
 
 ### Precheck
 
-Run the prerequisite checks without loading OME credentials or calling the OME
-API:
+Run the prerequisite checks without loading credentials or calling the OME or
+OMRS API:
 
 ```bash
 ./omnia.sh --run discovery --tags precheck
 ```
 
 The precheck validates the resolved `DISCOVERY_DATA_PATH` and verifies TCP
-connectivity from the OIM host to `ome_ip` on the standard OME HTTPS port,
-443. The same endpoint check runs again before every OME discovery execution.
+connectivity from the OIM host to the console IP (`ome_ip` or `omrs_ip`,
+according to `discovery_mechanism`) on the standard HTTPS port, 443. The same
+endpoint check runs again before every discovery execution.
 
 Discovery reads project data from `DISCOVERY_DATA_PATH`. When that variable is
 unset or empty, it defaults to `$OMNIA_DATA_PATH/discovery`.
@@ -179,11 +217,11 @@ Run one tag at a time; `cleanup` plus `cleanup_credentials` is the only supporte
 | Tag | Description | Credentials |
 |-----|-------------|-------------|
 | _(none)_ | Default flow: validate, credentials, execute | Yes |
-| `precheck` | Validate the data path and OME TCP/443 reachability | No |
+| `precheck` | Validate the data path and OME/OMRS TCP/443 reachability | No |
 | `validate` | Validate `discovery_config.yml` | No |
-| `credentials` | Load or collect missing OME credentials only | Yes |
+| `credentials` | Load or collect missing OME or OMRS credentials only | Yes |
 | `prepare` | Placeholder for a future release | No |
-| `execute` | Run BMC discovery through OME | Yes |
+| `execute` | Run BMC discovery through OME or OMRS | Yes |
 | `cleanup` | Remove outputs, runtime logs, and credentials | No |
 | `cleanup_credentials` | Remove only the credential file and vault key | No |
 
@@ -193,9 +231,9 @@ Run one tag at a time; `cleanup` plus `cleanup_credentials` is the only supporte
 
 | File | Description |
 |------|-------------|
-| `discovery_config.yml` | Discovery configuration, including `ome_ip` (validated by the `validate` tag) |
+| `discovery_config.yml` | Discovery configuration, including `discovery_mechanism` and `ome_ip` / `omrs_ip` (validated by the `validate` tag) |
 | `network_spec.yml` | User-created network topology (`Networks[].admin_network.subnet`, optional `ib_network.subnet`) used to derive `ADMIN_IP` and IB addresses in the PXE mapping; validated against the same schema as Orchestrator |
-| `discovery_credentials.yml` | OME credentials, collected by the `credentials` tag and Vault-encrypted |
+| `discovery_credentials.yml` | Credentials of the selected console (`ome_*` or `omrs_*`), collected by the `credentials` tag and Vault-encrypted |
 
 ### Outputs
 
@@ -211,13 +249,13 @@ Copy the reviewed mapping to Orchestrator's input as `pxe_mapping_file.csv`.
 
 ### Functional groups
 
-Discovery assigns `FUNCTIONAL_GROUP_NAME` based on OME static groups:
+Discovery assigns `FUNCTIONAL_GROUP_NAME` based on the static groups of the selected console (OME or OMRS):
 
 | Scenario | Result |
 |----------|--------|
-| Valid OME static group | Uses OME group name |
-| Invalid OME static group | Default: `slurm_node_rhel_10_0_aarch64` |
-| No OME static group | Default: `slurm_node_rhel_10_0_aarch64` |
+| Valid static group | Uses the group name |
+| Invalid static group | Default: `slurm_node_rhel_10_0_aarch64` |
+| No static group | Default: `slurm_node_rhel_10_0_aarch64` |
 
 **Valid pattern:** `<prefix>_rhel_<major>_<minor>_(x86_64|aarch64)`
 
@@ -306,13 +344,13 @@ automation can add `--skip-approval`.
 
 - Ansible log: `/var/log/omnia/discovery/discovery.log` (top-level playbook execution).
 - Validation and runtime logs: `<DISCOVERY_DATA_PATH>/log/<project>/discovery_validation_<project>.log`.
-- Run `--tags precheck` to confirm the data path and OME reachability.
+- Run `--tags precheck` to confirm the data path and OME/OMRS reachability.
 - Re-run `sudo ./omnia.sh --init discovery` if inputs or dependencies were not staged.
 - See [docs/troubleshooting.md](docs/troubleshooting.md) for common failures and fixes.
 
 ## Security
 
-- OME credentials are collected by the `credentials` tag and stored Vault-encrypted with a separate vault key; `cleanup` removes both unless `-e cleanup_credentials=false` is passed.
+- OME or OMRS credentials (those of the selected mechanism) are collected by the `credentials` tag and stored Vault-encrypted with a separate vault key; `cleanup` removes both unless `-e cleanup_credentials=false` is passed.
 - Cleanup is limited to the project selected by `OMNIA_PROJECT_NAME`.
 
 ## Documentation

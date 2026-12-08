@@ -49,7 +49,7 @@ another domain.
 |--------|-----------|---------|-------------|
 | **repo_manager** | `omnia.repo_manager` | Pulp-based RPM/tarball/pip/git mirroring for air-gapped clusters | `repo_manager.yml` |
 | **image_build_manager** | `omnia.image_build` | OS image building (x86_64 + aarch64) via OpenCHAMI, S3 storage | `image_build_manager.yml` |
-| **discovery** | `omnia.discovery` | OME/BMC server inventory, PXE mapping, network discovery (optional) | `discovery.yml` |
+| **discovery** | `omnia.discovery` | OME or OMRS BMC server inventory, PXE mapping, network discovery (optional) | `discovery.yml` |
 | **orchestrator** | `omnia.orchestrator` | OpenCHAMI deployment, PXE boot, K8s/Slurm/telemetry provisioning | `orchestrator.yml` |
 | **telemetry** | `omnia.telemetry` | iDRAC/UFM telemetry collection via Vector bridge-sink architecture | `telemetry.yml` |
 | **build_stream** | -- | CI/CD backend connecting all domains via GitLab pipeline | FastAPI app |
@@ -85,7 +85,7 @@ When deploying a full cluster end-to-end, domains are executed in this order:
 |------|--------|---------|----------|
 | 1 | **repo_manager** | Mirror RPM repos, generate `repo_status.yml` | Yes |
 | 2 | **image_build_manager** | Build OS images using mirrored repos, upload to S3 | Yes |
-| 3 | **discovery** | Discover servers via OME, generate PXE mapping | Optional |
+| 3 | **discovery** | Discover servers via OME or OMRS, generate PXE mapping | Optional |
 | 4 | **orchestrator** | PXE boot nodes, deploy K8s/Slurm, configure services | Yes |
 | 5 | **telemetry** | Enable iDRAC/UFM telemetry collection | Optional |
 

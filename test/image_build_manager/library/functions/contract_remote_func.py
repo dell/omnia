@@ -31,6 +31,13 @@ from typing import Any, Dict, Optional
 import paramiko
 import yaml
 
+from library.vars.test_case_vars import TEST_CASES
+
+# Phase 4: telemetry remote constants
+_ORCHESTRATOR_REMOTE_TIMEOUT = 10800  # orchestrator provision + pxeboot
+_ORCHESTRATOR_INVENTORY_FILENAME = "orchestrator_inventory.yml"
+_ORCHESTRATOR_BMC_GROUP_FILENAME = "bmc_group_data.csv"
+
 _REPO_STATUS_FILENAME = "repo_status.yml"
 _CERT_LOCAL_NAME = "pulp_certificate.pem"
 _BUILD_STATUS_FILENAME = "build_status.yml"
@@ -213,6 +220,18 @@ def run_remote_repo_manager(
                                 tags, timeout, log_callback)
 
 
+def run_remote_image_build_manager(
+    oim_cfg: Dict[str, Any], password: str,
+    timeout: Optional[int] = None, log_callback=None,
+) -> Dict[str, Any]:
+    """Run ``image_build_manager.yml --tags <tags>`` on the external OIM."""
+    tags = oim_cfg["image_build_manager_tags"]
+    if timeout is None:
+        timeout = _STATUS_ONLY_TIMEOUT if tags.strip() == "status" else _DEFAULT_TIMEOUT
+    return _run_remote_playbook(oim_cfg, password, "image_build_manager", "image_build_manager.yml",
+                                tags, timeout, log_callback)
+
+
 def fetch_repo_status(
     oim_cfg: Dict[str, Any],
     password: str,
@@ -347,4 +366,244 @@ def verify_remote_cleanup(
                 "error": f"contract file(s) still exist on OIM1: {', '.join(leftovers)}"}
     return {"success": True, "details": "repo_status.yml and build_status.yml removed",
             "error": ""}
+
+
+# ── Phase 4: telemetry ────────────────────────────────────────────────
+
+def cleanup_remote_orchestrator(
+    oim_cfg: Dict[str, Any], password: str, log_callback=None,
+) -> Dict[str, Any]:
+    """Run ``orchestrator.yml --tags cleanup`` on the external OIM (OIM1)."""
+    return _run_remote_playbook(oim_cfg, password, "orchestrator",
+                                "orchestrator.yml", "cleanup",
+                                _CLEANUP_TIMEOUT, log_callback)
+
+
+def run_remote_orchestrator(
+    oim_cfg: Dict[str, Any], password: str,
+    tags: str = "provision,pxeboot",
+    timeout: Optional[int] = None, log_callback=None,
+) -> Dict[str, Any]:
+    """Run ``orchestrator.yml --tags <tags>`` on the external OIM (OIM1)."""
+    return _run_remote_playbook(oim_cfg, password, "orchestrator",
+                                "orchestrator.yml", tags,
+                                timeout or ORCHESTRATOR_REMOTE_TIMEOUT, log_callback)
+
+
+def fetch_orchestrator_outputs(
+    oim_cfg: Dict[str, Any], password: str, local_dest: str,
+) -> Dict[str, Any]:
+    """Fetch ``orchestrator_inventory.yml`` and ``bmc_group_data.csv`` from OIM1 by SFTP.
+
+    Returns ``{success, inventory_path, bmc_path[, error]}``.
+    """
+    def outcome(error="", inv_path="", bmc_path=""):
+        out = {"success": not error, "inventory_path": inv_path, "bmc_path": bmc_path}
+        return {**out, "error": error} if error else out
+
+    try:
+        client = _connect(oim_cfg, password)
+    except _SSH_ERRORS as exc:
+        return outcome(f"SSH connection failed: {exc}")
+    try:
+        data_path = _remote_env(client, oim_cfg).get("OMNIA_DATA_PATH", "")
+        if not data_path:
+            return outcome("no OMNIA_DATA_PATH in omnia.env on the external OIM")
+        project = oim_cfg["project_name"]
+        remote_dir = os.path.join(data_path, "orchestrator", "output", project)
+        os.makedirs(local_dest, exist_ok=True)
+        sftp = client.open_sftp()
+        try:
+            paths = {}
+            for name in (ORCHESTRATOR_INVENTORY_FILENAME, ORCHESTRATOR_BMC_GROUP_FILENAME):
+                remote = os.path.join(remote_dir, name)
+                local = os.path.join(local_dest, name)
+                try:
+                    sftp.get(remote, local)
+                except FileNotFoundError:
+                    return outcome(f"{name} not found at {remote} on OIM1")
+                paths[name] = local
+        finally:
+            sftp.close()
+        return outcome(inv_path=paths[ORCHESTRATOR_INVENTORY_FILENAME],
+                       bmc_path=paths[ORCHESTRATOR_BMC_GROUP_FILENAME])
+    except _SSH_ERRORS as exc:
+        return outcome(str(exc))
+    finally:
+        client.close()
+
+
+def configure_telemetry_packages(
+    oim_cfg: Dict[str, Any], password: str,
+    packages_path: str = "",
+    k8s_mount: str = "",
+    slurm_mount: str = "",
+    repo_url: str = "",
+) -> Dict[str, Any]:
+    """Update ``telemetry_packages.yml`` on OIM2 for the external OIM1 cluster.
+
+    Sets ``repo_url`` to OIM1's Pulp (from repo_status.yml or *repo_url* parameter),
+    ``install_mode`` to offline, and the NFS mount points from OIM1's
+    ``storage_config.yml``.
+
+    Returns ``{success, packages_path, repo_url[, error]}``.
+    """
+    if not packages_path:
+        data_path = os.environ.get("OMNIA_DATA_PATH", "/opt/omnia")
+        packages_path = os.path.join(data_path, "telemetry", "input",
+                                     "project_default", "telemetry_packages.yml")
+    try:
+        client = _connect(oim_cfg, password)
+    except _SSH_ERRORS as exc:
+        return {"success": False, "packages_path": packages_path, "repo_url": repo_url,
+                "error": f"SSH to OIM1 failed: {exc}"}
+    try:
+        env = _remote_env(client, oim_cfg)
+        # Derive repo_url from OIM1's repo_status.yml if not provided
+        if not repo_url:
+            oim1_data = env.get("OMNIA_DATA_PATH", "/opt/omnia")
+            project = oim_cfg["project_name"]
+            repo_status_path = os.path.join(oim1_data, "repo_manager", "output",
+                                             project, "repo_status.yml")
+            raw = _run(client, f"cat {shlex.quote(repo_status_path)} 2>/dev/null")
+            if raw:
+                status = yaml.safe_load(raw)
+                if isinstance(status, dict):
+                    repo_url = status.get("repo_url", "")
+        # Fallback to admin IP if repo_url still not found
+        if not repo_url:
+            admin_ip = env.get("SYSTEM_ADMIN_NIC_IPV4", oim_cfg["ip"])
+            repo_url = f"https://{admin_ip}:2225/pulp/content/offline_repo/cluster/x86_64/rhel/10.2"
+        # Read OIM1's storage_config to find the NFS mount points
+        if not k8s_mount or not slurm_mount:
+            oim1_data = env.get("OMNIA_DATA_PATH", "/opt/omnia")
+            project = oim_cfg["project_name"]
+            storage_path = os.path.join(oim1_data, "orchestrator", "input",
+                                        project, "storage_config.yml")
+            raw = _run(client, f"cat {shlex.quote(storage_path)} 2>/dev/null")
+            if raw:
+                storage = yaml.safe_load(raw)
+                if isinstance(storage, dict):
+                    for entry in storage.get("nfs_client_params", []):
+                        if isinstance(entry, dict):
+                            if not k8s_mount and entry.get("slurm_share") is False:
+                                k8s_mount = entry.get("client_share_path", "")
+                            if not slurm_mount and entry.get("slurm_share") is True:
+                                slurm_mount = entry.get("client_share_path", "")
+        if not k8s_mount:
+            k8s_mount = "/share_omnia_k8s"
+        if not slurm_mount:
+            slurm_mount = "/share_omnia_slurm"
+    except _SSH_ERRORS as exc:
+        return {"success": False, "packages_path": packages_path, "repo_url": repo_url,
+                "error": f"Failed to read OIM1 config: {exc}"}
+    finally:
+        client.close()
+
+    # Update local telemetry_packages.yml
+    try:
+        with open(packages_path, "r", encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+        data["install_mode"] = "offline"
+        data["repo_url"] = repo_url
+        data["k8s_cluster_mount"] = k8s_mount
+        data["slurm_cluster_mount"] = slurm_mount
+        with open(packages_path, "w", encoding="utf-8") as fh:
+            yaml.dump(data, fh, default_flow_style=False)
+    except (OSError, yaml.YAMLError) as exc:
+        return {"success": False, "packages_path": packages_path, "repo_url": repo_url,
+                "error": f"Failed to update {packages_path}: {exc}"}
+    return {"success": True, "packages_path": packages_path, "repo_url": repo_url,
+            "error": ""}
+
+
+def propagate_ssh_keys(
+    oim_cfg: Dict[str, Any], password: str,
+    inventory_path: str, node_password: str = "",
+    ssh_key_path: str = "",
+) -> Dict[str, Any]:
+    """Add this OIM's SSH public key to the authorized_keys of the K8s nodes.
+
+    Uses OIM1 (via *oim_cfg*) to reach the nodes if *node_password* is empty,
+    otherwise connects to nodes directly with *node_password*.
+
+    *ssh_key_path* is the path to the SSH public key to propagate. If empty,
+    searches for ``/root/.ssh/oim_rsa.pub`` or ``/root/.ssh/id_rsa.pub``.
+
+    Returns ``{success, nodes_ok, nodes_failed, error}``.
+    """
+    # Find the local SSH public key
+    if not ssh_key_path:
+        for candidate in ("/root/.ssh/oim_rsa.pub", "/root/.ssh/id_rsa.pub"):
+            if os.path.isfile(candidate):
+                ssh_key_path = candidate
+                break
+    if not ssh_key_path:
+        return {"success": False, "nodes_ok": [], "nodes_failed": [],
+                "error": "No SSH public key found on this OIM (tried oim_rsa.pub, id_rsa.pub). "
+                       "Specify ssh_key_path parameter."}
+    with open(ssh_key_path, "r", encoding="utf-8") as fh:
+        pub_key = fh.read().strip()
+
+    # Parse the inventory for K8s node IPs
+    with open(inventory_path, "r", encoding="utf-8") as fh:
+        inv = yaml.safe_load(fh)
+    node_ips = []
+    if isinstance(inv, dict):
+        for group_name, group in inv.get("all", {}).get("children", {}).items():
+            if "kube" in group_name.lower():
+                for _, host in (group.get("hosts") or {}).items():
+                    ip = host.get("ansible_host", "") if isinstance(host, dict) else ""
+                    if ip:
+                        node_ips.append(ip)
+    # Also add kube-vip
+    kube_vip = inv.get("all", {}).get("children", {}).get(
+        "kube_vip_group", {}).get("hosts", {}).get("kube-vip", {})
+    if isinstance(kube_vip, dict) and kube_vip.get("ansible_host"):
+        vip = kube_vip["ansible_host"]
+        if vip not in node_ips:
+            node_ips.insert(0, vip)
+    node_ips = list(dict.fromkeys(node_ips))  # deduplicate preserving order
+
+    if not node_ips:
+        return {"success": False, "nodes_ok": [], "nodes_failed": [],
+                "error": "No K8s node IPs found in orchestrator inventory"}
+
+    nodes_ok, nodes_failed = [], []
+    import paramiko as _paramiko  # pylint: disable=import-outside-toplevel
+    for ip in node_ips:
+        try:
+            if node_password:
+                # Connect directly with the provisioning password
+                nc = _paramiko.SSHClient()
+                nc.set_missing_host_key_policy(_paramiko.AutoAddPolicy())  # nosec B507
+                nc.connect(ip, username="root", password=node_password, timeout=10)
+                sftp = nc.open_sftp()
+                try:
+                    try:
+                        sftp.stat(".ssh")
+                    except FileNotFoundError:
+                        sftp.mkdir(".ssh")
+                    with sftp.file(".ssh/authorized_keys", "a") as auth:
+                        auth.write(pub_key + "\n")
+                finally:
+                    sftp.close()
+                nc.close()
+            else:
+                # Route through OIM1
+                client = _connect(oim_cfg, password)
+                try:
+                    cmd = (f"ssh -o BatchMode=yes -o StrictHostKeyChecking=no root@{ip} "
+                           f"'mkdir -p ~/.ssh && echo {shlex.quote(pub_key)} "
+                           f">> ~/.ssh/authorized_keys'")
+                    _run(client, cmd)
+                finally:
+                    client.close()
+            nodes_ok.append(ip)
+        except Exception as exc:  # pylint: disable=broad-except
+            nodes_failed.append(f"{ip}: {exc}")
+
+    ok = len(nodes_failed) == 0
+    return {"success": ok, "nodes_ok": nodes_ok, "nodes_failed": nodes_failed,
+            "error": "; ".join(nodes_failed) if nodes_failed else ""}
 

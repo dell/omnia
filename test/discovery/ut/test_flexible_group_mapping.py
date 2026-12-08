@@ -29,7 +29,7 @@ MODULES_DIR = os.path.join(REPO_ROOT, "src/discovery/plugins/modules")
 if MODULES_DIR not in sys.path:
     sys.path.insert(0, MODULES_DIR)
 
-from generate_pxe_mapping import resolve_functional_group  # pylint: disable=wrong-import-position
+from generate_pxe_mapping import resolve_functional_group, construct_xname  # pylint: disable=wrong-import-position
 
 
 class TestFlexibleGroupMappingCompatibility:
@@ -203,3 +203,93 @@ class TestFlexibleGroupMappingCompatibility:
         assert "password" not in resolved.lower()
         assert "secret" not in resolved.lower()
         assert "password" not in error.lower()
+
+
+class TestDuplicateXnameRejection:
+    """FR-6.1 AC-006: Duplicate location-based XNAMEs are detected."""
+
+    def test_same_location_produces_same_xname(self):
+        """Two servers with identical row/rack/slot yield the same XNAME."""
+        xname_a = construct_xname(2, 9, 3)
+        xname_b = construct_xname(2, 9, 3)
+        assert xname_a == xname_b
+        assert xname_a == "x1002c1s1b3n0"
+
+    def test_different_locations_produce_unique_xnames(self):
+        """Different locations yield different XNAMEs."""
+        xname_a = construct_xname(2, 9, 3)
+        xname_b = construct_xname(2, 9, 4)
+        assert xname_a != xname_b
+
+    def test_duplicate_detection_logic(self):
+        """Simulate the duplicate detection loop from generate_pxe_mapping.
+
+        Two rows with the same location should be flagged as duplicates.
+        """
+        rows = [
+            {"SERVICE_TAG": "ABC1234", "XNAME": construct_xname(2, 9, 3)},
+            {"SERVICE_TAG": "DEF5678", "XNAME": construct_xname(0, 1, 5)},
+            {"SERVICE_TAG": "GHI9012", "XNAME": construct_xname(2, 9, 3)},
+            {"SERVICE_TAG": "JKL3456", "XNAME": ""},
+        ]
+
+        seen_xnames: dict[str, int] = {}
+        duplicate_errors: list[str] = []
+        for idx, row in enumerate(rows, start=1):
+            xname = row.get("XNAME", "")
+            if not xname:
+                continue
+            if xname in seen_xnames:
+                duplicate_errors.append(
+                    f"Row {idx} (SERVICE_TAG={row['SERVICE_TAG']}): "
+                    f"XNAME '{xname}' duplicates row {seen_xnames[xname]}"
+                )
+            else:
+                seen_xnames[xname] = idx
+
+        assert len(duplicate_errors) == 1
+        assert "GHI9012" in duplicate_errors[0]
+        assert "x1002c1s1b3n0" in duplicate_errors[0]
+        assert "row 1" in duplicate_errors[0].lower()
+
+    def test_no_duplicates_when_locations_differ(self):
+        """No duplicate errors when all locations are unique."""
+        rows = [
+            {"SERVICE_TAG": "AAA", "XNAME": construct_xname(0, 0, 0)},
+            {"SERVICE_TAG": "BBB", "XNAME": construct_xname(0, 0, 1)},
+            {"SERVICE_TAG": "CCC", "XNAME": construct_xname(0, 1, 0)},
+        ]
+
+        seen_xnames: dict[str, int] = {}
+        duplicate_errors: list[str] = []
+        for idx, row in enumerate(rows, start=1):
+            xname = row.get("XNAME", "")
+            if not xname:
+                continue
+            if xname in seen_xnames:
+                duplicate_errors.append(xname)
+            else:
+                seen_xnames[xname] = idx
+
+        assert len(duplicate_errors) == 0
+
+    def test_empty_xnames_skipped_in_duplicate_check(self):
+        """Rows without location data (empty XNAME) are not flagged."""
+        rows = [
+            {"SERVICE_TAG": "AAA", "XNAME": ""},
+            {"SERVICE_TAG": "BBB", "XNAME": ""},
+            {"SERVICE_TAG": "CCC", "XNAME": construct_xname(0, 0, 0)},
+        ]
+
+        seen_xnames: dict[str, int] = {}
+        duplicate_errors: list[str] = []
+        for idx, row in enumerate(rows, start=1):
+            xname = row.get("XNAME", "")
+            if not xname:
+                continue
+            if xname in seen_xnames:
+                duplicate_errors.append(xname)
+            else:
+                seen_xnames[xname] = idx
+
+        assert len(duplicate_errors) == 0
