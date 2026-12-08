@@ -20,7 +20,7 @@ TC_VL_000: Deploy discovery.yml (validate inputs)
 
 import pytest
 
-from library.functions import TestLogger, run_playbook
+from library.functions import TestLogger, get_discovery_mechanism, run_playbook
 from library.messages import (
     TEST_NAMES,
     TEST_LOG_MSGS as LOG,
@@ -39,7 +39,7 @@ def test_deploy_validate(host):
         TEST_NAMES["deploy_validate"], tc["id"]
     )
     result = run_playbook(
-        extra_vars={"discovery_mechanism": "ome"},
+        extra_vars={"discovery_mechanism": get_discovery_mechanism()},
         tag="validate",
     )
 

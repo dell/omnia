@@ -6,7 +6,7 @@ readme: README.md
 authors:
   - Dell Technologies <omnia-support@dell.com>
 description: >-
-  Dell Omnia Discovery — BMC discovery via OME, PXE mapping generation,
+  Dell Omnia Discovery — BMC discovery via OME or OMRS, PXE mapping generation,
   and inventory reporting for HPC and AI clusters.
 license:
   - Apache-2.0
