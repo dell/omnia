@@ -68,9 +68,5 @@
     os_version: "{{ discovery_os_version | default('10_0') }}"
   register: pxe_mapping_result
 
-- name: Create symlink to latest PXE mapping file
-  ansible.builtin.file:
-    src: "{{ pxe_mapping_output_file }}"
-    dest: "{{ pxe_mapping_latest_file }}"
-    state: link
-    force: true
+# The canonical mapping link is advanced by main.yml after the report is written
+# (publish_pxe_mapping.yml), so a failed run never leaves it on an unreported mapping.

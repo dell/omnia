@@ -20,7 +20,7 @@ TC_DS_000: Deploy discovery.yml (full run)
 
 import pytest
 
-from library.functions import TestLogger, run_playbook
+from library.functions import TestLogger, get_discovery_mechanism, run_playbook
 from library.messages import (
     TEST_NAMES,
     TEST_LOG_MSGS as LOG,
@@ -35,12 +35,13 @@ from library.vars.test_case_vars import TEST_CASES as TC
 def test_deploy_discovery(host):
     """TC_DS_000: Deploy discovery.yml (full run)."""
     tc = TC["deploy_discovery"]
+    mechanism = get_discovery_mechanism()
     tl = TestLogger(
-        TEST_NAMES["deploy_playbook"].format(mechanism="ome"),
+        TEST_NAMES["deploy_playbook"].format(mechanism=mechanism),
         tc["id"],
     )
     result = run_playbook(
-        extra_vars={"discovery_mechanism": "ome"},
+        extra_vars={"discovery_mechanism": mechanism},
         timeout=3600,
     )
 

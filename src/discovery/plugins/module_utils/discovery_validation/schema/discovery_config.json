@@ -3,15 +3,54 @@
   "title": "Discovery Configuration",
   "type": "object",
   "properties": {
-    "ome_ip": {
+    "discovery_mechanism": {
       "type": "string",
-      "minLength": 7,
-      "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
-      "description": "IP address of the Dell OpenManage Enterprise (OME) instance.",
-      "errorMessage": "ome_ip must be a valid IPv4 address. Example: 192.168.1.100"
+      "enum": ["ome", "omrs", "magellan"],
+      "default": "ome",
+      "description": "Console used for BMC discovery: 'ome' (Dell OpenManage Enterprise), 'omrs' (Dell OpenManage Rack Scale (OMRS)) or 'magellan' (direct iDRAC Redfish). Defaults to 'ome' when omitted.",
+      "errorMessage": "discovery_mechanism must be 'ome', 'omrs' or 'magellan'."
+    },
+    "ome_ip": {
+      "description": "IP address of the Dell OpenManage Enterprise (OME) instance. Required and validated only when discovery_mechanism is 'ome'; ignored otherwise."
+    },
+    "omrs_ip": {
+      "description": "IP address of the Dell OpenManage Rack Scale (OMRS) instance. Required and validated only when discovery_mechanism is 'omrs'; ignored otherwise."
     }
   },
-  "required": [
-    "ome_ip"
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {"not": {"required": ["discovery_mechanism"]}},
+          {"properties": {"discovery_mechanism": {"const": "ome"}}}
+        ]
+      },
+      "then": {
+        "required": ["ome_ip"],
+        "properties": {
+          "ome_ip": {
+            "type": "string",
+            "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
+            "errorMessage": "ome_ip must be a valid IPv4 address. Example: 192.168.1.100"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["discovery_mechanism"],
+        "properties": {"discovery_mechanism": {"const": "omrs"}}
+      },
+      "then": {
+        "required": ["omrs_ip"],
+        "properties": {
+          "omrs_ip": {
+            "type": "string",
+            "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
+            "errorMessage": "omrs_ip must be a valid IPv4 address. Example: 192.168.1.101"
+          }
+        }
+      }
+    }
   ]
 }
