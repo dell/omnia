@@ -280,8 +280,7 @@
     argv: [openssl, x509, -fingerprint, -sha256, -noout, -in, "{{ pulp_server_crt }}"]
   register: _pulp_new_cert_fingerprint
   changed_when: false
-  when:
-    - _pulp_certificate_generation.changed | default(false)
+  when: not (_pulp_certificate_valid | bool)
 
 - name: Report certificate regeneration with fingerprints
   ansible.builtin.debug:
@@ -295,8 +294,7 @@
       - "  (image_build_manager built images, Orchestrator provisioned nodes,"
       - "  aarch64 build hosts) will fail TLS verification until they receive"
       - "  the new certificate through reprovisioning or refresh (ER-ORCH-013 FR-8.2)."
-  when:
-    - _pulp_certificate_generation.changed | default(false)
+  when: not (_pulp_certificate_valid | bool)
 
 - name: Enforce Pulp TLS file permissions
   ansible.builtin.file:
