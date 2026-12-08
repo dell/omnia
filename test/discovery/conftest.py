@@ -72,6 +72,7 @@ from library.functions.validation_func import (  # noqa: E402
     validate_all,
     ConfigValidationError,
 )
+from library.vars import UT_TEST_CASE_IDS  # noqa: E402
 
 
 # =============================================================================
@@ -283,6 +284,14 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     print_summary_table()
 
 
+def _ut_test_node_key(item):
+    """Return the stable registry key (file::class::method) of a unit test item."""
+    node_id = item.nodeid.replace("\\", "/")
+    if "/ut/" not in f"/{node_id}":
+        return ""
+    return f"/{node_id}".split("/ut/", 1)[1].split("[", 1)[0]
+
+
 @pytest.hookimpl(tryfirst=True, hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     """Capture test results and output for the HTML report + summary."""
@@ -318,7 +327,7 @@ def pytest_runtest_makereport(item, call):
             + f"SKIPPED: {skip_reason}"
         )
 
-    tc_id = get_last_tc_id()
+    tc_id = UT_TEST_CASE_IDS.get(_ut_test_node_key(item), "") or get_last_tc_id()
     if not tc_id:
         # run_playbook starts its own logger and clears the ID, so deploy tests
         # carry their ID at the start of the docstring.
