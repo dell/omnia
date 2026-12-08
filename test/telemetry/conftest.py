@@ -93,6 +93,7 @@ from omnia_auto import (  # noqa: E402
     clear_test_context,
     encrypt_test_credentials,
     build_report_name,
+    report_module_name,
     log,
     set_verbose_mode,
     add_session_result,
@@ -134,7 +135,7 @@ _FVT_SCENARIO_ORDER = {
 
 _FVT_SUITE_ORDER = {
     "precheck": {"": 0, "cluster": 1},
-    "validate": {"": 0, "input": 1},
+    "validate": {"": 0, "input": 1, "contract_telemetry": 2},
     "deploy": {"": 0, "sinks": 1, "sources": 2},
     "deploy_sinks": {"": 0},
     "cleanup": {"": 0, "cleanup": 1, "status": 2},
@@ -358,6 +359,8 @@ def pytest_configure(config):
         "performance": "Performance tests (execution time thresholds)",
         "idempotency": "Idempotency tests (re-run verification)",
         "resilience": "Resilience tests (pod recovery, reboot, lifecycle)",
+        "phase4": ("Phase 4: deploy all on OIM1, fetch orchestrator outputs, "
+                   "configure and run telemetry on OIM2"),
     }
     for name, desc in markers.items():
         config.addinivalue_line("markers", f"{name}: {desc}")
@@ -546,6 +549,7 @@ def pytest_sessionstart(session):
                 module_name = part
                 break
 
+    module_name = report_module_name("telemetry", module_name)
     configured_id = str(config.get("run_id") or "").strip()
     run_id = configured_id or datetime.now().strftime("%Y%m%d_%H%M%S")
     os.environ["RUN_ID"] = run_id
@@ -647,6 +651,7 @@ def pytest_runtest_makereport(item, call):
         status=status,
         duration=getattr(result, "duration", 0),
         tc_id=tc_id,
+        reason=skip_reason,
     )
 
     report = get_current_report()

@@ -44,6 +44,11 @@ Environment="OMNIA_VENV_PATH={{ venv_path }}"
 Environment="PATH={{ venv_path }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"
 Environment="SYSTEM_ADMIN_NIC_IPV4={{ system_admin_nic_ipv4 }}"
 Environment="OMNIA_PROJECT_NAME={{ project_name }}"
+Environment="QUEUE_SHARED_GID={{ build_stream_container_gid }}"
+
+# Files created by playbooks in the shared setgid directories must stay
+# writable by the unprivileged API container group.
+UMask=0002
 
 # Security hardening
 NoNewPrivileges={{ watcher_no_new_privileges | lower }}

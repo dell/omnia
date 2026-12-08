@@ -27,6 +27,13 @@ Usage in test files::
     tl = TestLogger(tc["title"], tc["id"])
 """
 
+# ── External contract remote constants ───────────────────────────────────
+# Timeout for orchestrator provision + pxeboot on external OIM
+ORCHESTRATOR_REMOTE_TIMEOUT = 10800  # 3 hours
+# File names for orchestrator outputs fetched from external OIM
+ORCHESTRATOR_INVENTORY_FILENAME = "orchestrator_inventory.yml"
+ORCHESTRATOR_BMC_GROUP_FILENAME = "bmc_group_data.csv"
+
 TEST_CASES = {
     # ── Deploy (one per scenario) ─────────────────────────────────────────
     "deploy_validate": {
@@ -231,12 +238,124 @@ TEST_CASES = {
     },
     # ── Validate — external registry (TC-FVT-007) ─────────────────────
     "oci_target_config": {
-        "id": "IMGBM_FVT_VALIDATE_V005",
+        "id": "IMGBM_FVT_VALIDATE_V025",
         "title": "Validate target external_oci_registry configuration",
     },
     "oci_registry_variants": {
-        "id": "IMGBM_FVT_VALIDATE_V006",
+        "id": "IMGBM_FVT_VALIDATE_V026",
         "title": "Validate external_oci_registry and cleanup-flag variants",
+    },
+    # ── Validate — external repo_manager contract (Phase 1: remote OIM) ────
+    "deploy_external_repo_manager_e2e": {
+        "id": "IMGBM_FVT_VALIDATE_E005",
+        "title": "Phase 1: run repo_manager on external OIM, fetch contract",
+    },
+    "deploy_phase1_build": {
+        "id": "IMGBM_FVT_VALIDATE_E006",
+        "title": "Phase 1: build images using fetched external contract",
+    },
+    # ── Validate — external repo_manager contract (deploy) ─────────────────
+    "deploy_external_contract": {
+        "id": "IMGBM_FVT_VALIDATE_E002",
+        "title": "Deploy validate with external repo_status.yml",
+    },
+    "deploy_external_contract_sentinel_url": {
+        "id": "IMGBM_FVT_VALIDATE_E003",
+        "title": "External repo_status sentinel URL is consumed from staged file",
+    },
+    "deploy_external_contract_invalid_status": {
+        "id": "IMGBM_FVT_VALIDATE_E004",
+        "title": "External repo_status invalid status is rejected by build playbook",
+    },
+    # ── Validate — external repo_manager contract (verify) ───────────────
+    "external_contract_minimal": {
+        "id": "IMGBM_FVT_VALIDATE_V005",
+        "title": "External contract: minimal status passes full pipeline",
+    },
+    "external_contract_multi_version": {
+        "id": "IMGBM_FVT_VALIDATE_V006",
+        "title": "External contract: multi-version status parses correctly",
+    },
+    "external_contract_aarch64_only": {
+        "id": "IMGBM_FVT_VALIDATE_V007",
+        "title": "External contract: aarch64-only repos accepted",
+    },
+    "external_contract_custom_port": {
+        "id": "IMGBM_FVT_VALIDATE_V008",
+        "title": "External contract: explicit port propagates to consumer",
+    },
+    "external_contract_url_port": {
+        "id": "IMGBM_FVT_VALIDATE_V009",
+        "title": "External contract: port derived from URL",
+    },
+    "external_contract_cert_path": {
+        "id": "IMGBM_FVT_VALIDATE_V010",
+        "title": "External contract: certificate metadata propagates",
+    },
+    "external_contract_empty_cert": {
+        "id": "IMGBM_FVT_VALIDATE_V011",
+        "title": "External contract: empty cert for internet source",
+    },
+    "external_contract_producer_ignored": {
+        "id": "IMGBM_FVT_VALIDATE_V012",
+        "title": "External contract: producer metadata ignored by consumer",
+    },
+    "external_contract_priority": {
+        "id": "IMGBM_FVT_VALIDATE_V013",
+        "title": "External contract: priority values propagate",
+    },
+    "external_contract_failed_rejected": {
+        "id": "IMGBM_FVT_VALIDATE_V014",
+        "title": "External contract: failed status rejected",
+    },
+    "external_contract_missing_repos": {
+        "id": "IMGBM_FVT_VALIDATE_V015",
+        "title": "External contract: missing repositories rejected",
+    },
+    "external_contract_empty_repos": {
+        "id": "IMGBM_FVT_VALIDATE_V016",
+        "title": "External contract: empty repositories rejected",
+    },
+    "external_contract_mixed_arch": {
+        "id": "IMGBM_FVT_VALIDATE_V017",
+        "title": "External contract: mixed architecture separates repo lists",
+    },
+    "external_contract_internet_sample": {
+        "id": "IMGBM_FVT_VALIDATE_V018",
+        "title": "External contract: bundled internet sample passes pipeline",
+    },
+    "external_contract_pulp_sample": {
+        "id": "IMGBM_FVT_VALIDATE_V019",
+        "title": "External contract: bundled Pulp sample passes pipeline",
+    },
+    "external_contract_additional_props": {
+        "id": "IMGBM_FVT_VALIDATE_V020",
+        "title": "External contract: additional top-level properties allowed",
+    },
+    "external_contract_repo_extra_fields": {
+        "id": "IMGBM_FVT_VALIDATE_V021",
+        "title": "External contract: repo entries may carry extra fields",
+    },
+    "external_contract_source_is_external": {
+        "id": "IMGBM_FVT_VALIDATE_V022",
+        "title": "External contract: live repo_status repositories are on an external host",
+    },
+    "external_contract_local_source_rejected": {
+        "id": "IMGBM_FVT_VALIDATE_V023",
+        "title": "External contract: a repo_status pointing at this OIM is rejected",
+    },
+    "external_contract_host_pin_mismatch": {
+        "id": "IMGBM_FVT_VALIDATE_V024",
+        "title": "External contract: repo host differing from external_repo_host is rejected",
+    },
+    # ── Validate — Phase 2: cleanup ──────────────────────────────────────
+    "cleanup_remote_repo_manager": {
+        "id": "IMGBM_FVT_VALIDATE_E007",
+        "title": "Phase 2: clean repo_manager on external OIM and verify removal",
+    },
+    "cleanup_local_staging": {
+        "id": "IMGBM_FVT_VALIDATE_E008",
+        "title": "Phase 2: remove local contract staging directory",
     },
     # ── Cleanup ───────────────────────────────────────────────────────────
     "deploy_cleanup_images": {
@@ -303,23 +422,23 @@ TEST_CASES = {
     },
     # ── Non-functional security (file permissions / ownership) ──────────
     "minio_quadlet_permissions": {
-        "id": "IMGBM_NFT_SECURITY_001",
+        "id": "IMGBM_NFT_005",
         "title": "NFT: MinIO quadlet is 0600 root:root",
     },
     "s3cfg_permissions": {
-        "id": "IMGBM_NFT_SECURITY_002",
+        "id": "IMGBM_NFT_006",
         "title": "NFT: /root/.s3cfg is 0600 root:root",
     },
     "oci_credential_canary": {
-        "id": "IMGBM_NFT_SECURITY_004",
+        "id": "IMGBM_NFT_007",
         "title": "NFT: external registry credential absent from all probe output",
     },
     "oci_temp_config_lifecycle": {
-        "id": "IMGBM_NFT_SECURITY_005",
+        "id": "IMGBM_NFT_008",
         "title": "NFT: session regctl configuration is 0600 root-owned and removed",
     },
     "oci_input_safety": {
-        "id": "IMGBM_NFT_SECURITY_006",
+        "id": "IMGBM_NFT_009",
         "title": "NFT: unsafe registry host or namespace rejected before any command",
     },
     # ── Build — OCI boot-ready contract (IMGBM_FVT_BUILD_V020-022) ──────────
@@ -379,5 +498,9 @@ TEST_CASES = {
     "oci_provenance_harbor_push": {
         "id": "IMGBM_FVT_BUILD_V033",
         "title": "Verify an external push keeps tag digests and created, and repeats stably",
+    },
+    "deploy_full_playbook": {
+        "id": "IMGBM_FVT_FULL_PLAYBOOK_E001",
+        "title": "Deploy image_build_manager (complete playbook, no tags)",
     },
 }

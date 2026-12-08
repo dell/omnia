@@ -20,12 +20,11 @@ secret-bearing files to root-only access (0600, root:root). A future
 accidental revert to a world-readable mode will fail one of these cases.
 
 Cases:
-  IMGBM_NFT_SECURITY_001 — /etc/containers/systemd/minio.container 0600 root:root
-  IMGBM_NFT_SECURITY_002 — /root/.s3cfg 0600 root:root
-  IMGBM_NFT_SECURITY_003 — no *.container under /etc/containers/systemd/ is o+r
-  IMGBM_NFT_SECURITY_004 — registry secret canary absent from probe output
-  IMGBM_NFT_SECURITY_005 — session regctl configuration is 0600 root-owned and removed
-  IMGBM_NFT_SECURITY_006 — unsafe registry host or namespace rejected before any command
+  IMGBM_NFT_005 — /etc/containers/systemd/minio.container 0600 root:root
+  IMGBM_NFT_006 — /root/.s3cfg 0600 root:root
+  IMGBM_NFT_007 — registry secret canary absent from probe output
+  IMGBM_NFT_008 — session regctl configuration is 0600 root-owned and removed
+  IMGBM_NFT_009 — unsafe registry host or namespace rejected before any command
 """
 
 import pytest
