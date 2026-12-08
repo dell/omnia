@@ -180,7 +180,8 @@ def main() -> None:
                     module.fail_json(msg=f"missing required arguments: {required_field}")
             pxe_params = {
                 k: v for k, v in module.params.items()
-                if k not in ["mode", "project_name", "operation", "target_group", "stage_results"]
+                if k not in ["mode", "project_name", "operation", "target_group",
+                             "stage_results", "planned_stages"]
             }
             result = reconcile_pxeboot_status(**pxe_params)
     except (StatusReconcileError, TypeError, ValueError) as error:

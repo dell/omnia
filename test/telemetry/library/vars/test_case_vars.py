@@ -677,183 +677,204 @@ TEST_CASES = {
     },
     # -- LDMS Configuration Transition Test ---------------------------------
     "nft_ldms_transitions": {
-        "id": "TEL_NFT_LDMS_001",
+        "id": "TEL_NFT_027",
         "title": "LDMS configuration transitions (all 4 states)",
     },
     # -- UT: Cleanup Sinks Dependency Checking --------------------------------
     "cleanup_sinks_kafka_no_deps": {
-        "id": "TEL_UT_CLEANUP_V019",
+        "id": "TEL_UT_093",
         "title": "UT: Kafka cleanup allowed when no dependent sources",
     },
     "cleanup_sinks_kafka_blocked": {
-        "id": "TEL_UT_CLEANUP_V020",
+        "id": "TEL_UT_094",
         "title": "UT: Kafka cleanup blocked by dependent source",
     },
     "cleanup_sinks_kafka_multi_blocked": {
-        "id": "TEL_UT_CLEANUP_V021",
+        "id": "TEL_UT_095",
         "title": "UT: Kafka cleanup blocked by multiple sources",
     },
     "cleanup_sinks_kafka_volumes_preserved": {
-        "id": "TEL_UT_CLEANUP_V022",
+        "id": "TEL_UT_096",
         "title": "UT: Kafka volumes preserved by default",
     },
     "cleanup_sinks_kafka_volumes_deleted": {
-        "id": "TEL_UT_CLEANUP_V023",
+        "id": "TEL_UT_097",
         "title": "UT: Kafka volumes deleted with delete_sinks_volume=true",
     },
     "cleanup_sinks_vm_no_deps": {
-        "id": "TEL_UT_CLEANUP_V024",
+        "id": "TEL_UT_098",
         "title": "UT: VictoriaMetrics cleanup allowed",
     },
     "cleanup_sinks_vm_blocked": {
-        "id": "TEL_UT_CLEANUP_V025",
+        "id": "TEL_UT_099",
         "title": "UT: VictoriaMetrics cleanup blocked",
     },
     "cleanup_sinks_vm_multi_blocked": {
-        "id": "TEL_UT_CLEANUP_V026",
+        "id": "TEL_UT_100",
         "title": "UT: VictoriaMetrics cleanup blocked by multiple sources",
     },
     "cleanup_sinks_vl_no_deps": {
-        "id": "TEL_UT_CLEANUP_V027",
+        "id": "TEL_UT_101",
         "title": "UT: VictoriaLogs cleanup allowed",
     },
     "cleanup_sinks_vl_blocked": {
-        "id": "TEL_UT_CLEANUP_V028",
+        "id": "TEL_UT_102",
         "title": "UT: VictoriaLogs cleanup blocked",
     },
+    "cleanup_sinks_vl_multi_blocked": {
+        "id": "TEL_UT_137",
+        "title": "UT: VictoriaLogs cleanup blocked by multiple sources",
+    },
     "cleanup_sinks_dep_check_fail": {
-        "id": "TEL_UT_CLEANUP_V029",
+        "id": "TEL_UT_103",
         "title": "UT: Sinks preserved on dependency check failure",
     },
     "cleanup_sinks_unrelated_running": {
-        "id": "TEL_UT_CLEANUP_V030",
+        "id": "TEL_UT_104",
         "title": "UT: Unrelated sources do not block cleanup",
     },
     "cleanup_sinks_repeated": {
-        "id": "TEL_UT_CLEANUP_V031",
+        "id": "TEL_UT_105",
         "title": "UT: Repeated sink cleanup is idempotent",
     },
     "cleanup_sinks_selective_isolation": {
-        "id": "TEL_UT_CLEANUP_V032",
+        "id": "TEL_UT_106",
         "title": "UT: Selective cleanup does not affect other sinks",
     },
     "cleanup_sinks_blocked_volumes_protected": {
-        "id": "TEL_UT_CLEANUP_V033",
+        "id": "TEL_UT_107",
         "title": "UT: Volumes protected during blocked cleanup",
     },
     "cleanup_sinks_all_or_nothing": {
-        "id": "TEL_UT_CLEANUP_V034",
+        "id": "TEL_UT_108",
         "title": "UT: All-or-nothing — blocked sink prevents cleanup of others",
     },
     "cleanup_sinks_blocked_playbook_fails": {
-        "id": "TEL_UT_CLEANUP_V035",
+        "id": "TEL_UT_109",
         "title": "UT: Playbook fails when sinks are blocked",
     },
     # -- UT: Cleanup Sinks Short-Form Parameters --------------------------------
     "cleanup_sinks_short_form_single": {
-        "id": "TEL_UT_CLEANUP_V036",
+        "id": "TEL_UT_110",
         "title": "UT: Short-form parameter -e kafka",
     },
     "cleanup_sinks_short_form_comma_separated": {
-        "id": "TEL_UT_CLEANUP_V037",
+        "id": "TEL_UT_111",
         "title": "UT: Comma-separated -e kafka,victoria_metrics",
     },
     "cleanup_sinks_short_form_all_three": {
-        "id": "TEL_UT_CLEANUP_V038",
+        "id": "TEL_UT_112",
         "title": "UT: All three sinks -e kafka,victoria_metrics,victoria_logs",
     },
     "cleanup_sinks_short_form_separate_flags": {
-        "id": "TEL_UT_CLEANUP_V039",
+        "id": "TEL_UT_113",
         "title": "UT: Separate flags -e kafka -e victoria_metrics",
     },
     "cleanup_sinks_short_form_vs_explicit": {
-        "id": "TEL_UT_CLEANUP_V040",
+        "id": "TEL_UT_114",
         "title": "UT: Short-form and explicit form equivalence",
     },
     "cleanup_sinks_actual_resource_cleanup": {
-        "id": "TEL_UT_CLEANUP_V042",
+        "id": "TEL_UT_116",
         "title": "UT: Actual resource cleanup for all sinks",
     },
     "cleanup_sinks_dependency_blocking_short_form": {
-        "id": "TEL_UT_CLEANUP_V043",
+        "id": "TEL_UT_117",
         "title": "UT: Dependency checking with short-form",
     },
     "cleanup_sinks_volume_preservation_short_form": {
-        "id": "TEL_UT_CLEANUP_V045",
+        "id": "TEL_UT_119",
         "title": "UT: Volume preservation with short-form",
     },
     # -- UT: Cleanup Sinks Parameter Normalization --------------------------------
     "single_sink_kafka_normalization": {
-        "id": "TEL_UT_CLEANUP_V046",
+        "id": "TEL_UT_120",
         "title": "UT: Single sink Kafka normalization",
     },
     "single_sink_victoria_metrics_normalization": {
-        "id": "TEL_UT_CLEANUP_V047",
+        "id": "TEL_UT_121",
         "title": "UT: Single sink VictoriaMetrics normalization",
     },
     "comma_separated_normalization": {
-        "id": "TEL_UT_CLEANUP_V048",
+        "id": "TEL_UT_122",
         "title": "UT: Comma-separated normalization",
     },
     "comma_separated_all_three_sinks": {
-        "id": "TEL_UT_CLEANUP_V049",
+        "id": "TEL_UT_123",
         "title": "UT: Comma-separated all three sinks",
     },
     "explicit_form_no_change": {
-        "id": "TEL_UT_CLEANUP_V050",
+        "id": "TEL_UT_124",
         "title": "UT: Explicit form no change",
     },
     "separate_flags_normalization": {
-        "id": "TEL_UT_CLEANUP_V051",
+        "id": "TEL_UT_125",
         "title": "UT: Separate flags normalization",
     },
     "case_insensitive_kafka": {
-        "id": "TEL_UT_CLEANUP_V052",
+        "id": "TEL_UT_126",
         "title": "UT: Case insensitive Kafka",
     },
     "case_insensitive_victoria_metrics": {
-        "id": "TEL_UT_CLEANUP_V053",
+        "id": "TEL_UT_127",
         "title": "UT: Case insensitive VictoriaMetrics",
     },
     "whitespace_in_comma_separated": {
-        "id": "TEL_UT_CLEANUP_V054",
+        "id": "TEL_UT_128",
         "title": "UT: Whitespace in comma-separated",
     },
+    "invalid_sink_name_no_normalization": {
+        "id": "TEL_UT_138",
+        "title": "UT: Invalid sink name is not normalized",
+    },
+    "mixed_valid_invalid_no_normalization": {
+        "id": "TEL_UT_139",
+        "title": "UT: Mixed valid and invalid sink names are not normalized",
+    },
     "other_flags_unchanged": {
-        "id": "TEL_UT_CLEANUP_V055",
+        "id": "TEL_UT_129",
         "title": "UT: Other flags unchanged",
     },
     "multiple_e_flags_normalization": {
-        "id": "TEL_UT_CLEANUP_V056",
+        "id": "TEL_UT_130",
         "title": "UT: Multiple -e flags normalization",
     },
     "empty_value_after_e": {
-        "id": "TEL_UT_CLEANUP_V057",
+        "id": "TEL_UT_131",
         "title": "UT: Empty value after -e",
     },
     "normalization_preserves_order": {
-        "id": "TEL_UT_CLEANUP_V058",
+        "id": "TEL_UT_132",
         "title": "UT: Normalization preserves order",
     },
     "valid_sink_names": {
-        "id": "TEL_UT_CLEANUP_V059",
+        "id": "TEL_UT_133",
         "title": "UT: Valid sink names",
     },
     "invalid_sink_names": {
-        "id": "TEL_UT_CLEANUP_V060",
+        "id": "TEL_UT_134",
         "title": "UT: Invalid sink names",
     },
     "marker_variable_null_default": {
-        "id": "TEL_UT_CLEANUP_V061",
+        "id": "TEL_UT_135",
         "title": "UT: Marker variable null default",
     },
     "short_form_detection_logic": {
-        "id": "TEL_UT_CLEANUP_V062",
+        "id": "TEL_UT_136",
         "title": "UT: Short-form detection logic",
     },
     "deploy_full_playbook": {
         "id": "TEL_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy telemetry (complete playbook, no tags)",
+    },
+    # ── Phase 4: external contract telemetry setup ──────────────────────
+    "telemetry_remote_deploy": {
+        "id": "TEL_FVT_VALIDATE_V002",
+        "title": "Phase 4b: run repo_manager, image_build_manager and orchestrator on OIM1",
+    },
+    "telemetry_fetch_and_configure": {
+        "id": "TEL_FVT_VALIDATE_V003",
+        "title": "Phase 4b: fetch orchestrator outputs, configure telemetry, propagate SSH keys",
     },
 }
 
@@ -914,6 +935,12 @@ LEGACY_ID_MAP = {
         for sequence in range(5, 14)
     },
     **{f"NFT_TL_{sequence:03d}": f"TEL_NFT_{sequence:03d}" for sequence in range(1, 20)},
+    # Renamed to the canonical TEL_NFT_<SEQ> / TEL_UT_<SEQ> formats.
+    "TEL_NFT_LDMS_001": "TEL_NFT_027",
+    **{
+        f"TEL_UT_CLEANUP_V{sequence:03d}": f"TEL_UT_{sequence + 74:03d}"
+        for sequence in (*range(19, 41), 42, 43, *range(45, 63))
+    },
 }
 
 # These three IDs were reused by both UFM and OME. Preserve both destinations

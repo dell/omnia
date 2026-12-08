@@ -2014,6 +2014,11 @@ TEST_CASES: dict[str, dict[str, str]] = {
         "id": "ORCH_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy orchestrator (complete playbook, no tags)",
     },
+    # ── Validate — Phase 3: external contract orchestrator ─────────────
+    "deploy_external_orchestrator_contracts": {
+        "id": "ORCH_FVT_VALIDATE_E001",
+        "title": "Phase 3: run repo_manager + image_build_manager on OIM1, fetch contracts",
+    },
 }
 
 

@@ -1019,7 +1019,7 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "1.2"
+        "tag": "1.3"
       },
       "slurm": {
         "name": "slurm",
