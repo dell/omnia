@@ -86,8 +86,6 @@
       - >-
         (endpoint_config.pulp_server_ip is defined and
          endpoint_config.pulp_server_ip | length > 0) or
-        (endpoint_config.pulp_server_hostname is defined and
-         endpoint_config.pulp_server_hostname | length > 0) or
         (admin_nic_ip is defined and admin_nic_ip | length > 0)
       - endpoint_config.pulp_server_port is defined
       - endpoint_config.pulp_server_port is integer
@@ -142,7 +140,6 @@
     quiet: true
   when:
     - ansible_all_ipv4_addresses is defined
-    - pulp_server_hostname | default('') | length == 0
 
 - name: Set backward compatibility variables
   ansible.builtin.set_fact:

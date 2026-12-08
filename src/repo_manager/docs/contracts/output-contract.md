@@ -41,6 +41,8 @@ overall_status_by_version:
 
 repo_manager:
   port: 2225
+  hostname: "omniacp.omnia.test"
+  ipv6: "fd00::150"
   certificates:
     server_crt: "<REPO_MANAGER_DATA_PATH>/pulp_config/settings/certs/pulp_webserver.crt"
     certs_dir: "<REPO_MANAGER_DATA_PATH>/pulp_config/settings/certs"
@@ -104,6 +106,8 @@ base_urls:
 | `overall_status_by_version` | object | Per-version state: `pending`, `success`, or `failed` |
 | `repo_config` | string | Repository policy reported by the generator |
 | `repo_manager.port` | integer | Pulp HTTPS host port |
+| `repo_manager.hostname` | string | OIM hostname used as endpoint authority (empty when unavailable) |
+| `repo_manager.ipv6` | string | OIM IPv6 address for dual-stack binding (empty when unavailable) |
 | `repo_manager.certificates.server_crt` | string | Public Pulp server certificate path |
 | `repo_manager.certificates.certs_dir` | string | Pulp public certificate directory |
 | `repositories.<version>.<arch>.<repo>.url` | string | RPM distribution URL |

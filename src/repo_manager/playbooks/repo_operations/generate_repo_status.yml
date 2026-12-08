@@ -158,6 +158,7 @@
         pulp_server_ip: "{{ pulp_server_ip }}"
         pulp_server_hostname: "{{ pulp_server_hostname | default('') }}"
         pulp_endpoint_authority: "{{ pulp_endpoint_authority | default('') }}"
+        pulp_server_ipv6: "{{ pulp_server_ipv6 | default('') }}"
         pulp_server_port: "{{ pulp_server_port | int }}"
         cluster_os_type: "{{ catalog_execution_contexts[0].os_type }}"
         cluster_os_version: "{{ catalog_execution_contexts[0].os_version }}"

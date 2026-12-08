@@ -70,7 +70,8 @@
           Run setup (omnia.sh -s) to enable the dual-stack container network
           before deploying repo_manager with IPv6.
       when: >-
-        (_podman_network_inspect.stdout | from_json)[0].subnets |
+        (_podman_network_inspect.stdout | from_json | default([{}]))
+        [0].subnets | default([]) |
         selectattr('subnet', 'match', '.*:.*') | list | length == 0
 
 - name: Deploy Pulp HTTPS Quadlet

@@ -324,6 +324,7 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
         self.module = module
         self.pulp_server_ip = module.params['pulp_server_ip']
         self.pulp_server_hostname = module.params.get('pulp_server_hostname', '')
+        self.pulp_server_ipv6 = module.params.get('pulp_server_ipv6', '')
         self.pulp_server_port = module.params['pulp_server_port']
         self.pulp_protocol = 'https'
         # Use pre-computed authority when provided (cert-aware), else derive
@@ -812,6 +813,8 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
             'overall_status_by_version': status_by_version,
             'repo_manager': {
                 'port': self.pulp_server_port,
+                'hostname': self.pulp_server_hostname,
+                'ipv6': self.pulp_server_ipv6,
                 'certificates': {
                     'server_crt': os.path.join(
                         self.certs_dir, 'pulp_webserver.crt'
@@ -957,6 +960,7 @@ def main():
             'pulp_server_ip': {'type': 'str', 'required': True},
             'pulp_server_hostname': {'type': 'str', 'default': ''},
             'pulp_endpoint_authority': {'type': 'str', 'default': ''},
+            'pulp_server_ipv6': {'type': 'str', 'default': ''},
             'pulp_server_port': {'type': 'int', 'required': True},
             'cluster_os_type': {'type': 'str', 'required': True},
             'cluster_os_version': {'type': 'str', 'required': True},
