@@ -175,6 +175,11 @@
             name: ../../roles/pulp_validation
             tasks_from: read_endpoint_config.yml
 
+        - name: Resolve certificate-aware endpoint authority
+          ansible.builtin.include_role:
+            name: ../../roles/pulp_validation
+            tasks_from: resolve_cert_aware_authority.yml
+
         - name: Display pre-flight check info
           ansible.builtin.debug:
             msg:

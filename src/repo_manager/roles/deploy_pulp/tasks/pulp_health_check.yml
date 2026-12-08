@@ -58,6 +58,27 @@
       is not reachable (status {{ _pulp_ipv4_health.status | default('unknown') }}).
   when: _pulp_ipv4_health.status | default(-1) != 200
 
+- name: Verify firewall permits Pulp port over IPv6
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --query-port={{ pulp_server_port }}/tcp
+  register: _pulp_firewall_ipv6_check
+  changed_when: false
+  failed_when: false
+  when: pulp_server_ipv6 | default('') | length > 0
+
+- name: Warn if firewall port query failed for IPv6
+  ansible.builtin.debug:
+    msg:
+      - "WARNING: firewall-cmd --query-port={{ pulp_server_port }}/tcp returned"
+      - "  rc={{ _pulp_firewall_ipv6_check.rc | default('N/A') }}."
+      - "  The Pulp port may not be open in the firewall for IPv6 traffic."
+      - "  Verify that the omnia-pulp service is enabled in the active zone."
+  when:
+    - pulp_server_ipv6 | default('') | length > 0
+    - (_pulp_firewall_ipv6_check.rc | default(1)) != 0
+
 - name: Verify Pulp IPv6 endpoint reachability
   ansible.builtin.uri:
     url: "https://[{{ pulp_server_ipv6 }}]:{{ pulp_server_port }}/pulp/api/v3/status/"
