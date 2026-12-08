@@ -15,7 +15,7 @@
 """Pydantic schemas for Images API requests and responses."""
 
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -26,6 +26,10 @@ class ImageResponse(BaseModel):
     )
     image_name: str = Field(
         ..., description="Generated image file name on NFS"
+    )
+    oci_image_name: Optional[str] = Field(
+        default=None,
+        description="OCI image reference of the image; null when the build produced no OCI image",
     )
 
     model_config = {"from_attributes": True}
