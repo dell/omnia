@@ -54,7 +54,13 @@
         stdin: "{{ _gitlab_host_keyscan.stdout }}"
       register: _gitlab_host_fingerprints
       changed_when: false
-      when: gitlab_host_key_fingerprint | default('') | length > 0
+
+    # Without a pinned fingerprint the first contact is trusted; show what was
+    # trusted so the operator can confirm it and pin it for later runs.
+    - name: Warn that the GitLab host key is trusted on first contact
+      ansible.builtin.debug:
+        msg: "{{ gitlab_host_key_unpinned_msg }}"
+      when: gitlab_host_key_fingerprint | default('') | length == 0
 
     - name: Verify the GitLab host key fingerprint
       ansible.builtin.assert:
