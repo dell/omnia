@@ -1,0 +1,35 @@
+# Compatibility surface of the previous release (v2.3.0.0-rc3), collected by
+# library.functions.nft_func.collect_surface for TC-NFT-007. Entries may be added by
+# later releases; none may be removed or renamed.
+input_files:
+  - input/discovery_config.yml
+  - input/network_spec.yml
+ome_files:
+  - plugins/modules/ome_server_inventory.py
+  - roles/discovery_common/tasks/check_ome_connectivity.yml
+  - roles/ome_discovery/tasks/get_ome_credentials.yml
+playbooks:
+  - playbooks/cleanup/cleanup_discovery.yml
+  - playbooks/credentials/discovery_credentials.yml
+  - playbooks/discovery.yml
+  - playbooks/execute/execute_discovery.yml
+  - playbooks/precheck/precheck_discovery.yml
+  - playbooks/prepare/prepare_discovery.yml
+  - playbooks/validate/validate_discovery.yml
+roles:
+  - discovery_cleanup
+  - discovery_common
+  - discovery_credentials
+  - discovery_setup
+  - ome_discovery
+  - precheck_environment
+  - validate_discovery_input
+tags:
+  - always
+  - cleanup
+  - cleanup_credentials
+  - execute
+  - never
+  - precheck
+  - prepare
+  - validate

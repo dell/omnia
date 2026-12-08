@@ -22,6 +22,7 @@ useDefault = true
     '''test/build_stream/library/functions/gitlab_func.py''',
     '''test/build_stream/library/functions/pipeline_func.py''',
     '''test/repo_manager/ut/test_dataset_contract.py''',
+    '''src/discovery/input/bmc_redfish_config\.csv''',
   ]
 
   regexTarget = "match"

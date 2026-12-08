@@ -47,7 +47,7 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 
 @pytest.mark.sanity
-@pytest.mark.order(1)
+@pytest.mark.order(60001)
 def test_output_dir_removed(host):
     """DISCOVERY_FVT_CLEANUP_V001: Verify output directory is empty after cleanup."""
     tc = TC["output_dir_removed"]
@@ -63,7 +63,7 @@ def test_output_dir_removed(host):
 
 
 @pytest.mark.sanity
-@pytest.mark.order(2)
+@pytest.mark.order(60003)
 def test_credentials_removed(host):
     """DISCOVERY_FVT_CLEANUP_V002: Verify credentials file is removed after cleanup."""
     tc = TC["credentials_removed"]
@@ -79,7 +79,7 @@ def test_credentials_removed(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(3)
+@pytest.mark.order(60005)
 def test_credentials_preserved(host):
     """DISCOVERY_FVT_CLEANUP_V003: Verify credentials file is preserved when cleanup_credentials=false."""
     tc = TC["credentials_preserved"]
@@ -102,7 +102,7 @@ def test_credentials_preserved(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(4)
+@pytest.mark.order(60007)
 def test_pxe_mapping_files_removed(host):
     """DISCOVERY_FVT_CLEANUP_V004: Verify PXE mapping files are removed after cleanup."""
     tc = TC["pxe_mapping_files_removed"]
@@ -118,7 +118,7 @@ def test_pxe_mapping_files_removed(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(5)
+@pytest.mark.order(60008)
 def test_discovery_report_files_removed(host):
     """DISCOVERY_FVT_CLEANUP_V005: Verify discovery report files are removed after cleanup."""
     tc = TC["discovery_report_files_removed"]
@@ -134,7 +134,7 @@ def test_discovery_report_files_removed(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(6)
+@pytest.mark.order(60009)
 def test_status_files_removed(host):
     """DISCOVERY_FVT_CLEANUP_V006: Verify discovery status files are removed after cleanup."""
     tc = TC["status_files_removed"]
@@ -150,7 +150,7 @@ def test_status_files_removed(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(7)
+@pytest.mark.order(60010)
 def test_log_files_removed(host):
     """DISCOVERY_FVT_CLEANUP_V007: Verify log files are removed after cleanup."""
     tc = TC["log_files_removed"]
@@ -166,7 +166,7 @@ def test_log_files_removed(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(8)
+@pytest.mark.order(60011)
 def test_log_files_preserved(host):
     """DISCOVERY_FVT_CLEANUP_V008: Verify log files are preserved when cleanup_logs=false."""
     tc = TC["log_files_preserved"]
