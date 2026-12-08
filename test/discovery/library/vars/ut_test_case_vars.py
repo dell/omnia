@@ -665,6 +665,22 @@ UT_TEST_CASE_IDS = {
             266: "test_required_keys_subset_of_endpoint_or_other",
         },
     ),
+    **_class_cases(
+        "test_console_helpers.py",
+        "TestMechanismProfile",
+        {
+            267: "test_profile_follows_the_selected_mechanism",
+            268: "test_unsupported_mechanism_is_rejected_naming_the_allowed_values",
+        },
+    ),
+    **_class_cases(
+        "test_console_helpers.py",
+        "TestDeviceLookupWithoutMatch",
+        {
+            269: "test_device_not_found_is_a_clear_failure",
+            270: "test_admin_mac_check_reports_the_missing_device_instead_of_raising",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
