@@ -25,6 +25,7 @@ import pytest
 
 from library.functions import (
     TestLogger,
+    get_discovery_mechanism,
     run_on_host,
     run_playbook,
     check_output_dir_removed,
@@ -83,6 +84,10 @@ def test_precheck_idempotent(host):
     )
 
 
+# The timestamp and the name of the mapping file (which carries the timestamp) differ on every run.
+RUN_SPECIFIC_STATUS_KEYS = ("timestamp:", "bmc_pxe_mapping_file:")
+
+
 def _execute_state(host):
     """Return what a second run must reproduce: mapping rows, status, credential file hash."""
     output_path = _get_output_path(host)
@@ -94,7 +99,9 @@ def _execute_state(host):
     return {
         "mapping_rows": sorted(line for line in mapping.splitlines() if line.strip()),
         "status": sorted(
-            line for line in status.splitlines() if line.strip() and not line.startswith("timestamp:")
+            line
+            for line in status.splitlines()
+            if line.strip() and not line.startswith(RUN_SPECIFIC_STATUS_KEYS)
         ),
         "credentials_sha256": digest.split()[0] if digest.split() else "",
     }
@@ -108,15 +115,19 @@ def test_execute_idempotent(host):
     tc = TC["execute_idempotent"]
     tl = TestLogger(tc["title"], tc["id"])
 
+    mechanism = {"discovery_mechanism": get_discovery_mechanism()}
+
     # Earlier NFT cleanup runs remove the credentials, so make sure they exist first.
-    prepared = run_playbook(playbook=PLAYBOOK_ENTRY_POINT, tag="credentials")
+    prepared = run_playbook(
+        playbook=PLAYBOOK_ENTRY_POINT, tag="credentials", extra_vars=mechanism
+    )
     verify(
         tl,
         prepared["success"],
         "Credentials available for the execute runs.",
         f"Credentials could not be prepared (rc={prepared['rc']})",
     )
-    result1 = run_playbook(playbook=PLAYBOOK_ENTRY_POINT, tag="execute")
+    result1 = run_playbook(playbook=PLAYBOOK_ENTRY_POINT, tag="execute", extra_vars=mechanism)
     verify(
         tl,
         result1["success"],
@@ -125,7 +136,7 @@ def test_execute_idempotent(host):
     )
     first = _execute_state(host)
 
-    result2 = run_playbook(playbook=PLAYBOOK_ENTRY_POINT, tag="execute")
+    result2 = run_playbook(playbook=PLAYBOOK_ENTRY_POINT, tag="execute", extra_vars=mechanism)
     second = _execute_state(host)
 
     verify(
