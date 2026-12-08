@@ -173,7 +173,7 @@ errors: []
 declare -A DOMAIN_DESCRIPTIONS=(
   ["image_build_manager"]="Build and publish OS images for compute nodes (x86_64/aarch64)"
   ["repo_manager"]="Configure package repositories and sync packages from upstream"
-  ["discovery"]="Discover hardware via OME and generate node inventory"
+  ["discovery"]="Discover hardware via OME or OMRS and generate node inventory"
   ["orchestrator"]="Orchestrate node provisioning and configuration"
   ["telemetry"]="Deploy telemetry collection and monitoring infrastructure"
 )

@@ -1,0 +1,74 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+- name: Run Magellan discovery pipeline
+  block:
+    - name: Include iDRAC credential handling
+      ansible.builtin.include_tasks: get_idrac_credentials.yml
+
+    - name: Validate admin inventory CSV
+      ansible.builtin.include_tasks: validate_admin_inventory.yml
+
+    - name: Load BMC Redfish config CSV
+      ansible.builtin.include_tasks: load_bmc_redfish_config.yml
+
+    - name: Collect server inventory from iDRACs
+      ansible.builtin.include_tasks: collect_inventory.yml
+
+    - name: Generate PXE mapping file
+      ansible.builtin.include_tasks: generate_pxe_mapping.yml
+
+    - name: Generate BMC discovery report
+      ansible.builtin.include_tasks: generate_discovery_report.yml
+
+    - name: Create symlink to latest PXE mapping file
+      ansible.builtin.file:
+        src: "{{ pxe_mapping_output_file }}"
+        dest: "{{ pxe_mapping_latest_file }}"
+        state: link
+        force: true
+
+    - name: Write discovery status file (success)
+      ansible.builtin.copy:
+        content: |
+          overall_status: "success"
+          discovery_mechanism: "magellan"
+          bmc_pxe_mapping_file: "{{ pxe_mapping_output_file | default('') }}"
+          servers_discovered: {{ discovered_servers | default([]) | length }}
+          timestamp: "{{ ansible_date_time.iso8601 | default('unknown') }}"
+        dest: >-
+          {{ output_project_dir
+             | default(discovery_output_dir) }}/discovery_status.yml
+        mode: '0644'
+
+  rescue:
+    - name: Write discovery status file (failed)
+      ansible.builtin.copy:
+        content: |
+          overall_status: "failed"
+          discovery_mechanism: "magellan"
+          bmc_pxe_mapping_file: "{{ pxe_mapping_output_file | default('') }}"
+          servers_discovered: {{ discovered_servers | default([]) | length }}
+          failed_task: "{{ ansible_failed_task.name | default('unknown') }}"
+          failure_reason: "{{ ansible_failed_result.msg | default('unknown error') }}"
+          timestamp: "{{ ansible_date_time.iso8601 | default('unknown') }}"
+        dest: >-
+          {{ output_project_dir
+             | default(discovery_output_dir) }}/discovery_status.yml
+        mode: '0644'
+
+    - name: Re-raise the original failure
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.msg | default('Magellan discovery failed — see discovery_status.yml for details') }}"

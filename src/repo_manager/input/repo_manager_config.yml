@@ -368,7 +368,7 @@ repositories:
         sslclientkey: ""
         sslclientcert: ""
       epel:
-        url: "https://dl.fedoraproject.org/pub/epel/10.2/Everything/x86_64/"
+        url: "https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/"
         gpgkey: "https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-10"
         sslcacert: ""
         sslclientkey: ""
@@ -459,7 +459,7 @@ repositories:
         sslclientkey: ""
         sslclientcert: ""
       epel:
-        url: "https://dl.fedoraproject.org/pub/epel/10.2/Everything/aarch64/"
+        url: "https://dl.fedoraproject.org/pub/epel/10/Everything/aarch64/"
         gpgkey: "https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-10"
         sslcacert: ""
         sslclientkey: ""
