@@ -15,15 +15,15 @@
 """
 Discovery — Output Verification Tests.
 
-TC_DS_001: Verify output directory exists
-TC_DS_002: Verify PXE mapping CSV created
-TC_DS_003: Verify PXE mapping CSV has required columns
-TC_DS_004: Verify PXE mapping CSV has data rows
-TC_DS_005: Verify PXE mapping symlink points to latest
-TC_DS_006: Verify discovery report CSV created
-TC_DS_007: Verify XNAME column present in PXE mapping header
-TC_DS_008: Verify populated XNAME values are unique
-TC_DS_009: Verify discovery_status.yml records discovery_mechanism
+DISCOVERY_FVT_EXECUTE_V001: Verify output directory exists
+DISCOVERY_FVT_EXECUTE_V002: Verify PXE mapping CSV created
+DISCOVERY_FVT_EXECUTE_V003: Verify PXE mapping CSV has required columns
+DISCOVERY_FVT_EXECUTE_V004: Verify PXE mapping CSV has data rows
+DISCOVERY_FVT_EXECUTE_V005: Verify PXE mapping symlink points to latest
+DISCOVERY_FVT_EXECUTE_V006: Verify discovery report CSV created
+DISCOVERY_FVT_EXECUTE_V022: Verify XNAME column present in PXE mapping header
+DISCOVERY_FVT_EXECUTE_V023: Verify populated XNAME values are unique
+DISCOVERY_FVT_EXECUTE_V024: Verify discovery_status.yml records discovery_mechanism
 """
 
 import pytest
@@ -49,9 +49,9 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 
 @pytest.mark.sanity
-@pytest.mark.order(1)
+@pytest.mark.order(40101)
 def test_output_dir_exists(host):
-    """TC_DS_001: Verify output directory exists."""
+    """DISCOVERY_FVT_EXECUTE_V001: Verify output directory exists."""
     tc = TC["output_dir_exists"]
     tl = TestLogger(TEST_NAMES["output_dir_exists"], tc["id"])
     result = check_output_dir_exists(host)
@@ -65,9 +65,9 @@ def test_output_dir_exists(host):
 
 
 @pytest.mark.sanity
-@pytest.mark.order(2)
+@pytest.mark.order(40102)
 def test_pxe_mapping_created(host):
-    """TC_DS_002: Verify PXE mapping CSV created."""
+    """DISCOVERY_FVT_EXECUTE_V002: Verify PXE mapping CSV created."""
     tc = TC["pxe_mapping_created"]
     tl = TestLogger(TEST_NAMES["pxe_mapping_created"], tc["id"])
     result = check_pxe_mapping_created(host)
@@ -81,9 +81,9 @@ def test_pxe_mapping_created(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(3)
+@pytest.mark.order(40103)
 def test_pxe_mapping_columns(host):
-    """TC_DS_003: Verify PXE mapping CSV has required columns."""
+    """DISCOVERY_FVT_EXECUTE_V003: Verify PXE mapping CSV has required columns."""
     tc = TC["pxe_mapping_columns"]
     tl = TestLogger(TEST_NAMES["pxe_mapping_columns"], tc["id"])
     result = check_pxe_mapping_columns(host)
@@ -102,9 +102,9 @@ def test_pxe_mapping_columns(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(4)
+@pytest.mark.order(40104)
 def test_pxe_mapping_has_rows(host):
-    """TC_DS_004: Verify PXE mapping CSV has data rows."""
+    """DISCOVERY_FVT_EXECUTE_V004: Verify PXE mapping CSV has data rows."""
     tc = TC["pxe_mapping_has_rows"]
     tl = TestLogger(TEST_NAMES["pxe_mapping_has_rows"], tc["id"])
     result = check_pxe_mapping_has_rows(host)
@@ -120,9 +120,9 @@ def test_pxe_mapping_has_rows(host):
 
 
 @pytest.mark.sanity
-@pytest.mark.order(5)
+@pytest.mark.order(40105)
 def test_pxe_mapping_symlink(host):
-    """TC_DS_005: Verify PXE mapping symlink points to latest."""
+    """DISCOVERY_FVT_EXECUTE_V005: Verify PXE mapping symlink points to latest."""
     tc = TC["pxe_mapping_symlink"]
     tl = TestLogger(TEST_NAMES["pxe_mapping_symlink"], tc["id"])
     result = check_pxe_mapping_symlink(host)
@@ -136,9 +136,9 @@ def test_pxe_mapping_symlink(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(6)
+@pytest.mark.order(40106)
 def test_discovery_report_created(host):
-    """TC_DS_006: Verify discovery report CSV created."""
+    """DISCOVERY_FVT_EXECUTE_V006: Verify discovery report CSV created."""
     tc = TC["discovery_report_created"]
     tl = TestLogger(TEST_NAMES["discovery_report_created"], tc["id"])
     result = check_discovery_report_created(host)
@@ -152,9 +152,9 @@ def test_discovery_report_created(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(7)
+@pytest.mark.order(40107)
 def test_xname_column_present(host):
-    """TC_DS_007: Verify XNAME column present in PXE mapping header."""
+    """DISCOVERY_FVT_EXECUTE_V022: Verify XNAME column present in PXE mapping header."""
     tc = TC["xname_column_present"]
     tl = TestLogger(TEST_NAMES["xname_column_present"], tc["id"])
     result = check_xname_column_present(host)
@@ -168,9 +168,9 @@ def test_xname_column_present(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(8)
+@pytest.mark.order(40109)
 def test_xname_values_unique(host):
-    """TC_DS_008: Verify populated XNAME values are unique."""
+    """DISCOVERY_FVT_EXECUTE_V023: Verify populated XNAME values are unique."""
     tc = TC["xname_values_unique"]
     tl = TestLogger(TEST_NAMES["xname_values_unique"], tc["id"])
     result = check_xname_values_unique(host)
@@ -188,9 +188,9 @@ def test_xname_values_unique(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(9)
+@pytest.mark.order(40111)
 def test_discovery_status_mechanism(host):
-    """TC_DS_009: Verify discovery_status.yml records discovery_mechanism."""
+    """DISCOVERY_FVT_EXECUTE_V024: Verify discovery_status.yml records discovery_mechanism."""
     tc = TC["discovery_status_mechanism"]
     tl = TestLogger(TEST_NAMES["discovery_status_mechanism"], tc["id"])
     result = check_discovery_status_mechanism(host)

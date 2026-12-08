@@ -15,21 +15,27 @@
 """
 discovery Full Playbook - Deploy (no tags).
 
-Deploy discovery.yml with no --tags: the complete playbook.
+Deploy discovery.yml with no --tags: the complete playbook, for the
+discovery_mechanism of test_config.yml.
 Run it with: ./run_validation.sh fvt_discovery exec (no tag)
 """
 
 import pytest
 from omnia_auto import run_full_playbook_test
 
-from library.functions import TestLogger, run_playbook
+from library.functions import TestLogger, get_discovery_mechanism, run_playbook
 from library.vars.test_case_vars import TEST_CASES as TC
 
 
 @pytest.mark.deploy
 @pytest.mark.order(0)
 def test_deploy_full_playbook(host):  # pylint: disable=unused-argument
-    """Deploy discovery.yml without --tags."""
+    """DISCOVERY_FVT_FULL_PLAYBOOK_E001: Deploy discovery.yml without --tags."""
     tc = TC["deploy_full_playbook"]
     log = TestLogger(tc["title"], tc["id"])
-    run_full_playbook_test(log, run_playbook, "discovery.yml")
+    mechanism = get_discovery_mechanism()
+    run_full_playbook_test(
+        log,
+        lambda: run_playbook(extra_vars={"discovery_mechanism": mechanism}, timeout=3600),
+        "discovery.yml",
+    )
