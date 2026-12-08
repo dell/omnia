@@ -23,11 +23,6 @@ from typing import Dict
 
 # =============================================================================
 TEST_NAMES: Dict[str, str] = {
-    # Deploy (full run)
-    "deploy_playbook": (
-        "Deploy: discovery.yml -e discovery_mechanism={mechanism}"
-    ),
-
     # Deploy (per-tag)
     "deploy_precheck": (
         "Deploy: discovery.yml --tags precheck"
@@ -99,7 +94,16 @@ TEST_NAMES: Dict[str, str] = {
         "Verify PXE mapping CSV format for Orchestrator compatibility"
     ),
     "discovery_flexible_group_mapping": (
-        "Verify Discovery flexible group mapping compatibility (exact fg_ identity and rejection evidence)"
+        "Verify Discovery flexible group mapping compatibility"
+    ),
+    "discovery_flexible_group_identity_emission": (
+        "Verify Discovery flexible group exact identity emission and preservation"
+    ),
+    "discovery_flexible_group_rejection_evidence": (
+        "Verify Discovery rejects invalid flexible groups with truthful evidence"
+    ),
+    "discovery_flexible_mapping_file_permissions": (
+        "Verify Discovery flexible group mapping headers and 0640 permissions"
     ),
 
     # IB Validation (V016-V021)
@@ -171,18 +175,18 @@ TEST_NAMES: Dict[str, str] = {
         "Verify discovery_status.yml records discovery_mechanism magellan"
     ),
 
-    # OME Integration (V010-V013)
+    # OME/OMRS Integration (V010-V013)
     "ome_static_groups_match": (
-        "Verify OME static groups match PXE mapping functional groups"
+        "Verify OME/OMRS static groups match PXE mapping functional groups"
     ),
     "ome_unassigned_devices": (
-        "Verify OME devices without static group assignment"
+        "Verify OME/OMRS devices without static group assignment"
     ),
     "admin_mac_validation": (
-        "Verify ADMIN_MAC matches OME first active non-iDRAC NIC"
+        "Verify ADMIN_MAC matches OME/OMRS first active non-iDRAC NIC"
     ),
     "ib_nic_name_validation": (
-        "Verify IB_NIC_NAME matches OME first active InfiniBand NIC"
+        "Verify IB_NIC_NAME matches OME/OMRS first active InfiniBand NIC"
     ),
 
     # Clone / sync
@@ -388,17 +392,17 @@ TEST_LOG_MSGS: Dict[str, str] = {
         "No location columns in dataset — location XNAME verification skipped"
     ),
 
-    # OME Integration (V010-V013)
+    # OME/OMRS Integration (V010-V013)
     "ome_groups_match_ok": (
-        "All {count} PXE functional groups match OME static groups"
+        "All {count} PXE functional groups match the console static groups (OME/OMRS)"
     ),
-    "ome_groups_mismatch": "PXE groups not in OME: {groups}",
+    "ome_groups_mismatch": "PXE groups not in the console (OME/OMRS): {groups}",
     "ome_unassigned_ok": "{count} devices without static group assignment",
     "admin_mac_ok": "All {count} sampled rows have valid ADMIN_MAC",
     "admin_mac_failed": "{count} rows have ADMIN_MAC validation issues",
     "ib_nic_ok": "All {count} sampled rows have valid IB_NIC_NAME",
     "ib_nic_failed": "{count} rows have IB_NIC_NAME validation issues",
-    "ome_skipped": "OME not configured - skipping OME validation",
+    "ome_skipped": "OME/OMRS console not configured - skipping console validation",
 
     # Deploy
     "playbook_success": (
@@ -458,7 +462,7 @@ TEST_ASSERT_MSGS: Dict[str, str] = {
         "\u2551\n"
         "\u2551 HOW TO FIX:\n"
         "\u2551   1. Copy template: src/discovery/input/discovery_config.yml\n"
-        "\u2551   2. Edit with your OME IP and settings\n"
+        "\u2551   2. Edit with your OME or OMRS IP and settings\n"
         "\u2551   3. Place in /opt/omnia/discovery/input/<project>/\n"
         "\u255a" + _BORDER + "\u255d\n"
     ),
@@ -484,7 +488,7 @@ TEST_ASSERT_MSGS: Dict[str, str] = {
         "\u2551\n"
         "\u2551 HOW TO FIX:\n"
         "\u2551   1. Check discovery playbook ran successfully\n"
-        "\u2551   2. Verify OME connectivity and credentials\n"
+        "\u2551   2. Verify OME/OMRS connectivity and credentials\n"
         "\u2551   3. Re-run: ansible-playbook discovery.yml\n"
         "\u255a" + _BORDER + "\u255d\n"
     ),

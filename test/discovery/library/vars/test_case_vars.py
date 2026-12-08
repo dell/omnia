@@ -107,19 +107,19 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     # ── Execute — OME Integration Validation (V010-V013) ────────────────────
     "ome_static_groups_match": {
         "id": "DISCOVERY_FVT_EXECUTE_V010",
-        "title": "Verify OME static groups match PXE mapping functional groups",
+        "title": "Verify OME/OMRS static groups match PXE mapping functional groups",
     },
     "ome_unassigned_devices": {
         "id": "DISCOVERY_FVT_EXECUTE_V011",
-        "title": "Verify OME devices without static group assignment",
+        "title": "Verify OME/OMRS devices without static group assignment",
     },
     "admin_mac_validation": {
         "id": "DISCOVERY_FVT_EXECUTE_V012",
-        "title": "Verify ADMIN_MAC matches OME first active non-iDRAC NIC",
+        "title": "Verify ADMIN_MAC matches OME/OMRS first active non-iDRAC NIC",
     },
     "ib_nic_name_validation": {
         "id": "DISCOVERY_FVT_EXECUTE_V013",
-        "title": "Verify IB_NIC_NAME matches OME first active InfiniBand NIC",
+        "title": "Verify IB_NIC_NAME matches OME/OMRS first active InfiniBand NIC",
     },
 
     # ── Execute — Contract Tests (V014) ─────────────────────────────────────
@@ -216,12 +216,6 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     "magellan_status_mechanism": {
         "id": "DISCOVERY_FVT_EXECUTE_V036",
         "title": "Verify discovery_status.yml records discovery_mechanism magellan",
-    },
-
-    # ── Discovery (Full Run) ────────────────────────────────────────────────
-    "deploy_discovery": {
-        "id": "DISCOVERY_FVT_DISCOVERY_E001",
-        "title": "Deploy discovery.yml (full run)",
     },
 
     # ── Cleanup ────────────────────────────────────────────────────────────
@@ -362,12 +356,66 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
 
     # ── Flexible Group Mapping Compatibility (ER-ORCH-009 / AC-009) ────────
     "discovery_flexible_group_mapping": {
-        "id": (
-            "TC_FVT_discovery_012"
-        ),
-        "title": (
-            "Verify Discovery flexible group mapping compatibility "
-            "(exact fg_ identity and rejection evidence)"
-        ),
+        "id": "DISCOVERY_FVT_EXECUTE_V037",
+        "title": "Verify flexible functional group mapping compatibility",
+    },
+    "discovery_flexible_group_identity_emission": {
+        "id": "DISCOVERY_FVT_EXECUTE_V038",
+        "title": "Verify exact fg_ identity emission and preservation",
+    },
+    "discovery_flexible_group_rejection_evidence": {
+        "id": "DISCOVERY_FVT_EXECUTE_V039",
+        "title": "Verify invalid flexible groups are rejected with truthful evidence",
+    },
+    "discovery_flexible_mapping_file_permissions": {
+        "id": "DISCOVERY_FVT_EXECUTE_V040",
+        "title": "Verify flexible group mapping headers and 0640 file permissions",
+    },
+}
+
+
+# =====================================================================
+# Pytest execution order blocks
+# =====================================================================
+# Every test's @pytest.mark.order value lies inside its suite's block:
+#
+#   block start = lifecycle base + suite slot * ORDER_BLOCK_SIZE
+#   order       = block start + position in suite (1..99)
+#
+# Lifecycle bases are 10000 apart, so values are unique across lifecycles.
+# "root" holds the lifecycle execution case at the block start itself. Add a
+# test by taking the next free number in its suite block; add a suite by
+# appending a new block. Never reuse an order value.
+#
+# Exceptions: the cleanup lifecycle interleaves each cleanup variant with the
+# checks that follow it, so its tests share the root block in that sequence.
+# The NFT "lifecycle" block follows the lifecycle phase each contract
+# exercises (precheck, execute, cleanup); the "mechanism" block holds the
+# fault-injection contracts of the console mechanisms, which run on localhost.
+ORDER_BLOCK_SIZE = 100
+
+TEST_ORDER_BLOCKS: Dict[str, Dict[str, int]] = {
+    "precheck": {
+        "root": 10000,
+    },
+    "validate": {
+        "root": 20000,
+        "status": 20100,
+    },
+    "credentials": {
+        "root": 30000,
+    },
+    "execute": {
+        "root": 40000,
+        "output": 40100,
+        "ome_omrs": 40200,
+        "magellan": 40300,
+    },
+    "cleanup": {
+        "root": 60000,
+    },
+    "nft": {
+        "lifecycle": 70000,
+        "mechanism": 70100,
     },
 }

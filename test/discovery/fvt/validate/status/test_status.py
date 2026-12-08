@@ -15,9 +15,9 @@
 """
 Discovery Validate — Input Verification Tests.
 
-TC_VL_001: Verify discovery_config.yml exists on target
-TC_VL_002: Verify network_spec.yml exists on target
-TC_VL_003: Verify credentials file present on target
+DISCOVERY_FVT_VALIDATE_V001: Verify discovery_config.yml exists on target
+DISCOVERY_FVT_VALIDATE_V002: Verify network_spec.yml exists on target
+DISCOVERY_FVT_VALIDATE_V003: Verify credentials file present on target
 """
 
 import pytest
@@ -37,9 +37,9 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 
 @pytest.mark.sanity
-@pytest.mark.order(1)
+@pytest.mark.order(20101)
 def test_input_config_exists(host):
-    """TC_VL_001: Verify discovery_config.yml exists on target."""
+    """DISCOVERY_FVT_VALIDATE_V001: Verify discovery_config.yml exists on target."""
     tc = TC["input_config_exists"]
     tl = TestLogger(TEST_NAMES["input_config_exists"], tc["id"])
     result = check_input_config_exists(host)
@@ -53,9 +53,9 @@ def test_input_config_exists(host):
 
 
 @pytest.mark.sanity
-@pytest.mark.order(2)
+@pytest.mark.order(20102)
 def test_network_spec_exists(host):
-    """TC_VL_002: Verify network_spec.yml exists on target."""
+    """DISCOVERY_FVT_VALIDATE_V002: Verify network_spec.yml exists on target."""
     tc = TC["network_spec_exists"]
     tl = TestLogger(TEST_NAMES["network_spec_exists"], tc["id"])
     result = check_network_spec_exists(host)
@@ -69,9 +69,9 @@ def test_network_spec_exists(host):
 
 
 @pytest.mark.sanity
-@pytest.mark.order(3)
+@pytest.mark.order(20103)
 def test_credentials_present(host):
-    """TC_VL_003: Verify credentials file present on target."""
+    """DISCOVERY_FVT_VALIDATE_V003: Verify credentials file present on target."""
     tc = TC["credentials_present"]
     tl = TestLogger(TEST_NAMES["credentials_present"], tc["id"])
     result = check_credentials_present(host)
