@@ -61,6 +61,8 @@ additional_images_dict:
     - Container images grouped by the role derived from each functional layer.
     - Every image entry contains C(package) and C(pull_ref), plus C(tag), C(digest) or both.
     - When an entry has a C(tag), C(pull_ref) uses the tag; C(digest) is carried for verification.
+    - When an entry has both, C(pinned_ref) is C(package:tag@digest) and is pulled after C(pull_ref)
+      to verify the pinned digest on the node.
   type: dict
   returned: success
   sample:
@@ -107,6 +109,8 @@ def collect_images_from_catalog(catalog_data):
                 if pkg_data.get('tag') or not digest:
                     entry['tag'] = tag
                     entry['pull_ref'] = f"{name}:{tag}"
+                    if digest:
+                        entry['pinned_ref'] = f"{name}:{tag}@{digest}"
                 else:
                     entry['pull_ref'] = f"{name}@{digest}"
                 image_packages[pkg_key] = entry

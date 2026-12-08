@@ -47,9 +47,10 @@ def _entry(**image_fields):
 
 
 def test_tag_and_digest_pull_by_tag_and_carry_digest():
-    """ORCH_UT_385: A pinned image is still pre-pulled by tag; the digest is carried."""
+    """ORCH_UT_385: A pinned image is still pre-pulled by tag; tag+digest is the pinned ref."""
     assert _entry(tag="3.10.1", digest=DIGEST) == {
-        "package": NAME, "tag": "3.10.1", "digest": DIGEST, "pull_ref": f"{NAME}:3.10.1"}
+        "package": NAME, "tag": "3.10.1", "digest": DIGEST, "pull_ref": f"{NAME}:3.10.1",
+        "pinned_ref": f"{NAME}:3.10.1@{DIGEST}"}
 
 
 def test_tag_only_entry_is_unchanged():
