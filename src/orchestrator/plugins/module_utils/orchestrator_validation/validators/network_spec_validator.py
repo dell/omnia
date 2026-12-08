@@ -315,6 +315,79 @@ def _validate_ib_ipv6_config(
         record_error(errors, logger, msg.ib_ipv6_subnet_invalid_msg(label))
 
 
+def _validate_admin_ipv6_config(
+    admin_config: dict[str, Any],
+    label: str,
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Validate admin IPv6 fields against admin_addr_mode.
+
+    In dual-stack: ipv6_subnet, ipv6_netmask_bits, primary_oim_admin_ipv6
+    are required, and OIM IPv6 must be inside the prefix.
+    In ipv4-only (or absent): any non-empty IPv6 field is rejected.
+    """
+    admin_addr_mode = str(
+        admin_config.get("admin_addr_mode", "") or ""
+    ).strip()
+    ipv6_subnet = str(admin_config.get("ipv6_subnet", "") or "").strip()
+    ipv6_netmask = str(
+        admin_config.get("ipv6_netmask_bits", "") or ""
+    ).strip()
+    oim_ipv6 = str(
+        admin_config.get("primary_oim_admin_ipv6", "") or ""
+    ).strip()
+
+    ipv6_fields_present = ipv6_subnet or ipv6_netmask or oim_ipv6
+    is_dual_stack = admin_addr_mode == "dual-stack"
+
+    # Reject IPv6 fields in ipv4-only mode.
+    if not is_dual_stack and ipv6_fields_present:
+        for field, value in (
+            ("ipv6_subnet", ipv6_subnet),
+            ("ipv6_netmask_bits", ipv6_netmask),
+            ("primary_oim_admin_ipv6", oim_ipv6),
+        ):
+            if value:
+                record_error(
+                    errors, logger,
+                    msg.network_spec_ipv6_fields_in_ipv4_only_msg(field),
+                )
+        return
+
+    if not is_dual_stack:
+        return
+
+    # In dual-stack, all three IPv6 fields are required.
+    for field, value in (
+        ("ipv6_subnet", ipv6_subnet),
+        ("ipv6_netmask_bits", ipv6_netmask),
+        ("primary_oim_admin_ipv6", oim_ipv6),
+    ):
+        if not value:
+            record_error(
+                errors, logger,
+                msg.network_spec_ipv6_field_required_dual_stack_msg(field),
+            )
+
+    # Validate OIM IPv6 is inside the prefix.
+    if ipv6_subnet and ipv6_netmask and oim_ipv6:
+        try:
+            prefix = ipaddress.IPv6Network(
+                f"{ipv6_subnet}/{ipv6_netmask}", strict=False
+            )
+            addr = ipaddress.IPv6Address(oim_ipv6)
+            if addr not in prefix:
+                record_error(
+                    errors, logger,
+                    msg.network_spec_oim_ipv6_outside_prefix_msg(
+                        oim_ipv6, str(prefix)
+                    ),
+                )
+        except (ValueError, TypeError):
+            pass  # format errors caught by JSON schema
+
+
 def validate(config_data: Any, logger: Logger | None = None) -> list[str]:
     """Validate the complete L2 network specification contract.
 
@@ -357,6 +430,9 @@ def validate(config_data: Any, logger: Logger | None = None) -> list[str]:
                 )
             _validate_admin_ip(
                 admin_config, primary_network, primary_range, errors, logger
+            )
+            _validate_admin_ipv6_config(
+                admin_config, admin_label, errors, logger
             )
             if primary_network:
                 primary_entry = (admin_label, primary_network)
