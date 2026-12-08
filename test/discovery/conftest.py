@@ -105,6 +105,7 @@ def pytest_configure(config):
     )
     markers = {
         "order(n)": "Specify test execution order (lower first)",
+        "fvt": "Functional verification tests",
         "sanity": "Baseline verification (must-pass)",
         "functional": "Functional verification",
         "regression": "Regression tests",
@@ -112,6 +113,7 @@ def pytest_configure(config):
         "nft": "Non-functional tests (performance, idempotency)",
         "contract": "Contract tests (verify interface compatibility)",
         "ome": "OME integration tests (require OME connectivity)",
+        "magellan": "Magellan-only tests (require magellan discovery_mechanism)",
     }
     for name, desc in markers.items():
         config.addinivalue_line("markers", f"{name}: {desc}")

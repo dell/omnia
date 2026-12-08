@@ -8,6 +8,7 @@
 | `oim_ssh_user` | string | No | `root` | SSH username for remote mode |
 | `oim_ssh_port` | int | No | `22` | SSH port for remote mode |
 | `clone_path` | string | Yes | `/root/omnia` | Repo path on target |
+| `discovery_mechanism` | string | No | `ome` | Console under test: `ome` (OpenManage Enterprise) or `omrs` (Dell OpenManage Rack Scale (OMRS)). Passed to `discovery.yml` as `-e discovery_mechanism` and used by the live console checks (REST API `/api` for `ome`, `/api/v1` for `omrs`) |
 | `dataset` | string | Yes | `data_set_01` | Dataset folder under `datasets/` |
 | `project_name` | string | Yes | `project_default` | Omnia project name on target |
 | `sync_discovery_input` | bool | No | `true` | Sync dataset input to target |

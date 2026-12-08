@@ -3705,8 +3705,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "1.2",
-        "digest": "sha256:09701a81a3ac45eb23e03f7793e5ab6bc3b6ad9674e7751698764e50afb3befb"
+        "tag": "1.3",
+        "digest": "sha256:e03931a1ea459075e4e5bd81578bd83e2ecbf7676827b8b451ab5f294a8b0ae3"
       },
       "nvidia_driver_cuda": {
         "name": "nvidia-driver-cuda-580.159.04",

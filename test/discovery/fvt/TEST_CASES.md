@@ -9,7 +9,7 @@
 | Precheck | `TC_PC_` | Environment precheck tests |
 | Validate | `TC_VL_` | Input validation tests |
 | Credentials | `TC_CR_` | Credential management tests |
-| Execute | `TC_EX_` | Execute (OME discovery) tests |
+| Execute | `TC_EX_` | Execute (OME / OMRS discovery) tests |
 | Discovery | `TC_DS_` | End-to-end discovery tests (full run) |
 | Cleanup | `TC_CL_` | Cleanup tests |
 
@@ -19,7 +19,7 @@
 
 | TC ID | Test Function | Description | Marker |
 |-------|---------------|-------------|--------|
-| TC_PC_000 | `test_deploy_precheck` | Validate data path and conditional OME TCP/443 reachability | deploy, sanity |
+| TC_PC_000 | `test_deploy_precheck` | Validate data path and conditional OME/OMRS TCP/443 reachability | deploy, sanity |
 
 ---
 
@@ -83,7 +83,7 @@
 | DISCOVERY_FVT_EXECUTE_V012 | `test_admin_mac_validation` | Verify ADMIN_MAC matches OME first active NIC | functional, ome |
 | DISCOVERY_FVT_EXECUTE_V013 | `test_ib_nic_name_validation` | Verify IB_NIC_NAME matches OME first active IB NIC | functional, ome |
 
-> **Note:** OME integration tests require OME connectivity and credentials configured in `test_config.yml`. Tests are skipped if OME is not configured.
+> **Note:** These console integration tests require connectivity and credentials for the console selected by `discovery_mechanism` in `test_config.yml` (`ome`, the default, or `omrs`). The helpers use the REST API prefix of that console (`/api` for OME, `/api/v1` for OMRS) and the `ome_*` or `omrs_*` keys of `discovery_config.yml` / `discovery_credentials.yml`. Tests are skipped if the selected console is not configured.
 
 ---
 

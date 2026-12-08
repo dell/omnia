@@ -62,6 +62,15 @@ options:
     description: Directory where the validation log is written.
     required: false
     type: str
+  discovery_mechanism:
+    description:
+      - Effective discovery mechanism (C(ome) or C(omrs)) resolved by the discovery_setup role.
+      - When set it overrides discovery_mechanism from discovery_config.yml before validation,
+        so an extra-vars override such as C(-e discovery_mechanism=omrs) is validated the
+        same way it is executed.
+      - When omitted, discovery_mechanism from discovery_config.yml is used (default C(ome)).
+    required: false
+    type: str
 '''
 
 EXAMPLES = r'''
@@ -330,6 +339,7 @@ def run_module() -> None:
         "input_project_dir": {"type": "str", "required": True},
         "schema_dir": {"type": "str", "required": True},
         "log_dir": {"type": "str", "required": False, "default": ""},
+        "discovery_mechanism": {"type": "str", "required": False, "default": ""},
     }
 
     module = AnsibleModule(argument_spec=module_args, supports_check_mode=True)
@@ -337,6 +347,7 @@ def run_module() -> None:
     input_project_dir = module.params["input_project_dir"]
     schema_dir = module.params["schema_dir"]
     log_dir = module.params["log_dir"] or VALIDATION_LOG_PATH
+    discovery_mechanism = module.params["discovery_mechanism"]
     project_name = os.path.basename(input_project_dir)
 
     logger, log_file = create_logger(project_name, log_dir)
@@ -386,6 +397,13 @@ def run_module() -> None:
             invalid_files.append(config_path)
             logger.error(msg)
             continue
+
+        if (
+            vf["schema_file"] == "discovery_config.json"
+            and discovery_mechanism
+            and isinstance(data, dict)
+        ):
+            data = {**data, "discovery_mechanism": discovery_mechanism}
 
         schema = load_json(schema_path)
         if schema is None:

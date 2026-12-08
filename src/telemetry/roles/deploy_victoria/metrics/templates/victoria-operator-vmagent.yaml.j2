@@ -67,8 +67,6 @@ spec:
 {% endif %}
 {% else %}
     - url: {{ vmagent.remote_write_url }}
-      tlsConfig:
-        insecureSkipVerify: true
 {% endif %}
 {% for endpoint in telemetry_config.telemetry_sinks.victoria_metrics.additional_metric_remote_write_endpoints | default([]) %}
     - url: {{ endpoint.url }}

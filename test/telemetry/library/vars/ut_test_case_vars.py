@@ -14,6 +14,8 @@
 
 """Stable test-case IDs for existing Telemetry unit tests."""
 
+from .test_case_vars import TEST_CASES
+
 
 def _module_cases(file_name, cases):
     """Build explicit pytest-node-to-test-case-ID mappings for one module."""
@@ -24,7 +26,8 @@ def _module_cases(file_name, cases):
 
 
 # Every sequence is explicit so formatting or reordering cannot renumber a
-# published case. Add new cases with the next available sequence.
+# published case. TEL_UT_093-TEL_UT_139 are the cleanup sink UTs registered in
+# test_case_vars.TEST_CASES, so add new cases from TEL_UT_140 onward.
 UT_TEST_CASE_IDS = {
     **_module_cases(
         "test_ome_func.py",
@@ -158,7 +161,45 @@ UT_TEST_CASE_IDS = {
             77: "test_nft_bmc_ip_config",
         },
     ),
+    **_module_cases(
+        "test_victoria_tls_verification.py",
+        {
+            82: "test_vmagent_remote_write_never_skips_tls_verification",
+            83: "test_vlcluster_storage_node_tls_is_verified_against_internal_ca",
+            84: "test_cert_covers_every_statefulset_pod_for_configured_replicas",
+            85: "test_cert_is_regenerated_when_replicas_increase_and_ca_is_preserved",
+        },
+    ),
+    **_module_cases(
+        "test_ldms_partial_deployment.py",
+        {
+            140: "test_precheck_reports_unhealthy_slurm_nodes_without_failing",
+            141: "test_precheck_passes_cleanly_and_flags_unusable_control_nodes",
+            142: "test_precheck_fails_only_on_structural_inventory_errors",
+            143: "test_deploy_skips_precheck_flagged_node_even_if_sinfo_reports_it_healthy",
+            144: "test_deploy_keeps_aggregator_when_all_compute_nodes_are_down",
+            145: "test_deploy_skips_ldms_with_warning_when_no_control_node_has_munge_key",
+            146: "test_deploy_uses_next_control_node_and_reports_unavailable_sinfo",
+            147: "test_deploy_reports_unresponsive_nodes_from_sinfo",
+            148: "test_deploy_inventory_has_no_fatal_per_node_checks",
+            149: "test_aggregator_deployment_is_guarded_by_munge_availability",
+            150: "test_host_map_renders_fallback_with_all_nodes",
+            151: "test_sampler_failures_are_rescued_and_reported",
+            152: "test_ldms_status_is_skipped_when_munge_key_is_unavailable",
+            153: "test_status_reports_skipped_ldms_nodes_and_warnings",
+            154: "test_ldms_only_run_does_not_apply_empty_vmscrape_manifest",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
     raise ValueError("Telemetry UT test-case IDs must be unique")
+
+_SHARED_UT_IDS = set(UT_TEST_CASE_IDS.values()) & {
+    case["id"] for case in TEST_CASES.values() if case["id"].startswith("TEL_UT_")
+}
+if _SHARED_UT_IDS:
+    raise ValueError(
+        "Telemetry UT test-case IDs used in both registries: "
+        + ", ".join(sorted(_SHARED_UT_IDS))
+    )

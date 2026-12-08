@@ -63,7 +63,7 @@ These cases validate the input configuration and credentials before executing di
 
 ## Credentials test cases
 
-These cases verify credential setup for OME discovery.
+These cases verify credential setup for OME or OMRS discovery (per `discovery_mechanism` in `test_config.yml`).
 
 | Sequence | TC ID | Test | Markers | Validation | Pass criteria |
 |----------|-------|------|---------|------------|---------------|
@@ -71,7 +71,7 @@ These cases verify credential setup for OME discovery.
 
 ## Execute test cases
 
-These cases verify the OME discovery execution and output artifacts.
+These cases verify the OME or OMRS discovery execution and output artifacts.
 
 | Sequence | TC ID | Test | Markers | Validation | Pass criteria |
 |----------|-------|------|---------|------------|---------------|
@@ -114,7 +114,7 @@ These cases verify the cleanup of discovery artifacts and resources.
 | Precheck | `DISCOVERY_FVT_PRECHECK_E001` | — | 1 | Environment precheck. |
 | Validate | `DISCOVERY_FVT_VALIDATE_E001` | `DISCOVERY_FVT_VALIDATE_V001`–`003` | 4 | Input and credential validation. |
 | Credentials | `DISCOVERY_FVT_CREDENTIALS_E001` | — | 1 | Credential setup. |
-| Execute | `DISCOVERY_FVT_EXECUTE_E001` | `DISCOVERY_FVT_EXECUTE_V001`–`006` | 7 | OME discovery execution and output verification. |
+| Execute | `DISCOVERY_FVT_EXECUTE_E001` | `DISCOVERY_FVT_EXECUTE_V001`–`006` | 7 | OME or OMRS discovery execution and output verification. |
 | Discovery (Full) | `DISCOVERY_FVT_DISCOVERY_E001` | — | 1 | Complete discovery workflow. |
 | Cleanup | `DISCOVERY_FVT_CLEANUP_E001` | `DISCOVERY_FVT_CLEANUP_V001`–`004` | 5 | Artifact cleanup. |
 | **Total** | | | **19** | All FVT test cases. |

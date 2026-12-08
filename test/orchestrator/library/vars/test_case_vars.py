@@ -382,6 +382,58 @@ PROVISION_TEST_CASES: dict[str, dict[str, str]] = {
         "title": "Verify build_status.yml architecture key consistency",
         "component": "Boot image architecture",
     },
+    "flexible_group_identity": {
+        "id": "ORCH_FVT_PROVISION_V011",
+        "title": "Validate flexible-group identity and platform boundary",
+        "component": "Flexible group identity",
+    },
+    "flexible_group_routing": {
+        "id": "ORCH_FVT_PROVISION_V012",
+        "title": "Catalog flexible group classification, routing, and bolt-on isolation",
+        "component": "Flexible group routing",
+    },
+    "flexible_group_integrated_fixtures": {
+        "id": "ORCH_FVT_PROVISION_V013",
+        "title": "Integrated flexible group catalog contract verification",
+        "component": "Flexible group catalog fixtures",
+    },
+    "flexible_group_image_fallback": {
+        "id": "ORCH_FVT_PROVISION_V014",
+        "title": (
+            "Verify Image Build Manager fallback contracts preserve valid "
+            "fg_ identity and artifacts"
+        ),
+        "component": "Flexible group image fallback",
+    },
+    "flexible_group_standard_regression": {
+        "id": "ORCH_FVT_PROVISION_V015",
+        "title": (
+            "Verify standard functional group fallback contracts remain "
+            "compatible alongside flexible groups"
+        ),
+        "component": "Standard group contract regression",
+    },
+    "flexible_group_add": {
+        "id": "ORCH_FVT_PROVISION_V016",
+        "title": (
+            "Verify flexible functional group add operation proceeds "
+            "without repo_status.yml"
+        ),
+        "component": "Flexible group lifecycle",
+    },
+    "flexible_group_configure": {
+        "id": "ORCH_FVT_PROVISION_V017",
+        "title": (
+            "Verify flexible functional group configure operation proceeds "
+            "without repo_status.yml"
+        ),
+        "component": "Flexible group lifecycle",
+    },
+    "flexible_group_lifecycle_integration": {
+        "id": "ORCH_FVT_PROVISION_V018",
+        "title": "Publish flexible groups in lifecycle runs",
+        "component": "Flexible group lifecycle",
+    },
 }
 
 PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-error
@@ -1961,6 +2013,11 @@ TEST_CASES: dict[str, dict[str, str]] = {
     "deploy_full_playbook": {
         "id": "ORCH_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy orchestrator (complete playbook, no tags)",
+    },
+    # ── Validate — Phase 3: external contract orchestrator ─────────────
+    "deploy_external_orchestrator_contracts": {
+        "id": "ORCH_FVT_VALIDATE_E001",
+        "title": "Phase 3: run repo_manager + image_build_manager on OIM1, fetch contracts",
     },
 }
 

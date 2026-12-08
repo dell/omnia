@@ -96,7 +96,8 @@ _FVT_SCENARIO_ORDER = {
 
 _FVT_SUITE_ORDER = {
     "precheck": {"": 0, "connectivity": 1},
-    "validate": {"": 0, "status": 1, "contract": 2},
+    "validate": {"": 0, "status": 1, "contract": 2, "contract_cleanup": 3,
+                 "contract_orchestrator": 4},
     "prepare": {"": 0, "container": 1, "s3": 2},
     "build": {
         "": 0,
@@ -194,6 +195,11 @@ def pytest_configure(config):
         "security": "Security verification (permissions, credentials)",
         "live_file": ("Needs the real repo_status.yml of a repo_manager run; skipped when "
                       "absent unless REQUIRE_LIVE_REPO_STATUS=1"),
+        "phase1": ("External contract: run repo_manager on an external OIM, fetch its "
+                   "contract, build images on this OIM"),
+        "phase2": ("Phase 2 cleanup: clean external OIM and local staging"),
+        "phase3": ("Phase 3: run repo_manager + image_build_manager on external OIM, "
+                   "fetch both contracts for orchestrator"),
     }
         
     for name, desc in markers.items():

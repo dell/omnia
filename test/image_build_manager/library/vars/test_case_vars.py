@@ -27,6 +27,13 @@ Usage in test files::
     tl = TestLogger(tc["title"], tc["id"])
 """
 
+# ── External contract remote constants ───────────────────────────────────
+# Timeout for orchestrator provision + pxeboot on external OIM
+ORCHESTRATOR_REMOTE_TIMEOUT = 10800  # 3 hours
+# File names for orchestrator outputs fetched from external OIM
+ORCHESTRATOR_INVENTORY_FILENAME = "orchestrator_inventory.yml"
+ORCHESTRATOR_BMC_GROUP_FILENAME = "bmc_group_data.csv"
+
 TEST_CASES = {
     # ── Deploy (one per scenario) ─────────────────────────────────────────
     "deploy_validate": {
@@ -229,6 +236,28 @@ TEST_CASES = {
         "id": "IMGBM_FVT_VALIDATE_V004",
         "title": "Verify repo_ssl_verify is wired into build templates",
     },
+    # ── Validate — external repo_manager contract (Phase 1: remote OIM) ────
+    "deploy_external_repo_manager_e2e": {
+        "id": "IMGBM_FVT_VALIDATE_E005",
+        "title": "Phase 1: run repo_manager on external OIM, fetch contract",
+    },
+    "deploy_phase1_build": {
+        "id": "IMGBM_FVT_VALIDATE_E006",
+        "title": "Phase 1: build images using fetched external contract",
+    },
+    # ── Validate — external repo_manager contract (deploy) ─────────────────
+    "deploy_external_contract": {
+        "id": "IMGBM_FVT_VALIDATE_E002",
+        "title": "Deploy validate with external repo_status.yml",
+    },
+    "deploy_external_contract_sentinel_url": {
+        "id": "IMGBM_FVT_VALIDATE_E003",
+        "title": "External repo_status sentinel URL is consumed from staged file",
+    },
+    "deploy_external_contract_invalid_status": {
+        "id": "IMGBM_FVT_VALIDATE_E004",
+        "title": "External repo_status invalid status is rejected by build playbook",
+    },
     # ── Validate — external repo_manager contract (verify) ───────────────
     "external_contract_minimal": {
         "id": "IMGBM_FVT_VALIDATE_V005",
@@ -310,6 +339,15 @@ TEST_CASES = {
         "id": "IMGBM_FVT_VALIDATE_V024",
         "title": "External contract: repo host differing from external_repo_host is rejected",
     },
+    # ── Validate — Phase 2: cleanup ──────────────────────────────────────
+    "cleanup_remote_repo_manager": {
+        "id": "IMGBM_FVT_VALIDATE_E007",
+        "title": "Phase 2: clean repo_manager on external OIM and verify removal",
+    },
+    "cleanup_local_staging": {
+        "id": "IMGBM_FVT_VALIDATE_E008",
+        "title": "Phase 2: remove local contract staging directory",
+    },
     # ── Cleanup ───────────────────────────────────────────────────────────
     "deploy_cleanup_images": {
         "id": "IMGBM_FVT_CLEANUP_IMAGES_E001",
@@ -375,11 +413,11 @@ TEST_CASES = {
     },
     # ── Non-functional security (file permissions / ownership) ──────────
     "minio_quadlet_permissions": {
-        "id": "IMGBM_NFT_SECURITY_001",
+        "id": "IMGBM_NFT_005",
         "title": "NFT: MinIO quadlet is 0600 root:root",
     },
     "s3cfg_permissions": {
-        "id": "IMGBM_NFT_SECURITY_002",
+        "id": "IMGBM_NFT_006",
         "title": "NFT: /root/.s3cfg is 0600 root:root",
     },
     "deploy_full_playbook": {

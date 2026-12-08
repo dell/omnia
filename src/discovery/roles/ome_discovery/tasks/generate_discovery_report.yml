@@ -93,7 +93,7 @@
   ansible.builtin.debug:
     msg:
       - "============================================================"
-      - "OME Discovery Complete"
+      - "{{ discovery_console_label | default('OME') }} Discovery Complete"
       - "============================================================"
       - "BMC PXE mapping file generated: {{ pxe_mapping_output_file }}"
       - "BMC discovery report generated: {{ discovery_report_output_file }}"
@@ -130,7 +130,7 @@
   ansible.builtin.debug:
     msg:
       - "============================================================"
-      - "OME Discovery Complete"
+      - "{{ discovery_console_label | default('OME') }} Discovery Complete"
       - "============================================================"
       - "BMC PXE mapping file generated: {{ pxe_mapping_output_file }}"
       - "BMC discovery report generated: {{ discovery_report_output_file }}"
