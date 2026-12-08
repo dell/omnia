@@ -139,3 +139,29 @@ class TestRepoStructure:
                 assert tasks_main.exists(), (
                     f"Role '{role_dir.name}' missing tasks/main.yml"
                 )
+
+DOMAINS = ("build_stream", "discovery", "image_build_manager", "main", "orchestrator", "repo_manager", "telemetry", "utils")
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
+ROLE_CALL = re.compile(r"(include_role|import_role)\s*:")
+ROLE_NAME = re.compile(r"name:\s*[\"']?([A-Za-z0-9_.]+)")
+
+
+class TestNoCrossDomainRoleImports:
+    """TC-UT-017: no role is included or imported across Galaxy domains (ER-BSM-004)."""
+
+    def test_no_role_include_or_import_of_another_domain(self):
+        """A role call in one domain names a role of that domain or of no domain."""
+        offenders = []
+        for domain in DOMAINS:
+            for path in (REPO_ROOT / "src" / domain).rglob("*.yml"):
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                for index, line in enumerate(lines):
+                    if not ROLE_CALL.search(line):
+                        continue
+                    match = ROLE_NAME.search("\n".join(lines[index:index + 4]))
+                    if not match:
+                        continue
+                    target = match.group(1).split(".")[0]
+                    if target in DOMAINS and target != domain:
+                        offenders.append(f"{path.relative_to(REPO_ROOT)}:{index + 1} -> {match.group(1)}")
+        assert not offenders, "cross-domain role calls: " + "; ".join(offenders)
