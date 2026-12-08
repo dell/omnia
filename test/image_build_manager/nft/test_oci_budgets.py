@@ -29,7 +29,11 @@ import re
 
 import pytest
 
-LOG_DIR = os.environ.get("BSM_NFT_LOG_DIR", "")
+_DEFAULT_LOG_DIR = "/opt/omnia/build_stream/log"
+LOG_DIR = os.environ.get(
+    "BSM_NFT_LOG_DIR",
+    _DEFAULT_LOG_DIR if os.path.isdir(_DEFAULT_LOG_DIR) else "",
+)
 TASK = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) p=\d+ \| TASK \[(.*?)\]")
 BLOCK_START = "Find the OCI image in the local registry"
 TAG_AND_ANNOTATE = (

@@ -15,7 +15,7 @@
 # Secure code generated utilizing Code Guardian.
 # Applicable rules used: CG-DOCKER-001.4, CG-DOCKER-001.2
 # ****
-"""TC-NFT-009: OCI actions are logged with their group and outcome, and regctl never shows a credential.
+"""TC-NFT-009: OCI actions are logged with group and outcome; regctl never shows a credential.
 
 The logs are read from the directory in BSM_NFT_LOG_DIR. Without it the tests are skipped.
 """
@@ -26,7 +26,11 @@ import re
 
 import pytest
 
-LOG_DIR = os.environ.get("BSM_NFT_LOG_DIR", "")
+_DEFAULT_LOG_DIR = "/opt/omnia/build_stream/log"
+LOG_DIR = os.environ.get(
+    "BSM_NFT_LOG_DIR",
+    _DEFAULT_LOG_DIR if os.path.isdir(_DEFAULT_LOG_DIR) else "",
+)
 CREDENTIAL_ARGUMENT = re.compile(
     r"(--password|--user|--token|-u)\s+(\S+)"
 )
