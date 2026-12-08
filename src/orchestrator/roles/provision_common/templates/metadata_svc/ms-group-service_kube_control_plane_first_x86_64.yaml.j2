@@ -21,18 +21,14 @@
       disable_root: false
 
       write_files:
-        - path: /usr/local/bin/etcd-disk-setup.sh
+{% if etcd_disk_entry is not none %}
+        - path: /usr/local/bin/local-disk-prep.sh
           owner: root:root
           permissions: '{{ file_mode_755 }}'
           content: |
-            {{ lookup('template', 'templates/k8s-scripts/etcd-disk-setup.sh.j2') | indent(12) }}
+            {{ lookup('template', 'templates/k8s-scripts/local-disk-prep.sh.j2') | indent(12) }}
 
-        - path: /usr/local/bin/etcd-fstab-update.sh
-          owner: root:root
-          permissions: '{{ file_mode_755 }}'
-          content: |
-            {{ lookup('template', 'templates/k8s-scripts/etcd-fstab-update.sh.j2') | indent(12) }}
-
+{% endif %}
         - path: /usr/local/bin/doca-install.sh
           owner: root:root
           permissions: '{{ file_mode_755 }}'
@@ -403,9 +399,7 @@
 {% endfor %}
         # K8s NFS mount entries
         - mkdir -p /tmp/crio-storage {{ k8s_client_mount_path }} /var/lib/etcd  /var/lib/kubelet /etc/kubernetes /var/log/pods /var/lib/packages
-{% if etcd_on_local_disk | default(false) %}
-        - /usr/local/bin/etcd-fstab-update.sh
-{% else %}
+{% if etcd_disk_entry is none %}
         - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/etcd      /var/lib/etcd        nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
 {% endif %}
         - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/kubelet   /var/lib/kubelet     nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
@@ -512,6 +506,15 @@
           rm -f "$tmpfile"
           trap - EXIT
         - mount -av
+{% if etcd_disk_entry is not none %}
+        - |
+          /usr/local/bin/local-disk-prep.sh --purpose etcd --entry {{ etcd_disk_entry.name | quote }} --node "{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}" \
+            --status-dir {{ k8s_client_mount_path }}/local_disk_mapping \
+            --map-file {{ k8s_client_mount_path }}/local_disk_mapping/disk-map.approved.json \
+            --disk-type {{ etcd_disk_entry.disk_type }} --disk-identity {{ etcd_disk_entry.disk_identity | default('serial') }} \
+            {{ etcd_model_arg }} --fs-type {{ etcd_disk_entry.fs_type }} --mount-point {{ etcd_disk_entry.mount_point | default('/var/lib/etcd') }} \
+            --mount-options {{ etcd_disk_entry.mount_options | quote }} || exit 1
+{% endif %}
         - cp {{ k8s_client_mount_path }}/pulp_webserver.crt /etc/pki/ca-trust/source/anchors
         - update-ca-trust extract
         - sed -i 's/^gpgcheck=1/gpgcheck=0/' /etc/dnf/dnf.conf
@@ -546,9 +549,6 @@
           if [ ! -f "$MARKER" ]; then
             # FIRST BOOT - CLUSTER INIT
             # -- All the commands below this line should be run ONCE ONLY:
-{% if etcd_on_local_disk | default(false) %}
-            /usr/local/bin/etcd-disk-setup.sh
-{% endif %}
             echo "Initial boot - initializing and setting up service_kube_control_plane_first_x86_64"
             mv /tmp/ipaddress_pool.yaml {{ k8s_client_mount_path }}/metallb/ipaddress_pool.yaml
             mv /tmp/l2advertisement.yaml {{ k8s_client_mount_path }}/metallb/l2advertisement.yaml
@@ -936,6 +936,14 @@
             kubectl create -f {{ k8s_client_mount_path }}/metallb/ipaddress_pool.yaml || echo "WARNING: Failed to create IP address pool. Continuing."
             echo "Deploy Layer2 Configuration"
             kubectl create -f {{ k8s_client_mount_path }}/metallb/l2advertisement.yaml || echo "WARNING: Failed to create L2 advertisement. Continuing."
+{% if local_storage | default([]) | selectattr('purpose', 'equalto', 'kafka') | list | length > 0 %}
+            echo "Installing TopoLVM for Kafka local storage (ER-ORCH-011 Story 4)"
+            if bash {{ k8s_client_mount_path }}/topolvm/install-topolvm.sh; then
+              echo "TopoLVM install and omnia-kafka-local StorageClass completed."
+            else
+              echo "ERROR: TopoLVM install failed. See /var/log/install-topolvm.log and 'helm status topolvm -n topolvm-system'."
+            fi
+{% endif %}
 
             #echo "Deploy Multus"
             #kubectl apply -f {{ k8s_client_mount_path }}/multus/{{ multus_package }}.yml
@@ -992,9 +1000,6 @@
             
             # CRI and kubelet already enabled above
             # You can log health status etc if you wish:
-{% if etcd_on_local_disk | default(false) %}
-            /usr/local/bin/etcd-fstab-update.sh
-{% endif %}
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
             chown root:root /root/.kube/config

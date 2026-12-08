@@ -15,12 +15,12 @@
 """
 Discovery Validate — Deploy.
 
-TC_VL_000: Deploy discovery.yml (validate inputs)
+DISCOVERY_FVT_VALIDATE_E001: Deploy discovery.yml (validate inputs)
 """
 
 import pytest
 
-from library.functions import TestLogger, run_playbook
+from library.functions import TestLogger, get_discovery_mechanism, run_playbook
 from library.messages import (
     TEST_NAMES,
     TEST_LOG_MSGS as LOG,
@@ -31,15 +31,15 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 @pytest.mark.deploy
 @pytest.mark.sanity
-@pytest.mark.order(0)
+@pytest.mark.order(20000)
 def test_deploy_validate(host):
-    """TC_VL_000: Deploy discovery.yml (validate inputs)."""
+    """DISCOVERY_FVT_VALIDATE_E001: Deploy discovery.yml (validate inputs)."""
     tc = TC["deploy_validate"]
     tl = TestLogger(
         TEST_NAMES["deploy_validate"], tc["id"]
     )
     result = run_playbook(
-        extra_vars={"discovery_mechanism": "ome"},
+        extra_vars={"discovery_mechanism": get_discovery_mechanism()},
         tag="validate",
     )
 

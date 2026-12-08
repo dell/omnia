@@ -62,7 +62,7 @@
 # Available FVT Suites (subfolders under fvt/<tag>/)
 # -----------------------------------------------------------------------------
 #   validate:   status
-#   discovery:  output
+#   execute:    output
 #
 # =============================================================================
 
@@ -107,13 +107,6 @@ fvt_discovery:
     marker: "sanity"
     dataset: ""
     sync_input: false
-  discovery:
-    run: false
-    command: "test"
-    suite: ""
-    marker: ""
-    dataset: ""
-    sync_input: true
   cleanup:
     run: false
     command: "test"
