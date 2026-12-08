@@ -96,11 +96,9 @@ sasl_nacanon_replace4: "SASL_NOCANON\ton\nURI\tldap://{{ hostvars['localhost']['
 
 # Boot-service params
 boot_svc_params_metadata_svc: 'cloud-init=enabled ds=nocloud;s=http://{{ cluster_boot_ip }}:8081/metadata-service/'
-# Mandatory access control defaults (single source for all boot params).
-# OS-specific security LSM defaults:
-#   RHEL family: SELinux in Permissive mode (enforcing=0) for the staged rollout.
-#   Ubuntu: AppArmor (Ubuntu ships no SELinux policy by default).
-# boot_kernel_params is appended after these, so it overrides them
+# Security boot defaults (single source). RHEL: SELinux Permissive (staged rollout).
+# Ubuntu: AppArmor (no SELinux policy shipped).
+# boot_kernel_params is appended last, so it overrides these
 # (the kernel uses the last occurrence of a parameter).
 boot_svc_params_security: >-
   {{ 'apparmor=1 security=apparmor'
