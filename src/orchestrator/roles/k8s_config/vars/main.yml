@@ -144,3 +144,6 @@ repo_status_vars_fail_msg: >-
   URLs for the service Kubernetes OS version and architecture. Ensure
   repo_manager_output_path is correct and rerun Repo Manager with the active
   catalog before rerunning Orchestrator.
+
+# Node-name layout of this run; recorded in the node marker and compared by the existing-cluster guard.
+k8s_node_name_layout: ipv4

@@ -662,7 +662,7 @@
             systemctl restart nfs-client.target
             systemctl restart rpcbind
               # Mark initialization complete so all of above is skipped on reboot!
-            touch "$MARKER"
+            printf 'layout: ipv4\nadvertisement_mode: {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}bgp{% else %}l2{% endif %}\n' > "$MARKER"
             echo "Cloud-Init has completed successfully."
           else
             # SUBSEQUENT BOOT - SKIP JOIN

@@ -190,6 +190,19 @@
       {%- endfor -%}
       {{ ns.items }}
 
+# Converting an existing cluster between flat and multi-subnet modes is unsupported. Compare the
+# mode each initialized node recorded in its marker file with the mode derived for this run and
+# stop, before anything is published or changed, when they differ.
+- name: Refuse to change the mode of an existing Kubernetes cluster
+  existing_cluster_mode_guard:
+    mount_path: "{{ k8s_client_mount_path }}"
+    node_ips: >-
+      {{ pxe_data_for_cidr.list
+         | selectattr('FUNCTIONAL_GROUP_NAME', 'match', '^service_kube_')
+         | map(attribute='ADMIN_IP') | list }}
+    api_endpoint_mode: "{{ k8s_api_endpoint_mode }}"
+    derived_layout: "{{ k8s_node_name_layout }}"
+
 - name: Fetch server_ip and server_share_path from list when nfs sever is localhost
   ansible.builtin.set_fact:
     nfs_server_ip: "{{ hostvars['127.0.0.1']['admin_nic_ip'] }}"

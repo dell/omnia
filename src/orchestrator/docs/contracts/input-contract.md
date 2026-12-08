@@ -392,6 +392,15 @@ because kube-vip and the node metadata always use it. Projects that select no
 Kubernetes group do not need these keys. Runtime consumers select by
 `deployment: true`, not list position.
 
+The API endpoint mode is derived from node placement in the PXE mapping; it is
+not a setting. The rules above apply when all Kubernetes nodes sit in one admin
+subnet, where kube-vip serves the endpoint. When the Kubernetes nodes span more
+than one admin subnet no floating VIP exists: `enable_k8s_ha` and
+`virtual_ip_address` are not required and are ignored, and every Kubernetes
+node reaches the API server through a node-local HAProxy at `127.0.0.1:16443`.
+Validation still requires a control-plane node and that every Kubernetes node
+address belongs to a declared admin subnet.
+
 ---
 
 ## 8. Dependency Summary

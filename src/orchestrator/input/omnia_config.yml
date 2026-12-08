@@ -154,6 +154,11 @@ slurm_cluster:
 # Indicates whether to enable HA for the Kubernetes service node.
 # Set to 'true' to enable, 'false' to disable.
 
+# NOTE: enable_k8s_ha and virtual_ip_address apply only when all Kubernetes nodes (control
+# plane and workers) sit in ONE admin subnet. When they span more than one admin subnet the
+# orchestrator uses a node-local HAProxy static pod (127.0.0.1:16443) instead, and both
+# values are ignored.
+
 # - virtual_ip_address: (Mandatory on the deployed entry when Kubernetes nodes are mapped)
 # The virtual IP address for the K8s service node setup. It is used by kube-vip
 # even when enable_k8s_ha is false.

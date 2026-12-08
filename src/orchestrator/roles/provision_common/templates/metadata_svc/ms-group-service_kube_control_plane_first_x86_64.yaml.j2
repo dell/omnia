@@ -1003,7 +1003,7 @@
             echo "Waiting for coredns pods to appear.."
             kubectl wait --for=condition=Ready pod -l k8s-app=kube-dns -n kube-system --timeout=300s || echo "WARNING: CoreDNS pods not fully ready. Continuing."
             # Mark initialization complete so all of above is skipped on reboot!
-            touch "$MARKER"
+            printf 'layout: ipv4\nadvertisement_mode: {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}bgp{% else %}l2{% endif %}\n' > "$MARKER"
             echo "Cloud-Init has completed successfully."
           else
             # SUBSEQUENT BOOT - SKIP INIT
