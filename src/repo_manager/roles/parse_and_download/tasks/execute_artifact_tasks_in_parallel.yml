@@ -89,6 +89,18 @@
             }, recursive=True)
           }}
 
+    - name: Record images that failed digest verification
+      ansible.builtin.set_fact:
+        digest_mismatch_images: >-
+          {{
+            (digest_mismatch_images | default([])) +
+            (task_results.digest_mismatch_images | default([]) |
+             map('regex_replace', '$',
+                 ' (' ~ cluster_os_type ~ ' ' ~ cluster_os_version ~ ', ' ~
+                 item.arch ~ ', ' ~ item.key ~ ')') | list)
+          }}
+      when: task_results.digest_mismatch_images | default([]) | length > 0
+
     - name: Display overall status for software
       ansible.builtin.debug:
         msg: "Status for {{ item.arch }} / {{ item.key }}"

@@ -31,6 +31,11 @@ from datetime import datetime
 from prettytable import PrettyTable
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.repo_manager.process_parallel import execute_parallel, log_table_output
+from ansible.module_utils.repo_manager.parse_and_download import (
+    DIGEST_MISMATCH_STATUS,
+    execute_command,
+)
+from ansible.module_utils.repo_manager.pulp_commands import pulp_common_commands
 from ansible.module_utils.repo_manager.download_common import (
     build_task_repo_name,
     build_content_base_dir,
@@ -609,6 +614,24 @@ def main():
 
         # if not is_encrypted(user_reg_cred_input):
         #     process_file(user_reg_cred_input, user_reg_key_path, 'encrypt')
+
+        digest_mismatch_images = [
+            task_result.get("package", "")
+            for task_result in task_results
+            if task_result.get("output") == DIGEST_MISMATCH_STATUS
+        ]
+        if digest_mismatch_images:
+            # Runs only after every worker has finished, so no sync in progress
+            # can lose content it has downloaded but not yet committed.
+            slogger.info(
+                "Reclaiming disk space of %d image(s) that failed digest verification",
+                len(digest_mismatch_images),
+            )
+            if not execute_command(pulp_common_commands["orphan_cleanup"], slogger):
+                slogger.warning(
+                    "Pulp orphan cleanup failed; disk space is reclaimed by a later cleanup"
+                )
+        result["digest_mismatch_images"] = digest_mismatch_images
 
         end_time = datetime.now()
         formatted_end_time = end_time.strftime("%I:%M:%S %p")

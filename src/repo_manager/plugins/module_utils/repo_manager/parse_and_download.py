@@ -44,6 +44,12 @@ from ansible.module_utils.repo_manager.security_utils import (
 
 _SHARED_STATUS_FILE_LOCK = None
 
+# Worker outcome of a pinned image whose synced content did not contain the
+# catalog digest. status.csv and the task table record it as "Failed"; the
+# outcome lets the group reclaim disk space and list the image at the end.
+DIGEST_MISMATCH_STATUS = "Failed-DigestMismatch"
+DIGEST_MISMATCH_ERROR = "Image digest did not match the catalog; see the worker log"
+
 
 def configure_status_file_lock(file_lock):
     """Configure the process-safe lock supplied by the parent worker manager."""
@@ -284,7 +290,7 @@ def _update_existing_line(line: str, package_name: str, package_type: str, statu
 
 def write_status_to_file(status_file_path, package_name, package_type, status,
                           logger, file_lock: Lock, repo_name=None,
-                          catalog_name=""):
+                          catalog_name="", error_message=None):
     """
     Writes or updates the status of a package in the status file.
     Also updates pulp_mirror_index.json with the package status.
@@ -298,6 +304,7 @@ def write_status_to_file(status_file_path, package_name, package_type, status,
         file_lock: Backward-compatible local lock used outside parallel workers
         repo_name: Optional repository name (for RPMs)
         catalog_name: Optional catalog name for multi-catalog tracking
+        error_message: Optional mirror-index error replacing the generic one
     """
     logger.info(f"--- {write_status_to_file.__name__} START ---")
 
@@ -319,7 +326,7 @@ def write_status_to_file(status_file_path, package_name, package_type, status,
             # Update pulp_mirror_index.json
             _update_mirror_index_for_package(
                 status_file_path, package_name, package_type, status,
-                repo_name, catalog_name, logger
+                repo_name, catalog_name, logger, error_message
             )
     except OSError as error:
         logger.error("Failed to update the package status file")
@@ -377,7 +384,8 @@ def _create_new_file(status_file_path, package_name, package_type, status,
 
 
 def _update_mirror_index_for_package(status_file_path, package_name, package_type,
-                                      status, repo_name, catalog_name, logger):
+                                      status, repo_name, catalog_name, logger,
+                                      error_message=None):
     """
     Update pulp_mirror_index.json when a package status is written to status.csv.
 
@@ -432,7 +440,10 @@ def _update_mirror_index_for_package(status_file_path, package_name, package_typ
         # status.csv: "Success" or "Failed"
         # mirror_index: "mirrored", "failed", or "pending"
         mirror_status = "mirrored" if status == "Success" else "failed"
-        error_msg = "" if status == "Success" else "Package download/verification failed"
+        if status == "Success":
+            error_msg = ""
+        else:
+            error_msg = error_message or "Package download/verification failed"
 
         # Update mirror index entry
         update_mirror_index_entry(

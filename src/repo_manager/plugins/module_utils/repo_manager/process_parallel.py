@@ -257,8 +257,8 @@ def execute_task(task, determine_function, user_data, version_variables, arc,
         package_display = task.get("package", "")
         if task.get("type") == "image" and "tag" in task:
             package_display = f"{package_display}:{task['tag']}"
-        elif task.get("type") == "image" and "digest" in task:
-            package_display = f"{package_display}:{task['digest']}"
+        if task.get("type") == "image" and task.get("digest"):
+            package_display = f"{package_display}@{task['digest']}"
 
         # Determine the function and its arguments using the provided `determine_function`
         function, args = determine_function(task, repo_store_path, csv_file_path, user_data,
@@ -298,10 +298,13 @@ def execute_task(task, determine_function, user_data, version_variables, arc,
             logger.info(f"Task {function.__name__} completed.")
             logger.info(f"### {execute_task.__name__} end ###")
 
+        # A specific failure outcome (for example "Failed-DigestMismatch") is
+        # shown as FAILED; the outcome itself stays in "output".
+        status = result.upper()
         return {
             "task": redact_sensitive_value(task),
             "package": redact_sensitive_value(package_display),
-            "status": result.upper(),
+            "status": "FAILED" if status.startswith("FAILED-") else status,
             "output": result,
             "error": ""
         }

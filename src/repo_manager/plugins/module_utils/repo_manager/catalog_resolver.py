@@ -174,7 +174,7 @@ def load_catalog(catalog_file, logger):
                 "packagetype": pkg_val.get("PackageType") or pkg_val.get("packageType") or pkg_val.get("packagetype", "")
             }
             # Preserve optional scalar fields
-            for opt_field in ("tag", "version", "registry", "path", "url"):
+            for opt_field in ("tag", "digest", "version", "registry", "path", "url"):
                 possible_keys = [opt_field.capitalize(), opt_field]
                 if opt_field == "url":
                     possible_keys = ["URL", "Url", "url", "URI", "Uri", "uri"]
@@ -495,6 +495,7 @@ def build_global_package_index(catalogs, logger, catalog_context=None):
                     "package_name": str,
                     "type": str,
                     "version": str,
+                    "digest": str (pinned image digest, empty if none),
                     "arch": str,
                     "hash": str,
                     "catalog_name": str (first catalog),
@@ -595,6 +596,13 @@ def build_global_package_index(catalogs, logger, catalog_context=None):
                     if composite_hash in global_index[arch]:
                         # Duplicate - just add catalog reference
                         existing = global_index[arch][composite_hash]
+                        if existing.get("digest", "") != pkg.get("digest", ""):
+                            raise CatalogResolutionError(
+                                f"Image '{pkg_name}:{pkg_version}' has different "
+                                f"digests in catalogs '{existing['catalog_name']}' "
+                                f"and '{catalog_id}' (an entry without a digest "
+                                f"conflicts with a pinned entry)"
+                            )
                         if catalog_id not in existing["catalogs"]:
                             existing["catalogs"].append(catalog_id)
                         dedup_stats["duplicates"] += 1
@@ -608,6 +616,7 @@ def build_global_package_index(catalogs, logger, catalog_context=None):
                             "package_name": pkg_name,
                             "type": pkg_type,
                             "version": pkg_version,
+                            "digest": pkg.get("digest", ""),
                             "arch": arch,
                             "hash": composite_hash,
                             "catalog_name": catalog_id,

@@ -22,7 +22,9 @@ This module provides functions for creating, syncing, and managing
 container repositories and distributions in Pulp.
 """
 
+import json
 import multiprocessing
+import re
 from ansible.module_utils.repo_manager.container_platform import (
     verify_container_reference,
 )
@@ -41,6 +43,13 @@ repository_creation_lock = multiprocessing.Lock()
 # Per-distribution locks for container operations
 _container_distribution_locks = {}
 _container_dist_locks_lock = multiprocessing.Lock()
+
+_REPOSITORY_VERSION_NUMBER = re.compile(r"/versions/(\d+)/$")
+
+
+class PinnedDigestMismatchError(RuntimeError):
+    """A tag sync finished but did not contain the catalog-pinned digest."""
+
 
 def get_container_distribution_lock(dist_name):
     """
@@ -198,7 +207,7 @@ def create_container_distribution(repo_name, package_content, logger):
 
 def sync_container_repository(
         repo_name, remote_name, package_content, logger, tag=None,
-        architecture=None):
+        architecture=None, digest=None):
     """
     Synchronizes and distribute container repository with a remote.
     Args:
@@ -207,6 +216,8 @@ def sync_container_repository(
         package_content (str): Upstream name.
         logger: Logger instance.
         tag (str, optional): The tag to validate in repository content.
+        digest (str, optional): The pinned digest that must be present for
+            the target architecture before the repository is distributed.
     Returns:
         bool: True if the synchronization is successful, False otherwise.
     """
@@ -219,6 +230,8 @@ def sync_container_repository(
                 tag = validate_container_digest(tag)
             else:
                 tag = validate_container_tag(tag)
+        if digest is not None:
+            digest = validate_container_digest(digest)
         logger.info(f"Getting repository version before sync for {repo_name}")
         verify_command = (
             pulp_container_commands["show_repository"] % repo_name
@@ -269,6 +282,32 @@ def sync_container_repository(
                     "unknown" if reference_state is None else "absent or incompatible",
                 )
                 return False
+        if digest is not None:
+            digest_state = verify_container_reference(
+                version_after, tag, architecture, logger, execute_command,
+                expected_digest=digest,
+            )
+            if digest_state is not True:
+                logger.error(
+                    "Pinned digest '%s' is %s after syncing tag '%s'; the "
+                    "catalog digest is wrong or the upstream tag has moved. "
+                    "Re-pin the catalog digest.",
+                    digest,
+                    "unknown" if digest_state is None else "absent or incompatible",
+                    tag,
+                )
+                if digest_state is None:
+                    return False
+                if not rollback_failed_digest_sync(
+                        repo_name, remote_name, tag, version_before,
+                        version_after, logger):
+                    logger.error(
+                        "Automatic removal of the failed download from %s did "
+                        "not complete; remove it with cleanup_repos "
+                        "(cleanup_containers=<image>) before rerunning",
+                        repo_name,
+                    )
+                raise PinnedDigestMismatchError(repo_name)
         logger.info(
             "Sync validation successful: repository %s version changed "
             "from %s to %s",
@@ -278,6 +317,175 @@ def sync_container_repository(
         )
         result = create_container_distribution(repo_name, package_content, logger)
         return result
+    except PinnedDigestMismatchError:
+        raise
     except Exception:
         logger.error("Failed to synchronize the container repository")
         return False
+
+
+def _delete_if_present(show_command, delete_command, logger):
+    """Delete one Pulp object; an object that is already absent is success."""
+    present, _details = query_pulp_object(show_command, logger, execute_command)
+    if present is False:
+        return True
+    if present is not True:
+        return False
+    return bool(execute_command(delete_command, logger))
+
+
+def _delete_new_image(repo_name, remote_name, logger):
+    """Delete the Pulp objects of an image whose first sync failed.
+
+    The caller holds the image's remote lock, so no sibling tag sync is in
+    flight while these objects are deleted.
+    """
+    results = [
+        _delete_if_present(
+            pulp_container_commands["show_distribution"] % repo_name,
+            pulp_container_commands["delete_distribution"] % repo_name,
+            logger,
+        ),
+        _delete_if_present(
+            pulp_container_commands["show_remote"] % remote_name,
+            pulp_container_commands["delete_remote"] % remote_name,
+            logger,
+        ),
+        _delete_if_present(
+            pulp_container_commands["show_repository"] % repo_name,
+            pulp_container_commands["delete_repository"] % repo_name,
+            logger,
+        ),
+    ]
+    if all(results):
+        logger.info("Deleted new image %s from Pulp after digest mismatch", repo_name)
+        return True
+    logger.error("Unable to delete every Pulp object of new image %s", repo_name)
+    return False
+
+
+def _remove_failed_tag_from_remote(remote_name, tag, logger):
+    """Stop the remote syncing a tag whose download failed verification.
+
+    Without this, the next sync of another tag of the same image would pull
+    the failed tag again and publish it unverified, whether or not the tag
+    already had an earlier copy in Pulp. Any earlier copy stays in Pulp and
+    the next run of the failed tag adds it back to the remote.
+    """
+    existing_tags = extract_existing_tags(remote_name, logger)
+    if tag not in existing_tags:
+        return True
+    remaining_tags = [value for value in existing_tags if value != tag]
+    if not remaining_tags:
+        # An empty include list would make the remote sync every upstream tag.
+        logger.warning("Remote %s would have no tags left; tags unchanged", remote_name)
+        return False
+    if not execute_command(
+            pulp_container_commands["update_remote_include_tags"] % (
+                remote_name, json.dumps(remaining_tags)),
+            logger):
+        logger.error("Unable to remove tag '%s' from remote %s", tag, remote_name)
+        return False
+    logger.info("Removed tag '%s' from remote %s", tag, remote_name)
+    return True
+
+
+def _pin_distribution(repo_name, version_number, logger):
+    """Serve one repository version so the newer failed version can be removed.
+
+    Pulp refuses to destroy a version that a distribution is serving, and a
+    distribution that follows the repository serves the newest version.
+
+    Returns:
+        bool | None: True when pinned, False when no distribution exists and
+        None when the state is unknown or the update failed.
+    """
+    present, _details = query_pulp_object(
+        pulp_container_commands["show_distribution"] % repo_name,
+        logger,
+        execute_command,
+    )
+    if present is not True:
+        return present
+    if not execute_command(
+            pulp_container_commands["distribution_pin_version"] % (
+                repo_name, repo_name, version_number),
+            logger):
+        return None
+    return True
+
+
+def _drop_failed_tag(remote_name, tag, logger):
+    """Remove the failed tag from the remote; False when cleanup is incomplete."""
+    try:
+        return _remove_failed_tag_from_remote(remote_name, tag, logger)
+    except ValueError:
+        logger.warning("Unable to read the tags of remote %s", remote_name)
+        return False
+
+
+def rollback_failed_digest_sync(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        repo_name, remote_name, tag, version_before, version_after, logger):
+    """Remove the download of a sync whose pinned digest did not match.
+
+    Only the repository version created by that sync is destroyed, so the
+    repository returns to its state before the sync and the distribution
+    serves that state again. Tags that were already in Pulp are kept. An image
+    that had no content before the sync is deleted from Pulp entirely. Disk
+    space is reclaimed by the orphan cleanup that runs after all workers end.
+
+    Returns:
+        bool: True when Pulp no longer holds the failed download.
+    """
+    if isinstance(version_before, str) and version_after == version_before:
+        # The sync added no repository version, but the remote may still
+        # include the failed tag, so a sibling tag sync could pull it again.
+        logger.info("Sync added no new content to %s; no version to remove", repo_name)
+        return _drop_failed_tag(remote_name, tag, logger)
+    match = _REPOSITORY_VERSION_NUMBER.search(version_after or "")
+    if not isinstance(version_before, str) or not match or match.group(1) == "0":
+        logger.warning("No new repository version of %s can be removed", repo_name)
+        return False
+    version_number = match.group(1)
+    previous_match = _REPOSITORY_VERSION_NUMBER.search(version_before)
+    if not previous_match:
+        logger.warning("Previous version of %s is unreadable", repo_name)
+        return False
+    pinned = _pin_distribution(repo_name, previous_match.group(1), logger)
+    if pinned is None:
+        logger.error("Unable to stop the distribution of %s serving the failed download", repo_name)
+        return False
+    if not execute_command(
+            pulp_container_commands["destroy_repository_version"] % (
+                repo_name, version_number),
+            logger):
+        # A pinned distribution keeps serving the previous version, and the
+        # next readiness check reports the image incomplete.
+        logger.error(
+            "Unable to remove version %s of %s", version_number, repo_name
+        )
+        return False
+    if pinned and not execute_command(
+            pulp_container_commands["distribution_follow_repository"] % (
+                repo_name, repo_name),
+            logger):
+        logger.warning(
+            "Distribution of %s still serves the restored version directly", repo_name
+        )
+    state, details = query_pulp_object(
+        pulp_container_commands["show_repository"] % repo_name,
+        logger,
+        execute_command,
+    )
+    restored = details.get("latest_version_href") if (
+        state is True and isinstance(details, dict)) else None
+    if restored != version_before:
+        logger.error("Repository %s was not restored to %s", repo_name, version_before)
+        return False
+    logger.info(
+        "Removed version %s of %s after digest mismatch; restored %s",
+        version_number, repo_name, version_before,
+    )
+    if version_before.endswith("/versions/0/"):
+        return _delete_new_image(repo_name, remote_name, logger)
+    return _drop_failed_tag(remote_name, tag, logger)
