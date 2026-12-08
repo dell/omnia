@@ -76,8 +76,18 @@ options:
         type: str
     pulp_server_hostname:
         description: >-
-            Optional DNS hostname for dual-stack support. When set, all generated
-            repository URLs use this hostname instead of pulp_server_ip.
+            Optional DNS hostname for dual-stack support. When set and no
+            pulp_endpoint_authority is provided, all generated repository
+            URLs use this hostname instead of pulp_server_ip.
+        required: false
+        type: str
+        default: ''
+    pulp_endpoint_authority:
+        description: >-
+            Pre-computed endpoint authority (hostname or IP) for URL
+            construction. When provided, overrides the hostname/IP
+            derivation. Set by prepare_tls.yml after certificate
+            identity checks.
         required: false
         type: str
         default: ''
@@ -316,10 +326,12 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
         self.pulp_server_hostname = module.params.get('pulp_server_hostname', '')
         self.pulp_server_port = module.params['pulp_server_port']
         self.pulp_protocol = 'https'
-        # Use hostname for URLs when available (dual-stack support), fall back to IP
+        # Use pre-computed authority when provided (cert-aware), else derive
+        _authority_param = module.params.get('pulp_endpoint_authority', '')
         self.pulp_endpoint_authority = (
-            self.pulp_server_hostname if self.pulp_server_hostname
-            else self.pulp_server_ip
+            _authority_param if _authority_param
+            else (self.pulp_server_hostname if self.pulp_server_hostname
+                  else self.pulp_server_ip)
         )
         self.cluster_os_type = module.params['cluster_os_type']
         self.cluster_os_version = module.params['cluster_os_version']
@@ -944,6 +956,7 @@ def main():
         argument_spec={
             'pulp_server_ip': {'type': 'str', 'required': True},
             'pulp_server_hostname': {'type': 'str', 'default': ''},
+            'pulp_endpoint_authority': {'type': 'str', 'default': ''},
             'pulp_server_port': {'type': 'int', 'required': True},
             'cluster_os_type': {'type': 'str', 'required': True},
             'cluster_os_version': {'type': 'str', 'required': True},
