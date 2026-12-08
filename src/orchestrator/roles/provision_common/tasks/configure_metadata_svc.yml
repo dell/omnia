@@ -208,7 +208,6 @@
     pod_external_ip_range: "{{ metadata_service_k8s_cluster.pod_external_ip_range }}"
     k8s_crio_storage_size: "{{ metadata_service_k8s_cluster.k8s_crio_storage_size }}"
     k8s_bootstrap_token_ttl: "{{ metadata_service_k8s_cluster.k8s_bootstrap_token_ttl | default('2h') }}"
-    etcd_on_local_disk: "{{ metadata_service_k8s_cluster.etcd_on_local_disk | default(false) }}"
     admin_netmask_bits: "{{ hostvars['localhost']['admin_netmask_bits'] }}"
     pulp_mirror: "{{ hostvars['localhost']['admin_nic_ip'] }}:{{ hostvars['localhost']['pulp_port'] | default(2225) }}"
     pulp_server_ip: "{{ hostvars['localhost']['admin_nic_ip'] }}"
@@ -372,6 +371,56 @@
 - name: Set functional_group_name for template compatibility
   ansible.builtin.set_fact:
     functional_group_name: "{{ fg_name }}"
+
+- name: Default etcd_disk_entry to none
+  ansible.builtin.set_fact:
+    etcd_disk_entry: null
+    etcd_model_arg: ''
+  when: target_category | default('') == 'kubernetes'
+
+- name: Resolve local_storage etcd entry for this functional group
+  ansible.builtin.set_fact:
+    etcd_disk_entry: "{{ item }}"
+  loop: >-
+    {{ local_storage | default([])
+       | selectattr('purpose', 'equalto', 'etcd') | list }}
+  when:
+    - target_category | default('') == 'kubernetes'
+    - etcd_disk_entry is none
+    - functional_group_name is match('^(' ~ (item.functional_group_prefix | default([]) | join('|')) ~ ')')
+
+- name: Build etcd disk model argument for cloud-init template
+  ansible.builtin.set_fact:
+    etcd_model_arg: "{{ '--model ' ~ (etcd_disk_entry.model | quote) }}"
+  when:
+    - target_category | default('') == 'kubernetes'
+    - etcd_disk_entry is not none
+    - etcd_disk_entry.model is defined
+
+- name: Default kafka_disk_entry to none
+  ansible.builtin.set_fact:
+    kafka_disk_entry: null
+    kafka_model_arg: ''
+  when: target_category | default('') == 'kubernetes'
+
+- name: Resolve local_storage kafka entry for this functional group
+  ansible.builtin.set_fact:
+    kafka_disk_entry: "{{ item }}"
+  loop: >-
+    {{ local_storage | default([])
+       | selectattr('purpose', 'equalto', 'kafka') | list }}
+  when:
+    - target_category | default('') == 'kubernetes'
+    - kafka_disk_entry is none
+    - functional_group_name is match('^(' ~ (item.functional_group_prefix | default([]) | join('|')) ~ ')')
+
+- name: Build kafka disk model argument for cloud-init template
+  ansible.builtin.set_fact:
+    kafka_model_arg: "{{ '--model ' ~ (kafka_disk_entry.model | quote) }}"
+  when:
+    - target_category | default('') == 'kubernetes'
+    - kafka_disk_entry is not none
+    - kafka_disk_entry.model is defined
 
 # Strip only the catalog OS/version segment for template lookup. The rendered
 # destination and every OpenCHAMI identity continue to use the versioned FG.

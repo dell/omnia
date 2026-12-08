@@ -299,3 +299,111 @@ mount_params:
 #     size: "2G"
 #     maxsize: "4G"
 #     functional_group_prefix: ["slurm_node"]
+
+# -----------------------------Local storage (local disks)-------------------------------
+# local_storage: Declare the local data disks for etcd and Kafka (list of entries)
+#
+# Disabled by default. To enable, uncomment one of the examples below and edit
+# the values to match your cluster (disk type, serials, IPs, volume group, etc.).
+# You can enable both purposes (etcd + kafka) or just one, depending on your needs.
+#
+# Purposes:
+#   etcd:  Dedicates a local disk on control-plane nodes for the etcd database.
+#          The disk is formatted (ext4 or xfs), mounted at /var/lib/etcd, and
+#          written to fstab. Improves etcd I/O latency over NFS-backed etcd.
+#   kafka: Dedicates a local disk on worker nodes for Kafka broker log storage.
+#          The disk is added to an LVM volume group managed by TopoLVM, which
+#          dynamically provisions PersistentVolumes for Kafka broker pods.
+#          No filesystem or mount point is created directly; TopoLVM handles it.
+#
+# Disk selection:
+#   Homogeneous clusters (all nodes have one disk of the declared type):
+#     Set disk_type (and optionally model). Each node auto-selects the matching disk
+#     at boot. No node_overrides needed. Fails if 0 or >1 disks match the selector.
+#   Heterogeneous clusters (nodes have different disks, or multiple disks of same type):
+#     Add node_overrides with disk_id (serial or WWN) for each node so the script
+#     picks the exact disk. Use disk_identity to choose serial (default) or wwn.
+#
+# Mandatory fields:
+#   - name:                    Unique entry name. Pattern: [a-zA-Z0-9_-], length 1-64
+#   - purpose:                 "etcd" or "kafka"
+#   - functional_group_prefix: Service Kubernetes group prefixes. Mandatory
+#                              etcd: control-plane groups only; kafka: worker (service_kube_node) groups only
+#   - disk_type:               "boss", "hdd", "ssd" or "nvme". Mandatory
+#   - mount_options:           Mount options string. Mandatory for both purposes.
+#                              etcd: written to fstab (e.g. "noatime")
+#                              kafka: passed to the TopoLVM StorageClass mountOptions
+#                                     (e.g. "noatime,nodiratime")
+#                              "nofail" is not allowed for etcd
+#
+# Optional fields:
+#   - disk_identity: "serial" (default) or "wwn"
+#   - model:         Disk model string, or null. Narrows the selector for homogeneous clusters
+#   - node_overrides: Per-node disk selection. Each item requires node and at least one of
+#                     disk_id (serial or WWN) or disk_type. disk_identity is optional.
+#                     disk_id picks the exact disk; disk_type overrides the entry default.
+#                     Both can be specified together. node must be in the group.
+#                     enabled: false (kafka only): use this for worker nodes that belong to the
+#                     kafka functional group but do NOT have a local disk for Kafka. The node
+#                     joins Kubernetes normally but skips disk preparation, reports status
+#                     "disabled", and never receives the Kafka broker label — so no Kafka
+#                     broker pod is scheduled on it. No disk fields (disk_id, disk_type,
+#                     disk_identity) are allowed when enabled: false. node may be a single IP
+#                     or a "start_ip-end_ip" range (at most 256 addresses). Not allowed for etcd.
+#                     A node may be covered by only one node_overrides item.
+#
+# Purpose-specific fields:
+#   - etcd:
+#       fs_type     (required). Filesystem created on the disk (ext4 or xfs at runtime)
+#       mount_point (optional). Default: "/var/lib/etcd". Only "/var/lib/etcd" is allowed
+#   - kafka:
+#       volume_group (required). LVM volume group name.
+#       fs_type and mount_point are not allowed; TopoLVM creates the filesystem
+#
+# Example 1 — Homogeneous disks (all nodes have one matching disk of the declared type):
+# local_storage:
+#   - name: "etcd_disk"
+#     purpose: "etcd"
+#     functional_group_prefix: ["service_kube_control_plane"]
+#     disk_type: "boss"
+#     disk_identity: "serial"
+#     fs_type: "ext4"
+#     mount_options: "noatime"
+#   - name: "kafka_disk"
+#     purpose: "kafka"
+#     functional_group_prefix: ["service_kube_node"]
+#     disk_type: "nvme"
+#     disk_identity: "serial"
+#     volume_group: "omnia-kafka-vg"
+#     mount_options: "noatime,nodiratime"  # passed to TopoLVM StorageClass mountOptions
+#
+# Example 2 — Heterogeneous disks (nodes have different disks or multiple disks of same type):
+# local_storage:
+#   - name: "etcd_disk"
+#     purpose: "etcd"
+#     functional_group_prefix: ["service_kube_control_plane"]
+#     disk_type: "boss"
+#     disk_identity: "serial"
+#     fs_type: "ext4"
+#     mount_options: "noatime"
+#     node_overrides:
+#       - node: "172.16.107.53"
+#         disk_type: "hdd"                # disk_type only: auto-selects the one HDD on this node
+#       - node: "172.16.107.54"
+#         disk_id: "A1B2C3D4E5F6"
+#         disk_type: "hdd"                # disk_id + disk_type: picks by serial, overrides tier
+#   - name: "kafka_disk"
+#     purpose: "kafka"
+#     functional_group_prefix: ["service_kube_node"]
+#     disk_type: "nvme"
+#     disk_identity: "serial"
+#     volume_group: "omnia-kafka-vg"
+#     mount_options: "noatime,nodiratime"  # passed to TopoLVM StorageClass mountOptions
+#     node_overrides:
+#       - node: "172.16.107.56"
+#         disk_type: "ssd"                # disk_type only: auto-selects the one SSD on this node
+#       - node: "172.16.107.57"
+#         disk_id: "S4EVNX0R905678"
+#         disk_type: "ssd"                # disk_id + disk_type: picks by serial, overrides tier
+#       - node: "172.16.107.58-172.16.107.60" # IP range of workers without a Kafka disk;
+#         enabled: false                  # node joins K8s but skips disk prep, never gets the Kafka label

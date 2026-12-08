@@ -14,20 +14,26 @@ authVolMountOption:
 - mountPath: /nersc-ldms-ovis-auth
   name: nersc-ldms-ovis-auth
 authVolOption:
+# 0o440 + pod fsGroup lets the non-root ldms-auth-init container read the
+# secrets; it copies them into an emptyDir owned by ldmsUid with mode 0400.
 - name: nersc-munge-key
   secret:
-    defaultMode: 0o400
+    defaultMode: 0o440
     secretName: nersc-munge-key
 - name: nersc-ldms-ovis-auth
   secret:
-    defaultMode: 0o400
+    defaultMode: 0o440
     secretName: nersc-ldms-ovis-auth
 image:
   registry: docker.io/dellhpcomniaaisolution
   repository: /ubuntu-ldms
-  tag: "1.2"
+  tag: "1.3"
 imagePullSecretsOption:
   imagePullSecrets: []
+# Must equal the UID/GID baked into the ubuntu-ldms image (USER 10001:10001 in
+# containers/ldms/Containerfile.bld_n_run.ubuntu26.04). Change both together.
+ldmsGid: 10001
+ldmsUid: 10001
 namespace: telemetry
 net_atat_def: null
 statefulSet:

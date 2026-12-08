@@ -11,6 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+# pylint: disable=too-many-lines
 """User-facing messages for Orchestrator input validation."""
 
 from typing import Any
@@ -34,6 +35,10 @@ NETWORK_SPEC_NETMASK_REQUIRED_MSG = (
 )
 OMNIA_CONFIG_EMPTY_MSG = (
     "omnia_config.yml: File is empty or not a valid YAML object."
+)
+ETCD_ON_LOCAL_DISK_REMOVED_MSG = (
+    "'etcd_on_local_disk' was removed. Declare the etcd disk with a local_storage entry "
+    "with purpose 'etcd' in storage_config.yml."
 )
 HA_CONTROL_PLANE_REQUIRED_MSG = (
     "omnia_config.yml service_k8s_cluster: PXE mapping must contain at least one "
@@ -187,6 +192,31 @@ def pxe_mapping_not_found_msg(path: str) -> str:
     return f"orchestrator_config: pxe_mapping_file_path '{path}' does not exist."
 
 
+def pxe_mapping_not_csv_msg(path: str) -> str:
+    """Return the non-CSV PXE mapping file error message."""
+    return (
+        f"orchestrator_config: pxe_mapping_file_path '{path}' must resolve "
+        "to a .csv file."
+    )
+
+
+def pxe_mapping_insecure_permissions_msg(path: str, mode: int) -> str:
+    """Return the insecure PXE mapping file permissions error message."""
+    return (
+        f"orchestrator_config: PXE mapping file '{path}' has insecure mode "
+        f"{mode:04o}. It must not be group-writable or accessible by "
+        f"others; run 'chmod 640 {path}'."
+    )
+
+
+def pxe_mapping_untrusted_owner_msg(path: str, uid: int) -> str:
+    """Return the untrusted PXE mapping file owner error message."""
+    return (
+        f"orchestrator_config: PXE mapping file '{path}' is owned by uid "
+        f"{uid}; it must be owned by root or the invoking user."
+    )
+
+
 def pxe_mapping_read_failed_msg(path: str, detail: str) -> str:
     """Return the PXE mapping read error message."""
     return f"orchestrator_config: Failed to read mapping file '{path}': {detail}"
@@ -221,11 +251,19 @@ def pxe_mapping_noncanonical_headers_msg(
 def pxe_mapping_header_contract_msg(
     path: str, actual: list[str], expected: list[str]
 ) -> str:
-    """Return an exact PXE mapping header-contract error message."""
+    """Return a PXE mapping header-contract error without echoing file content."""
+    missing = [column for column in expected if column not in actual]
+    base = [
+        "FUNCTIONAL_GROUP_NAME", "GROUP_NAME", "SERVICE_TAG",
+        "PARENT_SERVICE_TAG", "HOSTNAME", "ADMIN_MAC", "ADMIN_IP",
+        "BMC_MAC", "BMC_IP",
+    ]
     return (
-        f"orchestrator_config: Mapping file '{path}' has header {actual}; "
-        f"expected exactly {expected}. Preserve all columns in this order, "
-        "including IB_NIC_NAME and IB_IP."
+        f"orchestrator_config: Mapping file '{path}' has {len(actual)} "
+        f"column(s) and does not match any accepted header format; missing "
+        f"columns: {missing or 'none (check order or extra columns)'}. "
+        f"Accepted formats: {base} (without InfiniBand) or "
+        f"{expected} (with InfiniBand)."
     )
 
 
@@ -332,6 +370,24 @@ def pxe_mapping_functional_group_architecture_msg(
     return (
         f"orchestrator_config: FUNCTIONAL_GROUP_NAME '{value}' at mapping "
         f"row {row} must end in _x86_64 or _aarch64."
+    )
+
+
+def pxe_mapping_ib_address_required_msg(row: int, column: str, ib_addr_mode: str) -> str:
+    """Return a missing InfiniBand address error for a row that has an IB_NIC_NAME."""
+    stack = ib_addr_mode or "not set (default: ipv4-only)"
+    return (
+        f"orchestrator_config: Mapping row {row} has IB_NIC_NAME set, so {column} is "
+        f"required when ib_addr_mode is {stack}."
+    )
+
+
+def pxe_mapping_ib_ipv4_without_nic_msg(row: int) -> str:
+    """Return an IB_IPV4 set without IB_NIC_NAME error message."""
+    return (
+        f"orchestrator_config: Mapping row {row} has IB_IPV4 set but "
+        "IB_NIC_NAME is empty; IB_NIC_NAME is required for IPv4 "
+        "configuration."
     )
 
 
@@ -511,6 +567,73 @@ def ib_admin_subnet_overlap_msg(
     return (
         f"network_spec: {ib_label} subnet {ib_network} overlaps "
         f"{admin_label} subnet {admin_network}."
+    )
+
+
+def ib_ipv6_subnet_invalid_msg(label: str) -> str:
+    """Return an invalid IB IPv6 subnet error message."""
+    return (
+        f"network_spec: {label}.ipv6_subnet is not a valid IPv6 network "
+        "address."
+    )
+
+
+def ib_ipv6_netmask_required_msg(label: str) -> str:
+    """Return a missing IB IPv6 netmask error when subnet is set."""
+    return (
+        f"network_spec: {label}.ipv6_netmask_bits is required when "
+        "ipv6_subnet is set."
+    )
+
+
+def ib_ipv6_subnet_required_msg(label: str) -> str:
+    """Return a missing IB IPv6 subnet error when netmask is set."""
+    return (
+        f"network_spec: {label}.ipv6_subnet is required when "
+        "ipv6_netmask_bits is set."
+    )
+
+
+def ib_ipv6_required_for_mode_msg(label: str, mode: str) -> str:
+    """Return an error when IPv6 fields are missing for the active mode."""
+    return (
+        f"network_spec: {label}.ipv6_subnet and ipv6_netmask_bits are "
+        f"required when ib_addr_mode is '{mode}'."
+    )
+
+
+def ib_ipv4_required_for_mode_msg(label: str, mode: str) -> str:
+    """Return an error when IPv4 fields are missing for the active mode."""
+    return (
+        f"network_spec: {label}.ipv4_subnet and ipv4_netmask_bits are "
+        f"required when ib_addr_mode is '{mode}'."
+    )
+
+
+def pxe_mapping_invalid_ipv6_msg(field: str, value: str, row: int) -> str:
+    """Return an invalid IPv6 address in the PXE mapping."""
+    return (
+        f"orchestrator_config: {field} '{value}' at mapping row {row} "
+        "is not a valid IPv6 address."
+    )
+
+
+def pxe_mapping_ib_ipv6_without_nic_msg(row: int) -> str:
+    """Return an IB_IPV6 set without IB_NIC_NAME error message."""
+    return (
+        f"orchestrator_config: Mapping row {row} has IB_IPV6 set but "
+        "IB_NIC_NAME is empty; IB_NIC_NAME is required for IPv6 "
+        "configuration."
+    )
+
+
+def pxe_mapping_ib_ipv6_outside_prefix_msg(
+    value: str, row: int, prefix: str
+) -> str:
+    """Return an IB_IPV6 address outside the approved prefix message."""
+    return (
+        f"orchestrator_config: IB_IPV6 '{value}' at mapping row {row} "
+        f"is not within the approved prefix {prefix}."
     )
 
 
@@ -982,6 +1105,118 @@ def storage_swap_size_msg(
     return (
         f"storage_config.yml: Swap entry '{entry}' has maxsize "
         f"'{maxsize}' smaller than size '{size}'."
+    )
+
+
+def local_storage_target_msg(entry: str, purpose: str, group: str) -> str:
+    """Return a local_storage entry targeting a group outside its purpose scope."""
+    scope = "control-plane" if purpose == "etcd" else "service Kubernetes worker"
+    return (
+        f"storage_config.yml: local_storage entry '{entry}' with purpose "
+        f"'{purpose}' targets functional group '{group}'; it must target "
+        f"{scope} groups."
+    )
+
+
+def local_storage_duplicate_purpose_msg(purpose: str, group: str, entries: list[str]) -> str:
+    """Return a duplicate local_storage purpose for one functional group."""
+    return (
+        f"storage_config.yml: local_storage entries {', '.join(entries)} both "
+        f"declare purpose '{purpose}' for functional group '{group}'."
+    )
+
+
+def local_storage_shared_disk_msg(node: str, disk_id: str, entries: list[str]) -> str:
+    """Return a disk declared for both etcd and kafka on one node."""
+    return (
+        f"storage_config.yml: local_storage entries {', '.join(entries)} declare "
+        f"disk '{disk_id}' on node '{node}' for different purposes; etcd and "
+        "kafka require separate disks."
+    )
+
+
+def local_storage_etcd_nofail_msg(entry: str) -> str:
+    """Return an etcd local_storage entry that uses nofail."""
+    return (
+        f"storage_config.yml: local_storage entry '{entry}' uses purpose 'etcd' "
+        "with 'nofail' in mount_options, which is not allowed."
+    )
+
+
+def local_storage_override_group_msg(entry: str, node: str, prefixes: list[str]) -> str:
+    """Return a node_overrides node that is outside the entry's functional group."""
+    return (
+        f"storage_config.yml: node_overrides '{node}' in '{entry}' is not in group "
+        f"'{', '.join(prefixes)}'."
+    )
+
+
+def local_storage_node_duplicate_msg(node: str, entries: list[str], purpose: str) -> str:
+    """Return a node matched by two local_storage entries of the same purpose."""
+    return (
+        f"storage_config.yml: node '{node}' matches {' and '.join(repr(e) for e in entries)} "
+        f"for purpose '{purpose}'."
+    )
+
+
+def local_storage_disabled_etcd_msg(entry: str, node: str) -> str:
+    """Return a node_overrides 'enabled: false' used on an etcd entry."""
+    return (
+        f"storage_config.yml: node_overrides '{node}' in '{entry}' sets enabled: false, "
+        "which is allowed only for purpose 'kafka'; a control-plane node declared for "
+        "etcd must have its etcd disk."
+    )
+
+
+def local_storage_range_not_disabled_msg(entry: str, node: str) -> str:
+    """Return an IP range used in a node_overrides entry that is not enabled: false."""
+    return (
+        f"storage_config.yml: node_overrides '{node}' in '{entry}' is an IP range; "
+        "ranges are allowed only with enabled: false. Name each disk_id override by "
+        "its node IP."
+    )
+
+
+def local_storage_bad_range_msg(entry: str, node: str, reason: str) -> str:
+    """Return a malformed node_overrides IP range."""
+    return (
+        f"storage_config.yml: node_overrides '{node}' in '{entry}' is not a valid IP "
+        f"range ({reason}). Use 'start_ip-end_ip', for example '10.60.0.106-10.60.0.120'."
+    )
+
+
+def local_storage_range_no_match_msg(entry: str, node: str, prefixes: list[str]) -> str:
+    """Return a node_overrides IP range that covers no mapped node of the entry's group."""
+    return (
+        f"storage_config.yml: node_overrides '{node}' in '{entry}' matches no node "
+        f"of group '{', '.join(prefixes)}' in the PXE mapping file."
+    )
+
+
+def local_storage_override_conflict_msg(entry: str, node: str, overrides: list[str]) -> str:
+    """Return a node that more than one node_overrides entry covers."""
+    return (
+        f"storage_config.yml: node '{node}' in '{entry}' is covered by more than one "
+        f"node_overrides entry ({', '.join(overrides)}); each node may have one override."
+    )
+
+
+def local_storage_entry_suffix_msg(name: str) -> str:
+    """Return the suffix that names the local_storage entry a schema error belongs to."""
+    return f"(local_storage entry '{name}')"
+
+
+def map_node_missing_msg(node: str, path: str) -> str:
+    """Return the message for a node with no row in the approved disk map."""
+    return f"node {node} is missing from the approved disk map {path}; no disk changed."
+
+
+def disk_type_changed_msg(node: str, previous: str, new: str, entry: str) -> str:
+    """Return the case M message for a disk_type change on an existing node."""
+    return (
+        f"node {node}: disk type changed from '{previous}' to '{new}' for '{entry}'; "
+        f"no unused '{new}' disk found. Set node_overrides disk_id to the new disk, or "
+        "revert disk_type."
     )
 
 

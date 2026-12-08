@@ -14,6 +14,8 @@
 
 """Stable test-case IDs for existing Telemetry unit tests."""
 
+from .test_case_vars import TEST_CASES
+
 
 def _module_cases(file_name, cases):
     """Build explicit pytest-node-to-test-case-ID mappings for one module."""
@@ -24,7 +26,8 @@ def _module_cases(file_name, cases):
 
 
 # Every sequence is explicit so formatting or reordering cannot renumber a
-# published case. Add new cases with the next available sequence.
+# published case. TEL_UT_093-TEL_UT_139 are the cleanup sink UTs registered in
+# test_case_vars.TEST_CASES, so add new cases from TEL_UT_140 onward.
 UT_TEST_CASE_IDS = {
     **_module_cases(
         "test_ome_func.py",
@@ -158,7 +161,103 @@ UT_TEST_CASE_IDS = {
             77: "test_nft_bmc_ip_config",
         },
     ),
+    **_module_cases(
+        "test_victoria_tls_verification.py",
+        {
+            82: "test_vmagent_remote_write_never_skips_tls_verification",
+            83: "test_vlcluster_storage_node_tls_is_verified_against_internal_ca",
+            84: "test_cert_covers_every_statefulset_pod_for_configured_replicas",
+            85: "test_cert_is_regenerated_when_replicas_increase_and_ca_is_preserved",
+        },
+    ),
+    **_module_cases(
+        "test_ldms_partial_deployment.py",
+        {
+            140: "test_precheck_reports_unhealthy_slurm_nodes_without_failing",
+            141: "test_precheck_passes_cleanly_and_flags_unusable_control_nodes",
+            142: "test_precheck_fails_only_on_structural_inventory_errors",
+            143: "test_deploy_skips_precheck_flagged_node_even_if_sinfo_reports_it_healthy",
+            144: "test_deploy_keeps_aggregator_when_all_compute_nodes_are_down",
+            145: "test_deploy_skips_ldms_with_warning_when_no_control_node_has_munge_key",
+            146: "test_deploy_uses_next_control_node_and_reports_unavailable_sinfo",
+            147: "test_deploy_reports_unresponsive_nodes_from_sinfo",
+            148: "test_deploy_inventory_has_no_fatal_per_node_checks",
+            149: "test_aggregator_deployment_is_guarded_by_munge_availability",
+            150: "test_host_map_renders_fallback_with_all_nodes",
+            151: "test_sampler_failures_are_rescued_and_reported",
+            152: "test_ldms_status_is_skipped_when_munge_key_is_unavailable",
+            153: "test_status_reports_skipped_ldms_nodes_and_warnings",
+            154: "test_ldms_only_run_does_not_apply_empty_vmscrape_manifest",
+        },
+    ),
+    **_module_cases(
+        "test_kafka_local_storage.py",
+        {
+            155: "test_capacity_equal_to_requirement_passes",
+            156: "test_capacity_one_byte_below_requirement_fails_naming_node_and_sizes",
+            157: "test_capacity_short_node_reports_required_and_free_sizes",
+            158: "test_two_node_opt_in_requires_four_pvcs_per_node",
+            159: "test_missing_capacity_annotation_reports_missing_volume_group",
+            160: "test_parse_size_accepts_binary_quantities",
+            161: "test_parse_size_rejects_other_values",
+            162: "test_invalid_persistence_size_fails_the_gate",
+            163: "test_format_size_is_exact_for_whole_gib",
+            164: "test_three_or_more_nodes_use_required_anti_affinity",
+            165: "test_two_nodes_with_opt_in_use_preferred_anti_affinity_and_warn",
+            166: "test_two_nodes_without_opt_in_are_refused",
+            167: "test_fewer_than_two_nodes_are_refused",
+            168: "test_three_nodes_warn_that_there_is_no_spare",
+            169: "test_four_nodes_pass_without_warning",
+            170: "test_opt_in_with_three_nodes_is_ignored_with_a_warning",
+            171: "test_missing_storage_class_fails_without_fallback",
+            172: "test_no_kafka_disk_declared_fails",
+            173: "test_unreadable_map_fails_before_node_checks",
+            174: "test_labelled_node_without_map_row_is_named",
+            175: "test_disabled_map_row_is_not_a_kafka_node",
+            176: "test_status_other_than_ok_is_named",
+            177: "test_missing_status_file_is_named",
+            178: "test_every_failing_node_is_listed",
+            179: "test_node_registered_by_hostname_matches_map_row_by_internal_ip",
+            180: "test_orchestrator_written_map_is_accepted",
+            181: "test_edited_map_is_accepted_for_disk_replacement",
+            182: "test_bad_map_files_are_rejected",
+            183: "test_status_files_are_read_per_enabled_kafka_row",
+        },
+    ),
+    **_module_cases(
+        "test_kafka_local_storage_manifest.py",
+        {
+            184: "test_switch_off_renders_the_golden_manifest",
+            185: "test_switch_off_keeps_the_conditional_pause_annotation",
+            186: "test_switch_off_has_no_class_affinity_or_run_as",
+            187: "test_switch_on_puts_every_kafka_volume_on_the_kafka_storage_class",
+            188: "test_switch_on_places_pods_only_on_kafka_labelled_nodes",
+            189: "test_production_uses_required_anti_affinity_per_role",
+            190: "test_two_node_opt_in_uses_preferred_anti_affinity",
+            191: "test_switch_on_runs_as_1001_without_root_group_or_host_path",
+            192: "test_switch_on_manifest_contains_no_node_names",
+            193: "test_replication_values_are_unchanged_on_both_paths",
+            194: "test_switch_keys_are_optional_booleans_defaulting_to_false",
+            195: "test_shipped_input_keeps_kafka_on_the_default_storage_class",
+            196: "test_input_without_the_new_keys_is_still_valid",
+            197: "test_non_boolean_switch_is_rejected_naming_key_and_type",
+            198: "test_gate_is_the_first_task_and_only_runs_when_switched_on",
+            199: "test_gate_tasks_only_read_the_cluster",
+            200: "test_role_defaults_keep_the_switch_off",
+            201: "test_module_passes_and_returns_the_topology",
+            202: "test_module_fails_listing_every_failing_node",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
     raise ValueError("Telemetry UT test-case IDs must be unique")
+
+_SHARED_UT_IDS = set(UT_TEST_CASE_IDS.values()) & {
+    case["id"] for case in TEST_CASES.values() if case["id"].startswith("TEL_UT_")
+}
+if _SHARED_UT_IDS:
+    raise ValueError(
+        "Telemetry UT test-case IDs used in both registries: "
+        + ", ".join(sorted(_SHARED_UT_IDS))
+    )

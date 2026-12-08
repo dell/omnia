@@ -22,8 +22,8 @@ Description=PostgreSQL Database for Omnia BuildStream
 [Container]
 ContainerName={{ postgres_container_name }}
 HostName={{ postgres_container_name }}
-Image={{ postgres_image }}:{{ postgres_image_tag }}
-Network=host
+Image={{ postgres_image_ref }}
+Network=omnia_build_stream.network
 
 # Environment variables
 Environment=POSTGRES_USER={{ postgres_user }}
