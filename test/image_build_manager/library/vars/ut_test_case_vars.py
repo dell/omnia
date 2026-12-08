@@ -348,6 +348,16 @@ UT_TEST_CASE_IDS = {
             161: "test_uncollected_template_values_are_not_errors",
         },
     ),
+    **_module_cases(
+        "test_oim_image_pinning.py",
+        {
+            165: "test_quadlet_image_is_tag_and_digest",
+            166: "test_registry_pinned_pull_check_pull_retag",
+            167: "test_registry_restart_rule_counts_pinned_pull",
+            168: "test_thrillhouse_digest_matches_every_catalog",
+            169: "test_thrillhouse_local_image_needs_pinned_digest_and_tags_from_digest",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

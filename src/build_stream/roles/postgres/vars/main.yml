@@ -21,6 +21,7 @@ postgres_container_name: "omnia_postgres"
 postgres_dockerhub_registry: "docker.io/library"
 postgres_image: "{{ postgres_dockerhub_registry }}/postgres"
 postgres_image_tag: "16"
+postgres_image_digest: "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a"
 postgres_port: 5432
 
 # Database configuration

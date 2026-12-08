@@ -22,7 +22,7 @@ Description=PostgreSQL Database for Omnia BuildStream
 [Container]
 ContainerName={{ postgres_container_name }}
 HostName={{ postgres_container_name }}
-Image={{ postgres_image }}:{{ postgres_image_tag }}
+Image={{ postgres_image }}:{{ postgres_image_tag }}{{ ('@' ~ postgres_image_digest) if postgres_image_digest | default('') else '' }}
 Network=host
 
 # Environment variables
