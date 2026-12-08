@@ -72,7 +72,7 @@
       ansible.builtin.copy:
         content: "{{ thrillhouse_compute_storage_conf }}"
         dest: "{{ thrillhouse_compute_storage_conf_path }}"
-        mode: "{{ dir_permissions_644 }}"
+        mode: "{{ file_permissions_644 }}"
       delegate_to: "{{ aarch64_build_host }}"
       connection: ssh
 
@@ -81,7 +81,7 @@
       register: _storage_probe
       failed_when: false
       changed_when: false
-      when: compute_image_label_storage != 'disabled'
+      when: compute_image_label_storage == 'auto'
       delegate_to: "{{ aarch64_build_host }}"
       connection: ssh
 
@@ -99,11 +99,19 @@
         msg: >-
           Build storage cannot hold SELinux labels; compute images keep
           fusefs_t labels. Fine in Permissive mode, but Enforcing needs fixing.
+          Reason: {{ 'compute_image_label_storage is disabled'
+                     if compute_image_label_storage == 'disabled'
+                     else 'probe rc=' ~ (_storage_probe.rc | default('n/a')) ~ ': '
+                          ~ ((_storage_probe.stderr | default('')) | trim | truncate(500)) }}
       when: _compute_storage_opts | length == 0
 
     # --- Compute image cache check ---
     # Include the pinned Image Thrillhouse runtime so version changes trigger
     # the required rebuild.
+    # selinux_relabel: the relabel commands appended to every image in
+    # thrillhouse-compute-config.yaml.j2. storage: native or fuse; images
+    # rebuild when the probe result changes, so a fuse (unlabeled) image is
+    # never kept as a cache hit after storage starts to support labels.
     - name: Compute per-group package hashes
       ansible.builtin.set_fact:
         _compute_pkg_hashes: >-

@@ -28,6 +28,7 @@ pull_image_failure_msg: |
 omnia_version: "{{ hostvars['localhost']['omnia_version'] }}"
 input_project_dir: "{{ hostvars['localhost']['input_project_dir'] }}"
 dir_permissions_644: "0644"
+file_permissions_644: "0644"
 dir_permissions_755: "0755"
 shared_path: "{{ hostvars['localhost']['shared_path'] }}"
 repo_cert_path: "{{ hostvars['localhost']['repo_cert_path'] | default('') }}"
@@ -62,7 +63,9 @@ _cert_opts: "{{ ([_cert_mount] if (repo_cert_path | default('') | length > 0) el
 # relabel step can write file labels (fuse-overlayfs cannot store them).
 # "-v /var/lib/containers" is an anonymous volume removed by --rm.
 # compute_image_label_storage: auto (probe, fall back to the old storage),
-# enabled (always use it), disabled (never use it).
+# enabled (always use it, no probe), disabled (never use it).
+# Space: each running compute build needs about one uncompressed image of
+# extra space under the build host's /var/lib/containers.
 compute_image_label_storage: "{{ hostvars['localhost']['compute_image_label_storage'] | default('auto') }}"
 thrillhouse_compute_storage_conf_path: "{{ openchami_work_dir }}/images/thrillhouse-compute-storage.conf"
 thrillhouse_compute_storage_conf: |
@@ -73,9 +76,14 @@ thrillhouse_compute_storage_conf: |
 _compute_storage_opts_native:
   - "-v /var/lib/containers"
   - "-v {{ thrillhouse_compute_storage_conf_path }}:/etc/containers/storage.conf:ro,z"
+# Probe with the same podman options as the compute build. Step 1 proves a
+# kernel overlay mount works on the volume; step 2 proves chcon can write an
+# SELinux label (security.selinux xattr) on that overlay. Exit 0 = labels work.
 _compute_storage_probe_cmd: >-
-  podman run --rm --user 0 --privileged --security-opt label=disable
-  -v /var/lib/containers --entrypoint sh localhost/{{ local_tag }}
+  podman run --rm --device /dev/fuse --network host
+  {{ _privilege_opts | join(' ') }}
+  {{ _compute_storage_opts_native | join(' ') }}
+  --entrypoint sh {{ ochami_image | join(' ') }}
   -c 'cd /var/lib/containers && mkdir l u w m && touch l/f &&
   mount -t overlay overlay -o lowerdir=l,upperdir=u,workdir=w m &&
   chcon system_u:object_r:bin_t:s0 m/f && umount m'

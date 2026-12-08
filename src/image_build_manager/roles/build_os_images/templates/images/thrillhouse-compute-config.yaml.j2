@@ -41,6 +41,8 @@ layer:
 {% endfor %}
 {% set _fg_base = functional_group | regex_replace('_rhel_[0-9]+_[0-9]+', '') %}
 {% set command_var = _fg_base + '_compute_commands' %}
+{# The SELinux relabel step runs last; it is also hashed into the compute
+   image cache key in build_compute_image_<arch>.yml ("selinux_relabel"). #}
 {% set commands_list = lookup('vars', command_var, default=[])
      + (thrillhouse_compute_selinux_relabel_commands | default([])) %}
 {% if commands_list | length > 0 %}

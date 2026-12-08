@@ -69,8 +69,10 @@ def test_rhel_does_not_request_apparmor():
     assert "apparmor" not in _boot_params()
 
 
-def test_apparmor_requested_only_where_supported():
-    assert "apparmor=1" in _boot_params(os_type="ubuntu").split()
+def test_ubuntu_uses_apparmor_instead_of_selinux():
+    tokens = _boot_params(os_type="ubuntu").split()
+    assert "apparmor=1" in tokens and "security=apparmor" in tokens
+    assert not any(t.startswith(("selinux=", "enforcing=")) for t in tokens)
 
 
 @pytest.mark.parametrize(
@@ -96,3 +98,5 @@ def test_cloud_init_does_not_weaken_selinux():
         text = template.read_text(encoding="utf-8")
         assert "setenforce" not in text, template.name
         assert "SELINUX=permissive" not in text, template.name
+        assert "SELINUX=disabled" not in text, template.name
+        assert "selinux=0" not in text, template.name

@@ -69,10 +69,11 @@ additional_cloud_init_config_file: ""
 # boot configuration for all functional groups.
 # These are passed to the kernel during PXE/HTTP boot of stateless nodes.
 # Use this to set driver options, debugging flags, or site-specific tunables.
-# Omnia boots nodes with "selinux=1 enforcing=0" (SELinux on, Permissive mode;
-# "apparmor=1" is added only on OS families that ship AppArmor). Values set
+# Omnia boots RHEL-family nodes with "selinux=1 enforcing=0" (SELinux on,
+# Permissive mode); Ubuntu nodes get "apparmor=1 security=apparmor". Values set
 # here are appended last and take precedence over these defaults:
-#   "enforcing=1" -> SELinux Enforcing
+#   "enforcing=1" -> SELinux Enforcing (not yet supported for the Kubernetes
+#                    and Slurm roles; expect denials)
 #   "selinux=0"   -> disable SELinux (not recommended)
 # Example: boot_kernel_params: "crashkernel=auto audit=1 numa=off"
 # Default: "" (no additional parameters)
