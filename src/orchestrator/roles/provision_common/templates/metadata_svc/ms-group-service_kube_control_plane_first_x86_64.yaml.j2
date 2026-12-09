@@ -305,8 +305,11 @@
               --node-name {{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }} \
               --cri-socket=unix:///var/run/crio/crio.sock \
               --control-plane-endpoint={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}:6443 \
-              --apiserver-cert-extra-sans {{ kube_vip }}
-        
+              --apiserver-cert-extra-sans {{ kube_vip }} \
+              --patches {{ kubeadm_patch_dir }}
+
+{% include 'kubeadm_pinned_images.yaml.j2' %}
+
         - path: /tmp/generate-control-plane-join.sh
           permissions: '0744'
           content: |
@@ -574,6 +577,11 @@
               exit 1
             fi
             kubeadm config images pull --kubernetes-version={{ service_k8s_version }}
+            if ! /usr/local/bin/omnia-kubeadm-pinned-images.sh {{ service_k8s_version }}; then
+              echo "ERROR: Failed to pull the catalog-pinned Kubernetes images from the mirror."
+              echo "Re-run repo_manager.yml or fix the image digest in the catalog, then re-provision this node."
+              exit 1
+            fi
             systemctl start kubelet.service
 
             NODE_IP="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
@@ -603,6 +611,12 @@
             if [ "$api_ready" != "true" ]; then
               echo "ERROR: Kubernetes API did not become ready within 10 minutes."
               exit 1
+            fi
+
+            if [ -s "{{ kube_proxy_image_ref_file }}" ]; then
+              echo "Pinning kube-proxy to $(cat "{{ kube_proxy_image_ref_file }}")"
+              kubectl -n kube-system set image daemonset/kube-proxy \
+                kube-proxy="$(cat "{{ kube_proxy_image_ref_file }}")"
             fi
 
             echo "Updating strictARP to true in kube-proxy configmap"
@@ -898,6 +912,10 @@
               --set "nfs.mountOptions={{ '{' }}{{ k8s_nfs_custom_mnt_opts }}{{ '}' }}" \
 {% endif %}
               --set storageClass.defaultClass=true \
+{% if nfs_provisioner_image_tag | default('') | length > 0 %}
+              --set image.tag={{ nfs_provisioner_image_tag }} \
+              --set image.pullPolicy=IfNotPresent \
+{% endif %}
               --set storageClass.reclaimPolicy=Retain
             echo "Waiting for nfs-subdir-external-provisioner pods to appear..."
             # Give controller some time to create pods

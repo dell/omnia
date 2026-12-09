@@ -260,6 +260,8 @@
                   name: kubeconfig
             status: {}
 
+{% include 'kubeadm_pinned_images.yaml.j2' %}
+
         - path: /usr/local/bin/install-helm.sh
           permissions: '0755'
           content: |
@@ -466,6 +468,11 @@
               exit 1
             fi
             kubeadm config images pull --kubernetes-version={{ service_k8s_version }}
+            if ! /usr/local/bin/omnia-kubeadm-pinned-images.sh {{ service_k8s_version }}; then
+              echo "ERROR: Failed to pull the catalog-pinned Kubernetes images from the mirror."
+              echo "Re-run repo_manager.yml or fix the image digest in the catalog, then re-provision this node."
+              exit 1
+            fi
             systemctl start kubelet.service
 
             K8S_CLIENT_MOUNT_PATH="{{ k8s_client_mount_path }}"
@@ -514,7 +521,7 @@
             fi
 
             echo "Executing join command from: $JOIN_CMD_FILE"
-            bash -c "$JOIN_CMD_CONTENT --node-name ${NODE_NAME} --apiserver-advertise-address ${NODE_NAME}"
+            bash -c "$JOIN_CMD_CONTENT --node-name ${NODE_NAME} --apiserver-advertise-address ${NODE_NAME} --patches {{ kubeadm_patch_dir }}"
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
             chown root:root /root/.kube/config

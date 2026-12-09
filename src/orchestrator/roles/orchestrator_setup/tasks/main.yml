@@ -478,6 +478,61 @@
     - _catalog_required | bool
     - _catalog_stat.stat.exists
 
+- name: Validate one digest per catalog image name and tag
+  ansible.builtin.assert:
+    that:
+      - _catalog_image_digest_conflicts | length == 0
+    fail_msg: "{{ catalog_image_digest_conflict_fail_msg }}"
+    quiet: true
+  vars:
+    _catalog_image_digest_conflicts: >-
+      {%- set seen = {} -%}
+      {%- set conflicts = [] -%}
+      {%- for pkg in catalog_data.catalog.packages.values()
+            if pkg.packagetype | default('') == 'image'
+            and pkg.tag | default('') | length > 0 -%}
+      {%- set key = pkg.name ~ ':' ~ pkg.tag -%}
+      {%- set digest = pkg.digest | default('') -%}
+      {%- if key not in seen -%}
+      {%- set _ = seen.update({key: digest}) -%}
+      {%- elif seen[key] != digest and key not in conflicts -%}
+      {%- set _ = conflicts.append(key) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ conflicts }}
+  when:
+    - _catalog_required | bool
+    - _catalog_stat.stat.exists
+
+- name: Build pinned image references from the catalog
+  ansible.builtin.set_fact:
+    catalog_image_refs: >-
+      {%- set refs = {} -%}
+      {%- for pkg in catalog_data.catalog.packages.values()
+            if pkg.packagetype | default('') == 'image'
+            and pkg.tag | default('') | length > 0 -%}
+      {%- set key = pkg.name ~ ':' ~ pkg.tag -%}
+      {%- set _ = refs.update({key: key ~ (('@' ~ pkg.digest)
+            if pkg.digest | default('') | length > 0 else '')}) -%}
+      {%- endfor -%}
+      {{ refs }}
+    cacheable: true
+  when:
+    - _catalog_required | bool
+    - _catalog_stat.stat.exists
+
+- name: Validate pinned image digests
+  ansible.builtin.assert:
+    that:
+      - >-
+        catalog_image_refs.values() | select('search', '@')
+        | reject('match', '^[^@]+:[^:@/]+@sha256:[0-9a-f]{64}$') | list | length == 0
+    fail_msg: "{{ catalog_image_digest_fail_msg }}"
+    quiet: true
+  when:
+    - _catalog_required | bool
+    - _catalog_stat.stat.exists
+
 - name: Derive OS metadata and feature flags from catalog
   when:
     - _catalog_required | bool
