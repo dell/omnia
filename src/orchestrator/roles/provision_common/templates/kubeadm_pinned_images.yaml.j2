@@ -1,0 +1,50 @@
+{#
+  Common write_files entry that pins kubeadm-managed images by tag+digest.
+  Included by the service_kube control plane cloud-init templates.
+
+  Uses: hostvars['localhost']['catalog_image_refs'] - map of "name:tag" to
+  "name:tag@sha256:<digest>" built from the catalog (orchestrator_setup).
+  Only registry.k8s.io images that have a catalog digest are rendered; the
+  tags always come from "kubeadm config images list", so versions never change.
+#}
+        - path: /usr/local/bin/omnia-kubeadm-pinned-images.sh
+          owner: root:root
+          permissions: '0755'
+          content: |
+            #!/bin/bash
+            set -euo pipefail
+            PATCH_DIR="{{ kubeadm_patch_dir }}"
+            KUBE_PROXY_REF_FILE="{{ kube_proxy_image_ref_file }}"
+            declare -A PINNED=(
+{% for key, ref in (hostvars['localhost']['catalog_image_refs'] | default({})).items()
+      if '@' in ref and key.startswith('registry.k8s.io/') %}
+              ["{{ key }}"]="{{ ref }}"
+{% endfor %}
+            )
+            rm -rf "$PATCH_DIR" "$KUBE_PROXY_REF_FILE"
+            mkdir -p "$PATCH_DIR"
+            chmod 0700 "$PATCH_DIR"
+            KUBEADM_IMAGES=$(kubeadm config images list --kubernetes-version="$1")
+            while read -r img; do
+              [ -n "$img" ] || continue
+              ref="${PINNED[$img]:-}"
+              if [ -z "$ref" ]; then
+                echo "WARNING: no catalog digest for $img; kubeadm keeps the tag."
+                continue
+              fi
+              echo "Pulling pinned image $ref"
+              crictl pull "$ref"
+              component="${img%:*}"
+              component="${component##*/}"
+              case "$component" in
+                kube-apiserver|kube-controller-manager|kube-scheduler|etcd)
+                  printf '[{"op":"replace","path":"/spec/containers/0/image","value":"%s"}]\n' "$ref" > "$PATCH_DIR/${component}+json.json"
+                  ;;
+                coredns)
+                  printf '[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"%s"}]\n' "$ref" > "$PATCH_DIR/corednsdeployment+json.json"
+                  ;;
+                kube-proxy)
+                  printf '%s\n' "$ref" > "$KUBE_PROXY_REF_FILE"
+                  ;;
+              esac
+            done <<< "$KUBEADM_IMAGES"

@@ -41,6 +41,11 @@ ms_group_common_dest: "{{ metadata_svc_dir }}/ms-group-common.yaml"
 k8s_nfs_default_mnt_opts: "noatime,nolock"
 slurm_nfs_default_mnt_opts: "defaults,_netdev"
 
+# Kubernetes control plane image pinning (tag+digest from the catalog).
+# Kept outside /etc/kubernetes, which is wiped before kubeadm init and join.
+kubeadm_patch_dir: /etc/omnia/kubeadm-patches
+kube_proxy_image_ref_file: /etc/omnia/kube-proxy-image.ref
+
 # SSH keys
 ssh_key_path: "{{ ansible_user_dir | default('/root') }}/.ssh/oim_rsa.pub"
 ssh_private_key_path: "{{ ansible_user_dir | default('/root') }}/.ssh/oim_rsa"

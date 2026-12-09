@@ -17,6 +17,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Slurm, login, login-compiler and Kubernetes cloud-init no longer run
   `setenforce 0` or rewrite `/etc/selinux/config` to permissive (#1707).
   This is safe only while nodes boot Permissive.
+- Kubernetes core images run pinned by tag and digest from the catalog
+  (`name:tag@sha256:...`). `orchestrator_setup` builds `catalog_image_refs`
+  from the catalog and fails on a malformed image digest. kube-vip uses it
+  directly. kube-apiserver, kube-controller-manager, kube-scheduler, etcd and
+  CoreDNS are pinned with kubeadm `--patches` from `/etc/omnia/kubeadm-patches`
+  on control plane init and join, and kube-proxy with `kubectl set image` on
+  the first control plane. The tags still come from kubeadm, so versions do
+  not change, and an image without a catalog digest keeps its tag.
+- Kubernetes add-on images are pinned by tag and digest from the catalog: the
+  new `pin_manifest_images` module rewrites the Calico and MetalLB manifests
+  and the NFS copy of the PowerScale CSI values (the user's file is not
+  changed), the nfs-subdir-external-provisioner chart gets
+  `image.tag=<tag>@<digest>` for its own default image, and snapshot-controller
+  is set to its pinned reference. Images without a catalog digest keep their tag.
+  `pin_manifest_images` can add `imagePullPolicy: IfNotPresent` after a pinned
+  image whose container has none (never overwriting an existing value); it is
+  used for MetalLB, and the pinned nfs-subdir chart image sets
+  `image.pullPolicy=IfNotPresent` explicitly.
+- `additional_images_collector` adds `pinned_ref` (`package:tag@digest`); the
+  node pre-pull still pulls by tag, then pulls the pinned reference to verify
+  the digest. Failures stay non-fatal.
+- `container_image.list` carries the HPL image as `name:tag@sha256:...` from the
+  catalog. `download_container_image.sh` checks that Pulp serves that digest
+  for the tag and then pulls by tag; on a mismatch the image is counted as
+  failed and is not pulled. The SIF file name still uses the tag.
+- omnia_auth and the OpenCHAMI images are pulled by tag and digest, then the
+  local tag is pointed at the pinned image (the OpenCHAMI RPM quadlets are not
+  changed). The omnia_auth quadlet `Image=` carries the tag and digest, and the
+  redeploy check accepts both the tag and the digest image name, so existing
+  deployments are not redeployed. haproxy is not pinned: upstream only
+  publishes `latest`.
 
 ### Known limitations
 - SELinux **Enforcing mode is not yet supported** for the Kubernetes and Slurm
