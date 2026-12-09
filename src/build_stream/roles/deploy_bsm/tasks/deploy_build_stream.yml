@@ -88,9 +88,7 @@
     name: "{{ build_stream_image_name }}:{{ build_stream_image_tag }}"
     state: present
   register: image_pull_result
-  when:
-    - bs_image_local.rc != 0
-    - build_stream_image_digest | default('') | length == 0
+  when: bs_image_local.rc != 0
 
 - name: Pull pinned omnia_build_stream image (tag and digest)
   when: build_stream_image_digest | default('') | length > 0
@@ -102,7 +100,7 @@
       changed_when: false
       failed_when: false
 
-    - name: Pull omnia_build_stream image by tag and digest
+    - name: Pull pinned omnia_build_stream image by tag and digest
       ansible.builtin.command:
         argv: [podman, pull, "{{ build_stream_image_name }}:{{ build_stream_image_tag }}@{{ build_stream_image_digest }}"]
       register: _build_stream_pinned_pull

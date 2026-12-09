@@ -108,7 +108,7 @@ def test_build_stream_pinned_pull_check_pull_retag(tmp_path, present, pulled):
                                     "build_stream_image_digest": D1,
                                     "build_stream_image_pull_retries": 1,
                                     "build_stream_image_pull_delay": 0},
-                    [f"{ref}@{D1}"] if present else [])
+                    [f"{ref}:{tag}"] + ([f"{ref}@{D1}"] if present else []))
     assert calls == [f"image exists {ref}:{tag}", f"image exists {ref}@{D1}"] + (
         [f"pull {ref}:{tag}@{D1}"] if pulled else []) + [f"tag {ref}@{D1} {ref}:{tag}"]
 

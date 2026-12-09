@@ -69,9 +69,7 @@
     name: "{{ postgres_image }}:{{ postgres_image_tag }}"
     state: present
   register: image_pull_result
-  when:
-    - postgres_image_local.rc != 0
-    - postgres_image_digest | default('') | length == 0
+  when: postgres_image_local.rc != 0
 
 - name: Pull pinned omnia_postgres image (tag and digest)
   when: postgres_image_digest | default('') | length > 0
@@ -83,7 +81,7 @@
       changed_when: false
       failed_when: false
 
-    - name: Pull omnia_postgres image by tag and digest
+    - name: Pull pinned omnia_postgres image by tag and digest
       ansible.builtin.command:
         argv: [podman, pull, "{{ postgres_image }}:{{ postgres_image_tag }}@{{ postgres_image_digest }}"]
       register: _postgres_pinned_pull
