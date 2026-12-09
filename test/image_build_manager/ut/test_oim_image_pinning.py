@@ -189,3 +189,83 @@ def test_thrillhouse_local_image_needs_pinned_digest_and_tags_from_digest(role, 
                          _thrillhouse_digest=digest) == (
         f"10.0.0.1:2225/openchami/image-thrillhouse@{digest}")
     assert any("_thrillhouse_digest" in t for t in tag_tasks)
+
+
+def _minio_block():
+    tasks = _load(_ROLES / "deploy_minio" / "tasks" / "main.yml")
+    return _find(tasks, "Deploy MinIO S3 storage backend")
+
+
+def _minio_upgrade_tasks(quadlet, state_file):
+    """The real MinIO render, pull and reconcile tasks, pointed at tmp_path."""
+    block = _minio_block()["block"]
+    names = ["Render MinIO Quadlet service file",
+             "Pre-pull MinIO image to avoid quadlet pull timeout",
+             "Check pinned MinIO image is present",
+             "Pre-pull MinIO image by tag and digest",
+             "Point the MinIO tag at the pinned image",
+             "Reconcile MinIO service with the configured image"]
+    tasks = [dict(_find(block, name)) for name in names]
+    render = {key: value for key, value in tasks[0]["ansible.builtin.template"].items()
+              if key not in ("owner", "group")}
+    render.update(src=str(_ROLES / "deploy_minio" / "templates" / render["src"]), dest=str(quadlet))
+    tasks[0] = {**{k: v for k, v in tasks[0].items() if k != "notify"},
+                "ansible.builtin.template": render}
+    reconcile = tasks[-1].pop("ansible.builtin.systemd_service")
+    tasks[-1]["ansible.builtin.copy"] = {"content": reconcile["state"], "dest": str(state_file)}
+    return tasks
+
+
+def test_active_minio_with_tag_only_quadlet_is_pinned_and_restarted_once(tmp_path):
+    """IMGBM_UT_179: An already running MinIO with a tag-only quadlet gets the tag+digest
+    quadlet and pinned pull, restarts once, and is not restarted on the next run."""
+    block = _minio_block()
+    assert "ActiveState" not in json.dumps(block)
+    assert _find(block["block"], "Skip MinIO deploy if already running") is None
+    role_vars = _load(_ROLES / "deploy_minio" / "vars" / "main.yml")
+    image, tag = role_vars["minio_image"], role_vars["minio_release_tag"]
+    digest = "sha256:" + "d" * 64
+    quadlet = tmp_path / "minio.container"
+    template = (_ROLES / "deploy_minio" / "templates" / "minio" / "minio.service.j2").read_text()
+    common = {"minio_image": image, "minio_release_tag": tag, "data_s3_dir": "/data/s3",
+              "s3_access_id": "admin", "s3_secret_key": "secret-key",
+              "minio_quadlet_permissions": "0600", "image_pull_retries": 1, "image_pull_delay": 0}
+    quadlet.write_text(jinja2.Template(template).render(**common, minio_image_digest=""))
+    variables = {**common, "minio_image_digest": digest}
+
+    def run(name, present):
+        state_file = tmp_path / f"{name}.state"
+        run_dir = tmp_path / name
+        run_dir.mkdir()
+        calls = _run(run_dir, _minio_upgrade_tasks(quadlet, state_file), variables, present)
+        return calls, state_file.read_text().strip()
+
+    calls, state = run("upgrade", [])
+    assert f"Image={image}:{tag}@{digest}" in quadlet.read_text().splitlines()
+    assert calls == [f"image exists {image}@{digest}", f"pull {image}:{tag}@{digest}",
+                     f"tag {image}@{digest} {image}:{tag}"]
+    assert state == "restarted"
+    calls, state = run("rerun", [f"{image}@{digest}"])
+    assert calls == [f"image exists {image}@{digest}", f"tag {image}@{digest} {image}:{tag}"]
+    assert state == "started"
+
+
+def test_minio_restart_rule_matches_registry():
+    """IMGBM_UT_180: MinIO restarts on a quadlet change or any pull, like the registry."""
+    task = _find(_minio_block()["block"], "Reconcile MinIO service with the configured image")
+    expression = task["ansible.builtin.systemd_service"]["state"]
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+    env.filters["ternary"] = lambda value, yes, no: yes if value else no
+
+    def state(quadlet, tag_pull, pinned_pull):
+        context = {"minio_quadlet": {"changed": quadlet}, "minio_image_pull": {"changed": tag_pull}}
+        if pinned_pull is not None:
+            context["_minio_pinned_pull"] = {"changed": pinned_pull}
+        return env.from_string(expression).render(**context).strip()
+
+    assert state(False, False, None) == "started"
+    assert state(True, False, None) == "restarted"
+    assert state(False, True, None) == "restarted"
+    assert state(False, False, True) == "restarted"
+    assert state(False, False, False) == "started"
+    assert task["ansible.builtin.systemd_service"]["enabled"] is True

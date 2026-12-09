@@ -375,6 +375,8 @@ UT_TEST_CASE_IDS = {
             176: "test_registry_restart_rule_counts_pinned_pull",
             177: "test_thrillhouse_digest_matches_every_catalog",
             178: "test_thrillhouse_local_image_needs_pinned_digest_and_tags_from_digest",
+            179: "test_active_minio_with_tag_only_quadlet_is_pinned_and_restarted_once",
+            180: "test_minio_restart_rule_matches_registry",
         },
     ),
 }

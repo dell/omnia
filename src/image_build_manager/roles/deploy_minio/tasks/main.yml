@@ -77,101 +77,91 @@
 - name: Deploy MinIO S3 storage backend
   when: s3_configurations.provider | default('minio') != 'powerscale'
   block:
-    - name: Check if MinIO is already running
-      ansible.builtin.systemd:
-        name: minio
-      register: minio_service_status
+    - name: Create MinIO S3 data directory
+      ansible.builtin.file:
+        path: "{{ data_s3_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Render MinIO Quadlet service file
+      ansible.builtin.template:
+        src: minio/minio.service.j2
+        dest: /etc/containers/systemd/minio.container
+        owner: root
+        group: root
+        mode: "{{ minio_quadlet_permissions }}"
+      register: minio_quadlet
+      no_log: true
+      notify: Reload systemd daemon
+
+    - name: Flush handlers to reload systemd
+      ansible.builtin.meta: flush_handlers
+
+    - name: Pre-pull MinIO image to avoid quadlet pull timeout
+      containers.podman.podman_image:
+        name: "{{ minio_image }}"
+        tag: "{{ minio_release_tag }}"
+        state: present
+      register: minio_image_pull
+      retries: "{{ image_pull_retries }}"
+      delay: "{{ image_pull_delay }}"
+      until: minio_image_pull is succeeded
+      when: minio_image_digest | default('') | length == 0
+
+    - name: Check pinned MinIO image is present
+      ansible.builtin.command:
+        argv: [podman, image, exists, "{{ minio_image }}@{{ minio_image_digest }}"]
+      register: _minio_pinned_present
+      changed_when: false
       failed_when: false
+      when: minio_image_digest | default('') | length > 0
 
-    - name: Skip MinIO deploy if already running
-      ansible.builtin.debug:
-        msg: "MinIO service is already running — skipping deploy (idempotent)"
-      when: minio_service_status.status.ActiveState | default('') == 'active'
+    - name: Pre-pull MinIO image by tag and digest
+      ansible.builtin.command:
+        argv: [podman, pull, "{{ minio_image }}:{{ minio_release_tag }}@{{ minio_image_digest }}"]
+      register: _minio_pinned_pull
+      changed_when: true
+      retries: "{{ image_pull_retries }}"
+      delay: "{{ image_pull_delay }}"
+      until: _minio_pinned_pull.rc == 0
+      when:
+        - minio_image_digest | default('') | length > 0
+        - _minio_pinned_present.rc != 0
 
-    - name: Deploy MinIO Quadlet service
-      when: minio_service_status.status.ActiveState | default('') != 'active'
-      block:
-        - name: Create MinIO S3 data directory
-          ansible.builtin.file:
-            path: "{{ data_s3_dir }}"
-            state: directory
-            mode: "0755"
+    - name: Point the MinIO tag at the pinned image
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ minio_image }}@{{ minio_image_digest }}", "{{ minio_image }}:{{ minio_release_tag }}"]
+      changed_when: false
+      when: minio_image_digest | default('') | length > 0
 
-        - name: Render MinIO Quadlet service file
-          ansible.builtin.template:
-            src: minio/minio.service.j2
-            dest: /etc/containers/systemd/minio.container
-            owner: root
-            group: root
-            mode: "{{ minio_quadlet_permissions }}"
-          no_log: true
-          notify: Reload systemd daemon
+    - name: Reconcile MinIO service with the configured image
+      ansible.builtin.systemd_service:
+        name: minio
+        state: >-
+          {{ (minio_quadlet.changed or (minio_image_pull.changed | default(false))
+              or ((_minio_pinned_pull | default({})).changed | default(false)))
+             | ternary('restarted', 'started') }}
+        enabled: true
 
-        - name: Flush handlers to reload systemd
-          ansible.builtin.meta: flush_handlers
+    - name: Verify MinIO container is running
+      containers.podman.podman_container_info:
+        name: minio-server
+      register: minio_container_status
+      retries: "{{ max_retries }}"
+      delay: "{{ delay_count }}"
+      until:
+        - minio_container_status.containers | length > 0
+        - minio_container_status.containers[0].State.Status == 'running'
 
-        - name: Pre-pull MinIO image to avoid quadlet pull timeout
-          containers.podman.podman_image:
-            name: "{{ minio_image }}"
-            tag: "{{ minio_release_tag }}"
-            state: present
-          register: minio_image_pull
-          retries: "{{ image_pull_retries }}"
-          delay: "{{ image_pull_delay }}"
-          until: minio_image_pull is succeeded
-          when: minio_image_digest | default('') | length == 0
-
-        - name: Check pinned MinIO image is present
-          ansible.builtin.command:
-            argv: [podman, image, exists, "{{ minio_image }}@{{ minio_image_digest }}"]
-          register: _minio_pinned_present
-          changed_when: false
-          failed_when: false
-          when: minio_image_digest | default('') | length > 0
-
-        - name: Pre-pull MinIO image by tag and digest
-          ansible.builtin.command:
-            argv: [podman, pull, "{{ minio_image }}:{{ minio_release_tag }}@{{ minio_image_digest }}"]
-          register: _minio_pinned_pull
-          changed_when: true
-          retries: "{{ image_pull_retries }}"
-          delay: "{{ image_pull_delay }}"
-          until: _minio_pinned_pull.rc == 0
-          when:
-            - minio_image_digest | default('') | length > 0
-            - _minio_pinned_present.rc != 0
-
-        - name: Point the MinIO tag at the pinned image
-          ansible.builtin.command:
-            argv: [podman, tag, "{{ minio_image }}@{{ minio_image_digest }}", "{{ minio_image }}:{{ minio_release_tag }}"]
-          changed_when: false
-          when: minio_image_digest | default('') | length > 0
-
-        - name: Enable and start MinIO service
-          ansible.builtin.systemd_service:
-            name: minio
-            state: started
-            enabled: true
-
-        - name: Verify MinIO container is running
-          containers.podman.podman_container_info:
-            name: minio-server
-          register: minio_container_status
-          retries: "{{ max_retries }}"
-          delay: "{{ delay_count }}"
-          until:
-            - minio_container_status.containers | length > 0
-            - minio_container_status.containers[0].State.Status == 'running'
-
-        - name: Wait for MinIO health endpoint to be ready
-          ansible.builtin.uri:
-            url: "http://localhost:{{ minio_port }}/minio/health/live"
-            method: GET
-            status_code: 200
-          register: minio_health
-          retries: "{{ health_check_retries }}"
-          delay: "{{ health_check_delay }}"
-          until: minio_health.status == 200
+    - name: Wait for MinIO health endpoint to be ready
+      ansible.builtin.uri:
+        url: "http://localhost:{{ minio_port }}/minio/health/live"
+        method: GET
+        status_code: 200
+      register: minio_health
+      retries: "{{ health_check_retries }}"
+      delay: "{{ health_check_delay }}"
+      until: minio_health.status == 200
 
     - name: Install s3cmd and configure S3 buckets
       ansible.builtin.include_tasks: s3_bucket.yml

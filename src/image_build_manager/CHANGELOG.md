@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image is reused only when it has the pinned digest. The registry keeps its
   rule of restarting when its quadlet or image changes. An image without a
   digest keeps the previous tag pull.
+- MinIO now follows the registry rule: its quadlet is rendered and its image
+  pulled on every run, also when MinIO is already running, and the service
+  restarts only when the quadlet or image changed. An existing OIM therefore
+  moves to the pinned image with one restart on the first run after upgrade.
+  A changed `s3_secret_key` is now applied to MinIO the same way instead of
+  being ignored while MinIO is running.
 
 ## [2.3.0] - 2026-09-01
 
