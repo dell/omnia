@@ -42,6 +42,7 @@ backup_s3_images: "{{ hostvars['localhost']['build_image_backup_s3_images'] | de
 _image_build_type: "image-thrillhouse"
 _thrillhouse_container_image: "ghcr.io/openchami/image-thrillhouse:v0.0.26"
 repo_builder_image: "{{ _thrillhouse_container_image }}"
+_thrillhouse_digest: "sha256:731d00e4f8d0a6ad6ac373d737a9d0d69a03479ed56eb06302d1cf3b8ea9b67b"
 local_tag: "{{ build_arch }}-image-thrillhouse/ochami"
 openchami_work_dir: "{{ shared_path }}/workdir/image-thrillhouse"
 

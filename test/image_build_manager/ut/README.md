@@ -7,7 +7,7 @@ Manager.
 ## Test identification
 
 Each unit-test method has a stable ID in the range `IMGBM_UT_001` through
-`IMGBM_UT_154`. The centralized mapping is maintained in
+`IMGBM_UT_180`. The centralized mapping is maintained in
 `library/vars/ut_test_case_vars.py`; pytest method names remain descriptive
 and unchanged.
 
@@ -39,6 +39,7 @@ and unchanged.
 | `IMGBM_UT_162`–`164` | `test_runner_lifecycle_safety.py` | catalog_reuse E2E suite is skipped unless selected explicitly with `--suite catalog_reuse` |
 | `IMGBM_UT_165`–`169` | `test_external_contract_live_source.py` | V022 is decided by the live file: it skips when every repository host is this OIM and runs for another server, a pinned host, `REQUIRE_EXTERNAL_REPO=1` or a file without hosts |
 | `IMGBM_UT_170`–`173` | `test_external_hosts.py` | A repository host is this OIM by name, address or an alias that resolves to it; other and unresolvable names are external; slow DNS is cut off |
+| `IMGBM_UT_174`–`180` | `test_oim_image_pinning.py` | MinIO, registry and Image Thrillhouse pulled by tag+digest: quadlet `Image=` lines, check/pull/re-tag order (run with a fake podman), registry and MinIO restart rule, an already running MinIO with a tag-only quadlet pinned and restarted once, Thrillhouse digest equal to every catalog, local-image digest gate |
 
 The runner resolves each ID from the test file, class, and method portion of
 the pytest node ID and displays it in the summary and generated reports.

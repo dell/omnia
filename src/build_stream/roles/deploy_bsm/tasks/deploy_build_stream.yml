@@ -90,6 +90,32 @@
   register: image_pull_result
   when: bs_image_local.rc != 0
 
+- name: Pull pinned omnia_build_stream image (tag and digest)
+  when: build_stream_image_digest | default('') | length > 0
+  block:
+    - name: Check pinned omnia_build_stream image is present
+      ansible.builtin.command:
+        argv: [podman, image, exists, "{{ build_stream_image_name }}@{{ build_stream_image_digest }}"]
+      register: _build_stream_pinned_present
+      changed_when: false
+      failed_when: false
+
+    - name: Pull pinned omnia_build_stream image by tag and digest
+      ansible.builtin.command:
+        argv: [podman, pull, "{{ build_stream_image_name }}:{{ build_stream_image_tag }}@{{ build_stream_image_digest }}"]
+      register: _build_stream_pinned_pull
+      changed_when: true
+      until: _build_stream_pinned_pull.rc == 0
+      retries: "{{ build_stream_image_pull_retries }}"
+      delay: "{{ build_stream_image_pull_delay }}"
+      when: _build_stream_pinned_present.rc != 0
+
+    - name: Point the omnia_build_stream tag at the pinned image
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ build_stream_image_name }}@{{ build_stream_image_digest }}",
+               "{{ build_stream_image_name }}:{{ build_stream_image_tag }}"]
+      changed_when: false
+
 - name: Display image pull result
   ansible.builtin.debug:
     msg: "{{ build_stream_image_pull_success_msg }}"

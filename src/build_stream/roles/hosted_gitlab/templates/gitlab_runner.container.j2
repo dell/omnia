@@ -23,7 +23,7 @@ Wants=network-online.target
 
 [Container]
 ContainerName={{ gitlab_runner_container_name }}
-Image={{ gitlab_runner_image }}
+Image={{ gitlab_runner_image }}{{ ('@' ~ gitlab_runner_image_digest) if gitlab_runner_image_digest | default('') else '' }}
 Network=host
 
 # Volume mounts
