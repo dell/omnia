@@ -17,6 +17,11 @@ import os
 import socket
 from urllib.parse import urlsplit, urlunsplit
 
+from ansible.module_utils.repo_manager.security_utils import (
+    UNBRACKETED_IPV6_URL_MSG,
+    UNBRACKETED_IPV6_AUTHORITY_PATTERN,
+)
+
 
 PUBLIC_REGISTRY_URLS = {
     "docker.io": "https://registry-1.docker.io",
@@ -44,6 +49,8 @@ def build_registry_base_url(registry_config):
         raise ValueError("Registry base_url must be a string")
     base_url = base_url_value.rstrip("/")
     port = registry_config.get("port")
+    if UNBRACKETED_IPV6_AUTHORITY_PATTERN.match(base_url):
+        raise ValueError(UNBRACKETED_IPV6_URL_MSG)
     parsed = urlsplit(base_url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Registry base_url must be a valid HTTP(S) origin")

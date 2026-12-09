@@ -203,7 +203,7 @@ Pulp state.
 | Item | Behavior |
 |------|----------|
 | Protocol | HTTPS only |
-| Host endpoint | `https://<pulp_server_ip>:<pulp_server_port>` |
+| Host endpoint | `https://<pulp_server_hostname>:<pulp_server_port>` |
 | Container endpoint | nginx on port `443` |
 | Service | `pulp.service` generated from a Podman Quadlet |
 | Persistence | `<REPO_MANAGER_DATA_PATH>/pulp_config/` |
