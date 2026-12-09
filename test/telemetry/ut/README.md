@@ -7,7 +7,7 @@ UT IDs use `TEL_UT_<SEQ>`: `TEL` is the stable Telemetry domain code, `UT` ident
 The cleanup sink tests were previously numbered `TEL_UT_CLEANUP_V019`–`TEL_UT_CLEANUP_V062`. They now use `TEL_UT_093`–`TEL_UT_136` (old sequence + 74, so `V041` and `V044`, which were never used, leave `TEL_UT_115` and `TEL_UT_118` unused). `LEGACY_ID_MAP` in `library/vars/test_case_vars.py` maps each old ID to its new one.
 
 Every registered unit-test function has a stable ID in the range `TEL_UT_001`
-through `TEL_UT_161`. `TEL_UT_001`–`TEL_UT_092` and `TEL_UT_140`–`TEL_UT_161` are mapped in
+through `TEL_UT_209`. `TEL_UT_001`–`TEL_UT_092` and `TEL_UT_140`–`TEL_UT_209` are mapped in
 `library/vars/ut_test_case_vars.py`, and the cleanup sink IDs `TEL_UT_093`–`TEL_UT_139`
 in `library/vars/test_case_vars.py`. `TEL_UT_137` is the multi-source VictoriaLogs
 dependency test, which previously reused the `TEL_UT_102` entry, and `TEL_UT_138`–`TEL_UT_139`
@@ -31,7 +31,7 @@ an ID is used in both. Descriptive pytest function names remain unchanged.
 | `TEL_UT_093`–`TEL_UT_109`, `TEL_UT_137` | `cleanup_sinks/test_cleanup_sinks_deps.py` | Cleanup sink dependency checking for Kafka, VictoriaMetrics, and VictoriaLogs |
 | `TEL_UT_110`–`TEL_UT_119` | `cleanup_sinks/test_cleanup_sinks_shortform.py` | Cleanup sink short-form parameter syntax and normalization |
 | `TEL_UT_120`–`TEL_UT_136`, `TEL_UT_138`–`TEL_UT_139` | `test_cleanup_sinks_parameter_normalization.py` | Parameter normalization logic for short-form sink arguments |
-| `TEL_UT_155`–`TEL_UT_161` | `test_image_digest_pinning.py` | `telemetry_packages.yml` images are digest-pinned; L2 validation rejects tag-only, `:latest` and malformed digests |
+| `TEL_UT_203`–`TEL_UT_209` | `test_image_digest_pinning.py` | `telemetry_packages.yml` images are digest-pinned; L2 validation rejects tag-only, `:latest` and malformed digests |
 `test_ufm_lifecycle.py` (UFM reconciliation contracts) and `test_vault_in_memory_read.py` (vault handling in the input-validation module) have no `TEL_UT` ID yet, so they are not in the registry. Run them directly (see Execution).
 
 ## Test Categories
