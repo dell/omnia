@@ -44,12 +44,39 @@
   retries: "{{ image_pull_retries }}"
   delay: "{{ image_pull_delay }}"
   until: registry_image_pull is succeeded
+  when: registry_digest | default('') | length == 0
+
+- name: Pre-pull pinned registry image (tag and digest)
+  when: registry_digest | default('') | length > 0
+  block:
+    - name: Check pinned registry image is present
+      ansible.builtin.command:
+        argv: [podman, image, exists, "{{ registry_image }}@{{ registry_digest }}"]
+      register: _registry_pinned_present
+      changed_when: false
+      failed_when: false
+
+    - name: Pull registry image by tag and digest
+      ansible.builtin.command:
+        argv: [podman, pull, "{{ registry_image }}:{{ registry_tag }}@{{ registry_digest }}"]
+      register: registry_pinned_pull
+      changed_when: true
+      retries: "{{ image_pull_retries }}"
+      delay: "{{ image_pull_delay }}"
+      until: registry_pinned_pull.rc == 0
+      when: _registry_pinned_present.rc != 0
+
+    - name: Point the registry tag at the pinned image
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ registry_image }}@{{ registry_digest }}", "{{ registry_image }}:{{ registry_tag }}"]
+      changed_when: false
 
 - name: Reconcile registry service with the configured image
   ansible.builtin.systemd_service:
     name: registry
     state: >-
-      {{ (registry_quadlet.changed or registry_image_pull.changed)
+      {{ (registry_quadlet.changed or (registry_image_pull.changed | default(false))
+          or (registry_pinned_pull.changed | default(false)))
          | ternary('restarted', 'started') }}
     enabled: true
 

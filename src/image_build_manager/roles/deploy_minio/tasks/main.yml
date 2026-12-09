@@ -119,6 +119,33 @@
           retries: "{{ image_pull_retries }}"
           delay: "{{ image_pull_delay }}"
           until: minio_image_pull is succeeded
+          when: minio_image_digest | default('') | length == 0
+
+        - name: Check pinned MinIO image is present
+          ansible.builtin.command:
+            argv: [podman, image, exists, "{{ minio_image }}@{{ minio_image_digest }}"]
+          register: _minio_pinned_present
+          changed_when: false
+          failed_when: false
+          when: minio_image_digest | default('') | length > 0
+
+        - name: Pre-pull MinIO image by tag and digest
+          ansible.builtin.command:
+            argv: [podman, pull, "{{ minio_image }}:{{ minio_release_tag }}@{{ minio_image_digest }}"]
+          register: _minio_pinned_pull
+          changed_when: true
+          retries: "{{ image_pull_retries }}"
+          delay: "{{ image_pull_delay }}"
+          until: _minio_pinned_pull.rc == 0
+          when:
+            - minio_image_digest | default('') | length > 0
+            - _minio_pinned_present.rc != 0
+
+        - name: Point the MinIO tag at the pinned image
+          ansible.builtin.command:
+            argv: [podman, tag, "{{ minio_image }}@{{ minio_image_digest }}", "{{ minio_image }}:{{ minio_release_tag }}"]
+          changed_when: false
+          when: minio_image_digest | default('') | length > 0
 
         - name: Enable and start MinIO service
           ansible.builtin.systemd_service:

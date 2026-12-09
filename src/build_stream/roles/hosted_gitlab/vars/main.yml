@@ -95,6 +95,13 @@ gitlab_runner_image: "docker.io/gitlab/gitlab-runner:v19.5.2"
 gitlab_runner_default_image: "docker.io/library/alpine:3.24.2"
 gitlab_runner_helper_image_registry: "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper"
 gitlab_runner_helper_image_version: "v19.5.2"
+# Runner image digests (pulled by tag and digest, then the tag is pointed at the
+# pinned image). Helper digests are keyed by the resolved helper tag.
+gitlab_runner_image_digest: "sha256:6d4cdfe23443fa5463bffa65cba9074a4517f68784756b69bcc362ca86f3d4c6"
+gitlab_runner_default_image_digest: "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+gitlab_runner_helper_image_digests:
+  x86_64-v19.5.2: "sha256:072376a64c654169ef9de96b4b40740c10f1ef1a69f913644f56b25d1d894401"
+  arm64-v19.5.2: "sha256:949bf46bd853ca9bc3374e4da867d54b2da4a0b3a1e554ef67479ba94158ac90"
 gitlab_runner_container_name: "gitlab-runner"
 gitlab_restart_policy: "always"
 gitlab_runner_description: "Omnia Hosted Runner"

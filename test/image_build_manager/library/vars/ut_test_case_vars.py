@@ -367,6 +367,16 @@ UT_TEST_CASE_IDS = {
             173: "test_slow_dns_is_cut_off",
         },
     ),
+    **_module_cases(
+        "test_oim_image_pinning.py",
+        {
+            174: "test_quadlet_image_is_tag_and_digest",
+            175: "test_registry_pinned_pull_check_pull_retag",
+            176: "test_registry_restart_rule_counts_pinned_pull",
+            177: "test_thrillhouse_digest_matches_every_catalog",
+            178: "test_thrillhouse_local_image_needs_pinned_digest_and_tags_from_digest",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

@@ -69,7 +69,31 @@
     name: "{{ postgres_image }}:{{ postgres_image_tag }}"
     state: present
   register: image_pull_result
-  when: postgres_image_local.rc != 0
+  when:
+    - postgres_image_local.rc != 0
+    - postgres_image_digest | default('') | length == 0
+
+- name: Pull pinned omnia_postgres image (tag and digest)
+  when: postgres_image_digest | default('') | length > 0
+  block:
+    - name: Check pinned omnia_postgres image is present
+      ansible.builtin.command:
+        argv: [podman, image, exists, "{{ postgres_image }}@{{ postgres_image_digest }}"]
+      register: _postgres_pinned_present
+      changed_when: false
+      failed_when: false
+
+    - name: Pull omnia_postgres image by tag and digest
+      ansible.builtin.command:
+        argv: [podman, pull, "{{ postgres_image }}:{{ postgres_image_tag }}@{{ postgres_image_digest }}"]
+      register: _postgres_pinned_pull
+      changed_when: true
+      when: _postgres_pinned_present.rc != 0
+
+    - name: Point the omnia_postgres tag at the pinned image
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ postgres_image }}@{{ postgres_image_digest }}", "{{ postgres_image }}:{{ postgres_image_tag }}"]
+      changed_when: false
 
 - name: Display image pull result
   ansible.builtin.debug:
