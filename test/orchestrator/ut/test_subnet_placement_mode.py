@@ -71,8 +71,10 @@ def _project(tmp_path, rows):
     (tmp_path / "orchestrator_config.yml").write_text(
         "pxe_mapping_file_path: ''\n", encoding="utf-8"
     )
+    speakers = "".join(f"    - {ip}\n" for _, ip in rows)
     (tmp_path / "network_spec.yml").write_text(
         "Networks:\n  - admin_network:\n      subnet: 192.0.2.0\n      netmask_bits: '24'\n"
+        "      router: 192.0.2.254\n"
         "      primary_oim_admin_ip: 192.0.2.1\n      primary_oim_bmc_ip: ''\n"
         "      dynamic_range: 192.0.2.100-192.0.2.150\n      additional_subnets:\n"
         "        - subnet: 198.51.100.0\n"
@@ -80,7 +82,8 @@ def _project(tmp_path, rows):
         "          dynamic_range: 198.51.100.100-198.51.100.150\n"
         "        - subnet: 203.0.113.0\n"
         "          netmask_bits: '24'\n          router: 203.0.113.1\n"
-        "          dynamic_range: 203.0.113.100-203.0.113.150\n",
+        "          dynamic_range: 203.0.113.100-203.0.113.150\n"
+        "k8s_bgp:\n  my_asn: 64513\n  peer_asn: 65000\n  speakers:\n" + speakers,
         encoding="utf-8",
     )
     return str(tmp_path)
@@ -91,7 +94,10 @@ def _validate(tmp_path, rows):
     errors = ha.validate_deployed_cluster_ha(
         {"deployment": True}, _project(tmp_path, rows), log, warnings
     )
-    return errors, warnings, log
+    # One-node racks have one BGP speaker; that advisory is covered in test_metallb_bgp.py.
+    placement = [w for w in warnings if not w.startswith("network_spec.yml k8s_bgp:")]
+    log.warning_lines = [w for w in log.warning_lines if w in placement]
+    return errors, placement, log
 
 
 def test_node_ip_resolves_to_exactly_one_declared_subnet():

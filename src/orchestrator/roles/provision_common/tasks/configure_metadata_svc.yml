@@ -298,6 +298,12 @@
           | selectattr('package', 'search', 'metallb-native')
           | map(attribute='package')
           | join }}
+        metallb_frr_package: >-
+          {{ _k8s_packages_json['service_kube_control_plane_first']['cluster']
+          | selectattr('type', 'equalto', 'manifest')
+          | selectattr('package', 'search', 'metallb-frr-k8s')
+          | map(attribute='package')
+          | join }}
         nfs_subdir_external_provisioner_pkg: >-
           {{ _k8s_packages_json['service_kube_control_plane_first']['cluster']
           | selectattr('type', 'equalto', 'tarball')
@@ -326,6 +332,12 @@
              | selectattr('packagetype', 'equalto', 'manifest')
              | selectattr('name', 'search', '^metallb-native')
              | map(attribute='name') | first | default('metallb-native') }}
+        metallb_frr_package: >-
+          {{ hostvars['localhost']['catalog_data'].catalog.packages.values()
+             | selectattr('packagetype', 'defined')
+             | selectattr('packagetype', 'equalto', 'manifest')
+             | selectattr('name', 'search', '^metallb-frr-k8s')
+             | map(attribute='name') | first | default('') }}
         nfs_subdir_external_provisioner_pkg: >-
           {{ hostvars['localhost']['catalog_data'].catalog.packages.values()
              | selectattr('packagetype', 'defined')
