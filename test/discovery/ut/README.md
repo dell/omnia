@@ -39,6 +39,8 @@ and unchanged.
 | `DISC_UT_149`--`151` | `test_discovery_mechanism.py` | Mechanism tests not numbered before (mechanism label, status and client edge cases) |
 | `DISC_UT_152`--`156` | `test_flexible_group_mapping.py` | Flexible group mapping resolver edge cases |
 | `DISC_UT_157`--`189` | `test_generate_pxe_mapping.py` | PXE mapping generation: group source, group name, columns |
+| `DISC_UT_271`--`293` | `test_generate_pxe_mapping_module.py` | PXE mapping module: group resolution, address and XNAME helpers, entry point (TC-UT-007) |
+| `DISC_UT_294`--`325` | `test_magellan_inventory_collection.py` | Magellan iDRAC Redfish collection with a stub BMC and the entry point (TC-UT-005) |
 | `DISC_UT_190`--`192` | `test_ib_nic_name_validation.py` | IB NIC name validation |
 | `DISC_UT_193`--`201` | `test_magellan_inventory_expander.py` | Magellan admin inventory expansion |
 | `DISC_UT_202`--`228` | `test_magellan_inventory_module.py` | Magellan iDRAC inventory module |

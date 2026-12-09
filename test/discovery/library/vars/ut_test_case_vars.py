@@ -34,6 +34,103 @@ def _module_cases(file_name, cases):
 # Every sequence is explicit so formatting or reordering cannot renumber a
 # published case. Add new cases with the next available sequence.
 UT_TEST_CASE_IDS = {
+    **_class_cases(
+        "test_generate_pxe_mapping_module.py",
+        "TestResolveFunctionalGroup",
+        {
+            271: "test_valid_groups_are_resolved_with_the_os_identity",
+            272: "test_invalid_groups_are_rejected_with_a_reason",
+            273: "test_supported_group_check_requires_the_group_to_be_unchanged",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping_module.py",
+        "TestHelpers",
+        {
+            274: "test_formula_prefixes_are_neutralized",
+            275: "test_plain_and_empty_values_are_unchanged",
+            276: "test_scalable_unit_comes_from_the_hostname",
+            277: "test_admin_and_infiniband_addresses_are_derived_and_validated",
+            278: "test_infiniband_ipv6_is_derived_and_validated",
+            279: "test_xname_is_built_only_from_values_in_range",
+            280: "test_numbers_are_taken_from_location_labels",
+            281: "test_hostnames_are_zero_padded",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping_module.py",
+        "TestMain",
+        {
+            282: "test_check_mode_reports_the_count_and_writes_nothing",
+            283: "test_ome_servers_get_hostnames_addresses_su_and_xname",
+            284: "test_the_file_is_not_readable_by_others",
+            285: "test_an_existing_file_gets_the_secure_mode_again",
+            286: "test_children_get_the_parent_service_tag_of_their_scalable_unit",
+            287: "test_an_invalid_group_falls_back_to_the_default_with_a_warning",
+            288: "test_an_invalid_group_can_be_omitted",
+            289: "test_magellan_reads_the_group_and_unit_from_the_inventory_columns",
+            290: "test_magellan_without_a_group_uses_the_module_default",
+            291: "test_duplicate_xnames_fail_naming_both_rows",
+            292: "test_formula_like_values_are_written_as_text",
+            293: "test_a_failure_to_write_is_reported_without_a_traceback",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_collection.py",
+        "TestHelpers",
+        {
+            294: "test_values_are_found_case_insensitively",
+            295: "test_numbers_are_taken_from_labels",
+            296: "test_infiniband_names_are_converted",
+            297: "test_infiniband_functions_are_recognized_by_explicit_signals_only",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_collection.py",
+        "TestRedfishGet",
+        {
+            298: "test_the_last_server_error_is_returned_after_the_retries",
+            299: "test_a_transient_error_is_retried_and_then_raised",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_collection.py",
+        "TestCollection",
+        {
+            300: "test_a_complete_bmc_gives_the_full_inventory",
+            301: "test_the_infiniband_name_is_left_empty_without_an_infiniband_subnet",
+            302: "test_the_admin_inventory_group_wins_over_the_defaults",
+            303: "test_a_bmc_without_an_address_is_rejected",
+            304: "test_a_fixed_system_endpoint_is_used_directly",
+            305: "test_a_failing_system_endpoint_names_the_status",
+            306: "test_a_failing_systems_collection_names_the_status",
+            307: "test_a_systems_collection_without_members_is_rejected",
+            308: "test_a_service_tag_mismatch_is_rejected_naming_both_values",
+            309: "test_the_service_tag_field_and_the_serial_number_are_used",
+            310: "test_the_manager_is_derived_from_the_attributes_endpoint",
+            311: "test_a_fixed_manager_endpoint_and_ethernet_collection_are_used",
+            312: "test_the_idrac_manager_is_preferred_among_several",
+            313: "test_missing_managers_leave_the_idrac_mac_empty",
+            314: "test_interfaces_without_a_mac_or_path_are_skipped",
+            315: "test_a_link_up_ethernet_function_beats_the_first_one_with_a_mac",
+            316: "test_the_first_ethernet_function_with_a_mac_is_the_fallback",
+            317: "test_an_infiniband_function_that_is_down_is_kept_when_none_is_up",
+            318: "test_unreadable_adapters_and_functions_are_skipped",
+            319: "test_the_system_ethernet_interfaces_are_the_last_fallback",
+            320: "test_the_ethernet_fallback_gives_up_when_the_bmc_has_none",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_collection.py",
+        "TestMain",
+        {
+            321: "test_check_mode_collects_nothing",
+            322: "test_servers_are_returned_sorted_by_address",
+            323: "test_unreachable_servers_are_reported_when_others_succeed",
+            324: "test_no_reachable_server_fails_with_every_reason",
+            325: "test_missing_requests_library_fails_before_any_connection",
+        },
+    ),
     # ── Schema file existence (test_input_validation_schema.py) ──────────
     **_class_cases(
         "test_input_validation_schema.py",
