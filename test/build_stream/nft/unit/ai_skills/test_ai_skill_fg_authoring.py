@@ -43,18 +43,28 @@ def _setup_path() -> None:
 _setup_path()
 
 # pylint: disable=wrong-import-position
-from library.functions.catalog_authoring_func import (
-    check_ai_skill_fg_authoring,
-    check_ai_skill_fg_input_confinement,
-    check_ai_skill_fg_validator_backed,
-    evaluate_flexible_group_request,
-    verify_catalog_draft,
-    write_draft_catalog,
-    FLEXIBLE_GROUP_PATTERN,
-    MAX_FLEXIBLE_GROUPS,
-    REPO_ROOT,
-    SHIPPED_CATALOGS_DIR,
+# Direct import to avoid library/functions/__init__.py which requires omnia_auto
+import importlib.util
+spec = importlib.util.spec_from_file_location(
+    "catalog_authoring_func",
+    Path(__file__).parent.parent.parent.parent
+    / "library"
+    / "functions"
+    / "catalog_authoring_func.py",
 )
+catalog_authoring_func = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(catalog_authoring_func)
+
+check_ai_skill_fg_authoring = catalog_authoring_func.check_ai_skill_fg_authoring
+check_ai_skill_fg_input_confinement = catalog_authoring_func.check_ai_skill_fg_input_confinement
+check_ai_skill_fg_validator_backed = catalog_authoring_func.check_ai_skill_fg_validator_backed
+evaluate_flexible_group_request = catalog_authoring_func.evaluate_flexible_group_request
+verify_catalog_draft = catalog_authoring_func.verify_catalog_draft
+write_draft_catalog = catalog_authoring_func.write_draft_catalog
+FLEXIBLE_GROUP_PATTERN = catalog_authoring_func.FLEXIBLE_GROUP_PATTERN
+MAX_FLEXIBLE_GROUPS = catalog_authoring_func.MAX_FLEXIBLE_GROUPS
+REPO_ROOT = catalog_authoring_func.REPO_ROOT
+SHIPPED_CATALOGS_DIR = catalog_authoring_func.SHIPPED_CATALOGS_DIR
 
 
 class FlexibleGroupAuthoringTests(unittest.TestCase):
