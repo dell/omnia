@@ -2756,7 +2756,8 @@
             "registry": "ghcr.io"
           }
         ],
-        "tag": "0.42.0"
+        "tag": "0.42.0",
+        "digest": "sha256:719ab11d974af827d12ab148ca9c070babcb21980b8c7f30497c6bde81cdce4b"
       },
       "docker.io/victoriametrics/victoria-logs": {
         "name": "docker.io/victoriametrics/victoria-logs",
