@@ -7,7 +7,7 @@ deploying Discovery.
 ## Test identification
 
 Each unit-test method has a stable ID in the range `DISC_UT_001` through
-`DISC_UT_270`. The centralized mapping is maintained in
+`DISC_UT_395`. The centralized mapping is maintained in
 `library/vars/ut_test_case_vars.py`; pytest method names remain descriptive
 and unchanged.
 
@@ -39,6 +39,8 @@ and unchanged.
 | `DISC_UT_149`--`151` | `test_discovery_mechanism.py` | Mechanism tests not numbered before (mechanism label, status and client edge cases) |
 | `DISC_UT_152`--`156` | `test_flexible_group_mapping.py` | Flexible group mapping resolver edge cases |
 | `DISC_UT_157`--`189` | `test_generate_pxe_mapping.py` | PXE mapping generation: group source, group name, columns |
+| `DISC_UT_271`--`293` | `test_generate_pxe_mapping_module.py` | PXE mapping module: group resolution, address and XNAME helpers, entry point (TC-UT-007) |
+| `DISC_UT_294`--`325` | `test_magellan_inventory_collection.py` | Magellan iDRAC Redfish collection with a stub BMC and the entry point (TC-UT-005) |
 | `DISC_UT_190`--`192` | `test_ib_nic_name_validation.py` | IB NIC name validation |
 | `DISC_UT_193`--`201` | `test_magellan_inventory_expander.py` | Magellan admin inventory expansion |
 | `DISC_UT_202`--`228` | `test_magellan_inventory_module.py` | Magellan iDRAC inventory module |
@@ -47,6 +49,7 @@ and unchanged.
 | `DISC_UT_247`--`266` | `test_validate_bmc_redfish_config.py` | BMC Redfish configuration validation |
 | `DISC_UT_326`--`344` | `test_module_entry_points.py` | Validation engine helpers, credential rules and module, BMC configuration module (TC-UT-002, 003, 005) |
 | `DISC_UT_267`--`270` | `test_console_helpers.py` | Mechanism-aware console helpers: profile per mechanism (REST root, credential keys), unsupported mechanism, device lookup without a match (TC-FVT-011) |
+| `DISC_UT_345`--`395` | `test_ome_server_inventory.py` | OME/OMRS inventory client, group and location maps, server extraction, entry point (TC-UT-005, 006, 007) |
 
 ## Traceability to the ER-DISC-002 test plan
 
