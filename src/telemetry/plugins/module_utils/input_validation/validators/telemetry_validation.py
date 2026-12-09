@@ -170,7 +170,7 @@ def validate_telemetry_config(
     Validates the telemetry configuration from telemetry_config.yml.
 
     This function validates the new three-layer telemetry configuration structure:
-    - telemetry_sources (idrac, ldms, powerscale, ufm, vast, ome)
+    - telemetry_sources (idrac, ldms, powerscale, ufm, vast, powervault, ome)
     - telemetry_bridges (vector_ldms, vector_ome)
     - telemetry_sinks (victoria_metrics, victoria_logs, kafka)
 
@@ -371,6 +371,7 @@ def validate_telemetry_config(
     powerscale_source = telemetry_sources.get("powerscale", {})
     ufm_source = telemetry_sources.get("ufm", {})
     vast_source = telemetry_sources.get("vast", {})
+    powervault_source = telemetry_sources.get("powervault", {})
 
     ome_source = telemetry_sources.get("ome", {})
 
@@ -1008,6 +1009,92 @@ def validate_telemetry_config(
                 auth_mode,
                 "auth_mode must be 'basic' or 'none'."
             ))
+
+    # =========================================================================
+    # Validate PowerVault telemetry configuration
+    # =========================================================================
+    powervault_metrics_enabled = powervault_source.get("metrics_enabled", False)
+    powervault_detailed_config = data.get("powervault_configuration", {}) or {}
+
+    if powervault_metrics_enabled:
+        powervault_targets = set(powervault_source.get("collection_targets", []))
+        if "victoria_metrics" not in powervault_targets:
+            errors.append(create_error_msg(
+                "telemetry_sources.powervault.collection_targets",
+                list(powervault_targets),
+                "PowerVault collection_targets must include 'victoria_metrics' when metrics_enabled is true."
+            ))
+
+        powervault_endpoint = powervault_detailed_config.get("powervault_endpoint", "")
+        if not powervault_endpoint or (isinstance(powervault_endpoint, str) and powervault_endpoint.strip() == ""):
+            errors.append(create_error_msg(
+                "powervault_configuration.powervault_endpoint",
+                powervault_endpoint,
+                "powervault_endpoint is required when PowerVault telemetry is enabled. Provide the PowerVault management IP address or hostname."
+            ))
+
+        powervault_port = powervault_detailed_config.get("powervault_port", 443)
+        if isinstance(powervault_port, bool) or not isinstance(powervault_port, int) or powervault_port < 1 or powervault_port > 65535:
+            errors.append(create_error_msg(
+                "powervault_configuration.powervault_port",
+                powervault_port,
+                "powervault_port must be an integer between 1 and 65535."
+            ))
+
+        scheme = powervault_detailed_config.get("scheme", "https")
+        if scheme not in ["https", "http"]:
+            errors.append(create_error_msg(
+                "powervault_configuration.scheme",
+                scheme,
+                "scheme must be 'https' or 'http'."
+            ))
+
+        api_requests = powervault_detailed_config.get("api_requests", [])
+        if not isinstance(api_requests, list) or not api_requests:
+            errors.append(create_error_msg(
+                "powervault_configuration.api_requests",
+                api_requests,
+                "api_requests must contain at least one request when PowerVault telemetry is enabled."
+            ))
+        else:
+            seen_names = set()
+            for idx, request in enumerate(api_requests):
+                req_name = request.get("name", "") if isinstance(request, dict) else ""
+                if req_name in seen_names:
+                    errors.append(create_error_msg(
+                        f"powervault_configuration.api_requests[{idx}].name",
+                        req_name,
+                        "api_requests names must be unique."
+                    ))
+                seen_names.add(req_name)
+
+        interval = str(powervault_detailed_config.get("scrape_interval", "60s"))
+        timeout = str(powervault_detailed_config.get("scrape_timeout", "30s"))
+        units = {"s": 1, "m": 60, "h": 3600}
+        if interval[-1:] in units and timeout[-1:] in units and interval[:-1].isdigit() and timeout[:-1].isdigit():
+            if int(timeout[:-1]) * units[timeout[-1]] > int(interval[:-1]) * units[interval[-1]]:
+                errors.append(create_error_msg(
+                    "powervault_configuration.scrape_timeout",
+                    timeout,
+                    "scrape_timeout must be less than or equal to scrape_interval."
+                ))
+
+        tls_mode = powervault_detailed_config.get("tls_mode", "self_signed")
+        if tls_mode not in ["self_signed", "ca_signed"]:
+            errors.append(create_error_msg(
+                "powervault_configuration.tls_mode",
+                tls_mode,
+                "tls_mode must be 'self_signed' or 'ca_signed'."
+            ))
+
+        if tls_mode == "ca_signed":
+            ca_cert_path = powervault_detailed_config.get("powervault_ca_cert_path", "")
+            if not ca_cert_path or (isinstance(ca_cert_path, str) and ca_cert_path.strip() == ""):
+                errors.append(create_error_msg(
+                    "powervault_configuration.powervault_ca_cert_path",
+                    ca_cert_path,
+                    "powervault_ca_cert_path is required when tls_mode is 'ca_signed'. Provide path to CA certificate file."
+                ))
 
     return errors
 

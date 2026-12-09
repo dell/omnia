@@ -144,6 +144,29 @@
           },
           "required": ["metrics_enabled", "collection_targets"]
         },
+        "powervault": {
+          "type": "object",
+          "description": "Dell PowerVault ME storage telemetry.",
+          "properties": {
+            "metrics_enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Enable or disable PowerVault storage metrics collection."
+            },
+            "collection_targets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["victoria_metrics"]
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "default": ["victoria_metrics"],
+              "description": "PowerVault supports victoria_metrics (metrics) only."
+            }
+          },
+          "required": ["metrics_enabled", "collection_targets"]
+        },
         "ome": {
           "type": "object",
           "description": "Dell OpenManage Enterprise telemetry. OME publishes to Kafka; Vector-OME bridge routes to Victoria sinks.",
@@ -582,6 +605,93 @@
           "enum": ["basic", "none"],
           "default": "basic",
           "description": "Authentication mode for VAST Prometheus endpoint."
+        }
+      },
+      "required": []
+    },
+    "powervault_configuration": {
+      "type": "object",
+      "description": "PowerVault telemetry detailed configurations.",
+      "properties": {
+        "powervault_endpoint": {
+          "type": "string",
+          "description": "PowerVault management IP address or hostname. Required when PowerVault telemetry is enabled."
+        },
+        "powervault_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 443,
+          "description": "PowerVault REST API port."
+        },
+        "scheme": {
+          "type": "string",
+          "enum": ["https", "http"],
+          "default": "https",
+          "description": "URL scheme used to reach the PowerVault REST API."
+        },
+        "login_path": {
+          "type": "string",
+          "pattern": "^/",
+          "default": "/api/login",
+          "description": "REST API path used to log in and obtain a session key."
+        },
+        "api_requests": {
+          "type": "array",
+          "minItems": 1,
+          "description": "REST API requests whose JSON responses are converted to metrics.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "description": "Metric name prefix (powervault_<name>_...)."
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^/",
+                "description": "REST API path."
+              },
+              "label_keys": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Response keys that are always used as labels."
+              }
+            },
+            "required": ["name", "path"],
+            "additionalProperties": false
+          }
+        },
+        "scrape_interval": {
+          "type": "string",
+          "pattern": "^[0-9]+[smh]$",
+          "default": "60s",
+          "description": "Prometheus scrape interval for PowerVault metrics."
+        },
+        "scrape_timeout": {
+          "type": "string",
+          "pattern": "^[0-9]+[smh]$",
+          "default": "30s",
+          "description": "Prometheus scrape timeout (must be <= scrape_interval)."
+        },
+        "api_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300,
+          "default": 20,
+          "description": "Timeout in seconds for each PowerVault REST API call."
+        },
+        "tls_mode": {
+          "type": "string",
+          "enum": ["self_signed", "ca_signed"],
+          "default": "self_signed",
+          "description": "TLS mode for connecting to the PowerVault REST API."
+        },
+        "powervault_ca_cert_path": {
+          "type": "string",
+          "default": "",
+          "description": "Path to CA certificate file for PowerVault TLS verification."
         }
       },
       "required": []

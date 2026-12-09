@@ -425,6 +425,17 @@ vast_resources:
 vast_pod_label: "app=vast-external"
 
 # =============================================================================
+# PowerVault cleanup resources
+# =============================================================================
+powervault_resources:
+  - { type: "deployment", name: "powervault-exporter" }
+  - { type: "service", name: "powervault-exporter" }
+  - { type: "configmap", name: "powervault-exporter-script" }
+  - { type: "secret", name: "powervault-telemetry-credentials" }
+  - { type: "vmservicescrape", name: "powervault-storage-metrics" }
+powervault_pod_label: "app=powervault-exporter"
+
+# =============================================================================
 # Credential cleanup — component-to-credential-field mapping
 # =============================================================================
 # Maps each source component to its credential fields in telemetry_credentials.yml.
@@ -455,3 +466,6 @@ cleanup_credential_fields:
   vast:
     - vast_username
     - vast_password
+  powervault:
+    - powervault_username
+    - powervault_password

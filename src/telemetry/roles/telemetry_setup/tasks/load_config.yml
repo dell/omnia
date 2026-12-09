@@ -49,7 +49,7 @@
           | intersect(['cleanup', 'cleanup_sinks',
                        'cleanup_idrac', 'cleanup_ldms',
                        'cleanup_ome', 'cleanup_powerscale', 'cleanup_ufm',
-                       'cleanup_vast'])
+                       'cleanup_vast', 'cleanup_powervault'])
           | length) > 0 }}
     cacheable: true
 
