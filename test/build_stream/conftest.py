@@ -174,6 +174,7 @@ def pytest_configure(config):
         "log_observability": "Pipeline log query API, CI console logs and redaction policy (log_query, redaction_policy, ER-BSM-003)",
         "hosted_only": "Verifies gitlab_mode: hosted; skipped when the input selects external",
         "external_only": "Verifies gitlab_mode: external; skipped when the input selects hosted",
+        "oci_metadata": "OCI image name in build_status, images table and API, and the migration (ER-BSM-004)",
     }
     for name, desc in markers.items():
         config.addinivalue_line("markers", f"{name}: {desc}")
