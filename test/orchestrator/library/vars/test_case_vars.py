@@ -1988,6 +1988,11 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify flexible group validation independence from Pulp and repo_status.yml",
         "component": "FG non-Pulp repositories",
     },
+    "fg_buildstream_validate": {
+        "id": "ORCH_FVT_PXEBOOT_V729",
+        "title": "Verify flexible group validation in BuildStream validate stage",
+        "component": "FG BuildStream validate integration",
+    },
     "fg_recovery_validation": {
         "id": "ORCH_FVT_PXEBOOT_V728",
         "title": "Verify flexible group validation after ER-ORCH-009 recovery",
@@ -2125,6 +2130,13 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
     "fg_validation_safe_parsing": {
         "id": "ORCH_NFT_020",
         "title": "Verify safe parsing and exact group matching in validation",
+    },
+    "fg_validate_stage_limit": {
+        "id": "ORCH_NFT_021",
+        "title": (
+            "Verify flexible group validation completes within 150-minute "
+            "validate stage limit"
+        ),
     },
 }
 
