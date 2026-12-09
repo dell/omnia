@@ -627,19 +627,14 @@ vast_configuration:
 # NOTE: PowerVault does NOT use Vector bridges. It uses the shared vmagent instance
 #       for metrics collection.
 powervault_configuration:
-  # PowerVault management IP address or hostname
+  # PowerVault management IP address or hostname (no scheme, port, or path)
   # Required when telemetry_sources.powervault.metrics_enabled is true
   # Example: "172.18.44.190" or "powervault.example.com"
   powervault_endpoint: ""
 
-  # PowerVault REST API port
-  # Default: 443 (use 80 together with scheme "http")
+  # PowerVault REST API port. The exporter always connects over HTTPS.
+  # Default: 443
   powervault_port: 443
-
-  # URL scheme used to reach the PowerVault REST API
-  # Accepted values: "https", "http"
-  # Default: "https"
-  scheme: "https"
 
   # REST API path used to log in. The exporter calls it with HTTP basic
   # authentication and reads the session key from .status[0].response.
@@ -687,15 +682,14 @@ powervault_configuration:
   # Default: 20
   api_timeout_seconds: 20
 
-  # TLS mode for connecting to the PowerVault REST API (https only)
-  # Accepted values: "self_signed", "ca_signed"
-  # - self_signed: Skip TLS verification
-  # - ca_signed: Use CA certificate for TLS verification
-  # Default: "self_signed"
-  tls_mode: "self_signed"
-
-  # Path to CA certificate file for PowerVault TLS verification
-  # Required when tls_mode is "ca_signed"
-  # Must be a valid PEM-format certificate file
-  # Default: "" (empty — not used when tls_mode is "self_signed")
+  # Path to the PEM CA certificate used to verify the PowerVault HTTPS
+  # certificate. TLS verification is always on; there is no insecure mode.
+  # Required when telemetry_sources.powervault.metrics_enabled is true.
+  # - The certificate must be valid for powervault_endpoint (IP address or
+  #   hostname in its subject alternative names).
+  # - For an array with a self-signed certificate, use that certificate as the
+  #   CA file.
+  # - The file must be a regular file (not a symlink) inside the telemetry
+  #   input directory: $OMNIA_DATA_PATH/telemetry/input/$OMNIA_PROJECT_NAME/
+  # Example: "/opt/omnia/telemetry/input/project_default/powervault_ca.pem"
   powervault_ca_cert_path: ""

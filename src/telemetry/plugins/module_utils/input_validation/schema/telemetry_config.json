@@ -615,7 +615,9 @@
       "properties": {
         "powervault_endpoint": {
           "type": "string",
-          "description": "PowerVault management IP address or hostname. Required when PowerVault telemetry is enabled."
+          "maxLength": 253,
+          "pattern": "^$|^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$|^[0-9A-Fa-f:]{2,45}$",
+          "description": "PowerVault management IP address (IPv4 or IPv6) or hostname, without scheme, port, or path. Required when PowerVault telemetry is enabled."
         },
         "powervault_port": {
           "type": "integer",
@@ -623,12 +625,6 @@
           "maximum": 65535,
           "default": 443,
           "description": "PowerVault REST API port."
-        },
-        "scheme": {
-          "type": "string",
-          "enum": ["https", "http"],
-          "default": "https",
-          "description": "URL scheme used to reach the PowerVault REST API."
         },
         "login_path": {
           "type": "string",
@@ -655,7 +651,8 @@
               },
               "label_keys": {
                 "type": "array",
-                "items": {"type": "string"},
+                "maxItems": 20,
+                "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
                 "description": "Response keys that are always used as labels."
               }
             },
@@ -682,16 +679,10 @@
           "default": 20,
           "description": "Timeout in seconds for each PowerVault REST API call."
         },
-        "tls_mode": {
-          "type": "string",
-          "enum": ["self_signed", "ca_signed"],
-          "default": "self_signed",
-          "description": "TLS mode for connecting to the PowerVault REST API."
-        },
         "powervault_ca_cert_path": {
           "type": "string",
           "default": "",
-          "description": "Path to CA certificate file for PowerVault TLS verification."
+          "description": "Path to the PEM CA certificate used to verify the PowerVault HTTPS certificate. Required when PowerVault telemetry is enabled. The file must be a regular file (not a symlink) inside the telemetry input directory."
         }
       },
       "required": []

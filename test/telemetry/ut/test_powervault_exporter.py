@@ -17,12 +17,17 @@
 import base64
 import importlib.util
 import json
+import shutil
+import ssl
+import subprocess
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.skipif(shutil.which("openssl") is None, reason="openssl not installed")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EXPORTER = REPO_ROOT / "src/telemetry/roles/deploy_powervault/files/powervault_exporter.py"
@@ -134,22 +139,50 @@ class FakeArray(BaseHTTPRequestHandler):
             self._send({"status": [{"response-type": "Error", "response": "Unknown command"}]})
 
 
-@pytest.fixture(name="array")
-def fixture_array():
+class QuietTLSServer(ThreadingHTTPServer):
+    """HTTPS test server that ignores failed handshakes (expected in negative tests)."""
+
+    def handle_error(self, request, client_address):
+        return
+
+
+def make_certificate(directory, name, san="IP:127.0.0.1"):
+    """Create a self-signed certificate valid for the given subject alternative name."""
+    cert, key = directory / f"{name}.crt", directory / f"{name}.key"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", f"/CN={name}",
+         "-addext", f"subjectAltName={san}", "-keyout", str(key), "-out", str(cert)],
+        check=True, capture_output=True,
+    )
+    return cert, key
+
+
+def start_array(directory, san="IP:127.0.0.1"):
+    """Start the fake array over HTTPS; the certificate doubles as its own CA."""
     FakeArray.logins = 0
     FakeArray.reject_next_session = False
     FakeArray.reject_with_json_200 = False
-    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeArray)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
+    cert, key = make_certificate(directory, "array", san)
+    server = QuietTLSServer(("127.0.0.1", 0), FakeArray)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.ca_file = str(cert)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+@pytest.fixture(name="array")
+def fixture_array(tmp_path):
+    server = start_array(tmp_path)
     yield server
     server.shutdown()
 
 
-def make_client(server, password=PASSWORD):
+def make_client(server, password=PASSWORD, ca_file=None):
     return exporter.PowerVaultClient({
-        "scheme": "http", "endpoint": "127.0.0.1", "port": server.server_address[1],
-        "login_path": "/api/login", "timeout": 5, "tls_mode": "self_signed", "ca_file": "",
+        "endpoint": "127.0.0.1", "port": server.server_address[1],
+        "login_path": "/api/login", "timeout": 5, "ca_file": ca_file or server.ca_file,
         "username": USER, "password": password,
     })
 
@@ -160,8 +193,8 @@ REQUESTS = [
 ]
 
 
-def metrics_text(server, requests=None, password=PASSWORD):
-    samples, extra = exporter.collect(make_client(server, password), requests or REQUESTS)
+def metrics_text(server, requests=None, password=PASSWORD, ca_file=None):
+    samples, extra = exporter.collect(make_client(server, password, ca_file), requests or REQUESTS)
     return exporter.render(samples, extra)
 
 
@@ -435,6 +468,37 @@ def test_invalid_session_json_with_http_200_triggers_relogin(array):
     FakeArray.reject_with_json_200 = True
     assert client.get("/api/show/system")["system"]
     assert FakeArray.logins == 2
+
+
+def test_untrusted_certificate_is_rejected_and_credentials_are_not_sent(array, tmp_path):
+    other_ca, _ = make_certificate(tmp_path, "other-ca")
+    text = metrics_text(array, ca_file=str(other_ca))
+    assert "powervault_up 0" in text
+    assert 'powervault_request_success{request="system"} 0' in text
+    assert FakeArray.logins == 0
+
+
+def test_certificate_for_another_host_is_rejected(tmp_path):
+    server = start_array(tmp_path, san="IP:192.0.2.55")
+    try:
+        text = metrics_text(server)
+        assert "powervault_up 0" in text
+        assert FakeArray.logins == 0
+    finally:
+        server.shutdown()
+
+
+def test_plain_http_is_never_used(array):
+    client = make_client(array)
+    assert client.base_url.startswith("https://")
+    assert client.context.verify_mode == ssl.CERT_REQUIRED and client.context.check_hostname
+
+
+def test_ca_file_is_required(monkeypatch):
+    monkeypatch.setenv("POWERVAULT_ENDPOINT", "127.0.0.1")
+    monkeypatch.delenv("POWERVAULT_CA_FILE", raising=False)
+    with pytest.raises(KeyError):
+        exporter.load_config()
 
 
 def test_bad_credentials_report_down_without_crashing(array):

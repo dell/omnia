@@ -17,7 +17,9 @@
 """
 This module contains functions for validating telemetry configuration.
 """
+import ipaddress
 import os
+import re
 import subprocess
 
 import yaml
@@ -161,6 +163,57 @@ def _check_remote_directory(host, mount_path):
         shell=False,
         timeout=15,
     )
+
+
+POWERVAULT_HOSTNAME_RE = re.compile(
+    r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+)
+
+
+def _is_valid_powervault_endpoint(endpoint):
+    """Return True for an IPv4/IPv6 address or a hostname (no scheme, port, or path)."""
+    if not isinstance(endpoint, str) or not endpoint or len(endpoint) > 253:
+        return False
+    try:
+        ipaddress.ip_address(endpoint)
+        return True
+    except ValueError:
+        return bool(POWERVAULT_HOSTNAME_RE.match(endpoint))
+
+
+def _validate_powervault_ca_cert_path(ca_cert_path, input_dir):
+    """Validate the PowerVault CA certificate path.
+
+    The file must be given as an absolute path without parent references, must
+    not be a symlink (nor reached through one), must be a regular file inside
+    the telemetry input directory, and must look like a PEM certificate.
+    """
+    key = "powervault_configuration.powervault_ca_cert_path"
+    if not isinstance(ca_cert_path, str) or not ca_cert_path.strip():
+        return [create_error_msg(
+            key, ca_cert_path,
+            "powervault_ca_cert_path is required when PowerVault telemetry is enabled. "
+            "Provide the PEM CA certificate used to verify the PowerVault HTTPS certificate."
+        )]
+    path = ca_cert_path.strip()
+    if not os.path.isabs(path) or ".." in path.split(os.sep):
+        return [create_error_msg(key, path, "powervault_ca_cert_path must be an absolute path without '..'.")]
+    if os.path.islink(path) or os.path.realpath(path) != os.path.abspath(path):
+        return [create_error_msg(key, path, "powervault_ca_cert_path must not be a symlink or be reached through one.")]
+    base = os.path.realpath(input_dir)
+    if os.path.commonpath([base, os.path.realpath(path)]) != base or os.path.realpath(path) == base:
+        return [create_error_msg(
+            key, path, f"powervault_ca_cert_path must be inside the telemetry input directory {base}."
+        )]
+    if not os.path.isfile(path):
+        return [create_error_msg(key, path, "powervault_ca_cert_path does not reference an existing regular file.")]
+    try:
+        with open(path, "r", encoding="utf-8") as cert_file:
+            if "-----BEGIN CERTIFICATE-----" not in cert_file.read(8192):
+                return [create_error_msg(key, path, "powervault_ca_cert_path is not a PEM-format certificate.")]
+    except (OSError, UnicodeDecodeError):
+        return [create_error_msg(key, path, "powervault_ca_cert_path could not be read as a PEM certificate.")]
+    return []
 
 
 def validate_telemetry_config(
@@ -1032,6 +1085,12 @@ def validate_telemetry_config(
                 powervault_endpoint,
                 "powervault_endpoint is required when PowerVault telemetry is enabled. Provide the PowerVault management IP address or hostname."
             ))
+        elif not _is_valid_powervault_endpoint(powervault_endpoint):
+            errors.append(create_error_msg(
+                "powervault_configuration.powervault_endpoint",
+                powervault_endpoint,
+                "powervault_endpoint must be an IP address or hostname without scheme, port, or path."
+            ))
 
         powervault_port = powervault_detailed_config.get("powervault_port", 443)
         if isinstance(powervault_port, bool) or not isinstance(powervault_port, int) or powervault_port < 1 or powervault_port > 65535:
@@ -1039,14 +1098,6 @@ def validate_telemetry_config(
                 "powervault_configuration.powervault_port",
                 powervault_port,
                 "powervault_port must be an integer between 1 and 65535."
-            ))
-
-        scheme = powervault_detailed_config.get("scheme", "https")
-        if scheme not in ["https", "http"]:
-            errors.append(create_error_msg(
-                "powervault_configuration.scheme",
-                scheme,
-                "scheme must be 'https' or 'http'."
             ))
 
         api_requests = powervault_detailed_config.get("api_requests", [])
@@ -1079,22 +1130,10 @@ def validate_telemetry_config(
                     "scrape_timeout must be less than or equal to scrape_interval."
                 ))
 
-        tls_mode = powervault_detailed_config.get("tls_mode", "self_signed")
-        if tls_mode not in ["self_signed", "ca_signed"]:
-            errors.append(create_error_msg(
-                "powervault_configuration.tls_mode",
-                tls_mode,
-                "tls_mode must be 'self_signed' or 'ca_signed'."
-            ))
-
-        if tls_mode == "ca_signed":
-            ca_cert_path = powervault_detailed_config.get("powervault_ca_cert_path", "")
-            if not ca_cert_path or (isinstance(ca_cert_path, str) and ca_cert_path.strip() == ""):
-                errors.append(create_error_msg(
-                    "powervault_configuration.powervault_ca_cert_path",
-                    ca_cert_path,
-                    "powervault_ca_cert_path is required when tls_mode is 'ca_signed'. Provide path to CA certificate file."
-                ))
+        errors.extend(_validate_powervault_ca_cert_path(
+            powervault_detailed_config.get("powervault_ca_cert_path", ""),
+            os.path.dirname(os.path.abspath(input_file_path)),
+        ))
 
     return errors
 

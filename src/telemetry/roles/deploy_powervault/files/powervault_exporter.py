@@ -20,12 +20,20 @@ session key read from .status[0].response), sends each configured request as a
 GET with the "datatype: json" and "sessionKey" headers, and converts the JSON
 responses to Prometheus text format.
 
+The exporter always connects over HTTPS and always verifies the array
+certificate (chain and host name) against POWERVAULT_CA_FILE; there is no
+insecure mode. Credentials are only sent after the TLS handshake succeeds.
+
+The metrics endpoint listens on 0.0.0.0:METRICS_PORT because it runs in a pod
+and must be reachable from vmagent through the ClusterIP Service. It serves
+plain HTTP inside the cluster and has no authentication, so it must not be
+exposed outside the cluster.
+
 Configuration (environment variables):
-  POWERVAULT_ENDPOINT, POWERVAULT_PORT, POWERVAULT_SCHEME, POWERVAULT_LOGIN_PATH,
+  POWERVAULT_ENDPOINT, POWERVAULT_PORT, POWERVAULT_LOGIN_PATH,
   POWERVAULT_REQUESTS (JSON list of {name, path, label_keys}),
-  POWERVAULT_TLS_MODE (self_signed|ca_signed), POWERVAULT_CA_FILE,
-  POWERVAULT_AUTH_USERNAME, POWERVAULT_AUTH_PASSWORD,
-  POWERVAULT_TIMEOUT, METRICS_PORT
+  POWERVAULT_CA_FILE (required), POWERVAULT_AUTH_USERNAME,
+  POWERVAULT_AUTH_PASSWORD, POWERVAULT_TIMEOUT, METRICS_PORT
 """
 
 import base64
@@ -208,20 +216,16 @@ class PowerVaultClient:
     """Minimal PowerVault ME REST API client."""
 
     def __init__(self, config):
-        self.base_url = f"{config['scheme']}://{config['endpoint']}:{config['port']}"
+        host = f"[{config['endpoint']}]" if ":" in config["endpoint"] else config["endpoint"]
+        self.base_url = f"https://{host}:{config['port']}"
         self.login_path = config["login_path"]
         self.timeout = config["timeout"]
         self.username = config["username"]
         self.password = config["password"]
         self.session_key = None
-        self.context = None
-        if config["scheme"] == "https":
-            if config["tls_mode"] == "ca_signed":
-                self.context = ssl.create_default_context(cafile=config["ca_file"])
-            else:
-                self.context = ssl.create_default_context()
-                self.context.check_hostname = False
-                self.context.verify_mode = ssl.CERT_NONE
+        self.context = ssl.create_default_context(cafile=config["ca_file"])
+        self.context.check_hostname = True
+        self.context.verify_mode = ssl.CERT_REQUIRED
 
     def _get(self, path, headers):
         request = urllib.request.Request(self.base_url + path, headers=headers, method="GET")
@@ -293,11 +297,9 @@ def load_config():
     return {
         "endpoint": os.environ["POWERVAULT_ENDPOINT"],
         "port": int(os.environ.get("POWERVAULT_PORT", "443")),
-        "scheme": os.environ.get("POWERVAULT_SCHEME", "https"),
         "login_path": os.environ.get("POWERVAULT_LOGIN_PATH", "/api/login"),
         "timeout": int(os.environ.get("POWERVAULT_TIMEOUT", "20")),
-        "tls_mode": os.environ.get("POWERVAULT_TLS_MODE", "self_signed"),
-        "ca_file": os.environ.get("POWERVAULT_CA_FILE", ""),
+        "ca_file": os.environ["POWERVAULT_CA_FILE"],
         "username": os.environ.get("POWERVAULT_AUTH_USERNAME", ""),
         "password": os.environ.get("POWERVAULT_AUTH_PASSWORD", ""),
     }

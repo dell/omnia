@@ -23,7 +23,7 @@ powervault_exporter:
   script_configmap_name: "powervault-exporter-script"
   credentials_secret_name: "powervault-telemetry-credentials"
   metrics_port: 9103
-  image: "{{ telemetry_registry.images.powerscale.python | default('docker.io/library/python:3.12-slim') }}"
+  image: "{{ telemetry_registry.images.powervault.exporter | default('docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016') }}"
   resources:
     requests:
       cpu: "50m"
@@ -40,15 +40,18 @@ powervault_credentials_missing_msg: >-
   PowerVault telemetry is enabled but powervault_username or powervault_password is not set.
   Provide PowerVault credentials in telemetry_credentials.yml.
 
-powervault_ca_cert_not_found_msg: >-
-  PowerVault tls_mode is 'ca_signed' but the CA certificate file was not found
-  at the path specified in powervault_ca_cert_path. Provide a valid PEM certificate file.
+powervault_ca_cert_missing_msg: >-
+  PowerVault telemetry is enabled but powervault_ca_cert_path is empty or the file
+  was not found. TLS verification is always on; provide the PEM CA certificate for
+  the PowerVault HTTPS endpoint inside the telemetry input directory.
+
+powervault_ca_cert_path_unsafe_msg: >-
+  powervault_ca_cert_path must be an absolute path without '..', must not be a symlink
+  (or be reached through one), must be a regular file, and must be inside the telemetry
+  input directory {{ powervault_input_dir | default('') }}.
 
 powervault_port_range_msg: >-
   PowerVault port must be between 1 and 65535.
-
-powervault_tls_mode_invalid_msg: >-
-  PowerVault tls_mode must be 'self_signed' or 'ca_signed'.
 
 powervault_requests_empty_msg: >-
   PowerVault telemetry is enabled but powervault_configuration.api_requests is empty.

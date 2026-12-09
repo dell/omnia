@@ -19,12 +19,39 @@ scrape the exporter:
 The shared `vmagent` scrapes the exporter through a `VMServiceScrape`
 (`powervault-storage-metrics`, rendered by `deploy_victoria`).
 
-This is the same flow as the `curl` login and `show` calls:
+This is the same flow as the `curl` login and `show` calls, with TLS verified:
 
 ```bash
-SESSIONKEY=$(curl -s -k -H "datatype: json" -u <user>:<password> https://<ip>/api/login | jq -r '.status.[0].response')
-curl -k -H "datatype: json" -H "sessionKey: $SESSIONKEY" https://<ip>/api/show/system
+SESSIONKEY=$(curl -s --cacert ca.pem -H "datatype: json" -u <user>:<password> https://<ip>/api/login | jq -r '.status.[0].response')
+curl -s --cacert ca.pem -H "datatype: json" -H "sessionKey: $SESSIONKEY" https://<ip>/api/show/system
 ```
+
+## Security
+
+- **TLS is always verified.** The exporter connects over HTTPS only and checks
+  the array certificate chain and host name against
+  `powervault_ca_cert_path`. There is no HTTP mode and no insecure mode. For a
+  self-signed array certificate, use that certificate as the CA file; it must
+  list `powervault_endpoint` in its subject alternative names. Credentials are
+  sent only after the handshake succeeds.
+- **CA path checks.** The path must be absolute, contain no `..`, be a regular
+  file (not a symlink, and not reached through one), and be inside the
+  telemetry input directory. The L2 validator and the role both enforce this.
+- **Input validation.** `powervault_endpoint` accepts only an IP address or
+  host name (no scheme, port, or path). Request names, paths and `label_keys`
+  are pattern-checked. Values are written into the manifests with `to_json`.
+- **Secrets.** The username, password and CA certificate live in the
+  `powervault-telemetry-credentials` Secret. The rendered manifest on the
+  control plane is mode `0600` and its task uses `no_log`.
+- **Pod hardening.** The pod runs as non-root with `RuntimeDefault` seccomp, no
+  privilege escalation, all capabilities dropped, a read-only root filesystem,
+  no service-account token, and resource limits. The image is pinned by digest
+  (`images.powervault.exporter` in `telemetry_packages.yml`); when updating
+  `python:3.12-slim`, change the digest there and in `vars/main.yml`.
+- **Metrics endpoint.** The exporter listens on `0.0.0.0:9103` inside the pod
+  so `vmagent` can reach it through the ClusterIP Service. It serves plain HTTP
+  inside the cluster without authentication; do not expose it outside the
+  cluster.
 
 ## Metric conversion
 
