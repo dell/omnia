@@ -732,7 +732,7 @@ UT_TEST_CASE_IDS = {
     (
         "test_pulp_quadlet_contract.py"
         "::test_pulp_volumes_apply_relabel_per_storage_path"
-    ): "RM_UT_339",
+    ): "RM_UT_361",
     (
         "test_pulp_quadlet_contract.py"
         "::test_pulp_volumes_do_not_use_global_selinux_option"
