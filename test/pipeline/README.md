@@ -105,6 +105,13 @@ clusters/<cluster>/inputs/
   test/<domain>/               Optional test_config.yml and test_run_config.yml
 ```
 
+**Datasets.** A cluster can hold several datasets, each a full copy of this layout in a folder of
+its own: `clusters/<cluster>/inputs/<dataset>/src/...` and `clusters/<cluster>/inputs/<dataset>/test/...`
+(for example `dataset_1` and `dataset_2`). Set `pipeline.dataset` of the cluster in
+`pipeline_config.yml` to the one to run; the pipeline copies only that dataset to the OIM. With no
+dataset set, the inputs are read from `clusters/<cluster>/inputs/` as before. Push to a dataset with
+`--dataset <name>` (see [docs/CONFIGURATION.md](docs/CONFIGURATION.md#datasets)).
+
 A project made before this layout keeps `inputs/<domain>/`, `inputs/omnia.env` and
 `catalogs/catalog_rhel.json` (`inputs/test/<domain>/` is the same); the cluster pipeline reads either
 one (`inputs/src/` wins when it exists). The build stream and utils pipelines read the

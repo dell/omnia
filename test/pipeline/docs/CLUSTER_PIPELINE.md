@@ -166,7 +166,10 @@ OIM (both resolved from the Omnia venv). The catalog `clusters/<cluster>/inputs/
 is copied to `<data>/catalog/` when present. The stage fails if no domain folder exists or a copy
 fails. The project layout is `clusters/<cluster>/inputs/src/<domain>/`, `inputs/src/main/` (omnia.env and
 catalog) and `inputs/test/<domain>/`; a project with the older `inputs/<domain>/` layout is still read
-(`inputs/src/` wins).
+(`inputs/src/` wins). With a `dataset` set for the cluster (`pipeline.dataset` in
+`pipeline_config.yml`), the same layout is read from `clusters/<cluster>/inputs/<dataset>/`, and
+only that dataset is copied; `initialization` stops when the dataset folder is not in the project
+(see [CONFIGURATION.md](CONFIGURATION.md#datasets)).
 `pxe_mapping_file.csv` is given mode 640, which the orchestrator validation requires, and
 `secret.yaml` mode 600.
 
