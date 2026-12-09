@@ -54,7 +54,11 @@
   block:
     - name: Find the OCI image in the local registry
       ansible.builtin.command:
-        cmd: "{{ ext_oci_regctl_bin }} image digest {{ _fg_local_ref | quote }}"
+        argv:
+          - "{{ ext_oci_regctl_bin }}"
+          - image
+          - digest
+          - "{{ _fg_local_ref }}"
       register: _fg_local_probe
       changed_when: false
       failed_when: false
@@ -90,24 +94,38 @@
           ansible.builtin.set_fact:
             _fg_created: "{{ _fg_created_raw.stdout | trim }}"
 
+        - name: Set the regctl annotation arguments
+          ansible.builtin.set_fact:
+            _fg_annotation_args: >-
+              {% set ns = namespace(args=[]) -%}
+              {% for key, value in _fg_annotations.items() -%}
+              {% set _ = ns.args.extend(['--annotation', key ~ '=' ~ value]) -%}
+              {% endfor -%}
+              {{ ns.args }}
+
         - name: Annotate the local OCI image with provenance
           ansible.builtin.command:
-            cmd: >-
-              {{ ext_oci_regctl_bin }} image mod {{ _fg_local_ref | quote }} --replace
-              {% for key, value in _fg_annotations.items() %}--annotation {{ (key ~ '=' ~ value) | quote }} {% endfor %}
+            argv: "{{ [ext_oci_regctl_bin, 'image', 'mod', _fg_local_ref, '--replace'] + _fg_annotation_args }}"
           changed_when: true
 
         - name: Add the release and catalog-digest tags in the local registry
           ansible.builtin.command:
-            cmd: >-
-              {{ ext_oci_regctl_bin }} image copy {{ _fg_local_ref | quote }}
-              {{ (_fg_local_repo_ref ~ ':' ~ item) | quote }}
+            argv:
+              - "{{ ext_oci_regctl_bin }}"
+              - image
+              - copy
+              - "{{ _fg_local_ref }}"
+              - "{{ _fg_local_repo_ref ~ ':' ~ item }}"
           loop: "{{ _ext_oci_extra_tags | difference([_fg_os_tag]) }}"
           changed_when: true
 
         - name: Read the digest of every local tag
           ansible.builtin.command:
-            cmd: "{{ ext_oci_regctl_bin }} image digest {{ (_fg_local_repo_ref ~ ':' ~ item) | quote }}"
+            argv:
+              - "{{ ext_oci_regctl_bin }}"
+              - image
+              - digest
+              - "{{ _fg_local_repo_ref ~ ':' ~ item }}"
           register: _fg_local_digests
           changed_when: false
           loop: "{{ _fg_tags }}"
