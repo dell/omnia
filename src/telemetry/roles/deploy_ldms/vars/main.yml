@@ -89,11 +89,12 @@ kafka:
 # without the upstream registry prefix.
 vector:
   image: |-
+    {%- set _img = (telemetry_images.vector | default({})).vector |
+      default('docker.io/timberio/vector:0.59.0-debian@sha256:98e7b4dfe50750e61470697bbd2fbeca643d12bea97f351005038ef506eab630') -%}
     {%- if telemetry_registry.host | default('') -%}
-    {{ telemetry_registry.host }}/{{ ((telemetry_images.vector | default({})).vector |
-    default('docker.io/timberio/vector:0.59.0-debian')) | regex_replace('^[^/]*\.[^/]*/', '') }}
+    {{ telemetry_registry.host }}/{{ _img | regex_replace('^[^/]*\.[^/]*/', '') }}
     {%- else -%}
-    {{ (telemetry_images.vector | default({})).vector | default('docker.io/timberio/vector:0.59.0-debian') }}
+    {{ _img }}
     {%- endif -%}
   ldms:
     app_name: "vector-ldms"
@@ -118,11 +119,12 @@ vector:
     port: 8429
     replicas: 2
     image: |-
+      {%- set _img = telemetry_registry.images.victoria.vmagent |
+        default('victoriametrics/vmagent:v1.153.0@sha256:474135388ae700b842007d3e186a8ae60ccf7de3dfd776fb6ed27cf8522d8331') -%}
       {%- if telemetry_registry.host | default('') -%}
-      {{ telemetry_registry.host }}/{{ (telemetry_registry.images.victoria.vmagent |
-      default('victoriametrics/vmagent:v1.153.0')) | regex_replace('^[^/]*\.[^/]*/', '') }}
+      {{ telemetry_registry.host }}/{{ _img | regex_replace('^[^/]*\.[^/]*/', '') }}
       {%- else -%}
-      {{ telemetry_registry.images.victoria.vmagent | default('victoriametrics/vmagent:v1.153.0') }}
+      {{ _img }}
       {%- endif -%}
     remote_write_url: >-
       {{
