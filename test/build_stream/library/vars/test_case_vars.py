@@ -889,6 +889,15 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "BSM_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy build_stream (complete playbook, no tags)",
     },
+    "nft_oci_redaction": {
+        "id": "BSM_NFT_OCI_001",
+        "title": "NFT-009: No regctl command line in the build logs carries an unredacted "
+                 "credential",
+    },
+    "nft_oci_action_lines": {
+        "id": "BSM_NFT_OCI_002",
+        "title": "NFT-009: Each OCI push or package line names its tags and digest",
+    },
     # --- Execute: OCI image name (ER-BSM-004, suite oci_metadata) ---
     "oci_registered_names": {
         "id": "BSM_FVT_EXECUTE_V119",
