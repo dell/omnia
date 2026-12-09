@@ -197,6 +197,9 @@ UT_TEST_CASE_IDS = {
             156: "test_unpinned_or_malformed_images_are_rejected",
             157: "test_pinned_images_are_accepted",
             158: "test_validate_telemetry_packages_reports_unpinned_image",
+            159: "test_image_repository_drops_tag_and_digest",
+            160: "test_powerscale_offline_check_ignores_missing_digest",
+            161: "test_sec23_flags_only_unpinned_literal_images",
         },
     ),
 }

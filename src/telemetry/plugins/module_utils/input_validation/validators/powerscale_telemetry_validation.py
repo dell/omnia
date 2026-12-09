@@ -40,6 +40,13 @@ def _image_repository(image):
     return head if sep and "/" not in tail else name
 
 
+def _same_image(actual, expected):
+    """True if the refs match on repository and tag; a digest in ``actual`` must also match."""
+    actual_ref, _, actual_digest = str(actual).partition("@")
+    expected_ref, _, expected_digest = str(expected).partition("@")
+    return actual_ref == expected_ref and (not actual_digest or actual_digest == expected_digest)
+
+
 def validate_powerscale_telemetry_config(
     data, powerscale_collection_targets,
     is_service_cluster_defined, config_paths, logger, errors,
@@ -262,7 +269,7 @@ def validate_powerscale_telemetry_config(
                                 if expected_img:
                                     expected_base = _image_repository(expected_img)
                                     if actual_base == expected_base:
-                                        if actual_img != expected_img:
+                                        if not _same_image(actual_img, expected_img):
                                             mismatched_images.append(
                                                 f"{img_key}: expected '{expected_img}', "
                                                 f"found '{actual_img}'"

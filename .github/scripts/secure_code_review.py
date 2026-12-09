@@ -157,7 +157,7 @@ RULES = [
      "Write image references as name:tag@sha256:<digest> in manifests, templates "
      "and pull commands; resolve the digest with 'regctl image digest <name:tag>'.",
      YML + SH + ["*.container"],
-     r"^\s*-?\s*image\s*:\s*[\"']?(?![^\n]*(@sha256:|\{\{|\$))[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+[\"']?\s*$|"
+     r"^\s*-?\s*image\s*:\s*[\"']?(?![^\n]*(@sha256:|\{\{|\$))[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+[\"']?\s*(#.*)?$|"
      r"\b(podman|docker|crictl)\s+pull\s+(-\S+\s+)*[\"']?(?![^\n]*(@sha256:|\{\{|\$))[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+",
      r"nosec|chainguard/haproxy"),
 ]

@@ -20,8 +20,10 @@ so a moved tag or a compromised registry cannot change what is deployed.
 
 import copy
 import importlib
+import importlib.util
 import logging
 import os
+import re
 
 import ansible.module_utils
 import pytest
@@ -48,6 +50,16 @@ if _MODULE_UTILS not in ansible.module_utils.__path__:
 
 telemetry_validation = importlib.import_module(
     "ansible.module_utils.input_validation.validators.telemetry_validation"
+)
+powerscale_validation = importlib.import_module(
+    "ansible.module_utils.input_validation.validators.powerscale_telemetry_validation"
+)
+_SECURE_REVIEW = os.path.abspath(
+    os.path.join(
+        os.path.dirname(__file__),
+        "..", "..", "..",
+        ".github", "scripts", "secure_code_review.py",
+    )
 )
 
 with open(_MANIFEST, "r", encoding="utf-8") as _manifest:
@@ -119,3 +131,48 @@ def test_validate_telemetry_packages_reports_unpinned_image(tmp_path):
     assert any(f"images.{group}.{key}" in message for message in messages), messages
     untouched = [path for path in _ALL_REFS if path != f"images.{group}.{key}"]
     assert not any(path in message for path in untouched for message in messages), messages
+
+
+@pytest.mark.parametrize("ref", [
+    "quay.io/dell/csm/img:v1.2@sha256:" + "a" * 64,
+    "quay.io/dell/csm/img:v1.2",
+    "quay.io/dell/csm/img",
+    "registry.example:5000/dell/img:v1@sha256:" + "b" * 64,
+    "registry.example:5000/dell/img",
+])
+def test_image_repository_drops_tag_and_digest(ref):
+    """The repository keeps a registry port but loses the tag and the digest."""
+    repository = powerscale_validation._image_repository(ref)  # pylint: disable=protected-access
+    assert repository == ref.split("@")[0].rsplit(":v", 1)[0]
+
+
+def test_powerscale_offline_check_ignores_missing_digest():
+    """A values file without a digest matches the pinned manifest image; a wrong tag or digest does not."""
+    expected = "quay.io/dell/csm/img:v1.2@sha256:" + "a" * 64
+    same = powerscale_validation._same_image  # pylint: disable=protected-access
+    assert same("quay.io/dell/csm/img:v1.2", expected)
+    assert same(expected, expected)
+    assert not same("quay.io/dell/csm/img:v1.3", expected)
+    assert not same("quay.io/dell/csm/img:v1.2@sha256:" + "c" * 64, expected)
+
+
+def test_sec23_flags_only_unpinned_literal_images():
+    """SEC-23 flags unpinned image/pull lines, including ones with a trailing comment."""
+    spec = importlib.util.spec_from_file_location("secure_code_review", _SECURE_REVIEW)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rule = next(r for r in module.RULES if r[0] == "SEC-23")
+    pattern, ignore = re.compile(rule[5]), re.compile(rule[6])
+    digest = "@sha256:" + "a" * 64
+
+    def flagged(line):
+        return bool(pattern.search(line)) and not ignore.search(line)
+
+    assert flagged("image: docker.io/a/b:v1")
+    assert flagged("  - image: \"docker.io/a/b:v1\"  # comment")
+    assert flagged("podman pull docker.io/a/b:v1")
+    assert not flagged(f"image: docker.io/a/b:v1{digest}")
+    assert not flagged("image: \"{{ image_ref }}\"")
+    assert not flagged("image: $IMAGE:tag")
+    assert not flagged("image: boot-images/x/rootfs.squashfs")
+    assert not flagged("image: docker.io/a/b:v1  # nosec")
