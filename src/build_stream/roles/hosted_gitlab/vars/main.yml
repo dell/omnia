@@ -89,6 +89,18 @@ gitlab_directories:
 # GitLab files
 gitlab_initial_root_password_path: "/etc/gitlab/initial_root_password"
 gitlab_root_token_file_path: "/root/.gitlab_root_token"
+gitlab_trigger_token_file_path: "/root/.gitlab_trigger_token"
+
+# GitLab NGINX TLS policy: TLS 1.2+, forward-secret AEAD suites only.
+gitlab_nginx_ssl_protocols: "TLSv1.2 TLSv1.3"
+gitlab_nginx_ssl_ciphers:
+  - ECDHE-ECDSA-AES256-GCM-SHA384
+  - ECDHE-RSA-AES256-GCM-SHA384
+  - ECDHE-ECDSA-CHACHA20-POLY1305
+  - ECDHE-RSA-CHACHA20-POLY1305
+  - ECDHE-ECDSA-AES128-GCM-SHA256
+  - ECDHE-RSA-AES128-GCM-SHA256
+gitlab_nginx_hsts_max_age: 63072000
 
 # Runner container
 gitlab_runner_image: "docker.io/gitlab/gitlab-runner:v19.5.2"
@@ -410,7 +422,7 @@ gitlab_deployment_complete_msg:
   - "Project URL: {{ gitlab_project_url }}"
   - ""
   - "Runner Auth Token: [CONFIGURED]"
-  - "Trigger Token saved to: /root/.gitlab_trigger_token"
+  - "Trigger Token: kept in GitLab only (Settings > CI/CD > Pipeline trigger tokens)"
   - ""
   - "Certificates:"
   - "- CA Certificate: {{ gitlab_cert_dir }}/ca.crt"

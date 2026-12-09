@@ -23,6 +23,11 @@ orchestrator_output_dir_bsm: "{{ hostvars['localhost']['orchestrator_output_dir'
 # GitLab Configuration
 gitlab_miscellaneous_dir: "miscellaneous"
 gitlab_failed_nodes_file: "failed_nodes.json"
+# The result upload mints its own short-lived root token (api scope only) and
+# revokes the one from the previous run, so it never shares or outlives
+# the automation token that hosted_gitlab persists for the playbook watcher.
+gitlab_upload_token_name: "omnia-pxe-upload"
+gitlab_upload_token_expiry_days: 1
 gitlab_default_status_codes:
   project_create: [200, 201]
   project_update: [200]

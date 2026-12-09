@@ -62,9 +62,10 @@
       }}
   no_log: true
 
-- name: Save trigger token to file
-  ansible.builtin.copy:
-    content: "{{ gitlab_trigger_token }}"
-    dest: "/root/.gitlab_trigger_token"
-    mode: '0600'
-  no_log: true
+# Nothing reads the trigger token from disk; it stays in GitLab
+# (Settings > CI/CD > Pipeline trigger tokens). Remove the plaintext copy
+# that earlier releases wrote.
+- name: Remove the plaintext trigger token file
+  ansible.builtin.file:
+    path: "{{ gitlab_trigger_token_file_path }}"
+    state: absent

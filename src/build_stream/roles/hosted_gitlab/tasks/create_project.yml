@@ -31,16 +31,21 @@
       ansible.builtin.fail:
         msg: "{{ gitlab_api_ready_failure_msg }}"
 
+# Only the api scope is needed (every call uses the REST API). Tokens from
+# earlier runs are revoked, so a single automation token is active.
 - name: Get root user API token
   ansible.builtin.shell: |
     gitlab-rails runner "
-      token = User.find_by_username('root').personal_access_tokens.create(
-        scopes: [:api, :write_repository],
-        name: 'omnia-automation',
+      user = User.find_by_username('root')
+      token = user.personal_access_tokens.create(
+        scopes: [:api],
+        name: '{{ gitlab_root_token_name }}',
         expires_at: {{ gitlab_root_token_expiry_days }}.days.from_now
       )
       token.set_token('omnia-' + SecureRandom.hex(20))
       token.save!
+      user.personal_access_tokens.active.where(name: '{{ gitlab_root_token_name }}')
+        .where.not(id: token.id).each(&:revoke!)
       puts token.token
     "
   register: root_token_output
@@ -52,12 +57,12 @@
     gitlab_root_token: "{{ root_token_output.stdout | trim }}"
   no_log: true
 
-- name: Save root API token to disk
-  ansible.builtin.copy:
-    content: "{{ gitlab_root_token }}"
-    dest: "{{ gitlab_root_token_file_path }}"
-    mode: '0600'
-  no_log: true
+# The token is kept only in the vault-encrypted build_stream_credentials.yml
+# (below). Remove the plaintext copy that earlier releases wrote.
+- name: Remove the plaintext root API token file
+  ansible.builtin.file:
+    path: "{{ gitlab_root_token_file_path }}"
+    state: absent
 
 - name: Check if project exists
   block:

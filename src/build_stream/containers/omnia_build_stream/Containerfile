@@ -115,6 +115,10 @@ ENV HOME=/home/bsuser
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV SSL_KEYFILE=/etc/ssl/omnia/bs_key.pem
 ENV SSL_CERTFILE=/etc/ssl/omnia/bs_cert.pem
+# TLS 1.2 suites: forward secrecy and AEAD only. uvicorn's default ("TLSv1")
+# offers only CBC/SHA-1 suites on TLS 1.2. TLS 1.3 suites and the TLS 1.2
+# minimum come from Python's defaults.
+ENV SSL_CIPHERS=ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256
 
 # MinIO S3 configuration — do NOT set defaults here; pass credentials
 # exclusively at runtime via Quadlet Environment directives or --env flags.
@@ -130,4 +134,4 @@ HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD curl -fsS --cacert "${SSL_CERTFILE}" https://localhost:${PORT:-8443}/health || exit 1
 
 # ── Entrypoint ───────────────────────────────────────────────
-ENTRYPOINT ["/bin/bash", "-c", "/usr/local/bin/init_s3cfg.sh || echo 'WARNING: S3 config init failed' >&2; exec python3 -Xfrozen_modules=off -m uvicorn main:app --host \"${HOST:?HOST env required}\" --port \"${PORT:?PORT env required}\" --ssl-keyfile \"${SSL_KEYFILE}\" --ssl-certfile \"${SSL_CERTFILE}\""]
+ENTRYPOINT ["/bin/bash", "-c", "/usr/local/bin/init_s3cfg.sh || echo 'WARNING: S3 config init failed' >&2; exec python3 -Xfrozen_modules=off -m uvicorn main:app --host \"${HOST:?HOST env required}\" --port \"${PORT:?PORT env required}\" --ssl-keyfile \"${SSL_KEYFILE}\" --ssl-certfile \"${SSL_CERTFILE}\" --ssl-ciphers \"${SSL_CIPHERS}\""]

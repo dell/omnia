@@ -70,13 +70,16 @@
     - name: Get root user API token
       ansible.builtin.shell: |
         gitlab-rails runner "
-          token = User.find_by_username('root').personal_access_tokens.create(
-            scopes: [:api, :write_repository],
-            name: 'omnia-automation',
-            expires_at: {{ gitlab_root_token_expiry_days }}.days.from_now
+          user = User.find_by_username('root')
+          token = user.personal_access_tokens.create(
+            scopes: [:api],
+            name: '{{ gitlab_upload_token_name }}',
+            expires_at: {{ gitlab_upload_token_expiry_days }}.days.from_now
           )
           token.set_token('omnia-' + SecureRandom.hex(20))
           token.save!
+          user.personal_access_tokens.active.where(name: '{{ gitlab_upload_token_name }}')
+            .where.not(id: token.id).each(&:revoke!)
           puts token.token
         "
       delegate_to: "{{ gitlab_host | default('localhost', true) }}"

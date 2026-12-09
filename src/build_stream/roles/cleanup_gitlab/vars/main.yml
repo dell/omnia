@@ -132,6 +132,7 @@ gitlab_trigger_directories:
   - "/opt/gitlab/triggers"
 gitlab_api_token_files:
   - "/root/.gitlab_root_token"
+  - "/root/.gitlab_trigger_token"
 
 # Debug messages
 cleanup_credentials_invalid_msg: >-
