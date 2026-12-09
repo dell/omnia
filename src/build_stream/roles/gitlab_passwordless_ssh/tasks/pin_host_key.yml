@@ -74,7 +74,7 @@
 
         - name: Extract only the key line matching the pinned fingerprint
           ansible.builtin.shell:
-            cmd: >-
+            cmd: |
               set -o pipefail
               while IFS= read -r line; do
                 if [ -n "$line" ] && [[ ! "$line" =~ ^# ]]; then
@@ -85,6 +85,7 @@
                   fi;
                 fi;
               done <<< "{{ _gitlab_host_keyscan.stdout }}"
+            executable: /bin/bash
           register: _matching_key_line
           changed_when: false
 
