@@ -219,6 +219,10 @@ from .fg_buildstream_validate_func import (
     evaluate_buildstream_validate_stage,
     filter_image_group_for_buildstream,
     map_stage_result_to_test_status,
+from .fg_recovery_func import (
+    RecoveryValidationOutcome,
+    check_fg_recovery_validation,
+    evaluate_recovery_validation,
 )
 from .nfs_cleanup_func import (
     can_run_locally,

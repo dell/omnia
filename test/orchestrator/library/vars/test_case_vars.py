@@ -1992,6 +1992,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "id": "ORCH_FVT_PXEBOOT_V729",
         "title": "Verify flexible group validation in BuildStream validate stage",
         "component": "FG BuildStream validate integration",
+    "fg_recovery_validation": {
+        "id": "ORCH_FVT_PXEBOOT_V728",
+        "title": "Verify flexible group validation after ER-ORCH-009 recovery",
+        "component": "FG recovery validation",
     },
 }
 
