@@ -423,6 +423,7 @@
   ansible.builtin.set_fact:
     calico_package: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'manifest') | selectattr('package', 'search', 'calico') | map(attribute='package') | join }}" # noqa: yaml[line-length]
     metallb_package: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'manifest') | selectattr('package', 'search', 'metallb-native') | map(attribute='package') | join }}" # noqa: yaml[line-length]
+    metallb_frr_package: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'manifest') | selectattr('package', 'search', 'metallb-frr-k8s') | map(attribute='package') | join }}" # noqa: yaml[line-length]
     multus_package: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'manifest') | selectattr('package', 'search', 'multus-daemonset-thick') | map(attribute='package') | join }}" # noqa: yaml[line-length]
     helm_package: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'tarball') | selectattr('package', 'search', 'helm') | map(attribute='package') | join }}" # noqa: yaml[line-length]
     nfs_subdir_external_provisioner_pkg: "{{ k8s_packages_json['service_kube_control_plane_first']['cluster'] | selectattr('type', 'equalto', 'tarball') | selectattr('package', 'search', 'nfs-subdir-external-provisioner') | map(attribute='package') | join }}" # noqa: yaml[line-length]
@@ -447,6 +448,12 @@
          | selectattr('packagetype', 'equalto', 'manifest')
          | selectattr('name', 'search', '^metallb-native')
          | map(attribute='name') | first | default('metallb-native') }}
+    metallb_frr_package: >-
+      {{ hostvars['localhost']['catalog_data'].catalog.packages.values()
+         | selectattr('packagetype', 'defined')
+         | selectattr('packagetype', 'equalto', 'manifest')
+         | selectattr('name', 'search', '^metallb-frr-k8s')
+         | map(attribute='name') | first | default('') }}
     nfs_subdir_external_provisioner_pkg: >-
       {{ hostvars['localhost']['catalog_data'].catalog.packages.values()
          | selectattr('packagetype', 'defined')
@@ -535,6 +542,41 @@
   retries: "{{ k8s_nfs_download_retries }}"
   delay: "{{ k8s_nfs_download_delay }}"
   until: metallb_manifest_download is succeeded
+
+# Multi-subnet mode advertises service addresses with BGP: the FRR-K8s manifest is restricted to
+# speaker nodes and the pool, advertisement, per-subnet peers and node label plan are published.
+# Flat mode keeps the native manifest with the layer-2 resources and never runs these tasks.
+- name: Require the MetalLB FRR-K8s manifest for multi-subnet mode
+  ansible.builtin.assert:
+    that:
+      - metallb_frr_package | default('') | length > 0
+    fail_msg: >-
+      Multi-subnet mode needs the MetalLB FRR-K8s manifest (metallb-frr-k8s) in the catalog and the
+      local repository. Add it to the catalog, run local_repo, and run the orchestrator again.
+  when: k8s_api_endpoint_mode == 'haproxy'
+
+- name: Download the MetalLB FRR-K8s manifest
+  ansible.builtin.get_url:
+    url: "{{ metallb_frr_manifest_yaml_url }}"
+    dest: "{{ k8s_client_mount_path }}/metallb/{{ metallb_frr_package }}.upstream.yml"
+    mode: "{{ file_mode }}"
+  register: metallb_frr_manifest_download
+  retries: "{{ k8s_nfs_download_retries }}"
+  delay: "{{ k8s_nfs_download_delay }}"
+  until: metallb_frr_manifest_download is succeeded
+  when: k8s_api_endpoint_mode == 'haproxy'
+
+- name: Publish the MetalLB BGP configuration
+  render_metallb_bgp:
+    admin_network: "{{ hostvars['localhost']['network_data']['admin_network'] }}"
+    pxe_rows: "{{ pxe_data_for_cidr.list }}"
+    k8s_bgp: "{{ hostvars['localhost']['k8s_bgp'] | default({}) }}"
+    pool: "{{ pod_external_ip_range }}"
+    manifest_src: "{{ k8s_client_mount_path }}/metallb/{{ metallb_frr_package }}.upstream.yml"
+    manifest_dest: "{{ k8s_client_mount_path }}/metallb/{{ metallb_frr_package }}.yml"
+    dest_dir: "{{ k8s_client_mount_path }}/metallb"
+    mode: "{{ file_mode }}"
+  when: k8s_api_endpoint_mode == 'haproxy'
 
 # multus
 # - name: Download multus manifest

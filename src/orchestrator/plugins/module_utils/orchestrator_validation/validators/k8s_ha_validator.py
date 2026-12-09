@@ -31,6 +31,7 @@ from collections.abc import Collection, Mapping
 from logging import Logger
 from typing import Any
 
+from ...metallb_bgp import validate_bgp_input
 from ..messages import orchestrator_messages as msg
 from .functional_group_rules import record_warning
 from .network_spec_validator import record_error
@@ -456,6 +457,53 @@ def _validate_multi_subnet_nodes(
         )
 
 
+def _admin_network_and_bgp(
+    input_project_dir: str,
+) -> tuple[dict[str, Any], Any]:
+    """Return the ``admin_network`` entry and the ``k8s_bgp`` block of network_spec.yml."""
+    data = load_project_yaml(input_project_dir, "network_spec.yml")
+    if not isinstance(data, dict):
+        return {}, None
+    for item in data.get("Networks") or []:
+        if isinstance(item, dict) and isinstance(item.get("admin_network"), dict):
+            return item["admin_network"], data.get("k8s_bgp")
+    return {}, data.get("k8s_bgp")
+
+
+def _validate_bgp_input(
+    external_pool: Any,
+    input_project_dir: str,
+    mapping_rows: list[dict[str, str]],
+    node_subnets: set[ipaddress.IPv4Network],
+    errors: list[str],
+    logger: Logger | None,
+    warnings: list[str] | None,
+) -> None:
+    """Check the MetalLB BGP input that multi-subnet mode needs.
+
+    ``k8s_bgp`` must resolve one peer per Kubernetes subnet and at least one
+    speaker in each; the pool is advised to stay outside the node subnets.
+    """
+    admin_network, k8s_bgp = _admin_network_and_bgp(input_project_dir)
+    bgp_errors, bgp_warnings = validate_bgp_input(admin_network, mapping_rows, k8s_bgp)
+    for message in bgp_errors:
+        record_error(errors, logger, msg.bgp_input_msg(message))
+    for message in bgp_warnings:
+        record_warning(logger, msg.bgp_input_msg(message), warnings)
+    pool = parse_ipv4_range_or_cidr(external_pool)
+    if pool is None:
+        return
+    overlapping = [
+        str(network)
+        for network in sorted(node_subnets)
+        if pool[0] <= network.broadcast_address and network.network_address <= pool[1]
+    ]
+    if overlapping:
+        record_warning(
+            logger, msg.bgp_pool_node_subnet_msg(str(external_pool), overlapping), warnings
+        )
+
+
 def validate_deployed_cluster_ha(
     deployed_cluster: Any,
     input_project_dir: str,
@@ -505,6 +553,16 @@ def validate_deployed_cluster_ha(
         _validate_multi_subnet_nodes(
             mapping_rows, admin_networks, errors, logger, warnings
         )
+        if not node_errors:
+            _validate_bgp_input(
+                deployed_cluster.get("pod_external_ip_range"),
+                input_project_dir,
+                mapping_rows,
+                node_subnets,
+                errors,
+                logger,
+                warnings,
+            )
         return errors
 
     # Required only when the mapping selects Kubernetes, so Slurm-only projects

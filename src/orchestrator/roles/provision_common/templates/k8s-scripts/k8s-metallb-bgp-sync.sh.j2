@@ -1,0 +1,20 @@
+#!/bin/bash
+# Re-applies the MetalLB BGP resources and node labels that the orchestrator publishes, so
+# nodes and racks added on a later run get their BGP peer and labels. Run by
+# omnia-metallb-bgp-sync.timer; every step is idempotent.
+set -euo pipefail
+export KUBECONFIG=/etc/kubernetes/admin.conf
+RESOURCES="{{ k8s_client_mount_path }}/metallb/bgp-resources.yaml"
+if ! kubectl get crd bgppeers.metallb.io >/dev/null 2>&1; then
+  echo "MetalLB is not installed yet; nothing to sync."
+  exit 0
+fi
+status=0
+if [ -s "$RESOURCES" ]; then
+  kubectl apply -f "$RESOURCES" || status=1
+else
+  echo "No BGP resources at $RESOURCES"
+  status=1
+fi
+LABEL_WAIT_SECONDS=0 /usr/local/bin/k8s-label-nodes.sh || status=1
+exit "$status"

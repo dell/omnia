@@ -1,0 +1,383 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""MetalLB BGP (FRR-K8s) resources for multi-subnet Kubernetes clusters.
+
+Multi-subnet clusters advertise service addresses with BGP: one ``BGPPeer`` per
+Kubernetes-active subnet points at that subnet's router, and only nodes labelled
+as speakers run the MetalLB speaker and FRR-K8s daemons. Flat clusters keep the
+layer-2 resources and never reach this module.
+"""
+
+import ipaddress
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+import yaml
+
+SUBNET_LABEL = "omnia.dell.com/subnet"
+SPEAKER_LABEL = "omnia.dell.com/bgp-speaker"
+POOL_NAME = "first-pool"
+BFD_PROFILE = "tor-bfd"
+ADVERTISEMENT_NAME = "bgp-advertisement"
+POLICY_NAME = "omnia-protect-bgp-labels"
+NAMESPACE = "metallb-system"
+RECOMMENDED_SPEAKERS_PER_SUBNET = 2
+# Per-subnet peer ASN overrides (k8s_bgp.peers) are resolved by resolve_peers but not accepted
+# as input in this release; set to True to accept them again.
+PEER_OVERRIDES_ENABLED = False
+SPEAKER_DAEMONSETS = ("speaker", "frr-k8s-daemon")
+FRR_DAEMONSET = "frr-k8s-daemon"
+CONTROL_PLANE_PREFIX = "service_kube_control_plane"
+WORKER_PREFIX = "service_kube_node"
+BFD_INTERVAL_MS = 300
+BFD_DETECT_MULTIPLIER = 3
+MAX_ASN = 4294967294
+
+
+def subnet_label(network: ipaddress.IPv4Network) -> str:
+    """Return the label value for a subnet, e.g. ``10.40.2.0-24``."""
+    return str(network).replace("/", "-")
+
+
+def _peer_name(network: ipaddress.IPv4Network) -> str:
+    return "tor-" + subnet_label(network).replace(".", "-")
+
+
+def declared_subnets(admin_network: Mapping[str, Any]) -> list[tuple[ipaddress.IPv4Network, str]]:
+    """Return ``(network, router)`` for the admin subnet and every additional subnet."""
+    entries = [admin_network, *(admin_network.get("additional_subnets") or [])]
+    declared = []
+    for entry in entries:
+        network = ipaddress.ip_network(f"{entry['subnet']}/{entry['netmask_bits']}", strict=False)
+        declared.append((network, str(entry.get("router") or "").strip()))
+    return declared
+
+
+def node_subnet(address: str, declared: Iterable[tuple[ipaddress.IPv4Network, str]]):
+    """Return the declared subnet holding ``address`` or ``None``."""
+    ip = ipaddress.ip_address(address)
+    for network, _ in declared:
+        if ip in network:
+            return network
+    return None
+
+
+def _kubernetes_nodes(rows: Iterable[Mapping[str, str]]) -> list[dict[str, str]]:
+    return [
+        dict(row)
+        for row in rows
+        if row.get("FUNCTIONAL_GROUP_NAME", "").startswith((CONTROL_PLANE_PREFIX, WORKER_PREFIX))
+    ]
+
+
+def _asn(value: Any, what: str) -> int:
+    try:
+        asn = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{what} must be an integer ASN, got {value!r}.") from exc
+    if not 1 <= asn <= MAX_ASN:
+        raise ValueError(f"{what} must be between 1 and {MAX_ASN}, got {asn}.")
+    return asn
+
+
+def _peer_overrides(
+    declared: list[tuple[ipaddress.IPv4Network, str]],
+    k8s_bgp: Mapping[str, Any],
+) -> dict[str, int]:
+    """Return ``{subnet address: peer ASN}`` from ``k8s_bgp.peers``.
+
+    Every entry must name a declared subnet by its network address, once.
+    """
+    known = {str(network.network_address) for network, _ in declared}
+    overrides: dict[str, int] = {}
+    for entry in k8s_bgp.get("peers") or []:
+        subnet = str(entry.get("subnet", ""))
+        if subnet not in known:
+            raise ValueError(f"k8s_bgp.peers subnet {subnet!r} is not a declared admin subnet.")
+        if subnet in overrides:
+            raise ValueError(f"k8s_bgp.peers lists subnet {subnet} more than once.")
+        overrides[subnet] = _asn(entry.get("peer_asn"), f"k8s_bgp.peers[{subnet}].peer_asn")
+    return overrides
+
+
+def peer_warnings(
+    active: Iterable[ipaddress.IPv4Network],
+    peers: list[Mapping[str, Any]],
+    k8s_bgp: Mapping[str, Any],
+) -> list[str]:
+    """Return advisories for unused ``peers[]`` overrides and iBGP sessions."""
+    active_addresses = {str(network.network_address) for network in active}
+    warnings = [
+        f"k8s_bgp.peers subnet {entry['subnet']} has no Kubernetes node, so the override is unused."
+        for entry in k8s_bgp.get("peers") or []
+        if str(entry.get("subnet")) not in active_addresses
+    ]
+    warnings.extend(
+        f"Subnet {peer['subnet']} peers with ASN {peer['peer_asn']}, the same as k8s_bgp.my_asn (iBGP); "
+        "the switch needs route reflection or next-hop handling."
+        for peer in peers
+        if peer["peer_asn"] == peer["my_asn"]
+    )
+    return warnings
+
+
+def resolve_peers(
+    declared: list[tuple[ipaddress.IPv4Network, str]],
+    active: Iterable[ipaddress.IPv4Network],
+    k8s_bgp: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Return one peer per Kubernetes-active subnet, in subnet order.
+
+    The peer address is the subnet's ``router``; the peer ASN is the per-subnet
+    ``peers[]`` override, else the top-level ``peer_asn``.
+    """
+    if not k8s_bgp or "my_asn" not in k8s_bgp:
+        raise ValueError("Multi-subnet mode requires k8s_bgp.my_asn in network_spec.yml.")
+    my_asn = _asn(k8s_bgp["my_asn"], "k8s_bgp.my_asn")
+    overrides = _peer_overrides(declared, k8s_bgp)
+    routers = {network: router for network, router in declared}
+    peers = []
+    for network in sorted(set(active)):
+        router = routers.get(network, "")
+        if not router:
+            raise ValueError(f"Subnet {network} has Kubernetes nodes but no router; the BGP peer address is taken from its router.")
+        if ipaddress.ip_address(router) not in network:
+            raise ValueError(f"The router {router} is not inside subnet {network}.")
+        override = overrides.get(str(network.network_address))
+        if override is not None:
+            peer_asn = override
+        elif k8s_bgp.get("peer_asn") is not None:
+            peer_asn = _asn(k8s_bgp["peer_asn"], "k8s_bgp.peer_asn")
+        else:
+            raise ValueError(f"Subnet {network} has no peer ASN: set k8s_bgp.peer_asn or a peers[] entry.")
+        peers.append(
+            {"name": _peer_name(network), "address": router, "my_asn": my_asn,
+             "peer_asn": peer_asn, "subnet": network, "label": subnet_label(network)}
+        )
+    return peers
+
+
+def resolve_speakers(
+    rows: Iterable[Mapping[str, str]],
+    declared: list[tuple[ipaddress.IPv4Network, str]],
+    requested: Iterable[str] | None,
+) -> tuple[dict[ipaddress.IPv4Network, list[str]], list[str]]:
+    """Return the speaker admin IPs per subnet and the warnings about thin racks.
+
+    Speakers come only from ``k8s_bgp.speakers``; an entry matches a Kubernetes
+    node by ``ADMIN_IP`` or ``HOSTNAME``. Every subnet holding Kubernetes worker
+    nodes needs at least one speaker, or its switch gets no route and the run
+    stops; a subnet with only control-plane nodes needs none. One speaker works
+    without redundancy and only warns; two or more are fine.
+    """
+    if not requested:
+        raise ValueError("Multi-subnet mode requires k8s_bgp.speakers in network_spec.yml: list at least one "
+                         f"({RECOMMENDED_SPEAKERS_PER_SUBNET} recommended) per subnet with worker nodes.")
+    by_subnet = _nodes_by_subnet(rows, declared)
+    chosen = _requested_speakers(by_subnet, requested)
+    empty = [
+        str(network)
+        for network, members in sorted(by_subnet.items())
+        if not chosen.get(network)
+        and any(n["FUNCTIONAL_GROUP_NAME"].startswith(WORKER_PREFIX) for n in members)
+    ]
+    if empty:
+        raise ValueError(f"Subnet(s) {', '.join(empty)} hold Kubernetes worker nodes but no BGP speaker: add at "
+                         f"least one ({RECOMMENDED_SPEAKERS_PER_SUBNET} recommended) to k8s_bgp.speakers.")
+    warnings = [
+        f"Subnet {network} has 1 BGP speaker; {RECOMMENDED_SPEAKERS_PER_SUBNET} are recommended, "
+        "so it has no BGP speaker redundancy."
+        for network in sorted(chosen)
+        if len(chosen[network]) < RECOMMENDED_SPEAKERS_PER_SUBNET
+    ]
+    return {network: sorted(ips, key=ipaddress.ip_address) for network, ips in chosen.items()}, warnings
+
+
+def _nodes_by_subnet(
+    rows: Iterable[Mapping[str, str]],
+    declared: list[tuple[ipaddress.IPv4Network, str]],
+) -> dict[ipaddress.IPv4Network, list[dict[str, str]]]:
+    """Group the Kubernetes nodes by the declared subnet holding their admin IP."""
+    by_subnet: dict[ipaddress.IPv4Network, list[dict[str, str]]] = {}
+    for node in _kubernetes_nodes(rows):
+        network = node_subnet(node["ADMIN_IP"], declared)
+        if network is None:
+            raise ValueError(f"Kubernetes node {node['ADMIN_IP']} is in no declared subnet.")
+        by_subnet.setdefault(network, []).append(node)
+    return by_subnet
+
+
+def _requested_speakers(
+    by_subnet: Mapping[ipaddress.IPv4Network, list[dict[str, str]]],
+    requested: Iterable[str],
+) -> dict[ipaddress.IPv4Network, list[str]]:
+    """Map every ``k8s_bgp.speakers`` entry to its node's subnet and admin IP."""
+    index: dict[str, tuple[ipaddress.IPv4Network, str]] = {}
+    for network, members in by_subnet.items():
+        for node in members:
+            index[node["ADMIN_IP"]] = (network, node["ADMIN_IP"])
+            if node.get("HOSTNAME"):
+                index[node["HOSTNAME"]] = (network, node["ADMIN_IP"])
+    chosen: dict[ipaddress.IPv4Network, list[str]] = {}
+    for entry in requested:
+        match = index.get(str(entry))
+        if match is None:
+            raise ValueError(f"k8s_bgp.speakers entry {entry!r} is not a Kubernetes node in the PXE mapping.")
+        network, address = match
+        if address not in chosen.setdefault(network, []):
+            chosen[network].append(address)
+    return chosen
+
+
+def check_supported_input(k8s_bgp: Mapping[str, Any]) -> None:
+    """Reject ``k8s_bgp`` keys that the design supports but this release does not accept."""
+    if k8s_bgp.get("peers") and not PEER_OVERRIDES_ENABLED:
+        raise ValueError("k8s_bgp.peers (a per-subnet peer ASN) is not supported in this release; "
+                         "remove it and set one k8s_bgp.peer_asn shared by every rack switch.")
+
+
+def validate_bgp_input(
+    admin_network: Mapping[str, Any],
+    rows: Iterable[Mapping[str, str]],
+    k8s_bgp: Mapping[str, Any] | None,
+) -> tuple[list[str], list[str]]:
+    """Check the multi-subnet BGP input; return ``(errors, warnings)``.
+
+    Used by input validation, so a bad ``k8s_bgp`` block stops the run before
+    any node changes.
+    """
+    rows = list(rows)
+    if not k8s_bgp:
+        return ["Kubernetes nodes span more than one subnet, so MetalLB uses BGP and network_spec.yml "
+                "needs a k8s_bgp block with my_asn, peer_asn and speakers."], []
+    try:
+        check_supported_input(k8s_bgp)
+        declared = declared_subnets(admin_network)
+        active = set(_nodes_by_subnet(rows, declared))
+        peers = resolve_peers(declared, active, k8s_bgp)
+        _, warnings = resolve_speakers(rows, declared, k8s_bgp.get("speakers"))
+    except (ValueError, KeyError, TypeError) as exc:
+        return [str(exc)], []
+    return [], warnings + peer_warnings(active, peers, k8s_bgp)
+
+
+def node_label_plan(
+    rows: Iterable[Mapping[str, str]],
+    declared: list[tuple[ipaddress.IPv4Network, str]],
+    speakers: Mapping[ipaddress.IPv4Network, list[str]],
+) -> list[dict[str, Any]]:
+    """Return ``{node, subnet_label, speaker}`` for every Kubernetes node.
+
+    The node name is the admin IP, which is how nodes are registered today.
+    """
+    plan = []
+    chosen = {ip for ips in speakers.values() for ip in ips}
+    for node in sorted(_kubernetes_nodes(rows), key=lambda n: ipaddress.ip_address(n["ADMIN_IP"])):
+        network = node_subnet(node["ADMIN_IP"], declared)
+        plan.append({"node": node["ADMIN_IP"], "subnet_label": subnet_label(network),
+                     "speaker": node["ADMIN_IP"] in chosen})
+    return plan
+
+
+def render_label_plan(plan: list[Mapping[str, Any]]) -> str:
+    """Render the plan as ``node subnet-label speaker`` lines for the label script."""
+    return "".join(f"{p['node']} {p['subnet_label']} {'true' if p['speaker'] else 'false'}\n" for p in plan)
+
+
+def _protection_policy() -> list[dict[str, Any]]:
+    """Return the admission policy that stops nodes changing their routing labels."""
+    prefixes = f"['{SPEAKER_LABEL}', '{SUBNET_LABEL}']"
+    expression = (
+        "!request.userInfo.username.startsWith('system:node:') || "
+        f"{prefixes}.all(p, "
+        "variables.new.filter(k, k.startsWith(p)).all(k, k in variables.old && variables.old[k] == variables.new[k]) && "
+        "variables.old.filter(k, k.startsWith(p)).all(k, k in variables.new))"
+    )
+    return [
+        {
+            "apiVersion": "admissionregistration.k8s.io/v1",
+            "kind": "ValidatingAdmissionPolicy",
+            "metadata": {"name": POLICY_NAME},
+            "spec": {
+                "failurePolicy": "Fail",
+                "matchConstraints": {"resourceRules": [{
+                    "apiGroups": [""], "apiVersions": ["v1"], "operations": ["UPDATE"], "resources": ["nodes"]}]},
+                "variables": [
+                    {"name": "new", "expression": "has(object.metadata.labels) ? object.metadata.labels : {}"},
+                    {"name": "old", "expression": "has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}"},
+                ],
+                "validations": [{
+                    "expression": expression,
+                    "message": f"A node cannot change the {SPEAKER_LABEL} or {SUBNET_LABEL} labels; the control plane owns them.",
+                }],
+            },
+        },
+        {
+            "apiVersion": "admissionregistration.k8s.io/v1",
+            "kind": "ValidatingAdmissionPolicyBinding",
+            "metadata": {"name": POLICY_NAME},
+            "spec": {"policyName": POLICY_NAME, "validationActions": ["Deny"]},
+        },
+    ]
+
+
+def render_bgp_resources(pool: str, peers: list[Mapping[str, Any]]) -> str:
+    """Render the BFD profile, address pool, advertisement and per-subnet peers."""
+    meta = lambda name: {"name": name, "namespace": NAMESPACE}  # noqa: E731
+    documents: list[dict[str, Any]] = [
+        {"apiVersion": "metallb.io/v1beta1", "kind": "BFDProfile", "metadata": meta(BFD_PROFILE),
+         "spec": {"receiveInterval": BFD_INTERVAL_MS, "transmitInterval": BFD_INTERVAL_MS,
+                  "detectMultiplier": BFD_DETECT_MULTIPLIER, "echoMode": False, "passiveMode": False}},
+        {"apiVersion": "metallb.io/v1beta1", "kind": "IPAddressPool", "metadata": meta(POOL_NAME),
+         "spec": {"addresses": [pool]}},
+        {"apiVersion": "metallb.io/v1beta1", "kind": "BGPAdvertisement", "metadata": meta(ADVERTISEMENT_NAME),
+         "spec": {"ipAddressPools": [POOL_NAME], "aggregationLength": 32,
+                  "nodeSelectors": [{"matchLabels": {SPEAKER_LABEL: "true"}}]}},
+    ]
+    for peer in peers:
+        documents.append({
+            "apiVersion": "metallb.io/v1beta2", "kind": "BGPPeer", "metadata": meta(peer["name"]),
+            "spec": {"myASN": peer["my_asn"], "peerASN": peer["peer_asn"], "peerAddress": peer["address"],
+                     "bfdProfile": BFD_PROFILE,
+                     "nodeSelectors": [{"matchLabels": {SUBNET_LABEL: peer["label"], SPEAKER_LABEL: "true"}}]}})
+    documents.extend(_protection_policy())
+    return yaml.safe_dump_all(documents, sort_keys=False, default_flow_style=False)
+
+
+def patch_frr_manifest(text: str) -> str:
+    """Return the upstream FRR-K8s manifest restricted to speaker nodes.
+
+    Both DaemonSets run only on nodes labelled as speakers, and every
+    ``emptyDir`` of the FRR daemon is memory backed: on NFS-backed
+    ``/var/lib/kubelet`` the FRR reloader's lock fails with ``EBADF`` and the BGP
+    configuration is never loaded.
+    """
+    documents = [doc for doc in yaml.safe_load_all(text) if doc is not None]
+    seen = set()
+    for doc in documents:
+        name = doc.get("metadata", {}).get("name")
+        if doc.get("kind") != "DaemonSet" or name not in SPEAKER_DAEMONSETS:
+            continue
+        pod = doc["spec"]["template"]["spec"]
+        pod.setdefault("nodeSelector", {})[SPEAKER_LABEL] = "true"
+        if name == FRR_DAEMONSET:
+            for volume in pod.get("volumes", []):
+                if "emptyDir" in volume:
+                    volume["emptyDir"] = {"medium": "Memory"}
+        seen.add(name)
+    missing = set(SPEAKER_DAEMONSETS) - seen
+    if missing:
+        raise ValueError(f"The FRR-K8s manifest has no DaemonSet named {', '.join(sorted(missing))}.")
+    return yaml.safe_dump_all(documents, sort_keys=False, default_flow_style=False)

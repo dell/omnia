@@ -171,6 +171,9 @@ slurm_cluster:
 # - pod_external_ip_range: (Mandatory) These addresses will be used by Loadbalancer for assigning External IPs to K8s services
 # Make sure the IP range is not assigned to any node in the cluster.
 # Acceptable formats: "10.11.0.100-10.11.0.150" , "10.11.0.0/16"
+# Flat (one subnet, kube-vip): the range must sit inside the node subnet.
+# Multi-subnet (BGP): the range must sit outside every node subnet and be routable from every rack,
+# for example "10.50.10.0/25"; each service address is advertised as its own /32 route.
 
 # - k8s_service_addresses: Kubernetes internal network for services.This network must be unused in your network infrastructure.
 # Default value is "10.233.0.0/18"
