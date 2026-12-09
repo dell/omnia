@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changed), the nfs-subdir-external-provisioner chart gets
   `image.tag=<tag>@<digest>` for its own default image, and snapshot-controller
   is set to its pinned reference. Images without a catalog digest keep their tag.
+  A cross-registry match (same path and tag, one catalog digest) is used only
+  where enabled (Calico/MetalLB), and an image line whose existing digest
+  differs from the catalog is left unchanged and reported.
   `pin_manifest_images` can add `imagePullPolicy: IfNotPresent` after a pinned
   image whose container has none (never overwriting an existing value); it is
   used for MetalLB, and the pinned nfs-subdir chart image sets
@@ -50,6 +53,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   publishes `latest`.
 
 ### Known limitations
+- Digest pinning of Kubernetes core images is applied at control plane init
+  and join only; a later `kubeadm upgrade` does not re-apply the kubeadm
+  patches or the pinned kube-proxy image.
+- The CRI-O pause (sandbox) image is pre-pulled by digest, but CRI-O still
+  references it by tag.
+- The node pre-pull of `pinned_ref` verifies that the digest is available;
+  pods that reference an image by tag are not forced to that digest.
 - SELinux **Enforcing mode is not yet supported** for the Kubernetes and Slurm
   roles. Setting `boot_kernel_params: "enforcing=1"` is expected to cause
   denials for CRI-O/kubelet, munge/slurmd/MariaDB and sssd/oddjob. Stay in

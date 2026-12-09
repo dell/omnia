@@ -443,6 +443,9 @@
     path: "{{ item }}"
     image_refs: "{{ hostvars['localhost']['catalog_image_refs'] | default({}) }}"
     pull_policy: IfNotPresent
+    # Calico's manifest uses quay.io while the catalog lists docker.io; nodes pull
+    # both through the Pulp mirror, which serves the catalog digest.
+    match_across_registries: true
   loop:
     - "{{ k8s_client_mount_path }}/calico/{{ calico_package }}.yml"
     - "{{ k8s_client_mount_path }}/metallb/{{ metallb_package }}.yml"

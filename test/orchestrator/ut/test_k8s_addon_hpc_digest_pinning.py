@@ -84,7 +84,7 @@ def _executable(path, body):
 
 
 def test_pin_text_pins_only_catalog_images_by_tag_and_digest():
-    """ORCH_UT_400: image lines get name:tag@digest; registry, tag and other lines are kept."""
+    """ORCH_UT_400: image lines get name:tag@digest; a different existing digest is kept."""
     refs = {"docker.io/calico/node:v3.32.1": f"docker.io/calico/node:v3.32.1@{D1}",
             "quay.io/metallb/speaker:v0.16.1": f"quay.io/metallb/speaker:v0.16.1@{D2}",
             "docker.io/a/tagonly:1": "docker.io/a/tagonly:1"}
@@ -95,28 +95,33 @@ def test_pin_text_pins_only_catalog_images_by_tag_and_digest():
             "    image: docker.io/a/tagonly:1\n"
             "    image: docker.io/unknown/x:2\n"
             "    imagePullPolicy: IfNotPresent\n")
-    pinned_text, pinned, unpinned = pinner.pin_text(text, refs)
+    pinned_text, pinned, unpinned, conflicting = pinner.pin_text(
+        text, refs, match_across_registries=True)
     assert pinned_text.splitlines() == [
         "kind: DaemonSet",
         f"          image: quay.io/calico/node:v3.32.1@{D1}",
         f"        - image: \"quay.io/metallb/speaker:v0.16.1@{D2}\"",
-        f"    image: quay.io/metallb/speaker:v0.16.1@{D2}",
+        f"    image: quay.io/metallb/speaker:v0.16.1@{D1}",
         "    image: docker.io/a/tagonly:1",
         "    image: docker.io/unknown/x:2",
         "    imagePullPolicy: IfNotPresent",
     ]
-    assert pinned == ["quay.io/calico/node:v3.32.1", "quay.io/metallb/speaker:v0.16.1",
-                      "quay.io/metallb/speaker:v0.16.1"]
+    assert pinned == ["quay.io/calico/node:v3.32.1", "quay.io/metallb/speaker:v0.16.1"]
     assert unpinned == ["docker.io/a/tagonly:1", "docker.io/unknown/x:2"]
-    assert pinner.pin_text(pinned_text, refs)[0] == pinned_text
+    assert conflicting == ["quay.io/metallb/speaker:v0.16.1"]
+    assert pinner.pin_text(pinned_text, refs, match_across_registries=True)[0] == pinned_text
 
 
-def test_pin_text_skips_ambiguous_cross_registry_match():
-    """ORCH_UT_401: A path:tag with two different catalog digests is left by tag."""
-    refs = {"docker.io/calico/cni:v1": f"docker.io/calico/cni:v1@{D1}",
-            "ghcr.io/calico/cni:v1": f"ghcr.io/calico/cni:v1@{D2}"}
+def test_pin_text_cross_registry_match_is_opt_in_and_unambiguous():
+    """ORCH_UT_401: Another registry matches only when enabled and with exactly one digest."""
     text = "  image: quay.io/calico/cni:v1\n"
-    assert pinner.pin_text(text, refs) == (text, [], ["quay.io/calico/cni:v1"])
+    single = {"docker.io/calico/cni:v1": f"docker.io/calico/cni:v1@{D1}"}
+    assert pinner.pin_text(text, single) == (text, [], ["quay.io/calico/cni:v1"], [])
+    assert pinner.pin_text(text, single, match_across_registries=True)[0] == (
+        f"  image: quay.io/calico/cni:v1@{D1}\n")
+    ambiguous = {**single, "ghcr.io/calico/cni:v1": f"ghcr.io/calico/cni:v1@{D2}"}
+    assert pinner.pin_text(text, ambiguous, match_across_registries=True) == (
+        text, [], ["quay.io/calico/cni:v1"], [])
 
 
 def test_pull_policy_added_after_pinned_images_only_when_missing():
@@ -131,7 +136,7 @@ def test_pull_policy_added_after_pinned_images_only_when_missing():
             "      - name: z\n"
             "        image: quay.io/a/unknown:3\n"
             "        name2: z")
-    out, _, _ = pinner.pin_text(text, refs, "IfNotPresent")
+    out = pinner.pin_text(text, refs, "IfNotPresent")[0]
     assert out.splitlines() == [
         "      containers:",
         f"      - image: quay.io/a/x:1@{D1}",
@@ -188,6 +193,7 @@ def test_k8s_config_pins_calico_metallb_and_powerscale_values():
     """ORCH_UT_403: Calico/MetalLB are pinned in place; the CSI values copy uses the module."""
     task = _task(_K8S_TASKS, "Pin Calico and MetalLB manifest images by tag and digest")
     assert task["pin_manifest_images"]["path"] == "{{ item }}"
+    assert task["pin_manifest_images"]["match_across_registries"] is True
     assert task["loop"] == ["{{ k8s_client_mount_path }}/calico/{{ calico_package }}.yml",
                             "{{ k8s_client_mount_path }}/metallb/{{ metallb_package }}.yml"]
     order = [t.get("name") for t in yaml.safe_load(_K8S_TASKS.read_text(encoding="utf-8"))]
@@ -195,6 +201,7 @@ def test_k8s_config_pins_calico_metallb_and_powerscale_values():
     copy = _task(_PS_TASKS, "Copy PowerScale CSI values file with images pinned by tag and digest")
     assert copy["pin_manifest_images"]["src"] == "{{ csi_powerscale_driver_values_file_path }}"
     assert copy["pin_manifest_images"]["dest"].endswith("/values.yaml")
+    assert "match_across_registries" not in copy["pin_manifest_images"]
 
 
 @pytest.mark.parametrize("refs, chart_rc, expected", [

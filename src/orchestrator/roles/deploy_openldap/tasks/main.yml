@@ -139,7 +139,8 @@
              or (auth_container_check.containers[0].State.Status | default('') != 'running')
              or (auth_container_check.containers[0].ImageName | default('')
                  not in [omnia_auth_image ~ ':' ~ omnia_auth_tag,
-                         omnia_auth_image ~ '@' ~ (omnia_auth_digest | default(''))]) }}
+                         omnia_auth_image ~ '@' ~ (omnia_auth_digest | default('')),
+                         omnia_auth_image ~ ':' ~ omnia_auth_tag ~ '@' ~ (omnia_auth_digest | default(''))]) }}
 
     - name: Deploy OpenLDAP when container is not running or runs a different image
       when: omnia_auth_needs_deploy | bool

@@ -579,6 +579,7 @@
             kubeadm config images pull --kubernetes-version={{ service_k8s_version }}
             if ! /usr/local/bin/omnia-kubeadm-pinned-images.sh {{ service_k8s_version }}; then
               echo "ERROR: Failed to pull the catalog-pinned Kubernetes images from the mirror."
+              echo "Re-run repo_manager.yml or fix the image digest in the catalog, then re-provision this node."
               exit 1
             fi
             systemctl start kubelet.service

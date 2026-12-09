@@ -1,3 +1,4 @@
+#!/usr/bin/python
 # Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,7 +14,6 @@
 # limitations under the License.
 
 # pylint: disable=import-error,no-name-in-module
-#!/usr/bin/python
 
 """
 Ansible module that pins container images in a Kubernetes manifest or Helm
@@ -36,15 +36,26 @@ short_description: Pin manifest image references by tag and catalog digest
 description:
   - Rewrites C(image) lines of the form C(name:tag) to C(name:tag@sha256:digest)
     using the catalog image references built by orchestrator_setup.
-  - An image is matched by its exact C(name:tag), or by the same repository path
-    and tag under another registry when exactly one catalog digest matches.
+  - An image is matched by its exact C(name:tag). With I(match_across_registries), the
+    same repository path and tag under another registry also matches when exactly one
+    catalog digest fits.
   - Images without a catalog digest keep their tag and are reported in C(unpinned).
+  - A line that already has a digest different from the catalog is left unchanged and
+    reported in C(conflicting).
 options:
   pull_policy:
     description:
       - When set, an C(imagePullPolicy) with this value is added after each pinned image
         whose container has none. An existing C(imagePullPolicy) is never changed.
     type: str
+    choices: [IfNotPresent, Always, Never]
+  match_across_registries:
+    description:
+      - Also match an image by repository path and tag under another registry, when
+        exactly one catalog digest fits. Use it only for images pulled through the Pulp
+        mirror, which serves the catalog digest for every registry it mirrors.
+    type: bool
+    default: false
   path:
     description: File to pin in place. Mutually exclusive with I(src).
     type: path
@@ -81,12 +92,16 @@ unpinned:
   description: Image references (name:tag) without a catalog digest; left by tag.
   type: list
   returned: always
+conflicting:
+  description: Image references (name:tag) whose existing digest differs from the catalog; left unchanged.
+  type: list
+  returned: always
 '''
 
 IMAGE_LINE = re.compile(
     r'^(?P<prefix>\s*(?:-\s+)?image:\s*)(?P<quote>["\']?)'
     r'(?P<name>[A-Za-z0-9.-]+(?::[0-9]+)?(?:/[A-Za-z0-9._-]+)+):(?P<tag>[A-Za-z0-9._-]+)'
-    r'(?:@sha256:[0-9a-f]{64})?(?P=quote)\s*$')
+    r'(?:@(?P<digest>sha256:[0-9a-f]{64}))?(?P=quote)\s*$')
 
 
 def _repo_path(name):
@@ -126,29 +141,33 @@ def _has_pull_policy(source, index, column):
     return False
 
 
-def _lookup_digest(match, exact, by_path):
+def _lookup_digest(match, exact, by_path, across_registries):
     """Return the catalog digest for a matched image line, or None."""
     digest = exact.get(f"{match['name']}:{match['tag']}")
-    if digest is None:
+    if digest is None and across_registries:
         candidates = by_path.get(f"{_repo_path(match['name'])}:{match['tag']}", set())
         digest = next(iter(candidates)) if len(candidates) == 1 else None
     return digest
 
 
-def pin_text(text, image_refs, pull_policy=None):  # pylint: disable=too-many-locals
-    """Return (pinned_text, pinned, unpinned) for the given manifest text."""
+def pin_text(text, image_refs, pull_policy=None, match_across_registries=False):  # pylint: disable=too-many-locals
+    """Return (pinned_text, pinned, unpinned, conflicting) for the given manifest text."""
     exact, by_path = _digest_index(image_refs)
     source = text.splitlines(keepends=True)
-    lines, pinned, unpinned = [], [], []
+    lines, pinned, unpinned, conflicting = [], [], [], []
     for index, line in enumerate(source):
         body = line.rstrip('\r\n')
         if not (match := IMAGE_LINE.match(body)):
             lines.append(line)
             continue
         key = f"{match['name']}:{match['tag']}"
-        digest = _lookup_digest(match, exact, by_path)
+        digest = _lookup_digest(match, exact, by_path, match_across_registries)
         if digest is None:
             unpinned.append(key)
+            lines.append(line)
+            continue
+        if match['digest'] and match['digest'] != digest:
+            conflicting.append(key)
             lines.append(line)
             continue
         ending = line[len(body):] or '\n'
@@ -157,7 +176,7 @@ def pin_text(text, image_refs, pull_policy=None):  # pylint: disable=too-many-lo
         column = body.index('image:')
         if pull_policy and not _has_pull_policy(source, index, column):
             lines.append(f"{' ' * column}imagePullPolicy: {pull_policy}{ending}")
-    return ''.join(lines), pinned, unpinned
+    return ''.join(lines), pinned, unpinned, conflicting
 
 
 def _read(path):
@@ -168,9 +187,13 @@ def _read(path):
 def _write(module, dest, content):
     directory = os.path.dirname(os.path.abspath(dest))
     fd, tmp_path = tempfile.mkstemp(dir=directory, prefix='.pin_manifest_images.')
-    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-        handle.write(content)
-    module.atomic_move(tmp_path, dest)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(content)
+        module.atomic_move(tmp_path, dest)
+    finally:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
 
 
 def run_module():
@@ -182,6 +205,7 @@ def run_module():
             'dest': {'type': 'path'},
             'mode': {'type': 'raw'},
             'pull_policy': {'type': 'str', 'choices': ['IfNotPresent', 'Always', 'Never']},
+            'match_across_registries': {'type': 'bool', 'default': False},
             'image_refs': {'type': 'dict', 'required': True},
         },
         mutually_exclusive=[('path', 'src')],
@@ -194,15 +218,20 @@ def run_module():
     if not os.path.isfile(source):
         module.fail_json(msg=f"File not found: {source}")
 
-    content, pinned, unpinned = pin_text(
-        _read(source), module.params['image_refs'], module.params['pull_policy'])
+    content, pinned, unpinned, conflicting = pin_text(
+        _read(source), module.params['image_refs'], module.params['pull_policy'],
+        module.params['match_across_registries'])
+    for key in sorted(set(conflicting)):
+        module.warn(f"{key} in {source} already has a digest that differs from the catalog; "
+                    "left unchanged.")
     changed = not os.path.isfile(dest) or _read(dest) != content
     if changed and not module.check_mode:
         _write(module, dest, content)
     if module.params['mode'] is not None and os.path.exists(dest):
         changed = module.set_mode_if_different(dest, module.params['mode'], changed)
 
-    module.exit_json(changed=changed, pinned=pinned, unpinned=sorted(set(unpinned)))
+    module.exit_json(changed=changed, pinned=pinned, unpinned=sorted(set(unpinned)),
+                     conflicting=sorted(set(conflicting)))
 
 
 def main():

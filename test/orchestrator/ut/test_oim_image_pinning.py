@@ -115,10 +115,11 @@ def test_omnia_auth_digest_and_quadlet_tag_and_digest():
 @pytest.mark.parametrize("image_name, redeploy", [
     ("docker.io/dellhpcomniaaisolution/omnia_auth:1.3", False),
     ("docker.io/dellhpcomniaaisolution/omnia_auth@sha256:" + "a" * 64, False),
+    ("docker.io/dellhpcomniaaisolution/omnia_auth:1.3@sha256:" + "a" * 64, False),
     ("docker.io/dellhpcomniaaisolution/omnia_auth:1.2", True),
-], ids=["tag-form", "digest-form", "other-image"])
+], ids=["tag-form", "digest-form", "tag-and-digest-form", "other-image"])
 def test_omnia_auth_redeploy_check_accepts_tag_and_digest_forms(image_name, redeploy):
-    """ORCH_UT_412: A running omnia_auth is kept for name:tag or name@digest; others redeploy."""
+    """ORCH_UT_412: omnia_auth is kept for name:tag, name@digest or both; others redeploy."""
     task = _find(_load(_LDAP / "tasks" / "main.yml"),
                  "Decide whether omnia_auth must be deployed or redeployed")
     expression = task["ansible.builtin.set_fact"]["omnia_auth_needs_deploy"]
