@@ -2,20 +2,27 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
+    "pulp_server_ipv4": {
+      "type": "string",
+      "format": "ipv4",
+      "description": "Pulp server IPv4 bind address (also used for OIM SSH connection). Replaces the deprecated pulp_server_ip."
+    },
     "pulp_server_ip": {
       "type": "string",
       "format": "ipv4",
-      "description": "Pulp server IP address (also used for OIM SSH connection)."
+      "description": "Deprecated alias of pulp_server_ipv4, accepted for one release with a warning."
     },
     "pulp_server_hostname": {
       "type": "string",
       "format": "hostname",
-      "description": "Optional Pulp endpoint hostname. All Pulp URLs use it in every stack mode; when omitted the OIM canonical name (SYSTEM_OIM_HOSTNAME) is used."
+      "description": "Optional Pulp endpoint hostname. All Pulp URLs use it in every stack mode; when omitted the OIM canonical name (SYSTEM_OIM_HOSTNAME) is used.",
+      "pattern": "^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
     },
     "pulp_server_ipv6": {
       "type": "string",
       "format": "ipv6",
-      "description": "Optional IPv6 address for native IPv6 Podman binding and TLS certificate IP SAN."
+      "description": "Optional IPv6 address for native IPv6 Podman binding and TLS certificate IP SAN. Global unicast or unique-local; link-local, loopback and multicast are rejected.",
+      "pattern": "^(?![fF][eE][89abAB][0-9a-fA-F]:)(?![fF][fF][0-9a-fA-F]{2}:)(?!::1$)(?!::$).+$"
     },
     "pulp_server_port": {
       "type": "integer",
@@ -25,6 +32,8 @@
       "description": "Pulp server port."
     }
   },
-  "required": ["pulp_server_port"],
+  "required": [
+    "pulp_server_port"
+  ],
   "additionalProperties": false
 }

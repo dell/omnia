@@ -102,6 +102,10 @@ def schema(config):
                     error.message = msg.INVALID_GROUP_NAME_MSG
                 elif "ports" in error_path:
                     error.message = msg.INVALID_SWITCH_PORTS_MSG
+                elif error_path == "pulp_server_ipv6":
+                    error.message = msg.INVALID_ENDPOINT_IPV6_MSG
+                elif error_path == "pulp_server_hostname":
+                    error.message = msg.INVALID_ENDPOINT_HOSTNAME_MSG
 
                 error_msg = f"Validation Error at {error_path}: {error.message}"
 

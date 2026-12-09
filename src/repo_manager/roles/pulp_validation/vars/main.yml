@@ -62,16 +62,16 @@ pulp_container_fail_msg: >-
 # FAILURE AND ASSERTION MESSAGES
 # =============================================================================
 pulp_validation_validate_endpoint_configuration_contract_msg: >-
-  Invalid repo_manager_endpoint_config.yml. Only pulp_server_ip (optional),
-  pulp_server_hostname (optional), pulp_server_ipv6 (optional), and
-  pulp_server_port (required integer from 1 to 65535) are supported.
-  Either pulp_server_ip, pulp_server_hostname, or SYSTEM_ADMIN_NIC_IPV4
-  must provide the endpoint.
+  Invalid repo_manager_endpoint_config.yml. Only pulp_server_ipv4 (optional),
+  pulp_server_ip (deprecated alias of pulp_server_ipv4), pulp_server_hostname
+  (optional), pulp_server_ipv6 (optional), and pulp_server_port (required
+  integer from 1 to 65535) are supported. Either pulp_server_ipv4,
+  pulp_server_hostname, or SYSTEM_ADMIN_NIC_IPV4 must provide the endpoint.
 
 
 pulp_validation_validate_pulp_endpoint_ip_belongs_to_this_host_msg: >-
   Pulp endpoint IP {{ pulp_server_ip }} is not assigned to this host.
-  Set pulp_server_ip in repo_manager_endpoint_config.yml or correct
+  Set pulp_server_ipv4 in repo_manager_endpoint_config.yml or correct
   SYSTEM_ADMIN_NIC_IPV4. Available IPv4 addresses:
   {{ ansible_all_ipv4_addresses | join(', ') }}.
 
@@ -80,3 +80,12 @@ pulp_validation_hostname_required_msg: >-
   repo_manager_endpoint_config.yml or define SYSTEM_OIM_HOSTNAME
   (SYSTEM_HOSTNAME and SYSTEM_DOMAIN_NAME in omnia.env), then rerun.
   Repository URLs are always hostname-based and never use the IPv4 address.
+
+pulp_validation_ipv4_alias_conflict_msg: >-
+  repo_manager_endpoint_config.yml sets pulp_server_ip and pulp_server_ipv4 to
+  different values ({{ endpoint_config.pulp_server_ip | default('') }} and
+  {{ endpoint_config.pulp_server_ipv4 | default('') }}). Keep only pulp_server_ipv4;
+  pulp_server_ip is its deprecated alias.
+pulp_validation_ipv4_deprecated_msg: >-
+  DEPRECATION WARNING: pulp_server_ip in repo_manager_endpoint_config.yml is
+  deprecated and accepted for one more release. Rename it to pulp_server_ipv4.

@@ -170,14 +170,38 @@ Jinja delimiters are not supported.
 
 ```yaml
 pulp_server_port: 2225
+# Optional. The OIM canonical name (SYSTEM_OIM_HOSTNAME) is used when omitted.
+# pulp_server_hostname: "pulp.omnia.test"
 # Optional. SYSTEM_ADMIN_NIC_IPV4 is used when omitted.
-# pulp_server_ip: "192.0.2.10"
+# pulp_server_ipv4: "192.0.2.10"
+# Optional. SYSTEM_ADMIN_NIC_IPV6 is used when omitted.
+# pulp_server_ipv6: "fd00::150"
 ```
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `pulp_server_port` | integer | Yes | `2225` | Host HTTPS port from 1 through 65535 |
-| `pulp_server_ip` | IPv4 string | No | `SYSTEM_ADMIN_NIC_IPV4` | Host IP advertised to consumers |
+| `pulp_server_hostname` | hostname string | No | `SYSTEM_OIM_HOSTNAME` | Endpoint hostname used in every Pulp URL, `CONTENT_ORIGIN` and `repo_status.yml`; added to the certificate as a DNS SAN |
+| `pulp_server_ipv4` | IPv4 string | No | `SYSTEM_ADMIN_NIC_IPV4` | IPv4 bind address of the Pulp container; never used as a URL |
+| `pulp_server_ip` | IPv4 string | No | | Deprecated alias of `pulp_server_ipv4`, accepted for one release with a warning; setting both with different values fails |
+| `pulp_server_ipv6` | IPv6 string | No | `SYSTEM_ADMIN_NIC_IPV6` | Adds an IPv6 bind and an IP SAN. Global unicast or unique-local, assigned to the admin NIC; link-local, loopback and multicast are rejected |
+
+**Precedence**: an explicit value in this file overrides the OIM identity from
+`omnia.sh` setup (`SYSTEM_OIM_HOSTNAME`, `SYSTEM_ADMIN_NIC_IPV4`,
+`SYSTEM_ADMIN_NIC_IPV6`). Unknown keys are rejected.
+
+**Hostname contract**: URLs are hostname-based in IPv4-only and dual-stack
+modes; the IPv4 address is never published as a URL. The run fails when no
+hostname is available, or when the hostname does not resolve on the OIM to the
+declared addresses. Every consumer (nodes, build hosts) must resolve the name
+through cluster DNS or `/etc/hosts`.
+
+**Certificate**: the Pulp certificate carries the hostname, the IPv4 address,
+the IPv6 address (when declared), `pulp` and `localhost`. A certificate that
+lacks a required identity, including one installed by an earlier IPv4-only
+release, is regenerated on the next run. The run prints the reason, the previous
+and new SHA-256 fingerprints and the holders that must be reprovisioned or
+refreshed (built images, provisioned nodes, aarch64 build hosts).
 
 Pulp protocol and certificate paths are not user inputs. HTTPS is mandatory;
 certificate paths are derived from `REPO_MANAGER_DATA_PATH`.

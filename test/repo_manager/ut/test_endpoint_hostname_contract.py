@@ -33,6 +33,8 @@ VALIDATE = RM_SRC / "roles" / "pulp_validation" / "files" / "validate_endpoint.p
 MODULE = RM_SRC / "plugins" / "modules" / "generate_local_repo_access.py"
 PREPARE_TLS = RM_SRC / "roles" / "deploy_pulp" / "tasks" / "prepare_tls.yml"
 READ_ENDPOINT = RM_SRC / "roles" / "pulp_validation" / "tasks" / "read_endpoint_config.yml"
+SCHEMA = RM_SRC / "plugins" / "module_utils" / "input_validation" / "schema" / "repo_manager_endpoint_config.json"
+HEALTH_CHECK = RM_SRC / "roles" / "deploy_pulp" / "tasks" / "pulp_health_check.yml"
 VALID_ACCEPTED = "global unicast or unique-local"
 
 
@@ -169,6 +171,79 @@ class TestPlaybookContracts(unittest.TestCase):
         self.assertIn("_pulp_cert_missing_identities | length == 0", text)
         self.assertIn("Report Pulp certificate regeneration and trust impact", text)
         self.assertNotIn("existing certificate kept", text.lower())
+
+
+def schema_errors(document):
+    """Validate a document against the endpoint schema with format checking."""
+    # pylint: disable=import-outside-toplevel
+    import jsonschema
+    schema = json.loads(SCHEMA.read_text())
+    validator = jsonschema.Draft7Validator(schema, format_checker=jsonschema.Draft7Validator.FORMAT_CHECKER)
+    return [error.message for error in validator.iter_errors(document)]
+
+
+class TestEndpointSchema(unittest.TestCase):
+    """FR-2.3 and FR-6.1 schema rules."""
+
+    def test_rejected_ipv6_classes(self):
+        for value in ("fe80::1", "fea0::1", "::1", "ff02::1", "::"):
+            self.assertTrue(schema_errors({"pulp_server_port": 2225, "pulp_server_ipv6": value}), value)
+
+    def test_accepted_ipv6_classes(self):
+        for value in ("fd00::150", "2001:db8::1"):
+            self.assertEqual(schema_errors({"pulp_server_port": 2225, "pulp_server_ipv6": value}), [], value)
+
+    def test_hostname_syntax_is_enforced_without_optional_format_plugins(self):
+        for value in ("bad_host!", "a..b", "-bad.example"):
+            self.assertTrue(schema_errors({"pulp_server_port": 2225, "pulp_server_hostname": value}), value)
+        for value in ("pulp", "omniacp.omnia.test"):
+            self.assertEqual(schema_errors({"pulp_server_port": 2225, "pulp_server_hostname": value}), [], value)
+
+    def test_unknown_keys_rejected_and_ipv4_names_accepted(self):
+        self.assertTrue(schema_errors({"pulp_server_port": 2225, "unknown": 1}))
+        for key in ("pulp_server_ip", "pulp_server_ipv4"):
+            self.assertEqual(schema_errors({"pulp_server_port": 2225, key: "10.0.0.1"}), [])
+
+    def test_ipv4_alias_conflict_and_deprecation_are_wired(self):
+        text = READ_ENDPOINT.read_text()
+        self.assertIn("Reject conflicting pulp_server_ip and pulp_server_ipv4 values", text)
+        self.assertIn("Warn that pulp_server_ip is deprecated", text)
+
+
+class TestUrlAndFirewallContracts(unittest.TestCase):
+    """FR-2.4 and FR-1.1 contracts."""
+
+    @classmethod
+    def setUpClass(cls):
+        # pylint: disable=import-outside-toplevel
+        import ansible.module_utils as module_utils
+        extra = str(RM_SRC / "plugins" / "module_utils")
+        if extra not in module_utils.__path__:
+            module_utils.__path__.append(extra)
+        from ansible.module_utils.repo_manager import registry_utils, security_utils
+        cls.security = security_utils
+        cls.registry = registry_utils
+
+    def test_unbracketed_ipv6_url_is_rejected_with_actionable_message(self):
+        with self.assertRaises(ValueError) as ctx:
+            self.security.validate_repository_url("https://fd00::95/repo")
+        self.assertIn("must be bracketed", str(ctx.exception))
+
+    def test_bracketed_ipv6_url_and_hostnames_are_accepted(self):
+        for url in ("https://[fd00::95]/repo", "https://[fd00::95]:8443/r", "https://host:8080/r"):
+            self.assertEqual(self.security.validate_repository_url(url), url)
+
+    def test_registry_authority_keeps_brackets(self):
+        authority = self.registry.get_registry_authority({"base_url": "https://[fd00::95]", "port": 443})
+        self.assertEqual(authority, "[fd00::95]:443")
+        with self.assertRaises(ValueError):
+            self.registry.get_registry_authority({"base_url": "https://fd00::95", "port": 443})
+
+    def test_firewall_check_uses_service_and_fails_closed(self):
+        text = HEALTH_CHECK.read_text()
+        self.assertIn("--query-service=omnia-pulp", text)
+        self.assertNotIn("--query-port", text)
+        self.assertIn("Fail if the firewall does not permit the Pulp port over IPv6", text)
 
 
 if __name__ == "__main__":
