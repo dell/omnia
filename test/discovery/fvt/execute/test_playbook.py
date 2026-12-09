@@ -15,7 +15,7 @@
 """
 Discovery Execute -- Deploy.
 
-TC_EX_000: Deploy discovery.yml --tags execute (OME discovery)
+DISCOVERY_FVT_EXECUTE_E001: Deploy discovery.yml --tags execute (OME discovery)
 """
 
 import pytest
@@ -31,9 +31,9 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 @pytest.mark.deploy
 @pytest.mark.sanity
-@pytest.mark.order(0)
+@pytest.mark.order(40000)
 def test_deploy_execute(host):
-    """TC_EX_000: Deploy discovery.yml --tags execute (OME discovery)."""
+    """DISCOVERY_FVT_EXECUTE_E001: Deploy discovery.yml --tags execute (OME discovery)."""
     tc = TC["deploy_execute"]
     tl = TestLogger(
         TEST_NAMES["deploy_execute"], tc["id"]
