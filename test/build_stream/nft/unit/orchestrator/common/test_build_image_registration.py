@@ -546,6 +546,33 @@ def test_reused_group_without_oci_section_stores_null(mock_discover, _build_stat
     assert case.image_repo.images[0].oci_image_name is None
 
 
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-CONFIG-001.5
+# ****
+@patch("orchestrator.common.result_poller._discover_s3_image_paths", side_effect=_discovered)
+def test_synthetic_control_plane_role_reused_keeps_a_null_name(mock_discover, _build_status_file):
+    """A synthetic control-plane role with no entry in this run's file stays null."""
+    synthetic = "service_kube_control_plane_first_x86_64"
+    _build_status_file.write_text(_status(EXTERNAL_OCI), encoding="utf-8")
+    metadata = {**METADATA, "roles": [*METADATA["roles"], synthetic],
+                "role_images": {**METADATA["role_images"], synthetic: f"{synthetic}.img"}}
+    case = _Case(content=json.dumps(metadata).encode("utf-8"))
+    case.poller._on_result_received(PlaybookResult(
+        job_id=str(case.job_id),
+        stage_name="build-image",
+        request_id=str(uuid.uuid4()),
+        status="success",
+        exit_code=0,
+        duration_seconds=60,
+        dictionary_hits=[{"functional_group": synthetic, "image_group_id": "older-group-v1"}],
+    ))
+
+    assert case.stage.stage_state == StageState.COMPLETED
+    names = {image.role: image.oci_image_name for image in case.image_repo.images}
+    assert names == {"slurm_node_x86_64": "harbor.example.com/example/slurm:1", synthetic: None}
+
+
 def test_missing_build_status_fails_stage_and_job(_build_status_file):
     """AC-015: a catalog run without its composite-id file fails with BUILD_STATUS_MISSING."""
     _build_status_file.unlink()
