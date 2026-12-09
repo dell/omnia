@@ -105,6 +105,8 @@ class StatusPublicationTests(unittest.TestCase):
         )
         generator.pulp_server_ip = "192.0.2.10"
         generator.pulp_server_port = 2225
+        generator.pulp_server_hostname = "omniacp.omnia.test"
+        generator.pulp_server_ipv6 = "fd00::150"
         generator.pulp_protocol = "https"
         generator.base_url = "https://192.0.2.10:2225"
         generator.cluster_os_type = "rhel"
@@ -189,6 +191,8 @@ class StatusPublicationTests(unittest.TestCase):
         )
         generator.pulp_server_ip = "192.0.2.10"
         generator.pulp_server_port = 2225
+        generator.pulp_server_hostname = "omniacp.omnia.test"
+        generator.pulp_server_ipv6 = "fd00::150"
         generator.pulp_protocol = "https"
         generator.base_url = "https://192.0.2.10:2225"
         generator.cluster_os_type = "rhel"
@@ -366,6 +370,8 @@ class StatusPublicationTests(unittest.TestCase):
         generator.missing_rpm_repositories_by_version = {}
         generator.repo_config = "partial"
         generator.pulp_server_port = 2225
+        generator.pulp_server_hostname = "omniacp.omnia.test"
+        generator.pulp_server_ipv6 = "fd00::150"
         generator.certs_dir = "/safe/certs"
         content, rpm_count, file_count = generator.generate_failed_yaml_content()
         data = yaml.safe_load(content)
