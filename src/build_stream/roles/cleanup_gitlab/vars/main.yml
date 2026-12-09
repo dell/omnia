@@ -120,6 +120,7 @@ gitlab_ca_trust_store_files:
   - "/etc/pki/ca-trust/source/anchors/gitlab-ca.crt"
   - "/usr/local/share/ca-certificates/gitlab-ca.crt"
 gitlab_ca_trust_update_command: update-ca-trust
+gitlab_oim_ca_cert_path: "{{ hostvars['localhost']['oim_shared_path'] }}/build_stream/ssl/gitlab_ca.crt"
 
 # GitLab CI/CD cleanup
 gitlab_cicd_template_directories:

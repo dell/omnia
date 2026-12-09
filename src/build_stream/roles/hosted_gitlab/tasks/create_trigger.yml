@@ -20,7 +20,9 @@
     method: GET
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
     status_code: 200
   register: existing_triggers
   no_log: true
@@ -39,7 +41,9 @@
     body:
       description: "{{ gitlab_trigger_description }}"
     status_code: [200, 201]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: new_trigger
   no_log: true
   when: not trigger_exists

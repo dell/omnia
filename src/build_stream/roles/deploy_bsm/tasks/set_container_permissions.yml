@@ -120,15 +120,17 @@
     - {name: jwt_public.pem, mode: "0644"}
   no_log: true
 
+# The TLS private key is owner-only (0600) and owned by the API user, so no
+# group or other account can read it (CG-CERT-001.4).
 - name: Set TLS directory and certificate permissions
   ansible.builtin.file:
     path: "{{ item.path }}"
-    owner: root
+    owner: "{{ item.owner | default('root') }}"
     group: "{{ build_stream_container_gid }}"
     mode: "{{ item.mode }}"
   loop:
     - {path: "{{ build_stream_ssl_dir }}", mode: "0750"}
-    - {path: "{{ build_stream_ssl_key }}", mode: "0640"}
+    - {path: "{{ build_stream_ssl_key }}", mode: "0600", owner: "{{ build_stream_container_uid }}"}
     - {path: "{{ build_stream_ssl_cert }}", mode: "0644"}
   no_log: true
 

@@ -112,7 +112,7 @@
   ansible.builtin.shell: |
     set -o pipefail
     # Check if certificate is valid and not expired
-    openssl x509 -checkend 86400 -noout -in {{ build_stream_ssl_cert | quote }}
+    openssl x509 -checkend {{ build_stream_ssl_renew_before_seconds | quote }} -noout -in {{ build_stream_ssl_cert | quote }}
   register: cert_validity
   changed_when: false
   failed_when: false
@@ -140,6 +140,17 @@
   when: cert_files_check.results | selectattr('stat.exists') | list | length == 2
   no_log: true
 
+# A certificate from an earlier release is CA:TRUE (it could sign other
+# certificates) and has no serverAuth usage; it is regenerated once.
+- name: Check certificate usage flags
+  ansible.builtin.command: |
+    openssl x509 -noout -ext basicConstraints,extendedKeyUsage -in {{ build_stream_ssl_cert | quote }}
+  register: cert_usage
+  changed_when: false
+  failed_when: false
+  when: cert_files_check.results | selectattr('stat.exists') | list | length == 2
+  no_log: true
+
 - name: Debug certificate validation results
   ansible.builtin.debug:
     msg:
@@ -148,6 +159,7 @@
       - "Key match RC: {{ cert_key_match.rc | default('undefined') }}"
       - "SAN check RC: {{ cert_san.rc | default('undefined') }}"
       - "Hostname in SAN: {{ cert_san.stdout is search('DNS:' + ansible_hostname) if cert_san.stdout is defined else 'undefined' }}"
+      - "Server-only usage: {{ build_stream_ssl_usage_ok if cert_usage.stdout is defined else 'undefined' }}"
     verbosity: 2
 
 - name: Determine if certificate regeneration is needed
@@ -159,7 +171,8 @@
           (cert_validity is defined and cert_validity.rc != 0) or
           (cert_key_match is defined and cert_key_match.rc != 0) or
           (cert_san is defined and cert_san.rc != 0) or
-          (cert_san is defined and cert_san.stdout is defined and not (cert_san.stdout is search('DNS:' + ansible_hostname)))
+          (cert_san is defined and cert_san.stdout is defined and not (cert_san.stdout is search('DNS:' + ansible_hostname))) or
+          (cert_usage is defined and cert_usage.stdout is defined and not build_stream_ssl_usage_ok)
         ))
       }}
   no_log: true
@@ -176,13 +189,18 @@
     mode: "{{ build_stream_dir_mode }}"
   no_log: true
 
+# Self-signed server leaf: clients pin this certificate (BSM_API_CERT), and
+# CA:FALSE stops its key from issuing certificates those clients would trust.
 - name: Generate self-signed SSL certificate (only if needed)
   ansible.builtin.command: |
-    openssl req -x509 -newkey rsa:4096 -nodes -days {{ build_stream_ssl_days | quote }}
+    openssl req -x509 -newkey rsa:4096 -nodes -sha256 -days {{ build_stream_ssl_days | quote }}
     -keyout {{ build_stream_ssl_key | quote }}
     -out {{ build_stream_ssl_cert | quote }}
     -subj "/C=US/ST=State/L=City/O=Omnia/CN={{ ansible_hostname }}"
     -addext "subjectAltName=DNS:{{ ansible_hostname }},DNS:localhost,IP:{{ ansible_default_ipv4.address }},IP:127.0.0.1,IP:{{ build_stream_host_ip }}"
+    -addext "basicConstraints=critical,CA:FALSE"
+    -addext "keyUsage=critical,digitalSignature,keyEncipherment"
+    -addext "extendedKeyUsage=serverAuth"
   changed_when: true
   when: cert_regeneration_needed | bool
   no_log: true

@@ -60,7 +60,9 @@
     method: GET
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
     status_code: "{{ gitlab_pipeline_var_check_status_codes }}"
   register: _pipeline_var_check
   loop: "{{ gitlab_pipeline_bs_variables }}"
@@ -81,7 +83,9 @@
       variable_type: "{{ item.item.variable_type }}"
       masked: "{{ item.item.masked }}"
       protected: "{{ item.item.protected }}"
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
     status_code: "{{ gitlab_pipeline_var_create_status_codes }}"
   when: item.status == 404
   loop: "{{ _pipeline_var_check.results }}"
@@ -101,7 +105,9 @@
       variable_type: "{{ item.item.variable_type }}"
       masked: "{{ item.item.masked }}"
       protected: "{{ item.item.protected }}"
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
     status_code: "{{ gitlab_pipeline_var_update_status_codes }}"
   when: item.status == 200
   loop: "{{ _pipeline_var_check.results }}"
@@ -117,7 +123,9 @@
     method: GET
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
     status_code: "{{ gitlab_pipeline_var_check_status_codes }}"
   register: _runtime_secret_check
   loop: "{{ gitlab_pipeline_runtime_secret_variables }}"
@@ -134,7 +142,9 @@
       value: "{{ item.json.value }}"
       masked: "{{ item.json.masked }}"
       protected: true
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
     status_code: "{{ gitlab_pipeline_var_update_status_codes }}"
   when:
     - item.status == 200
@@ -150,7 +160,9 @@
     method: DELETE
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
     status_code: [204, 404]
   loop: "{{ gitlab_previous_ci_token_ids | default([]) }}"
   no_log: true

@@ -155,11 +155,12 @@
   ansible.builtin.systemd_service:
     daemon_reload: true
 
+# Restart when the CA changed so the runner and its jobs trust the new CA.
 - name: Enable and start GitLab runner service via quadlet
   ansible.builtin.systemd_service:
     name: "{{ gitlab_runner_container_name }}.service"
     enabled: true
-    state: started
+    state: "{{ 'restarted' if (_gitlab_runner_ca_copy is defined and _gitlab_runner_ca_copy is changed) else 'started' }}"
 
 - name: Wait for an online project runner after deployment
   block:
@@ -169,7 +170,9 @@
         method: GET
         headers:
           PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
         status_code: "{{ gitlab_default_status_codes.project_runners_list }}"
       register: gitlab_project_runners_online
       retries: "{{ gitlab_runner_online_check_retries }}"
