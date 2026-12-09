@@ -80,6 +80,7 @@ One row per node role, keyed by stack.
 | slurm | login_node | <role>_rhel_<major>_<minor>_<architecture> | no | no | master catalogs: 20 files, e.g. src/main/samples/catalogs/rhel/10.0/slurm_aarch64.json, src/main/samples/catalogs/rhel/10.0/slurm_aarch64_no_vast.json (captured 2026-10-16) |
 | slurm | slurm_control_node | <role>_rhel_<major>_<minor>_<architecture> | yes | no | master catalogs: 20 files, e.g. src/main/samples/catalogs/rhel/10.0/slurm_aarch64.json, src/main/samples/catalogs/rhel/10.0/slurm_aarch64_no_vast.json (captured 2026-10-16) |
 | slurm | slurm_node | <role>_rhel_<major>_<minor>_<architecture> | yes | yes | master catalogs: 20 files, e.g. src/main/samples/catalogs/rhel/10.0/slurm_aarch64.json, src/main/samples/catalogs/rhel/10.0/slurm_aarch64_no_vast.json (captured 2026-10-16) |
+| slurm | flexible_group | fg_<label>_<os>_<version>_<arch> | no | yes | ER-MAIN-003 FR-11.1; Slurm flexible group layer naming pattern; max 10 per catalog; Slurm stack only (AC-018) |
 
 ---
 
@@ -377,3 +378,8 @@ Every container image in the canonical catalogs and its tag. Kubernetes images m
 | CON-006 | operator-supplied repository | An operator-supplied repository referenced by any package must have a URL before sync | blocking | src/repo_manager/input/repo_manager_config.yml user_repos (slurm_custom, ldms, vast ship with an empty url by design) (captured 2026-09-25) |
 | CON-007 | functional layer, group removal | Removing a group that another selected role also references affects both roles | warning | A.3 Functional-Layer Composition Table (captured 2026-09-25) |
 | CON-008 | driver group, repository configuration | Adding a driver group pulls in a repository that may not yet be configured | warning | A.5 Package Source Defaults Table; A.3 Functional-Layer Composition Table (captured 2026-09-25) |
+| CON-009 | flexible_group, naming | Flexible functional groups must use the mandatory fg_<label>_<os>_<version>_<arch> naming pattern | blocking | ER-MAIN-003 FR-11.1 (AC-018); src/repo_manager/plugins/module_utils/catalog/validator.py |
+| CON-010 | flexible_group, stack | Flexible functional group roles are supported only on Slurm stack; Kubernetes flexible roles are refused | blocking | ER-MAIN-003 FR-11.1 (AC-018) |
+| CON-011 | flexible_group, count | A catalog may contain at most 10 flexible functional groups | blocking | ER-MAIN-003 FR-11.1 (AC-018); src/repo_manager/plugins/module_utils/catalog/validator.py |
+| CON-012 | flexible_group, architecture | Flexible functional groups support only x86_64 and aarch64 architectures | blocking | ER-MAIN-003 FR-11.1 (AC-018); src/repo_manager/plugins/module_utils/catalog/validator.py |
+| CON-013 | flexible_group, validation | Flexible-group catalog drafts must be checked with catalog schema and repo_manager validators or labeled unvalidated | blocking | ER-MAIN-003 FR-11.2 (AC-019); Req-SEC-A-3 |
