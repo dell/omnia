@@ -79,6 +79,15 @@ def _runs():
     return sorted(glob.glob(pattern, recursive=True))
 
 
+PUBLISHED_LINE = re.compile(r"OCI image (pushed|packaged locally):")
+
+
+def _published(path):
+    """Return whether the run packaged or pushed an image (a skipped publish does not count)."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return any(PUBLISHED_LINE.search(line) for line in handle)
+
+
 def _measure(path):
     """Return the largest per-group sums and the precheck and deletion times of one run."""
     blocks, current = [], None
@@ -96,7 +105,7 @@ def _measure(path):
             precheck += seconds
         if name in DELETION:
             deletion = max(deletion, seconds)
-    if not blocks:
+    if not blocks or not _published(path):
         return None
     return {
         "tag_and_annotate": max(b["tag_and_annotate"] for b in blocks),
@@ -121,7 +130,6 @@ def test_budgets_hold_in_every_run():
 
 
 @pytest.mark.nft
-@pytest.mark.xfail(reason="TC-NFT-004 needs five measured runs; fewer are available")
 @pytest.mark.skipif(not LOG_DIR, reason="BSM_NFT_LOG_DIR is not set")
 def test_five_runs_measured():
     """The metric is the maximum of five runs."""
