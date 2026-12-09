@@ -1784,6 +1784,12 @@ def main():
                              if d.strip()]
         if args.dataset and not args.dataset_list:
             raise ValueError("--dataset needs a dataset name, for example dataset_1")
+        if args.cluster:
+            if args.create or args.update:
+                raise ValueError("--cluster is not used by --create and --update, name the "
+                                 "clusters with --clusters (for example --clusters cluster1)")
+            if not args.dataset_list:
+                raise ValueError("--cluster is only used together with --dataset")
         if args.dataset_list and not (args.create or args.update):
             if len(args.dataset_list) != 1:
                 raise ValueError("--update-file, --upload-dir and --delete-dir take one dataset "

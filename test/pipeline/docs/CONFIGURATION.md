@@ -281,6 +281,9 @@ python3 setup_gitlab_project.py --update \
     --dataset dataset_1,dataset_2
 ```
 
+A dataset in the older `inputs/<domain>/` layout can hold its own `catalog_rhel.json` at the top of its
+folder; without one it uses the cluster's `catalogs/catalog_rhel.json`.
+
 To start a new dataset from an existing one, copy the folder in the project
 (for example `dataset_1` to `dataset_2`) and edit the files of the copy.
 

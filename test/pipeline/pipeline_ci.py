@@ -189,8 +189,12 @@ class Layout:
 
     @property
     def catalog(self) -> str:
-        return (f"{self.root}/src/main/catalog_rhel.json" if self.new
-                else f"{self.cluster_root}/catalogs/catalog_rhel.json")
+        if self.new:
+            return f"{self.root}/src/main/catalog_rhel.json"
+        own = f"{self.root}/catalog_rhel.json"
+        if self.dataset and os.path.isfile(own):
+            return own
+        return f"{self.cluster_root}/catalogs/catalog_rhel.json"
 
     @property
     def storage_config(self) -> str:
@@ -405,7 +409,11 @@ def init() -> int:
             _fail(f"{name} is empty or has unsafe characters. HOW TO FIX: set the CI/CD variable")
     layout = Layout(cluster)
     if not os.path.isfile(layout.env_file):
-        _fail(f"{layout.env_file} not found in the project")
+        found = sorted(d for d in (os.listdir(layout.root) if os.path.isdir(layout.root) else [])
+                       if os.path.isdir(f"{layout.root}/{d}/src")) if not layout.dataset else []
+        hint = (f". HOW TO FIX: the cluster has datasets ({', '.join(found)}); set pipeline.dataset "
+                "in pipeline_config.yml to one of them") if found else ""
+        _fail(f"{layout.env_file} not found in the project{hint}")
     present = [d for d in DOMAIN_STEPS if os.path.isdir(layout.domain_dir(d))]
     _say(f"Cluster {cluster}: OIM {_env('PIPELINE_TARGET_IP')}, user {_env('PIPELINE_TARGET_USER')}")
     _say(f"Omnia {_env('OMNIA_REPO')} branch {_env('OMNIA_BRANCH')} at {install_path()}")
