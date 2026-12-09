@@ -1325,7 +1325,8 @@ def _build_html_report(jobs: List[Dict[str, Any]]) -> Optional[Tuple[str, bytes,
     if os.path.isfile(COMMIT_FILE):
         with open(COMMIT_FILE, encoding="utf-8") as handle:
             commit = handle.read().strip()
-    info = {"cluster": _env("CLUSTER"), "mode": _env("PIPELINE_MODE"), "domains": _env("DOMAINS"),
+    info = {"cluster": _env("CLUSTER"), "dataset": _env("DATASET"), "mode": _env("PIPELINE_MODE"),
+            "domains": _env("DOMAINS"),
             "repo": _env("OMNIA_REPO"), "branch": _env("OMNIA_BRANCH"), "commit": commit,
             "pipeline_url": _env("CI_PIPELINE_URL"), "pipeline_id": pipeline_id,
             "user": _env("GITLAB_USER_LOGIN"), "trigger_time": _env("CI_PIPELINE_CREATED_AT"),
@@ -1410,7 +1411,8 @@ def _send_summary_email(jobs: List[Tuple[str, str, str]], reports: List[Tuple[st
     if os.path.isfile(COMMIT_FILE):
         with open(COMMIT_FILE, encoding="utf-8") as handle:
             commit = handle.read().strip()
-    info = {"cluster": _env("CLUSTER"), "mode": _env("PIPELINE_MODE"), "domains": _env("DOMAINS"),
+    info = {"cluster": _env("CLUSTER"), "dataset": _env("DATASET"), "mode": _env("PIPELINE_MODE"),
+            "domains": _env("DOMAINS"),
             "repo": _env("OMNIA_REPO"), "branch": _env("OMNIA_BRANCH"), "commit": commit,
             "pipeline_url": _env("CI_PIPELINE_URL"), "job_url": _env("CI_JOB_URL"),
             "trigger_time": _env("CI_PIPELINE_CREATED_AT")}
