@@ -27,6 +27,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   running compute build under the build host's `/var/lib/containers`; use
   `build_image_max_parallel` to limit it (#1707).
 
+### Changed
+- MinIO, the local registry and Image Thrillhouse are pulled by tag and digest
+  (`name:tag@sha256:...`), then the local tag is pointed at the pinned image.
+  Quadlet `Image=` lines carry the tag and digest, and a locally found builder
+  image is reused only when it has the pinned digest. The registry keeps its
+  rule of restarting when its quadlet or image changes. An image without a
+  digest keeps the previous tag pull.
+- MinIO now follows the registry rule: its quadlet is rendered and its image
+  pulled on every run, also when MinIO is already running, and the service
+  restarts only when the quadlet or image changed. An existing OIM therefore
+  moves to the pinned image with one restart on the first run after upgrade.
+  A changed `s3_secret_key` is now applied to MinIO the same way instead of
+  being ignored while MinIO is running.
+
 ## [2.3.0] - 2026-09-01
 
 ### Added
