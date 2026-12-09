@@ -14,7 +14,7 @@
 ---
 # This opt-in role performs non-mutating checks after discovery_setup has
 # resolved the active data path, project, and Discovery configuration. It does
-# not load credentials or call the OME API.
+# not load credentials or call the OME or OMRS API.
 
 - name: Check whether the system environment file is installed
   ansible.builtin.stat:
@@ -37,7 +37,7 @@
   register: discovery_precheck_validation
   changed_when: false
 
-- name: Verify the OME HTTPS endpoint
+- name: Verify the discovery console (OME or OMRS) HTTPS endpoint
   ansible.builtin.include_role:
     name: discovery_common
     tasks_from: check_ome_connectivity.yml
@@ -61,7 +61,8 @@
              | ternary('present', 'missing (warning)')),
           'Discovery data path: ' ~ discovery_data_path,
           'Project: ' ~ discovery_project_name,
-          'OME HTTPS endpoint: ' ~ discovery_ome_connectivity_status,
+          'Discovery mechanism: ' ~ discovery_mechanism,
+          discovery_console_label ~ ' HTTPS endpoint: ' ~ discovery_ome_connectivity_status,
           'Checks:'
         ]
         + discovery_precheck_summary_lines

@@ -34,9 +34,10 @@ CLEANUP_THRESHOLD = 120  # 2 minutes
 
 
 @pytest.mark.nft
-@pytest.mark.order(1)
+@pytest.mark.performance
+@pytest.mark.order(70001)
 def test_precheck_performance():
-    """Verify precheck completes within threshold."""
+    """DISCOVERY_NFT_001: Verify precheck completes within threshold."""
     tc = TC["precheck_performance"]
     tl = TestLogger(tc["title"], tc["id"])
     result = run_playbook(
@@ -72,9 +73,10 @@ def test_precheck_performance():
 
 
 @pytest.mark.nft
-@pytest.mark.order(2)
+@pytest.mark.performance
+@pytest.mark.order(70003)
 def test_execute_performance():
-    """Verify execute completes within threshold."""
+    """DISCOVERY_NFT_002: Verify execute completes within threshold."""
     tc = TC["execute_performance"]
     tl = TestLogger(tc["title"], tc["id"])
     result = run_playbook(
@@ -110,9 +112,10 @@ def test_execute_performance():
 
 
 @pytest.mark.nft
-@pytest.mark.order(3)
+@pytest.mark.performance
+@pytest.mark.order(70005)
 def test_cleanup_performance():
-    """Verify cleanup completes within threshold."""
+    """DISCOVERY_NFT_003: Verify cleanup completes within threshold."""
     tc = TC["cleanup_performance"]
     tl = TestLogger(tc["title"], tc["id"])
     result = run_playbook(
