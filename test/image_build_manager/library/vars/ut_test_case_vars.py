@@ -367,6 +367,25 @@ UT_TEST_CASE_IDS = {
             173: "test_slow_dns_is_cut_off",
         },
     ),
+    **_module_cases(
+        "test_ipv6_dual_stack_contract.py",
+        {
+            174: "test_rejected_ipv6_classes_are_named",
+            175: "test_unique_local_and_global_unicast_are_accepted",
+            176: "test_ipv6_check_reports_class_before_interface",
+            177: "test_ipv6_must_be_on_the_admin_interface",
+            178: "test_missing_oim_hostname_fails_naming_the_inputs",
+            179: "test_hostname_must_resolve_to_declared_addresses",
+            180: "test_hostname_resolving_to_both_families_passes",
+            181: "test_minio_probes_run_even_when_minio_is_already_active",
+            182: "test_minio_ipv6_failure_names_address_and_port",
+            183: "test_podman_ipv6_precheck_skips_external_s3",
+            184: "test_registry_checks_each_family_and_the_container_network",
+            185: "test_boot_endpoint_schema_rejects_ipv6_literals",
+            186: "test_boot_endpoint_validation_covers_bracketed_and_unbracketed_ipv6",
+            187: "test_readme_does_not_describe_a_proxy",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

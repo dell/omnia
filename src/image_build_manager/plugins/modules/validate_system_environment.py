@@ -21,6 +21,7 @@ This module can be used in any domain's setup role as a common precheck.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import socket
@@ -63,6 +64,13 @@ options:
     description: Verify OMNIA_DATA_PATH directory exists or is creatable.
     type: bool
     default: true
+  validate_oim_hostname:
+    description: >-
+      Require the OIM hostname (SYSTEM_OIM_HOSTNAME or SYSTEM_HOSTNAME and
+      SYSTEM_DOMAIN_NAME) and that it resolves on this host to the declared admin
+      IPv4 and IPv6 addresses.
+    type: bool
+    default: false
 author:
   - Dell Omnia Team
 """
@@ -116,6 +124,46 @@ _IPV4_RE = re.compile(
     r"^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$"
 )
 
+# IPv6 validation — syntax, class, and canonical form (ER-MAIN-002 FR-1.1 rules)
+def _is_valid_ipv6(addr: str) -> bool:
+    """Return True if *addr* is a syntactically valid IPv6 address."""
+    try:
+        socket.inet_pton(socket.AF_INET6, addr)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _canonicalize_ipv6(addr: str) -> str:
+    """Return the canonical (fully-compressed) form of an IPv6 address."""
+    try:
+        packed = socket.inet_pton(socket.AF_INET6, addr)
+        return socket.inet_ntop(socket.AF_INET6, packed)
+    except (OSError, ValueError):
+        return addr
+
+
+def _ipv6_class_error(addr: str) -> str:
+    """Return why *addr* is not an accepted admin IPv6 class, or an empty string.
+
+    Accepted classes are global unicast and unique-local (ER-MAIN-002 FR-1.1);
+    link-local, loopback, multicast, unspecified and IPv4-mapped are rejected.
+    """
+    try:
+        parsed = ipaddress.IPv6Address(addr)
+    except ValueError:
+        return "not a valid IPv6 address"
+    if parsed.ipv4_mapped is not None:
+        return "an IPv4-mapped address"
+    for label, rejected in (
+            ("a link-local address (fe80::/10)", parsed.is_link_local),
+            ("a loopback address", parsed.is_loopback),
+            ("a multicast address", parsed.is_multicast),
+            ("the unspecified address", parsed.is_unspecified)):
+        if rejected:
+            return label
+    return ""
+
 
 def _get_system_hostname() -> str:
     """Return the short hostname via ``hostname -s``."""
@@ -163,6 +211,63 @@ def _get_local_ips() -> list[str]:
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
     return ips
+
+
+def _get_local_ipv6s() -> list[str]:
+    """Return list of IPv6 addresses on local network interfaces."""
+    ips: list[str] = []
+    try:
+        result = subprocess.run(
+            ["ip", "-6", "-o", "addr", "show"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            for i, part in enumerate(parts):
+                if part == "inet6" and i + 1 < len(parts):
+                    ip_cidr = parts[i + 1]
+                    ips.append(ip_cidr.split("/")[0])
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pass
+    return ips
+
+
+def _get_ipv6_with_iface() -> list[tuple[str, str]]:
+    """Return list of (ipv6_address, interface_name) tuples."""
+    entries: list[tuple[str, str]] = []
+    try:
+        result = subprocess.run(
+            ["ip", "-6", "-o", "addr", "show"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            # Format: index iface inet6 addr/prefix scope ...
+            if len(parts) >= 4 and parts[2] == "inet6":
+                iface = parts[1]
+                addr = parts[3].split("/")[0]
+                entries.append((addr, iface))
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pass
+    return entries
+
+
+def _get_ipv4_iface(ipv4_addr: str) -> str:
+    """Return the interface name that carries *ipv4_addr*, or empty string."""
+    try:
+        result = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 4 and parts[2] == "inet":
+                addr = parts[3].split("/")[0]
+                if addr == ipv4_addr:
+                    return parts[1]
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pass
+    return ""
 
 
 def _check_env_var(name: str) -> dict[str, Any]:
@@ -255,6 +360,152 @@ def _check_ip_on_nic(env_ip: str) -> dict[str, Any]:
     }
 
 
+def _check_ipv6_on_nic(env_ipv6: str) -> dict[str, Any]:
+    """Cross-validate SYSTEM_ADMIN_NIC_IPV6 per ER-MAIN-002 FR-1.1 rules.
+
+    Checks: syntax, class (reject link-local), canonical comparison,
+    same-interface as admin IPv4, and no any-interface fallback.
+    """
+    # 1. Syntax check
+    if not _is_valid_ipv6(env_ipv6):
+        return {
+            "name": "validate_ipv6_format",
+            "expected": "Valid IPv6 address",
+            "actual": env_ipv6,
+            "passed": False,
+            "message": f"SYSTEM_ADMIN_NIC_IPV6 '{env_ipv6}' is not a valid IPv6 address",
+        }
+
+    # 2. Class check: global unicast and unique-local only
+    class_error = _ipv6_class_error(env_ipv6)
+    if class_error:
+        return {
+            "name": "validate_ipv6_class",
+            "expected": "Global unicast or unique-local IPv6",
+            "actual": env_ipv6,
+            "passed": False,
+            "message": (
+                f"SYSTEM_ADMIN_NIC_IPV6 '{env_ipv6}' is {class_error}. "
+                "Accepted classes: global unicast and unique-local. Rejected: "
+                "link-local, loopback, multicast, unspecified and IPv4-mapped."
+            ),
+        }
+
+    # 3. Canonical comparison — normalize before matching
+    canonical = _canonicalize_ipv6(env_ipv6)
+    ipv6_entries = _get_ipv6_with_iface()
+    canonical_entries = [((_canonicalize_ipv6(a), i)) for a, i in ipv6_entries]
+    matching_ifaces = [iface for addr, iface in canonical_entries if addr == canonical]
+
+    if not matching_ifaces:
+        all_addrs = [a for a, _ in canonical_entries]
+        return {
+            "name": "validate_ipv6_on_nic",
+            "expected": canonical,
+            "actual": ", ".join(all_addrs) if all_addrs else "(no IPv6 addresses found)",
+            "passed": False,
+            "message": (
+                f"SYSTEM_ADMIN_NIC_IPV6 '{env_ipv6}' (canonical: {canonical}) "
+                f"not found on any local NIC. Available: {', '.join(all_addrs)}"
+            ),
+        }
+
+    # 4. Same-interface check — IPv6 must be on the same NIC as admin IPv4
+    env_ipv4 = os.environ.get("SYSTEM_ADMIN_NIC_IPV4", "")
+    if env_ipv4:
+        ipv4_iface = _get_ipv4_iface(env_ipv4)
+        if ipv4_iface and ipv4_iface not in matching_ifaces:
+            return {
+                "name": "validate_ipv6_same_iface",
+                "expected": f"{canonical} on interface {ipv4_iface} (same as IPv4 {env_ipv4})",
+                "actual": f"{canonical} found on {', '.join(matching_ifaces)}",
+                "passed": False,
+                "message": (
+                    f"SYSTEM_ADMIN_NIC_IPV6 '{env_ipv6}' is on interface "
+                    f"{', '.join(matching_ifaces)} but admin IPv4 {env_ipv4} is on "
+                    f"{ipv4_iface}. Both addresses must be on the same admin NIC."
+                ),
+            }
+
+    return {
+        "name": "validate_ipv6_on_nic",
+        "expected": canonical,
+        "actual": f"{canonical} on {', '.join(matching_ifaces)}",
+        "passed": True,
+        "message": f"Admin IPv6 {canonical} found on interface {', '.join(matching_ifaces)}",
+    }
+
+
+def _resolve_addresses(hostname: str) -> set[str]:
+    """Return the normalized addresses *hostname* resolves to on this host."""
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror:
+        return set()
+    resolved: set[str] = set()
+    for info in infos:
+        try:
+            resolved.add(str(ipaddress.ip_address(info[4][0].split("%", 1)[0])))
+        except ValueError:
+            continue
+    return resolved
+
+
+def _check_oim_hostname() -> dict[str, Any]:
+    """Require the OIM hostname and that it resolves to the declared addresses.
+
+    The hostname is SYSTEM_OIM_HOSTNAME or SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME
+    (ER-IMG-001 FR-3.1): it is mandatory in every stack mode and is never
+    replaced by the IPv4 address.
+    """
+    hostname = os.environ.get("SYSTEM_OIM_HOSTNAME", "").strip()
+    short = os.environ.get("SYSTEM_HOSTNAME", "").strip()
+    domain = os.environ.get("SYSTEM_DOMAIN_NAME", "").strip()
+    if not hostname and short and domain:
+        hostname = f"{short}.{domain}"
+    if not hostname:
+        return {
+            "name": "validate_oim_hostname",
+            "expected": "SYSTEM_OIM_HOSTNAME or SYSTEM_HOSTNAME and SYSTEM_DOMAIN_NAME",
+            "actual": "(missing)",
+            "passed": False,
+            "message": (
+                "No OIM hostname is available. Set SYSTEM_HOSTNAME and "
+                "SYSTEM_DOMAIN_NAME in omnia.env (or SYSTEM_OIM_HOSTNAME) and rerun "
+                "setup. Image build endpoints are hostname-based and never use the "
+                "IPv4 address."
+            ),
+        }
+    expected: set[str] = set()
+    for addr in (os.environ.get("SYSTEM_ADMIN_NIC_IPV4", ""),
+                 os.environ.get("SYSTEM_ADMIN_NIC_IPV6", "")):
+        try:
+            expected.add(str(ipaddress.ip_address(addr.strip())))
+        except ValueError:
+            continue
+    resolved = _resolve_addresses(hostname)
+    if not expected <= resolved:
+        return {
+            "name": "validate_oim_hostname",
+            "expected": ", ".join(sorted(expected)),
+            "actual": ", ".join(sorted(resolved)) or "(does not resolve)",
+            "passed": False,
+            "message": (
+                f"OIM hostname '{hostname}' does not resolve on this host to the "
+                f"declared admin addresses. Resolved: "
+                f"{', '.join(sorted(resolved)) or 'nothing'}. Expected: "
+                f"{', '.join(sorted(expected))}. Fix /etc/hosts or DNS and rerun."
+            ),
+        }
+    return {
+        "name": "validate_oim_hostname",
+        "expected": ", ".join(sorted(expected)),
+        "actual": ", ".join(sorted(resolved)),
+        "passed": True,
+        "message": f"OIM hostname {hostname} resolves to the declared admin addresses",
+    }
+
+
 def _check_data_path(env_path: str) -> dict[str, Any]:
     """Verify OMNIA_DATA_PATH exists or parent is writable."""
     if os.path.isdir(env_path):
@@ -294,6 +545,7 @@ def main() -> None:
             validate_domain=dict(type="bool", default=True),
             validate_ip=dict(type="bool", default=True),
             validate_paths=dict(type="bool", default=True),
+            validate_oim_hostname=dict(type="bool", default=False),
         ),
         supports_check_mode=True,
     )
@@ -324,6 +576,15 @@ def main() -> None:
     env_ip = os.environ.get("SYSTEM_ADMIN_NIC_IPV4", "")
     if validate_ip and env_ip:
         checks.append(_check_ip_on_nic(env_ip))
+
+    # 4b. Cross-validate admin IPv6 is on a local NIC (optional)
+    env_ipv6 = os.environ.get("SYSTEM_ADMIN_NIC_IPV6", "")
+    if validate_ip and env_ipv6:
+        checks.append(_check_ipv6_on_nic(env_ipv6))
+
+    # 4c. Hostname is mandatory and must resolve to the declared addresses
+    if module.params["validate_oim_hostname"]:
+        checks.append(_check_oim_hostname())
 
     # 5. Validate data path
     env_path = os.environ.get("OMNIA_DATA_PATH", "/opt/omnia")

@@ -28,6 +28,34 @@
     fail_msg: "{{ powerscale_validation_fail_msg }}"
   when: s3_configurations.provider | lower == 'powerscale'
 
+# FR-1.2: Reject unbracketed IPv6 literals in endpoint_url.
+# Valid: https://[fd00::200]:9021  Invalid: https://fd00::200:9021
+- name: Reject unbracketed IPv6 literal in endpoint_url
+  ansible.builtin.fail:
+    msg: >-
+      s3_configurations.endpoint_url '{{ s3_configurations.endpoint_url }}'
+      contains an unbracketed IPv6 literal. IPv6 addresses in URLs must be
+      enclosed in brackets, e.g. https://[fd00::200]:9021.
+  when:
+    - s3_configurations.provider | lower == 'powerscale'
+    - s3_configurations.endpoint_url is defined
+    - s3_configurations.endpoint_url | regex_search('://[0-9a-fA-F]*:[0-9a-fA-F]*:')
+    - not (s3_configurations.endpoint_url | regex_search('://\['))
+
+# FR-3.1: Validate boot_endpoint_url is IPv4 or hostname, never an IPv6 literal
+- name: Validate boot_endpoint_url is not an IPv6 literal
+  ansible.builtin.fail:
+    msg: >-
+      s3_configurations.boot_endpoint_url '{{ s3_configurations.boot_endpoint_url }}'
+      contains an IPv6 literal. The boot endpoint must be reachable over IPv4
+      (hostname or IPv4 address) because the initrd network is IPv4-only.
+  when:
+    - s3_configurations.boot_endpoint_url is defined
+    - s3_configurations.boot_endpoint_url | default('') | length > 0
+    - >-
+      s3_configurations.boot_endpoint_url | regex_search('://\[') or
+      s3_configurations.boot_endpoint_url | regex_search('://[0-9a-fA-F]*:[0-9a-fA-F]*:')
+
 - name: Test PowerScale endpoint reachability
   ansible.builtin.uri:
     url: "{{ s3_configurations.endpoint_url }}"
