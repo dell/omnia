@@ -125,8 +125,9 @@ EXPOSE 8443
 # Drop root before the service starts; everything above ran as root at build time.
 USER ${BS_UID}:${BS_GID}
 
+# Verify the service certificate (its SAN includes localhost) instead of -k.
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD curl -fsk https://localhost:${PORT:-8443}/health || exit 1
+  CMD curl -fsS --cacert "${SSL_CERTFILE}" https://localhost:${PORT:-8443}/health || exit 1
 
 # ── Entrypoint ───────────────────────────────────────────────
 ENTRYPOINT ["/bin/bash", "-c", "/usr/local/bin/init_s3cfg.sh || echo 'WARNING: S3 config init failed' >&2; exec python3 -Xfrozen_modules=off -m uvicorn main:app --host \"${HOST:?HOST env required}\" --port \"${PORT:?PORT env required}\" --ssl-keyfile \"${SSL_KEYFILE}\" --ssl-certfile \"${SSL_CERTFILE}\""]

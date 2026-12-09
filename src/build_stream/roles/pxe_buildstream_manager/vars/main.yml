@@ -32,6 +32,11 @@ gitlab_default_status_codes:
   project_search: [200]
   api_version: [200, 401]
 gitlab_root_token_expiry_days: 365
+# OIM copy of the hosted GitLab CA, published by hosted_gitlab (gitlab_oim_ca_cert_path).
+gitlab_hosted_ca_cert_path: "{{ hostvars['localhost']['omnia_data_path'] }}/build_stream/ssl/gitlab_ca.crt"
+gitlab_hosted_ca_missing_msg: >-
+  The hosted GitLab CA {{ gitlab_hosted_ca_cert_path }} is missing, so the GitLab certificate
+  cannot be verified. Run build_stream.yml to set up the hosted GitLab, which publishes the CA.
 
 # Messages
 bsm_job_id_missing_msg: >-

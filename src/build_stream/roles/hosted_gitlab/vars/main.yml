@@ -132,11 +132,20 @@ gitlab_ssh_port: 22
 
 # GitLab certificate defaults
 gitlab_cert_dir: "/root/gitlab-certs"
+# CA that signs the hosted GitLab server certificate. Every hosted GitLab API
+# call verifies against it: gitlab_ca_cert_file on the GitLab host, and the
+# OIM copy (gitlab_oim_ca_cert_path) for the playbook watcher and BSM roles.
+gitlab_ca_cert_file: "{{ gitlab_cert_dir }}/ca.crt"
+gitlab_oim_ca_cert_path: "{{ hostvars['localhost']['oim_shared_path'] }}/build_stream/ssl/gitlab_ca.crt"
+# The server certificate must name the address Build Stream connects to.
+gitlab_cert_san_pattern: "(DNS:|IP Address:){{ gitlab_host | regex_escape }}(,|$)"
+# Re-issue the server certificate when it expires within this window.
+gitlab_cert_renew_before_seconds: 2592000
 gitlab_ssl_dir: "/etc/gitlab/ssl"
 gitlab_cert_validity_days: 825
 gitlab_ca_validity_days: 3650
 gitlab_ca_key_bits: 4096
-gitlab_server_key_bits: 2048
+gitlab_server_key_bits: 3072
 gitlab_ca_subject: "/C=IN/ST=Karnataka/L=Bengaluru/O=Omnia/OU=IT/CN=Omnia Internal CA"
 gitlab_additional_dns_sans: []
 gitlab_additional_ip_sans: []
@@ -364,6 +373,8 @@ gitlab_cert_status_msg: |
   - Server Certificate: {{ 'Exists' if _server_cert_stat.stat.exists else 'Missing' }}
   - Server Key: {{ 'Exists' if _server_key_stat.stat.exists else 'Missing' }}
   - Generation Needed: {{ _certs_need_generation }}
+  - CA Certificate Re-creation Needed: {{ _ca_cert_needs_upgrade }}
+  - Server Certificate Re-issue Needed: {{ _server_cert_needs_reissue }}
   {% if not _certs_need_generation %}
   - Certificates will be reused (idempotent operation)
   {% endif %}
