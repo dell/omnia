@@ -39,7 +39,7 @@ pulp_network_fs_selinux_booleans:
 pulp_container_https_port: "{{ pulp_deployment_defaults.https.container_port }}"
 pulp_publish_port: "{{ pulp_server_ip }}:{{ pulp_server_port }}:{{ pulp_container_https_port }}"
 pulp_publish_port_ipv6: "[{{ pulp_server_ipv6 }}]:{{ pulp_server_port }}:{{ pulp_container_https_port }}"
-pulp_base_url: "https://{{ pulp_endpoint_authority | default(pulp_server_ip) }}:{{ pulp_server_port }}"
+pulp_base_url: "https://{{ pulp_endpoint_authority }}:{{ pulp_server_port }}"
 pulp_status_url: "{{ pulp_base_url }}/pulp/api/v3/status/"
 pulp_registry_url: "{{ pulp_base_url }}/v2/"
 

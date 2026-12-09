@@ -71,23 +71,22 @@ description:
     - Marks status failed when catalog-required RPM distributions are missing
 options:
     pulp_server_ip:
-        description: Pulp server IP address (used as fallback when pulp_server_hostname is not set)
+        description: Pulp server IPv4 address (bind address; never used as a repository URL authority)
         required: true
         type: str
     pulp_server_hostname:
         description: >-
-            Optional DNS hostname for dual-stack support. When set and no
-            pulp_endpoint_authority is provided, all generated repository
-            URLs use this hostname instead of pulp_server_ip.
+            Pulp endpoint hostname. Every generated repository URL uses this
+            hostname in every stack mode. Repo Manager playbooks always supply
+            it; it is published as repo_manager.hostname. When empty, the
+            module defensively uses pulp_server_ip (direct module use only).
         required: false
         type: str
         default: ''
-    pulp_endpoint_authority:
+    pulp_server_ipv6:
         description: >-
-            Pre-computed endpoint authority (hostname or IP) for URL
-            construction. When provided, overrides the hostname/IP
-            derivation. Set by prepare_tls.yml after certificate
-            identity checks.
+            Optional Pulp IPv6 address. Published as repo_manager.ipv6 (empty
+            when absent) and never used as a URL authority.
         required: false
         type: str
         default: ''
@@ -144,6 +143,8 @@ EXAMPLES = r'''
 - name: Generate repo_status.yml
   generate_local_repo_access:
     pulp_server_ip: 192.168.1.100
+    pulp_server_hostname: omniacp.omnia.test
+    pulp_server_ipv6: fd00::150
     pulp_server_port: 2225
     pulp_cli_executable: "{{ pulp_cli_executable }}"
     cluster_os_type: rhel
@@ -323,16 +324,13 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
     def __init__(self, module):
         self.module = module
         self.pulp_server_ip = module.params['pulp_server_ip']
-        self.pulp_server_hostname = module.params.get('pulp_server_hostname', '')
-        self.pulp_server_ipv6 = module.params.get('pulp_server_ipv6', '')
+        self.pulp_server_hostname = module.params.get('pulp_server_hostname', '') or ''
+        self.pulp_server_ipv6 = module.params.get('pulp_server_ipv6', '') or ''
         self.pulp_server_port = module.params['pulp_server_port']
         self.pulp_protocol = 'https'
-        # Use pre-computed authority when provided (cert-aware), else derive
-        _authority_param = module.params.get('pulp_endpoint_authority', '')
+        # URLs are hostname-based in every stack mode (ER-REPO-001 FR-2.1).
         self.pulp_endpoint_authority = (
-            _authority_param if _authority_param
-            else (self.pulp_server_hostname if self.pulp_server_hostname
-                  else self.pulp_server_ip)
+            self.pulp_server_hostname or self.pulp_server_ip
         )
         self.cluster_os_type = module.params['cluster_os_type']
         self.cluster_os_version = module.params['cluster_os_version']
@@ -959,7 +957,6 @@ def main():
         argument_spec={
             'pulp_server_ip': {'type': 'str', 'required': True},
             'pulp_server_hostname': {'type': 'str', 'default': ''},
-            'pulp_endpoint_authority': {'type': 'str', 'default': ''},
             'pulp_server_ipv6': {'type': 'str', 'default': ''},
             'pulp_server_port': {'type': 'int', 'required': True},
             'cluster_os_type': {'type': 'str', 'required': True},

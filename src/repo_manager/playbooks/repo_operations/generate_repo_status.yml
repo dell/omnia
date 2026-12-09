@@ -92,11 +92,6 @@
         name: ../../roles/pulp_validation
         tasks_from: read_endpoint_config.yml
 
-    - name: Resolve certificate-aware endpoint authority
-      ansible.builtin.include_role:
-        name: ../../roles/pulp_validation
-        tasks_from: resolve_cert_aware_authority.yml
-
     - name: Verify Pulp is healthy before status generation
       ansible.builtin.include_role:
         name: deploy_pulp
@@ -134,7 +129,7 @@
           - "IP: {{ pulp_server_ip }}"
           - "IPv6: {{ pulp_server_ipv6 | default('(not set)') }}"
           - "Hostname: {{ pulp_server_hostname | default('(not set)') }}"
-          - "Endpoint Authority: {{ pulp_endpoint_authority | default(pulp_server_ip) }}"
+          - "Endpoint Authority: {{ pulp_endpoint_authority }}"
           - "Port: {{ pulp_server_port }}"
           - >-
             Cluster contexts:
@@ -157,7 +152,6 @@
         pulp_cli_executable: "{{ pulp_cli_executable }}"
         pulp_server_ip: "{{ pulp_server_ip }}"
         pulp_server_hostname: "{{ pulp_server_hostname | default('') }}"
-        pulp_endpoint_authority: "{{ pulp_endpoint_authority | default('') }}"
         pulp_server_ipv6: "{{ pulp_server_ipv6 | default('') }}"
         pulp_server_port: "{{ pulp_server_port | int }}"
         cluster_os_type: "{{ catalog_execution_contexts[0].os_type }}"

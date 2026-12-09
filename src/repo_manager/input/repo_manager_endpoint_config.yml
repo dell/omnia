@@ -25,11 +25,16 @@
 # Pulp server port
 pulp_server_port: 2225
 
-# Optional Pulp server hostname for dual-stack (IPv4 + IPv6) support.
-# When set, all Pulp URLs (CONTENT_ORIGIN, CLI, health checks) use this
-# hostname instead of an IP address. DNS must resolve this name from both
-# the OIM and all provisioned nodes. The TLS certificate will include this
-# hostname as a Subject Alternative Name.
+# Pulp server hostname. Every Pulp URL (CONTENT_ORIGIN, CLI, health checks and
+# repo_status.yml) uses this hostname in IPv4-only and dual-stack modes; the
+# IPv4 address is never used as a URL. When omitted, the OIM canonical name
+# (SYSTEM_OIM_HOSTNAME from omnia.sh setup) is used, and the run fails if
+# neither is available or the name does not resolve on the OIM to the declared
+# addresses. DNS or /etc/hosts must resolve the name on the OIM and on all
+# provisioned nodes. The TLS certificate always includes this hostname as a
+# Subject Alternative Name; an installed certificate without it is regenerated
+# and nodes, images and build hosts holding the old one must be reprovisioned
+# or refreshed.
 # pulp_server_hostname: "oim1.example.cluster"
 
 # Optional Pulp server IP. When omitted, Repo Manager uses the validated
@@ -40,7 +45,8 @@ pulp_server_port: 2225
 # Optional IPv6 address for native IPv6 connectivity to the Pulp container.
 # When set, Podman binds the Pulp port on both the IPv4 and IPv6 addresses,
 # and the TLS certificate includes this IPv6 address as an IP SAN.
-# The address must be assigned to the admin NIC on the OIM.
+# The address must be a global unicast or unique-local address assigned to the
+# admin NIC on the OIM (link-local, loopback and multicast are rejected).
 # pulp_server_ipv6: "fd00::150"
 
 # HTTPS is mandatory. Certificate paths are derived automatically from

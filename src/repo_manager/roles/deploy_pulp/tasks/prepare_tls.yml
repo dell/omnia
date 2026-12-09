@@ -116,9 +116,9 @@
   when: _pulp_tls_files.results[1].stat.exists
   no_log: true
 
-- name: Determine whether the existing Pulp certificate is reusable
+- name: Determine whether the existing certificate is structurally valid
   ansible.builtin.set_fact:
-    _pulp_certificate_valid: >-
+    _pulp_certificate_base_valid: >-
       {{ _pulp_tls_files.results[0].stat.exists and
          _pulp_tls_files.results[1].stat.exists and
          (_pulp_cert_expiry.rc | default(1)) == 0 and
@@ -129,15 +129,6 @@
          (_pulp_private_public_key.rc | default(1)) == 0 and
          (_pulp_cert_public_key.stdout | default('')) ==
          (_pulp_private_public_key.stdout | default('')) }}
-
-- name: Determine whether the existing certificate has all required identities
-  ansible.builtin.set_fact:
-    _pulp_certificate_complete: >-
-      {{ _pulp_certificate_valid | bool and
-         (pulp_server_hostname | default('') | length == 0 or
-          (_pulp_cert_hostname_identity.rc | default(1)) == 0) and
-         (pulp_server_ipv6 | default('') | length == 0 or
-          (_pulp_cert_ipv6_identity.rc | default(1)) == 0) }}
 
 - name: Build list of missing certificate identities
   ansible.builtin.set_fact:
@@ -150,79 +141,14 @@
             if pulp_server_ipv6 | default('') | length > 0 and
                (_pulp_cert_ipv6_identity.rc | default(1)) != 0
             else [])) }}
-  when: _pulp_certificate_valid | bool and not (_pulp_certificate_complete | bool)
 
-- name: Read existing certificate SHA-256 fingerprint
-  ansible.builtin.command:
-    argv: [openssl, x509, -fingerprint, -sha256, -noout, -in, "{{ pulp_server_crt }}"]
-  register: _pulp_cert_fingerprint
-  changed_when: false
-  failed_when: false
-  when:
-    - _pulp_certificate_valid | bool
-    - not (_pulp_certificate_complete | bool)
-
-- name: Report missing certificate identities (existing certificate kept)
-  ansible.builtin.debug:
-    msg:
-      - "WARNING: Existing Pulp certificate is valid but missing identities:"
-      - "  Missing: {{ _pulp_cert_missing_identities | join(', ') }}"
-      - "  Certificate SHA-256: {{ _pulp_cert_fingerprint.stdout | default('unknown') }}"
-      - "  The certificate is kept to preserve trust with existing nodes."
-      - "  Holders: image_build_manager built images, Orchestrator provisioned"
-      - "  nodes, and any aarch64 build hosts that received this certificate."
-      - "  Replacing the certificate requires reprovisioning or refreshing"
-      - "  those nodes (ER-ORCH-013 FR-8.2)."
-  when:
-    - _pulp_certificate_valid | bool
-    - not (_pulp_certificate_complete | bool)
-    - _pulp_cert_missing_identities | default([]) | length > 0
-
-- name: Set certificate identity flags for downstream tasks
+- name: Determine whether the existing certificate can be kept
   ansible.builtin.set_fact:
-    _pulp_cert_has_hostname_san: >-
-      {{ not (_pulp_certificate_valid | bool) or
-         pulp_server_hostname | default('') | length == 0 or
-         (_pulp_cert_hostname_identity.rc | default(1)) == 0 }}
-    _pulp_cert_has_ipv6_san: >-
-      {{ not (_pulp_certificate_valid | bool) or
-         pulp_server_ipv6 | default('') | length == 0 or
-         (_pulp_cert_ipv6_identity.rc | default(1)) == 0 }}
-    cacheable: true
+    _pulp_certificate_valid: >-
+      {{ _pulp_certificate_base_valid | bool and
+         _pulp_cert_missing_identities | length == 0 }}
 
-- name: Re-derive endpoint authority after certificate check
-  ansible.builtin.set_fact:
-    pulp_endpoint_authority: >-
-      {{ pulp_server_hostname
-         if pulp_server_hostname | default('') | length > 0 and
-            (_pulp_cert_has_hostname_san | bool or
-             not (_pulp_certificate_valid | bool))
-         else pulp_server_ip }}
-    cacheable: true
-  when: _pulp_certificate_valid | bool and not (_pulp_certificate_complete | bool)
-
-- name: Re-derive Pulp URLs after endpoint authority change
-  ansible.builtin.set_fact:
-    pulp_base_url: "https://{{ pulp_endpoint_authority }}:{{ pulp_server_port }}"
-    pulp_status_url: >-
-      https://{{ pulp_endpoint_authority }}:{{ pulp_server_port }}/pulp/api/v3/status/
-    cacheable: true
-  when: _pulp_certificate_valid | bool and not (_pulp_certificate_complete | bool)
-
-- name: Report endpoint authority fallback due to missing hostname SAN
-  ansible.builtin.debug:
-    msg:
-      - "INFO: Endpoint authority set to '{{ pulp_endpoint_authority }}' (IPv4)"
-      - "  because the installed certificate lacks DNS:{{ pulp_server_hostname }}."
-      - "  URLs will use the IPv4 address until the certificate is replaced"
-      - "  with one that includes the hostname SAN."
-  when:
-    - _pulp_certificate_valid | bool
-    - not (_pulp_certificate_complete | bool)
-    - pulp_server_hostname | default('') | length > 0
-    - not (_pulp_cert_has_hostname_san | bool)
-
-- name: Read old certificate fingerprint before regeneration
+- name: Read previous certificate SHA-256 fingerprint
   ansible.builtin.command:
     argv: [openssl, x509, -fingerprint, -sha256, -noout, -in, "{{ pulp_server_crt }}"]
   register: _pulp_old_cert_fingerprint
@@ -282,18 +208,31 @@
   changed_when: false
   when: not (_pulp_certificate_valid | bool)
 
-- name: Report certificate regeneration with fingerprints
+- name: Report Pulp certificate generation
   ansible.builtin.debug:
     msg:
-      - "NOTICE: Pulp TLS certificate was regenerated."
-      - "  Reason: {{ 'expired or expiring soon' if (_pulp_cert_expiry.rc | default(1)) != 0
-                       else 'invalid identity or key mismatch' }}"
-      - "  Previous SHA-256: {{ _pulp_old_cert_fingerprint.stdout | default('(no previous certificate)') }}"
+      - "Pulp TLS certificate generated with identities: {{ cert_subject_alt_names | join(', ') }}"
       - "  New SHA-256: {{ _pulp_new_cert_fingerprint.stdout | default('unknown') }}"
-      - "  Trust impact: Nodes and consumers that hold the previous certificate"
-      - "  (image_build_manager built images, Orchestrator provisioned nodes,"
-      - "  aarch64 build hosts) will fail TLS verification until they receive"
-      - "  the new certificate through reprovisioning or refresh (ER-ORCH-013 FR-8.2)."
+  when:
+    - not (_pulp_certificate_valid | bool)
+    - not _pulp_tls_files.results[0].stat.exists
+
+- name: Report Pulp certificate regeneration and trust impact
+  ansible.builtin.debug:
+    msg:
+      - "NOTICE: The existing Pulp TLS certificate was regenerated."
+      - >-
+        Reason: {{ ((['expired or expiring soon, damaged, not a server CA, or key mismatch']
+        if not (_pulp_certificate_base_valid | bool) else [])
+        + (['missing required identities: ' + (_pulp_cert_missing_identities | join(', '))]
+        if _pulp_cert_missing_identities | length > 0 else [])) | join('; ') }}
+      - "  Previous SHA-256: {{ _pulp_old_cert_fingerprint.stdout | default('unknown') }}"
+      - "  New SHA-256: {{ _pulp_new_cert_fingerprint.stdout | default('unknown') }}"
+      - "  Trust impact: a replacement self-signed certificate is not trusted by clients that"
+      - "  trust only the previous one (OpenSSL error 18, even with the same key and subject)."
+      - "  Holders that fail TLS verification until they receive the new certificate:"
+      - "  image_build_manager built images, Orchestrator provisioned nodes and aarch64 build hosts."
+      - "  Reprovision or refresh them (ER-ORCH-013 FR-8.2)."
   when:
     - not (_pulp_certificate_valid | bool)
     - _pulp_tls_files.results[0].stat.exists

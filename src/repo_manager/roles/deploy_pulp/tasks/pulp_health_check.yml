@@ -82,7 +82,7 @@
 - name: Verify Pulp IPv6 endpoint reachability
   ansible.builtin.uri:
     url: "https://[{{ pulp_server_ipv6 }}]:{{ pulp_server_port }}/pulp/api/v3/status/"
-    validate_certs: "{{ _pulp_cert_has_ipv6_san | default(true) | bool }}"
+    validate_certs: true
     ca_path: "{{ pulp_server_crt }}"
     timeout: 30
     status_code: 200
@@ -92,19 +92,6 @@
   until: _pulp_ipv6_health.status | default(-1) == 200
   failed_when: false
   when: pulp_server_ipv6 | default('') | length > 0
-
-- name: Report IPv6 health check ran without TLS SAN verification
-  ansible.builtin.debug:
-    msg:
-      - "INFO: IPv6 health check used validate_certs=false because the"
-      - "  installed certificate lacks IP:{{ pulp_server_ipv6 }}."
-      - "  Network reachability over IPv6 is confirmed but TLS identity"
-      - "  verification for the IPv6 address will fail until the certificate"
-      - "  is replaced with one that includes the IPv6 SAN."
-  when:
-    - pulp_server_ipv6 | default('') | length > 0
-    - _pulp_ipv6_health.status | default(-1) == 200
-    - not (_pulp_cert_has_ipv6_san | default(true) | bool)
 
 - name: Fail if Pulp IPv6 endpoint is not reachable
   ansible.builtin.fail:

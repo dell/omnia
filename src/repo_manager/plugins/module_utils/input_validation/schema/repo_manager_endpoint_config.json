@@ -10,7 +10,7 @@
     "pulp_server_hostname": {
       "type": "string",
       "format": "hostname",
-      "description": "Optional DNS hostname for dual-stack support. When set, all Pulp URLs use this hostname instead of pulp_server_ip."
+      "description": "Optional Pulp endpoint hostname. All Pulp URLs use it in every stack mode; when omitted the OIM canonical name (SYSTEM_OIM_HOSTNAME) is used."
     },
     "pulp_server_ipv6": {
       "type": "string",
