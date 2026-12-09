@@ -7,7 +7,7 @@ deploying Discovery.
 ## Test identification
 
 Each unit-test method has a stable ID in the range `DISC_UT_001` through
-`DISC_UT_270`. The centralized mapping is maintained in
+`DISC_UT_395`. The centralized mapping is maintained in
 `library/vars/ut_test_case_vars.py`; pytest method names remain descriptive
 and unchanged.
 
@@ -46,6 +46,7 @@ and unchanged.
 | `DISC_UT_233`--`246` | `test_validate_admin_inventory.py` | Magellan admin inventory validation |
 | `DISC_UT_247`--`266` | `test_validate_bmc_redfish_config.py` | BMC Redfish configuration validation |
 | `DISC_UT_267`--`270` | `test_console_helpers.py` | Mechanism-aware console helpers: profile per mechanism (REST root, credential keys), unsupported mechanism, device lookup without a match (TC-FVT-011) |
+| `DISC_UT_345`--`395` | `test_ome_server_inventory.py` | OME/OMRS inventory client, group and location maps, server extraction, entry point (TC-UT-005, 006, 007) |
 
 ## Traceability to the ER-DISC-002 test plan
 
