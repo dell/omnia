@@ -41,6 +41,8 @@ overall_status_by_version:
 
 repo_manager:
   port: 2225
+  hostname: "omniacp.omnia.test"
+  ipv6: "fd00::150"
   certificates:
     server_crt: "<REPO_MANAGER_DATA_PATH>/pulp_config/settings/certs/pulp_webserver.crt"
     certs_dir: "<REPO_MANAGER_DATA_PATH>/pulp_config/settings/certs"
@@ -104,6 +106,8 @@ base_urls:
 | `overall_status_by_version` | object | Per-version state: `pending`, `success`, or `failed` |
 | `repo_config` | string | Repository policy reported by the generator |
 | `repo_manager.port` | integer | Pulp HTTPS host port |
+| `repo_manager.hostname` | string | Pulp endpoint hostname used in every URL |
+| `repo_manager.ipv6` | string | Pulp IPv6 address; empty when IPv6 is not declared |
 | `repo_manager.certificates.server_crt` | string | Public Pulp server certificate path |
 | `repo_manager.certificates.certs_dir` | string | Pulp public certificate directory |
 | `repositories.<version>.<arch>.<repo>.url` | string | RPM distribution URL |
@@ -166,7 +170,7 @@ Services created by the `prepare` tag:
 |--------|------------------|-------------|
 | Systemd service | `pulp.service` | Enabled Pulp Podman Quadlet service |
 | Quadlet | `/etc/containers/systemd/pulp.container` | Container definition |
-| HTTPS endpoint | `https://<pulp_server_ip>:<pulp_server_port>` | API, content and OCI registry endpoint |
+| HTTPS endpoint | `https://<pulp_server_hostname>:<pulp_server_port>` | API, content and OCI registry endpoint |
 | CA certificate | `<REPO_MANAGER_DATA_PATH>/pulp_config/settings/certs/pulp_webserver.crt` | Client trust certificate |
 | Pulp CLI launcher | `/usr/local/bin/pulp` | CLI configured for HTTPS access |
 | Pulp CLI backend | `/usr/local/libexec/omnia-pulp-cli` | Entry point regenerated for the system runtime, or the venv selected by `OMNIA_VENV_PATH` |

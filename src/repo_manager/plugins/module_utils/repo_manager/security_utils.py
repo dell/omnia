@@ -32,6 +32,12 @@ SENSITIVE_COMMAND_OPTIONS = frozenset({
 _URL_USERINFO_PATTERN = re.compile(
     r"(?i)\b(https?://)([^\s/?#]*@)"
 )
+UNBRACKETED_IPV6_AUTHORITY_PATTERN = re.compile(
+    r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/?#@\[\]]*@)?[^/?#\[\]]*:[^/?#\[\]]*:"
+)
+UNBRACKETED_IPV6_URL_MSG = (
+    "IPv6 literals in URLs must be bracketed, for example https://[fd00::95]/path"
+)
 _SAFE_REPOSITORY_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 _SAFE_PYTHON_PACKAGE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _SAFE_PYTHON_VERSION_PATTERN = re.compile(
@@ -225,6 +231,8 @@ def validate_repository_url(url):
         raise ValueError("Repository URL must be a non-empty string")
     if url != url.strip() or _CONTROL_OR_WHITESPACE_PATTERN.search(url):
         raise ValueError("Repository URL is malformed")
+    if UNBRACKETED_IPV6_AUTHORITY_PATTERN.match(url):
+        raise ValueError(UNBRACKETED_IPV6_URL_MSG)
     try:
         parsed = urlsplit(url)
         _ = parsed.port

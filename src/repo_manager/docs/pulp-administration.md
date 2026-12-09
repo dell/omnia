@@ -34,7 +34,7 @@ Other plugins present in the Pulp image are not enabled Repo Manager backends.
 | Service | `pulp.service` |
 | Container | `pulp` |
 | External protocol | HTTPS only |
-| Host endpoint | `https://<pulp_server_ip>:<pulp_server_port>` |
+| Host endpoint | `https://<pulp_server_hostname>:<pulp_server_port>` |
 | API root | `/pulp/api/v3/` |
 | General content route | `/pulp/content/` |
 | Python index route | `/pypi/` |
@@ -43,7 +43,7 @@ Other plugins present in the Pulp image are not enabled Repo Manager backends.
 | Sample input host port | `2225` |
 | Container TLS port | `443` |
 
-`pulp_server_port` and the optional `pulp_server_ip` come from
+`pulp_server_port` and the optional `pulp_server_hostname`, `pulp_server_ipv4` and `pulp_server_ipv6` come from
 `repo_manager_endpoint_config.yml`. When the IP is omitted, Repo Manager uses
 the validated `SYSTEM_ADMIN_NIC_IPV4` value.
 

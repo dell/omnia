@@ -127,6 +127,32 @@ remain unavailable until `prepare` redeploys and reconfigures Pulp.
 
 ---
 
+### 5a. Endpoint hostname, IPv6 or certificate regeneration
+
+**Symptoms**: Deployment stops with one of these messages.
+
+- `No Pulp endpoint hostname is available`: set `pulp_server_hostname` in
+  `repo_manager_endpoint_config.yml`, or define `SYSTEM_HOSTNAME` and
+  `SYSTEM_DOMAIN_NAME` in `omnia.env` and rerun setup.
+- `Pulp hostname ... does not resolve on this host to the declared addresses`:
+  correct `/etc/hosts` or DNS so the name resolves to the IPv4 address (and the
+  IPv6 address when declared), then rerun.
+- `pulp_server_ipv6 ... is not assigned to this host` or `... link-local,
+  loopback, multicast ...`: use a global unicast or unique-local address
+  assigned to the admin NIC, or remove the value.
+- `firewalld does not permit Pulp port ... over IPv6`: enable the `omnia-pulp`
+  firewalld service in the active zone for both families.
+
+**Certificate regenerated**: when the installed Pulp certificate lacks the
+hostname or the declared IPv6 address (including a certificate installed by an
+earlier IPv4-only release), the run regenerates it and prints the reason and the
+previous and new SHA-256 fingerprints. Nodes, built images and aarch64 build
+hosts that trust only the previous certificate fail TLS verification until they
+are reprovisioned or refreshed (ER-ORCH-013 FR-8.2). Rerunning with unchanged
+inputs does not regenerate the certificate again.
+
+---
+
 ### 6. Credential or Vault validation fails
 
 **Verify metadata without printing secrets**:
