@@ -52,7 +52,9 @@
   when:
     - s3_configurations.boot_endpoint_url is defined
     - s3_configurations.boot_endpoint_url | default('') | length > 0
-    - s3_configurations.boot_endpoint_url | regex_search('://\[')
+    - >-
+      s3_configurations.boot_endpoint_url | regex_search('://\[') or
+      s3_configurations.boot_endpoint_url | regex_search('://[0-9a-fA-F]*:[0-9a-fA-F]*:')
 
 - name: Test PowerScale endpoint reachability
   ansible.builtin.uri:

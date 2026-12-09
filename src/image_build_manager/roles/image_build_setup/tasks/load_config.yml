@@ -58,6 +58,7 @@
           'SYSTEM_DOMAIN_NAME', 'OMNIA_DATA_PATH'] }}
     validate_hostname: false
     validate_domain: false
+    validate_oim_hostname: "{{ not (image_build_cleanup_context | bool) }}"
     validate_ip: false
     validate_paths: false
   register: _env_validation

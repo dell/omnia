@@ -21,6 +21,7 @@ This module can be used in any domain's setup role as a common precheck.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import socket
@@ -63,6 +64,13 @@ options:
     description: Verify OMNIA_DATA_PATH directory exists or is creatable.
     type: bool
     default: true
+  validate_oim_hostname:
+    description: >-
+      Require the OIM hostname (SYSTEM_OIM_HOSTNAME or SYSTEM_HOSTNAME and
+      SYSTEM_DOMAIN_NAME) and that it resolves on this host to the declared admin
+      IPv4 and IPv6 addresses.
+    type: bool
+    default: false
 author:
   - Dell Omnia Team
 """
@@ -135,13 +143,26 @@ def _canonicalize_ipv6(addr: str) -> str:
         return addr
 
 
-def _is_link_local_ipv6(addr: str) -> bool:
-    """Return True if *addr* is an IPv6 link-local address (fe80::/10)."""
+def _ipv6_class_error(addr: str) -> str:
+    """Return why *addr* is not an accepted admin IPv6 class, or an empty string.
+
+    Accepted classes are global unicast and unique-local (ER-MAIN-002 FR-1.1);
+    link-local, loopback, multicast, unspecified and IPv4-mapped are rejected.
+    """
     try:
-        packed = socket.inet_pton(socket.AF_INET6, addr)
-        return packed[0] == 0xFE and (packed[1] & 0xC0) == 0x80
-    except (OSError, ValueError):
-        return False
+        parsed = ipaddress.IPv6Address(addr)
+    except ValueError:
+        return "not a valid IPv6 address"
+    if parsed.ipv4_mapped is not None:
+        return "an IPv4-mapped address"
+    for label, rejected in (
+            ("a link-local address (fe80::/10)", parsed.is_link_local),
+            ("a loopback address", parsed.is_loopback),
+            ("a multicast address", parsed.is_multicast),
+            ("the unspecified address", parsed.is_unspecified)):
+        if rejected:
+            return label
+    return ""
 
 
 def _get_system_hostname() -> str:
@@ -355,16 +376,18 @@ def _check_ipv6_on_nic(env_ipv6: str) -> dict[str, Any]:
             "message": f"SYSTEM_ADMIN_NIC_IPV6 '{env_ipv6}' is not a valid IPv6 address",
         }
 
-    # 2. Class check — reject link-local (fe80::/10)
-    if _is_link_local_ipv6(env_ipv6):
+    # 2. Class check: global unicast and unique-local only
+    class_error = _ipv6_class_error(env_ipv6)
+    if class_error:
         return {
             "name": "validate_ipv6_class",
-            "expected": "Non-link-local IPv6 (not fe80::/10)",
+            "expected": "Global unicast or unique-local IPv6",
             "actual": env_ipv6,
             "passed": False,
             "message": (
-                f"SYSTEM_ADMIN_NIC_IPV6 '{env_ipv6}' is a link-local address. "
-                "The admin IPv6 must be a routable address (ULA or GUA), not link-local."
+                f"SYSTEM_ADMIN_NIC_IPV6 '{env_ipv6}' is {class_error}. "
+                "Accepted classes: global unicast and unique-local. Rejected: "
+                "link-local, loopback, multicast, unspecified and IPv4-mapped."
             ),
         }
 
@@ -413,6 +436,76 @@ def _check_ipv6_on_nic(env_ipv6: str) -> dict[str, Any]:
     }
 
 
+def _resolve_addresses(hostname: str) -> set[str]:
+    """Return the normalized addresses *hostname* resolves to on this host."""
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror:
+        return set()
+    resolved: set[str] = set()
+    for info in infos:
+        try:
+            resolved.add(str(ipaddress.ip_address(info[4][0].split("%", 1)[0])))
+        except ValueError:
+            continue
+    return resolved
+
+
+def _check_oim_hostname() -> dict[str, Any]:
+    """Require the OIM hostname and that it resolves to the declared addresses.
+
+    The hostname is SYSTEM_OIM_HOSTNAME or SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME
+    (ER-IMG-001 FR-3.1): it is mandatory in every stack mode and is never
+    replaced by the IPv4 address.
+    """
+    hostname = os.environ.get("SYSTEM_OIM_HOSTNAME", "").strip()
+    short = os.environ.get("SYSTEM_HOSTNAME", "").strip()
+    domain = os.environ.get("SYSTEM_DOMAIN_NAME", "").strip()
+    if not hostname and short and domain:
+        hostname = f"{short}.{domain}"
+    if not hostname:
+        return {
+            "name": "validate_oim_hostname",
+            "expected": "SYSTEM_OIM_HOSTNAME or SYSTEM_HOSTNAME and SYSTEM_DOMAIN_NAME",
+            "actual": "(missing)",
+            "passed": False,
+            "message": (
+                "No OIM hostname is available. Set SYSTEM_HOSTNAME and "
+                "SYSTEM_DOMAIN_NAME in omnia.env (or SYSTEM_OIM_HOSTNAME) and rerun "
+                "setup. Image build endpoints are hostname-based and never use the "
+                "IPv4 address."
+            ),
+        }
+    expected: set[str] = set()
+    for addr in (os.environ.get("SYSTEM_ADMIN_NIC_IPV4", ""),
+                 os.environ.get("SYSTEM_ADMIN_NIC_IPV6", "")):
+        try:
+            expected.add(str(ipaddress.ip_address(addr.strip())))
+        except ValueError:
+            continue
+    resolved = _resolve_addresses(hostname)
+    if not expected <= resolved:
+        return {
+            "name": "validate_oim_hostname",
+            "expected": ", ".join(sorted(expected)),
+            "actual": ", ".join(sorted(resolved)) or "(does not resolve)",
+            "passed": False,
+            "message": (
+                f"OIM hostname '{hostname}' does not resolve on this host to the "
+                f"declared admin addresses. Resolved: "
+                f"{', '.join(sorted(resolved)) or 'nothing'}. Expected: "
+                f"{', '.join(sorted(expected))}. Fix /etc/hosts or DNS and rerun."
+            ),
+        }
+    return {
+        "name": "validate_oim_hostname",
+        "expected": ", ".join(sorted(expected)),
+        "actual": ", ".join(sorted(resolved)),
+        "passed": True,
+        "message": f"OIM hostname {hostname} resolves to the declared admin addresses",
+    }
+
+
 def _check_data_path(env_path: str) -> dict[str, Any]:
     """Verify OMNIA_DATA_PATH exists or parent is writable."""
     if os.path.isdir(env_path):
@@ -452,6 +545,7 @@ def main() -> None:
             validate_domain=dict(type="bool", default=True),
             validate_ip=dict(type="bool", default=True),
             validate_paths=dict(type="bool", default=True),
+            validate_oim_hostname=dict(type="bool", default=False),
         ),
         supports_check_mode=True,
     )
@@ -487,6 +581,10 @@ def main() -> None:
     env_ipv6 = os.environ.get("SYSTEM_ADMIN_NIC_IPV6", "")
     if validate_ip and env_ipv6:
         checks.append(_check_ipv6_on_nic(env_ipv6))
+
+    # 4c. Hostname is mandatory and must resolve to the declared addresses
+    if module.params["validate_oim_hostname"]:
+        checks.append(_check_oim_hostname())
 
     # 5. Validate data path
     env_path = os.environ.get("OMNIA_DATA_PATH", "/opt/omnia")

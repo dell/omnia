@@ -68,7 +68,9 @@
 
 # --- Validate Podman network has IPv6 when dual-stack is requested ---
 - name: Validate Podman default network has IPv6 subnet
-  when: admin_nic_ipv6 | default('') | length > 0
+  when:
+    - admin_nic_ipv6 | default('') | length > 0
+    - s3_configurations.provider | default('minio') != 'powerscale'
   block:
     - name: Inspect Podman default network for IPv6
       ansible.builtin.command:
@@ -157,26 +159,50 @@
             - minio_container_status.containers | length > 0
             - minio_container_status.containers[0].State.Status == 'running'
 
-        - name: Wait for MinIO health endpoint to be ready (IPv4)
-          ansible.builtin.uri:
-            url: "http://{{ admin_nic_ip }}:{{ minio_port }}/minio/health/live"
-            method: GET
-            status_code: 200
-          register: minio_health
-          retries: "{{ health_check_retries }}"
-          delay: "{{ health_check_delay }}"
-          until: minio_health.status == 200
+    # Health probes run on every run, also when MinIO is already active, so an
+    # existing container that predates the IPv6 container network is reported.
+    - name: Wait for MinIO health endpoint over IPv4
+      ansible.builtin.uri:
+        url: "http://{{ admin_nic_ip }}:{{ minio_port }}/minio/health/live"
+        method: GET
+        status_code: 200
+      register: minio_health
+      retries: "{{ health_check_retries }}"
+      delay: "{{ health_check_delay }}"
+      until: minio_health.status | default(-1) == 200
+      failed_when: false
 
-        - name: Wait for MinIO health endpoint to be ready (IPv6)
-          ansible.builtin.uri:
-            url: "http://[{{ admin_nic_ipv6 }}]:{{ minio_port }}/minio/health/live"
-            method: GET
-            status_code: 200
-          register: minio_health_ipv6
-          retries: "{{ health_check_retries }}"
-          delay: "{{ health_check_delay }}"
-          until: minio_health_ipv6.status == 200
-          when: admin_nic_ipv6 | default('') | length > 0
+    - name: Fail if MinIO is not reachable over IPv4
+      ansible.builtin.fail:
+        msg: >-
+          MinIO IPv4 endpoint http://{{ admin_nic_ip }}:{{ minio_port }} is not
+          reachable (status {{ minio_health.status | default('unknown') }}).
+      when: minio_health.status | default(-1) != 200
+
+    - name: Wait for MinIO health endpoint over IPv6
+      ansible.builtin.uri:
+        url: "http://[{{ admin_nic_ipv6 }}]:{{ minio_port }}/minio/health/live"
+        method: GET
+        status_code: 200
+      register: minio_health_ipv6
+      retries: "{{ health_check_retries }}"
+      delay: "{{ health_check_delay }}"
+      until: minio_health_ipv6.status | default(-1) == 200
+      failed_when: false
+      when: admin_nic_ipv6 | default('') | length > 0
+
+    - name: Fail if MinIO is not reachable over IPv6
+      ansible.builtin.fail:
+        msg: >-
+          MinIO IPv6 endpoint http://[{{ admin_nic_ipv6 }}]:{{ minio_port }} is not
+          reachable (status {{ minio_health_ipv6.status | default('unknown') }}),
+          although the IPv4 endpoint http://{{ admin_nic_ip }}:{{ minio_port }}
+          answers. Verify that the default Podman network has an IPv6 subnet and
+          that the container was created after it was enabled; an existing MinIO
+          container must be recreated (systemctl restart minio) to receive IPv6.
+      when:
+        - admin_nic_ipv6 | default('') | length > 0
+        - minio_health_ipv6.status | default(-1) != 200
 
     - name: Install s3cmd and configure S3 buckets
       ansible.builtin.include_tasks: s3_bucket.yml

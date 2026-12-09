@@ -15,6 +15,27 @@
 # deploy_registry/tasks/main.yml — Deploy local container registry as a Quadlet service.
 # Extracted from prepare_oim/roles/deploy_containers/openchami/tasks/configs/registry.yml
 
+- name: Validate Podman default network has IPv6 subnet
+  when: admin_nic_ipv6 | default('') | length > 0
+  block:
+    - name: Inspect Podman default network for IPv6
+      ansible.builtin.command:
+        argv: [podman, network, inspect, podman, --format, "json"]
+      register: _registry_podman_network_inspect
+      changed_when: false
+
+    - name: Fail if Podman network lacks IPv6 subnet
+      ansible.builtin.fail:
+        msg: >-
+          The default Podman network does not have an IPv6 subnet.
+          The dual-stack registry requires an IPv6-enabled container network.
+          Run setup (omnia.sh -s) to enable the dual-stack container network
+          before deploying image_build_manager with IPv6.
+      when: >-
+        (_registry_podman_network_inspect.stdout | from_json | default([{}]))
+        [0].subnets | default([]) |
+        selectattr('subnet', 'match', '.*:.*') | list | length == 0
+
 - name: Create registry storage directories
   ansible.builtin.file:
     path: "{{ item }}"
@@ -72,6 +93,49 @@
   retries: "{{ health_check_retries }}"
   delay: "{{ health_check_delay }}"
   until: registry_health.status == 200
+
+- name: Wait for registry endpoint over IPv4
+  ansible.builtin.uri:
+    url: "http://{{ admin_nic_ip }}:{{ registry_port }}/v2/"
+    method: GET
+    status_code: 200
+  register: registry_health_ipv4
+  retries: "{{ health_check_retries }}"
+  delay: "{{ health_check_delay }}"
+  until: registry_health_ipv4.status | default(-1) == 200
+  failed_when: false
+
+- name: Fail if the registry is not reachable over IPv4
+  ansible.builtin.fail:
+    msg: >-
+      Registry IPv4 endpoint http://{{ admin_nic_ip }}:{{ registry_port }} is not
+      reachable (status {{ registry_health_ipv4.status | default('unknown') }}).
+  when: registry_health_ipv4.status | default(-1) != 200
+
+- name: Wait for registry endpoint over IPv6
+  ansible.builtin.uri:
+    url: "http://[{{ admin_nic_ipv6 }}]:{{ registry_port }}/v2/"
+    method: GET
+    status_code: 200
+  register: registry_health_ipv6
+  retries: "{{ health_check_retries }}"
+  delay: "{{ health_check_delay }}"
+  until: registry_health_ipv6.status | default(-1) == 200
+  failed_when: false
+  when: admin_nic_ipv6 | default('') | length > 0
+
+- name: Fail if the registry is not reachable over IPv6
+  ansible.builtin.fail:
+    msg: >-
+      Registry IPv6 endpoint http://[{{ admin_nic_ipv6 }}]:{{ registry_port }} is not
+      reachable (status {{ registry_health_ipv6.status | default('unknown') }}),
+      although the IPv4 endpoint http://{{ admin_nic_ip }}:{{ registry_port }}
+      answers. Verify that the default Podman network has an IPv6 subnet and that
+      the container was created after it was enabled; an existing registry
+      container must be recreated (systemctl restart registry) to receive IPv6.
+  when:
+    - admin_nic_ipv6 | default('') | length > 0
+    - registry_health_ipv6.status | default(-1) != 200
 
 # --- regctl installation and configuration ---
 - name: Check if regctl binary is already installed

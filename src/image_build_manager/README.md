@@ -119,7 +119,7 @@ sudo ./omnia.sh --init image_build_manager
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SYSTEM_ADMIN_NIC_IPV4` | **required** | Admin NIC IPv4 (Podman bind address) |
-| `SYSTEM_ADMIN_NIC_IPV6` | _(optional)_ | Admin NIC IPv6 for dual-stack; enables socat proxy for MinIO |
+| `SYSTEM_ADMIN_NIC_IPV6` | _(optional)_ | Admin NIC IPv6 for dual-stack; MinIO and the registry are reached over IPv6 through the dual-stack Podman network (no proxy) |
 | `SYSTEM_HOSTNAME` | **required** | Short hostname of the OIM host |
 | `SYSTEM_DOMAIN_NAME` | **required** | OIM domain name |
 | `SYSTEM_OIM_HOSTNAME` | _(derived)_ | FQDN (`SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME`); used for S3 and registry endpoints |
