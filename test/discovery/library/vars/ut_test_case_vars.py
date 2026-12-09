@@ -474,6 +474,49 @@ UT_TEST_CASE_IDS = {
         },
     ),
     **_class_cases(
+        "test_module_entry_points.py",
+        "TestEngineHelpers",
+        {
+            326: "test_only_ipv4_addresses_are_valid",
+            327: "test_yaml_is_loaded_or_nothing",
+            328: "test_json_schema_is_loaded_or_nothing",
+            329: "test_validators_collect_their_errors",
+            330: "test_a_crashing_validator_becomes_an_error_and_is_logged",
+            331: "test_a_crashing_validator_without_a_logger_still_reports",
+        },
+    ),
+    **_class_cases(
+        "test_module_entry_points.py",
+        "TestCredentialRules",
+        {
+            332: "test_rules_load_from_a_file",
+            333: "test_invalid_rules_raise_a_value_error",
+            334: "test_an_unknown_field_has_no_rule",
+            335: "test_a_password_outside_the_length_range_names_the_range",
+            336: "test_a_username_with_an_invalid_format_is_rejected",
+            337: "test_valid_values_pass",
+        },
+    ),
+    **_class_cases(
+        "test_module_entry_points.py",
+        "TestCredentialModule",
+        {
+            338: "test_a_valid_credential_passes_without_changes",
+            339: "test_an_invalid_credential_fails_without_echoing_the_value",
+            340: "test_an_unknown_field_fails_naming_it",
+            341: "test_missing_rules_are_reported",
+        },
+    ),
+    **_class_cases(
+        "test_module_entry_points.py",
+        "TestBmcConfigModule",
+        {
+            342: "test_a_missing_file_fails_naming_the_path",
+            343: "test_an_invalid_file_fails_with_every_problem",
+            344: "test_a_malformed_row_fails_naming_the_row",
+        },
+    ),
+    **_class_cases(
         "test_discovery_mechanism.py",
         "TestInventoryClientMechanism",
         {
