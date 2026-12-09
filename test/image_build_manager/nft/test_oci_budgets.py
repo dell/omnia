@@ -17,121 +17,60 @@
 # ****
 """TC-NFT-004: OCI packaging and precheck time budgets, measured from playbook logs.
 
-The logs are read from the directory in BSM_NFT_LOG_DIR (the Build Stream job log
-root). Without it the tests are skipped. Each playbook task's duration is the gap
-to the next task's timestamp.
+The logs are read from BSM_NFT_LOG_DIR, or from the lab Build Stream log directory when
+that is present. Only runs that packaged or pushed an image are counted.
 """
 
-import datetime as dt
-import glob
 import os
-import re
 
 import pytest
 
-_DEFAULT_LOG_DIR = "/opt/omnia/build_stream/log"
-LOG_DIR = os.environ.get(
-    "BSM_NFT_LOG_DIR",
-    _DEFAULT_LOG_DIR if os.path.isdir(_DEFAULT_LOG_DIR) else "",
-)
-TASK = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) p=\d+ \| TASK \[(.*?)\]")
-BLOCK_START = "Find the OCI image in the local registry"
-TAG_AND_ANNOTATE = (
-    "Annotate the local OCI image with provenance",
-    "Add the release and catalog-digest tags in the local registry",
-    "Read the digest of every local tag",
-)
-DUAL_OUTPUT = (
-    "Verify the local OCI image holds a complete boot set",
-    "Read the image config created time of the local OCI image",
-) + TAG_AND_ANNOTATE
-PRECHECK = (
-    "Check registry endpoint and credentials (Registry V2 API)",
-    "Check Harbor project (namespace) access",
-)
-DELETION = ("Delete the tags of each functional group from the local registry",)
-BUDGET_SECONDS = {
-    "tag_and_annotate": 30.0,
-    "dual_output": 60.0,
-    "precheck": 30.0,
-    "deletion": 30.0,
-}
+from library.functions import TestLogger
+from library.functions.nft_oci_func import BUDGET_SECONDS, image_build_logs, log_dir, measure_run
+from library.vars import TEST_CASES as TC
 
 
-def _tasks(path):
-    rows = []
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            match = TASK.match(line)
-            if match:
-                stamp = dt.datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S,%f")
-                rows.append((stamp, match.group(2).split(" : ", 1)[-1]))
-    durations = []
-    for index, (stamp, name) in enumerate(rows):
-        following = rows[index + 1][0] if index + 1 < len(rows) else stamp
-        seconds = (following - stamp).total_seconds()
-        durations.append((name, seconds))
-    return durations
-
-
-def _runs():
-    pattern = os.path.join(LOG_DIR, "**", "build-image_image_build_manager.yml_*.log")
-    return sorted(glob.glob(pattern, recursive=True))
-
-
-PUBLISHED_LINE = re.compile(r"OCI image (pushed|packaged locally):")
-
-
-def _published(path):
-    """Return whether the run packaged or pushed an image (a skipped publish does not count)."""
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        return any(PUBLISHED_LINE.search(line) for line in handle)
-
-
-def _measure(path):
-    """Return the largest per-group sums and the precheck and deletion times of one run."""
-    blocks, current = [], None
-    precheck = deletion = 0.0
-    for name, seconds in _tasks(path):
-        if name == BLOCK_START:
-            current = {"tag_and_annotate": 0.0, "dual_output": 0.0}
-            blocks.append(current)
-        if current is not None:
-            if name in TAG_AND_ANNOTATE:
-                current["tag_and_annotate"] += seconds
-            if name in DUAL_OUTPUT:
-                current["dual_output"] += seconds
-        if name in PRECHECK:
-            precheck += seconds
-        if name in DELETION:
-            deletion = max(deletion, seconds)
-    if not blocks or not _published(path):
-        return None
-    return {
-        "tag_and_annotate": max(b["tag_and_annotate"] for b in blocks),
-        "dual_output": max(b["dual_output"] for b in blocks),
-        "precheck": precheck,
-        "deletion": deletion,
-    }
+def _measured():
+    """Return (run folder, timings) for each run that published an image."""
+    found = []
+    for path in image_build_logs(log_dir()):
+        timings = measure_run(path)
+        if timings:
+            found.append((os.path.basename(os.path.dirname(path)), timings))
+    return found
 
 
 @pytest.mark.nft
-@pytest.mark.skipif(not LOG_DIR, reason="BSM_NFT_LOG_DIR is not set")
+@pytest.mark.order(501)
+@pytest.mark.skipif(not log_dir(), reason="no Build Stream log directory configured")
 def test_budgets_hold_in_every_run():
-    """Every measured run stays within each budget (the maximum over runs is reported)."""
-    measured = [m for m in (_measure(p) for p in _runs()) if m]
+    """Every measured run stays within each budget; the maximum over runs is reported."""
+    tc = TC["nft_budget_timings"]
+    tl = TestLogger(tc["title"], tc["id"])
+    measured = _measured()
     if not measured:
-        pytest.skip("no run with an OCI publish step in BSM_NFT_LOG_DIR")
-    worst = {key: max(m[key] for m in measured) for key in BUDGET_SECONDS}
-    print("TC-NFT-004 runs measured:", len(measured), "| maxima (s):", worst)
+        tl.failed("no run with an OCI publish step")
+        pytest.skip("no run with an OCI publish step in the log directory")
+    worst = {key: max(timings[key] for _, timings in measured) for key in BUDGET_SECONDS}
     breaches = [f"{key}={worst[key]:.1f}s > {limit:.0f}s"
                 for key, limit in BUDGET_SECONDS.items() if worst[key] > limit]
+    if breaches:
+        tl.failed("budget breach: " + "; ".join(breaches))
+    else:
+        tl.passed(f"{len(measured)} runs; maxima " + ", ".join(f"{k} {v:.1f}s" for k, v in worst.items()))
     assert not breaches, "budget breach: " + "; ".join(breaches)
 
 
 @pytest.mark.nft
-@pytest.mark.skipif(not LOG_DIR, reason="BSM_NFT_LOG_DIR is not set")
+@pytest.mark.order(502)
+@pytest.mark.skipif(not log_dir(), reason="no Build Stream log directory configured")
 def test_five_runs_measured():
-    """The metric is the maximum of five runs."""
-    measured = [m for m in (_measure(p) for p in _runs()) if m]
-    assert len(measured) >= 5
+    """The metric is the maximum of five publishing runs."""
+    tc = TC["nft_budget_timings"]
+    tl = TestLogger(tc["title"], tc["id"])
+    count = len(_measured())
+    if count >= 5:
+        tl.passed(f"{count} publishing runs measured")
+    else:
+        tl.failed(f"{count} publishing runs measured; five are required")
+    assert count >= 5, f"{count} publishing runs measured"

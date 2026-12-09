@@ -17,77 +17,82 @@
 # ****
 """TC-NFT-008: each registry fault yields exactly one error class with its remediation.
 
-Three faults are injected with the real regctl binary against read-only endpoints:
-a closed local port (connect), an invalid host name (dns) and a missing repository on
-the local registry (not_found). The remaining classes use the error text regctl and
-Harbor return for them. No network or registry configuration is changed.
+Three faults are injected with the real regctl binary against read-only endpoints. The
+remaining classes use the error text regctl and Harbor return for them. No network or
+registry configuration is changed.
 """
 
-import os
 import re
-import shutil
-import subprocess
 
-import ansible.module_utils
 import pytest
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-MODULE_UTILS_DIR = os.path.join(REPO_ROOT, "src", "image_build_manager", "plugins", "module_utils")
-if MODULE_UTILS_DIR not in ansible.module_utils.__path__:
-    ansible.module_utils.__path__.append(MODULE_UTILS_DIR)
+from library.functions import TestLogger
+from library.functions.nft_oci_func import (
+    FAULT_TEXT,
+    UNMATCHED_TEXT,
+    classify,
+    real_fault,
+    regctl_available,
+    remediation,
+)
+from library.vars import TEST_CASES as TC
 
-# pylint: disable=wrong-import-position
-from ansible.module_utils.oci_push import REMEDIATIONS, classify_error  # noqa: E402
-
-REGCTL = shutil.which("regctl") or "/usr/local/bin/regctl"
 CREDENTIAL = re.compile(r"password|secret|token", re.IGNORECASE)
-INJECTED = {
-    "auth": "unauthorized: authentication required (HTTP 401)",
-    "forbidden": "denied: requested access to the resource is denied (HTTP 403)",
-    "quota": "insufficient storage: quota exceeded (HTTP 507)",
-    "immutable_tag": "tag is immutable: cannot overwrite (HTTP 412)",
-    "timeout": (
-        "Get https://registry.example.com/v2/: context deadline exceeded "
-        "(Client.Timeout exceeded)"
-    ),
-}
-
-
-def _regctl_stderr(*args):
-    """Run regctl read-only and return its stderr, or skip when the binary is missing."""
-    if not os.path.exists(REGCTL):
-        pytest.skip("regctl is not installed")
-    result = subprocess.run([REGCTL, *args], capture_output=True, text=True, timeout=60, check=False)
-    assert result.returncode != 0, "the injected fault did not fail"
-    return result.stderr + result.stdout
-
-
-@pytest.mark.nft
-@pytest.mark.parametrize("args, expected", [
+REAL_FAULTS = [
     (("image", "digest", "127.0.0.1:1/omnia-fvt/missing:1"), "connect"),
     (("image", "digest", "omnia-fvt-no-such-host.invalid:5000/omnia-fvt/missing:1"), "dns"),
     (("image", "digest", "localhost:5000/omnia-fvt-missing/image:1"), "not_found"),
-])
-def test_real_fault_yields_one_class(args, expected):
-    """A real regctl failure maps to exactly one class with a remediation and no credential."""
-    text = _regctl_stderr(*args)
-    error_class = classify_error(text)
-    assert error_class == expected, f"{error_class!r} != {expected!r}: {text[:120]}"
-    assert REMEDIATIONS[error_class]
-    assert not CREDENTIAL.search(REMEDIATIONS[error_class])
+]
 
 
 @pytest.mark.nft
-@pytest.mark.parametrize("expected, text", sorted(INJECTED.items()))
+@pytest.mark.resilience
+@pytest.mark.order(511)
+@pytest.mark.parametrize("args, expected", REAL_FAULTS)
+def test_real_fault_yields_one_class(args, expected):
+    """A real regctl fault maps to exactly one class, with a remediation and no credential word."""
+    tc = TC["nft_error_classification"]
+    tl = TestLogger(tc["title"], tc["id"])
+    if not regctl_available():
+        pytest.skip("podman or regctl is not installed")
+    return_code, text = real_fault(args)
+    error_class = classify(text)
+    ok = return_code != 0 and error_class == expected and not CREDENTIAL.search(remediation(error_class))
+    if ok:
+        tl.passed(f"{args[-1]} -> {error_class}")
+    else:
+        tl.failed(f"{args[-1]} -> {error_class} (expected {expected}, rc={return_code})")
+    assert ok, f"{error_class!r} != {expected!r}: {text[:120]}"
+
+
+@pytest.mark.nft
+@pytest.mark.resilience
+@pytest.mark.order(512)
+@pytest.mark.parametrize("expected, text", sorted(FAULT_TEXT.items()))
 def test_injected_fault_yields_one_class(expected, text):
     """An injected fault text maps to exactly one class with a remediation."""
-    error_class = classify_error(text)
-    assert error_class == expected, f"{error_class!r} != {expected!r}"
-    assert REMEDIATIONS[error_class]
+    tc = TC["nft_error_classification"]
+    tl = TestLogger(tc["title"], tc["id"])
+    error_class = classify(text)
+    ok = error_class == expected and bool(remediation(error_class))
+    if ok:
+        tl.passed(f"{expected} -> {error_class}")
+    else:
+        tl.failed(f"{expected} -> {error_class}")
+    assert ok, f"{error_class!r} != {expected!r}"
 
 
 @pytest.mark.nft
+@pytest.mark.resilience
+@pytest.mark.order(513)
 def test_unmatched_failure_is_reported_as_unknown():
-    """A failure that matches no class is reported as unknown, without the text."""
-    assert classify_error("something unexpected happened") == "unknown"
-    assert REMEDIATIONS["unknown"] == "Check the registry logs."
+    """A failure that matches no class is reported as unknown, with its text not echoed."""
+    tc = TC["nft_error_classification"]
+    tl = TestLogger(tc["title"], tc["id"])
+    error_class = classify(UNMATCHED_TEXT)
+    ok = error_class == "unknown" and remediation("unknown") == "Check the registry logs."
+    if ok:
+        tl.passed("unmatched failure -> unknown")
+    else:
+        tl.failed(f"unmatched failure -> {error_class}")
+    assert ok, error_class

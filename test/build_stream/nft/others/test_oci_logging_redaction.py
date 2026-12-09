@@ -17,7 +17,8 @@
 # ****
 """TC-NFT-009: OCI actions are logged with group and outcome; regctl never shows a credential.
 
-The logs are read from the directory in BSM_NFT_LOG_DIR. Without it the tests are skipped.
+The build logs are read from BSM_NFT_LOG_DIR, or from the lab Build Stream log directory
+when that is present. The checks only read files; nothing is run.
 """
 
 import glob
@@ -25,6 +26,9 @@ import os
 import re
 
 import pytest
+
+from library.functions import TestLogger
+from library.vars import TEST_CASES as TC
 
 _DEFAULT_LOG_DIR = "/opt/omnia/build_stream/log"
 LOG_DIR = os.environ.get(
@@ -46,9 +50,12 @@ def _logs():
 
 @pytest.mark.nft
 @pytest.mark.security
-@pytest.mark.skipif(not LOG_DIR, reason="BSM_NFT_LOG_DIR is not set")
+@pytest.mark.order(901)
+@pytest.mark.skipif(not LOG_DIR, reason="no Build Stream log directory configured")
 def test_regctl_commands_carry_no_credentials():
     """No regctl command line in any log carries a credential value that is not redacted."""
+    tc = TC["nft_oci_redaction"]
+    tl = TestLogger(tc["title"], tc["id"])
     offenders = []
     for path in _logs():
         with open(path, encoding="utf-8", errors="replace") as handle:
@@ -59,20 +66,35 @@ def test_regctl_commands_carry_no_credentials():
                     for match in pattern.finditer(line):
                         if "REDACTED" not in match.group(2) and "***" not in match.group(2):
                             offenders.append(f"{os.path.basename(path)}:{number}")
+    if offenders:
+        tl.failed(f"{len(offenders)} unredacted credential line(s)")
+    else:
+        tl.passed("no unredacted credential in any regctl line")
     assert not offenders, "unredacted credential in a regctl line: " + ", ".join(offenders[:5])
 
 
 @pytest.mark.nft
 @pytest.mark.security
-@pytest.mark.skipif(not LOG_DIR, reason="BSM_NFT_LOG_DIR is not set")
+@pytest.mark.order(902)
+@pytest.mark.skipif(not LOG_DIR, reason="no Build Stream log directory configured")
 def test_each_push_action_names_its_group_and_outcome():
     """Each packaging or push line names the image tags and the manifest digest it produced."""
+    tc = TC["nft_oci_action_lines"]
+    tl = TestLogger(tc["title"], tc["id"])
     lines = 0
+    bad = []
     for path in _logs():
         with open(path, encoding="utf-8", errors="replace") as handle:
             for line in handle:
                 if ACTION_LINE.search(line):
                     lines += 1
-                    assert "tags=" in line and "digest=sha256:" in line, line[:160]
+                    if "tags=" not in line or "digest=sha256:" not in line:
+                        bad.append(line[:120])
     if not lines:
-        pytest.skip("no OCI publish action in BSM_NFT_LOG_DIR")
+        tl.failed("no OCI publish action in the log directory")
+        pytest.skip("no OCI publish action in the log directory")
+    if bad:
+        tl.failed(f"{len(bad)} action line(s) without tags or digest")
+    else:
+        tl.passed(f"{lines} action line(s) name tags and digest")
+    assert not bad, bad[0]
