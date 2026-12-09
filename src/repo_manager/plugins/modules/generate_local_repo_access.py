@@ -353,7 +353,10 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
         }]
         self.execution_results = module.params.get('execution_results') or []
 
-        self.base_url = f"{self.pulp_protocol}://{self.pulp_endpoint_authority}:{self.pulp_server_port}"
+        self.base_url = (
+            f"{self.pulp_protocol}://{self.pulp_endpoint_authority}"
+            f":{self.pulp_server_port}"
+        )
         self.rpm_distributions = []
         self.file_distributions = []
         self.python_distributions = []

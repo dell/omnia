@@ -41,20 +41,29 @@ def normalize(values):
     return result
 
 
+ACCEPTED_IPV6 = (
+    "Accepted: global unicast or unique-local (fd00::/8) addresses "
+    "assigned to the admin NIC."
+)
+
+
 def check_ipv6(ipv6, local_ipv6):
     """Reject invalid, link-local, loopback, multicast or non-local IPv6 values."""
     try:
         addr = ipaddress.IPv6Address(ipv6)
     except ValueError:
-        fail(f"pulp_server_ipv6 '{ipv6}' is not a valid IPv6 address. "
-             "Accepted: global unicast or unique-local (fd00::/8) addresses assigned to the admin NIC.")
+        fail(f"pulp_server_ipv6 '{ipv6}' is not a valid IPv6 address. {ACCEPTED_IPV6}")
     if addr.is_loopback or addr.is_multicast or addr.is_link_local or addr.is_unspecified:
-        fail(f"pulp_server_ipv6 '{ipv6}' is a loopback, multicast, link-local or unspecified address. "
-             "Accepted: global unicast or unique-local (fd00::/8) addresses assigned to the admin NIC.")
+        fail(
+            f"pulp_server_ipv6 '{ipv6}' is a loopback, multicast, link-local or "
+            f"unspecified address. {ACCEPTED_IPV6}"
+        )
     if local_ipv6 is not None and str(addr) not in normalize(local_ipv6):
-        fail(f"pulp_server_ipv6 '{ipv6}' is not assigned to this host. "
-             "Accepted: global unicast or unique-local (fd00::/8) addresses assigned to the admin NIC. "
-             f"Available IPv6 addresses: {', '.join(sorted(normalize(local_ipv6))) or 'none'}.")
+        available = ", ".join(sorted(normalize(local_ipv6))) or "none"
+        fail(
+            f"pulp_server_ipv6 '{ipv6}' is not assigned to this host. "
+            f"{ACCEPTED_IPV6} Available IPv6 addresses: {available}."
+        )
 
 
 def check_hostname(hostname, ipv4, ipv6):
@@ -65,10 +74,12 @@ def check_hostname(hostname, ipv4, ipv6):
         resolved = set()
     expected = normalize([ipv4] + ([ipv6] if ipv6 else []))
     if not expected <= resolved:
-        fail(f"Pulp hostname '{hostname}' does not resolve on this host to the declared addresses. "
-             f"Resolved: {', '.join(sorted(resolved)) or 'nothing'}. "
-             f"Expected: {', '.join(sorted(expected))}. "
-             "Fix /etc/hosts or DNS (ER-MAIN-002 FR-2.2), then rerun.")
+        fail(
+            f"Pulp hostname '{hostname}' does not resolve on this host to the "
+            f"declared addresses. Resolved: {', '.join(sorted(resolved)) or 'nothing'}. "
+            f"Expected: {', '.join(sorted(expected))}. "
+            "Fix /etc/hosts or DNS (ER-MAIN-002 FR-2.2), then rerun."
+        )
 
 
 def main():
@@ -77,7 +88,10 @@ def main():
     parser.add_argument("--hostname", required=True)
     parser.add_argument("--ipv4", required=True)
     parser.add_argument("--ipv6", default="")
-    parser.add_argument("--local-ipv6", default="null", help="JSON list of local IPv6 addresses, or null to skip the ownership check")
+    parser.add_argument(
+        "--local-ipv6", default="null",
+        help="JSON list of local IPv6 addresses, or null to skip the ownership check",
+    )
     args = parser.parse_args()
     if args.ipv6:
         check_ipv6(args.ipv6, json.loads(args.local_ipv6))
