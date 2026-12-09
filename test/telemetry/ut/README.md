@@ -31,6 +31,8 @@ an ID is used in both. Descriptive pytest function names remain unchanged.
 | `TEL_UT_093`–`TEL_UT_109`, `TEL_UT_137` | `cleanup_sinks/test_cleanup_sinks_deps.py` | Cleanup sink dependency checking for Kafka, VictoriaMetrics, and VictoriaLogs |
 | `TEL_UT_110`–`TEL_UT_119` | `cleanup_sinks/test_cleanup_sinks_shortform.py` | Cleanup sink short-form parameter syntax and normalization |
 | `TEL_UT_120`–`TEL_UT_136`, `TEL_UT_138`–`TEL_UT_139` | `test_cleanup_sinks_parameter_normalization.py` | Parameter normalization logic for short-form sink arguments |
+| `TEL_UT_155`–`TEL_UT_183` | `test_kafka_local_storage.py` | Kafka local-storage gate: capacity boundary (TC-UT-006), topology and anti-affinity rules (TC-UT-007), missing-disk errors, approved-map checksum and status files (ER-ORCH-011) |
+| `TEL_UT_184`–`TEL_UT_202` | `test_kafka_local_storage_manifest.py` | Kafka manifest golden file on the switch-off path, local-path class/placement/security context, Boolean switch inputs, gate wiring, and the gate module end to end (ER-ORCH-011) |
 | `TEL_UT_203`–`TEL_UT_209` | `test_image_digest_pinning.py` | `telemetry_packages.yml` images are digest-pinned; L2 validation rejects tag-only, `:latest` and malformed digests |
 `test_ufm_lifecycle.py` (UFM reconciliation contracts) and `test_vault_in_memory_read.py` (vault handling in the input-validation module) have no `TEL_UT` ID yet, so they are not in the registry. Run them directly (see Execution).
 

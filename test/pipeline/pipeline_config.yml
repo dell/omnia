@@ -189,6 +189,16 @@ cluster1:
     # Default: "" (skip nothing)
     skip_stages: ""
 
+    # Dataset of the cluster to run: the name of a folder under
+    # clusters/<cluster>/inputs/ in the GitLab project that holds one full set of inputs
+    # (src/<domain>/, src/main/omnia.env, src/main/catalog_rhel.json and test/<domain>/).
+    # Keep one folder per dataset (for example dataset_1, dataset_2) and pick the one to run here;
+    # the pipeline copies only that dataset to the OIM.
+    # Empty = the inputs of the cluster are read directly from clusters/<cluster>/inputs/
+    # (src/ and test/), as before.
+    # Default: ""
+    dataset: ""
+
   # ---- Deploy-Time Tags ----
   # Cluster pipeline: a comma-separated list of playbook tags, run in order in ONE stage
   #   (./omnia.sh --run <domain> --tags <tag>, one call per tag). Leave empty to run the default tags:

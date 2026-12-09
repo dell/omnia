@@ -1,3 +1,39 @@
+{# ER-ORCH-011-telemetry-kafka-wiring: pod placement and identity when
+   kafka_on_local_disk is true. Kafka pods run only on Kafka-labelled nodes
+   (FR-4.2), as UID/GID 1001 (FR-4.3); per-role anti-affinity is required in
+   production and preferred only in the two-node opt-in (set by the
+   local-storage gate). The manifest contains no node names. #}
+{% macro kafka_local_pod(pool) %}
+        runAsUser: {{ kafka_pod_run_as_user }}
+        runAsGroup: {{ kafka_pod_run_as_group }}
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: {{ kafka_node_label_key }}
+                    operator: In
+                    values:
+                      - "{{ kafka_node_label_value }}"
+        podAntiAffinity:
+{% if kafka_pod_anti_affinity | default('required') == 'preferred' %}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    strimzi.io/cluster: kafka
+                    strimzi.io/pool-name: {{ pool }}
+                topologyKey: kubernetes.io/hostname
+{% else %}
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  strimzi.io/cluster: kafka
+                  strimzi.io/pool-name: {{ pool }}
+              topologyKey: kubernetes.io/hostname
+{% endif %}
+{% endmacro %}
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaNodePool
 metadata:
@@ -6,7 +42,7 @@ metadata:
   labels:
     strimzi.io/cluster: kafka
 spec:
-  replicas: 3
+  replicas: {{ kafka_controller_replicas | default(3) }}
   roles:
     - controller
   template:
@@ -15,12 +51,18 @@ spec:
         # PowerScale CSI driver rejects fsGroup 0; use a positive GID so the
         # export-backed persistent volume can have ownership applied.
         fsGroup: {{ kafka_pod_fs_group }}
+{% if kafka_on_local_disk | default(false) | bool %}
+{{ kafka_local_pod('controller') -}}
+{% endif %}
   storage:
     type: jbod
     volumes:
       - id: 0
         type: persistent-claim
         size: "{{ telemetry_config.telemetry_sinks.kafka.persistence_size }}"
+{% if kafka_on_local_disk | default(false) | bool %}
+        class: {{ kafka_local_storage_class }}
+{% endif %}
         kraftMetadata: shared
         deleteClaim: false
 ---
@@ -33,7 +75,7 @@ metadata:
   labels:
     strimzi.io/cluster: kafka
 spec:
-  replicas: 3
+  replicas: {{ kafka_broker_replicas | default(3) }}
   roles:
     - broker
   template:
@@ -42,12 +84,18 @@ spec:
         # PowerScale CSI driver rejects fsGroup 0; use a positive GID so the
         # export-backed persistent volume can have ownership applied.
         fsGroup: {{ kafka_pod_fs_group }}
+{% if kafka_on_local_disk | default(false) | bool %}
+{{ kafka_local_pod('broker') -}}
+{% endif %}
   storage:
     type: jbod
     volumes:
       - id: 0
         type: persistent-claim
         size: "{{ telemetry_config.telemetry_sinks.kafka.persistence_size }}"
+{% if kafka_on_local_disk | default(false) | bool %}
+        class: {{ kafka_local_storage_class }}
+{% endif %}
         kraftMetadata: shared
         deleteClaim: false
 ---
@@ -93,8 +141,8 @@ spec:
       offsets.topic.replication.factor: 3
       transaction.state.log.replication.factor: 3
       transaction.state.log.min.isr: 2
-      default.replication.factor: 3
-      min.insync.replicas: 2
+      default.replication.factor: {{ kafka_default_replication_factor | default(3) }}
+      min.insync.replicas: {{ kafka_min_insync_replicas | default(2) }}
       log.retention.hours: {{ kafka_log_retention_hours }}
       log.segment.bytes: {{ kafka_log_segment_bytes }}
       log.retention.bytes: {{ kafka_log_retention_bytes }}
