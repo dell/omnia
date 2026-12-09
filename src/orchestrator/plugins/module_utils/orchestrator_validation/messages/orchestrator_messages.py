@@ -1040,6 +1040,20 @@ def ha_vip_control_plane_subnet_msg(vip: str, network: str) -> str:
     )
 
 
+def bgp_input_msg(detail: str) -> str:
+    """Return a multi-subnet MetalLB BGP input message."""
+    return f"network_spec.yml k8s_bgp: {detail}"
+
+
+def bgp_pool_node_subnet_msg(pool: str, networks: list[str]) -> str:
+    """Return the advisory for a BGP pool that overlaps a node subnet."""
+    return (
+        "omnia_config.yml service_k8s_cluster: Kubernetes pod_external_ip_range "
+        f"'{pool}' overlaps node subnet(s) {', '.join(networks)}. In multi-subnet "
+        "(BGP) mode the pool should sit outside every node subnet."
+    )
+
+
 def ha_external_pool_control_plane_subnet_msg(
     pool: str, network: str
 ) -> str:

@@ -158,11 +158,13 @@ def _write_two_subnet_inputs(tmp_path, rows):
     (tmp_path / "orchestrator_config.yml").write_text(
         "pxe_mapping_file_path: ''\n", encoding="utf-8"
     )
+    speakers = "".join(f"    - {ip}\n" for _, ip in rows)
     (tmp_path / "network_spec.yml").write_text(
         "Networks:\n"
         "  - admin_network:\n"
         "      subnet: 192.0.2.0\n"
         "      netmask_bits: '24'\n"
+        "      router: 192.0.2.254\n"
         "      primary_oim_admin_ip: 192.0.2.1\n"
         "      primary_oim_bmc_ip: ''\n"
         "      dynamic_range: 192.0.2.100-192.0.2.150\n"
@@ -170,7 +172,8 @@ def _write_two_subnet_inputs(tmp_path, rows):
         "        - subnet: 198.51.100.0\n"
         "          netmask_bits: '24'\n"
         "          router: 198.51.100.1\n"
-        "          dynamic_range: 198.51.100.100-198.51.100.150\n",
+        "          dynamic_range: 198.51.100.100-198.51.100.150\n"
+        "k8s_bgp:\n  my_asn: 64513\n  peer_asn: 65000\n  speakers:\n" + speakers,
         encoding="utf-8",
     )
 

@@ -237,6 +237,36 @@
           }
         ]
       }
+    },
+    "k8s_bgp": {
+      "type": "object",
+      "description": "MetalLB BGP settings. Required when Kubernetes nodes sit in more than one subnet; ignored otherwise.",
+      "required": ["my_asn"],
+      "properties": {
+        "my_asn": {"type": "integer", "minimum": 1, "maximum": 4294967294},
+        "peer_asn": {"type": "integer", "minimum": 1, "maximum": 4294967294},
+        "peers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["subnet", "peer_asn"],
+            "properties": {
+              "subnet": {
+                "type": "string",
+                "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+              },
+              "peer_asn": {"type": "integer", "minimum": 1, "maximum": 4294967294}
+            },
+            "additionalProperties": false
+          }
+        },
+        "speakers": {
+          "type": "array",
+          "items": {"type": "string"},
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

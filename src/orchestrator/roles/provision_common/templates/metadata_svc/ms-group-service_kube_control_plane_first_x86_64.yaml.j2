@@ -60,6 +60,41 @@
           content: |
             {{ lookup('template', 'templates/k8s-scripts/k8s-apiserver-lb.sh.j2') | indent(12) }}
 
+        - path: /usr/local/bin/k8s-label-nodes.sh
+          owner: root:root
+          permissions: '0755'
+          content: |
+            {{ lookup('template', 'templates/k8s-scripts/k8s-label-nodes.sh.j2') | indent(12) }}
+
+        - path: /usr/local/bin/k8s-metallb-bgp-sync.sh
+          owner: root:root
+          permissions: '0755'
+          content: |
+            {{ lookup('template', 'templates/k8s-scripts/k8s-metallb-bgp-sync.sh.j2') | indent(12) }}
+
+        - path: /etc/systemd/system/omnia-metallb-bgp-sync.service
+          owner: root:root
+          permissions: '0644'
+          content: |
+            [Unit]
+            Description=Re-apply the Omnia MetalLB BGP resources and node labels
+            After=kubelet.service
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/bin/k8s-metallb-bgp-sync.sh
+
+        - path: /etc/systemd/system/omnia-metallb-bgp-sync.timer
+          owner: root:root
+          permissions: '0644'
+          content: |
+            [Unit]
+            Description=Periodic Omnia MetalLB BGP sync
+            [Timer]
+            OnActiveSec=2min
+            OnUnitActiveSec=5min
+            [Install]
+            WantedBy=timers.target
+
 {% endif %}
         - path: /usr/local/bin/set-ssh.sh
           permissions: '0755'
@@ -367,6 +402,7 @@
             /usr/local/bin/helm completion bash > /etc/bash_completion.d/helm.sh
             chmod 0755 /etc/bash_completion.d/helm.sh
 
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
         - path: /tmp/ipaddress_pool.yaml
           owner: root:root
           permissions: '0644'
@@ -392,6 +428,7 @@
             spec:
               ipAddressPools:
               - first-pool
+{% endif %}
 
 {% for pv_entry in metadata_svc_groups_dict[functional_group_name].powervault_scripts | default([], true) %}
         - path: /usr/local/bin/setup_iscsi_storage_{{ pv_entry.name }}.sh
@@ -566,8 +603,10 @@
             /usr/local/bin/etcd-disk-setup.sh
 {% endif %}
             echo "Initial boot - initializing and setting up service_kube_control_plane_first_x86_64"
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
             mv /tmp/ipaddress_pool.yaml {{ k8s_client_mount_path }}/metallb/ipaddress_pool.yaml
             mv /tmp/l2advertisement.yaml {{ k8s_client_mount_path }}/metallb/l2advertisement.yaml
+{% endif %}
             # Stop and reset any incomplete state left by an earlier PXE attempt.
             systemctl stop kubelet.service || true
             kubeadm reset --force --cri-socket=unix:///var/run/crio/crio.sock || true
@@ -898,6 +937,10 @@
                 sleep 10
               fi
             done
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            echo "Labelling nodes with their subnet and BGP speaker role (waits for the others to join)"
+            nohup setsid /usr/local/bin/k8s-label-nodes.sh > /var/log/k8s-label-nodes.log 2>&1 &
+{% endif %}
 
             #update the kubelet config.yaml
             CONFIG_FILE="/var/lib/kubelet/config.yaml"
@@ -940,6 +983,30 @@
               kubectl wait --for=condition=Ready pod -l app=nfs-subdir-external-provisioner -n default --timeout=300s || true
             fi
 
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            echo "Installing MetalLB (FRR-K8s, BGP mode)"
+            kubectl create -f {{ k8s_client_mount_path }}/metallb/{{ metallb_frr_package }}.yml
+            echo "Waiting for MetalLB pods to be ready..."
+            kubectl wait --namespace metallb-system --for=condition=Ready pods --all --timeout=300s || echo "WARNING: Some MetalLB pods are not Ready yet. Continuing initialization."
+            echo "Waiting for MetalLB webhook to be ready..."
+            METALLB_WEBHOOK_ATTEMPTS=0
+            METALLB_WEBHOOK_MAX=120
+            until kubectl get endpoints metallb-webhook-service -n metallb-system \
+              -o jsonpath='{.subsets[*].addresses[*].ip}' | grep -qE '[0-9]'; do
+              METALLB_WEBHOOK_ATTEMPTS=$((METALLB_WEBHOOK_ATTEMPTS + 1))
+              if [ "$METALLB_WEBHOOK_ATTEMPTS" -ge "$METALLB_WEBHOOK_MAX" ]; then
+                echo "WARNING: MetalLB webhook not ready after ${METALLB_WEBHOOK_MAX} attempts. Continuing."
+                break
+              fi
+              echo "Webhook endpoints not ready yet (attempt ${METALLB_WEBHOOK_ATTEMPTS}/${METALLB_WEBHOOK_MAX}). Retrying in 5s..."
+              sleep 5
+            done
+            echo "MetalLB webhook wait completed."
+            echo "Deploy BGP configuration (pool, advertisement, per-subnet peers, label protection)"
+            kubectl apply -f {{ k8s_client_mount_path }}/metallb/bgp-resources.yaml || echo "WARNING: Failed to apply the BGP configuration; omnia-metallb-bgp-sync.timer retries it."
+            systemctl daemon-reload
+            systemctl enable --now omnia-metallb-bgp-sync.timer
+{% else %}
             echo "Installing Metallb"
             kubectl create -f {{ k8s_client_mount_path }}/metallb/{{ metallb_package }}.yml
             echo "Waiting for MetalLB pods to be ready..."
@@ -962,6 +1029,7 @@
             kubectl create -f {{ k8s_client_mount_path }}/metallb/ipaddress_pool.yaml || echo "WARNING: Failed to create IP address pool. Continuing."
             echo "Deploy Layer2 Configuration"
             kubectl create -f {{ k8s_client_mount_path }}/metallb/l2advertisement.yaml || echo "WARNING: Failed to create L2 advertisement. Continuing."
+{% endif %}
 
             #echo "Deploy Multus"
             #kubectl apply -f {{ k8s_client_mount_path }}/multus/{{ multus_package }}.yml
@@ -1016,6 +1084,7 @@
             systemctl daemon-reload
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
             /usr/local/bin/k8s-apiserver-lb.sh
+            systemctl enable --now omnia-metallb-bgp-sync.timer
 {% else %}
             systemctl restart kubelet
 {% endif %}

@@ -1,0 +1,30 @@
+#!/bin/bash
+# Applies the subnet and speaker labels that the MetalLB BGP peers and speakers select on.
+# The labels are owned by the control plane: nodes cannot set them (admission policy).
+# Safe to run again; waits for nodes that have not registered yet.
+export KUBECONFIG=/etc/kubernetes/admin.conf
+PLAN="{{ k8s_client_mount_path }}/metallb/node-labels.txt"
+DEADLINE=$(( $(date +%s) + ${LABEL_WAIT_SECONDS:-1800} ))
+[ -s "$PLAN" ] || { echo "No node label plan at $PLAN"; exit 1; }
+while true; do
+  pending=0
+  while read -r node subnet speaker; do
+    [ -n "$node" ] || continue
+    if kubectl get node "$node" >/dev/null 2>&1; then
+      kubectl label node "$node" "omnia.dell.com/subnet=${subnet}" --overwrite >/dev/null
+      if [ "$speaker" = "true" ]; then
+        kubectl label node "$node" "omnia.dell.com/bgp-speaker=true" --overwrite >/dev/null
+      else
+        kubectl label node "$node" "omnia.dell.com/bgp-speaker-" >/dev/null 2>&1 || true
+      fi
+    else
+      pending=$((pending + 1))
+    fi
+  done < "$PLAN"
+  [ "$pending" -eq 0 ] && { echo "All nodes labelled."; break; }
+  if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+    echo "WARNING: ${pending} node(s) not registered yet; omnia-metallb-bgp-sync.timer labels them after they join."
+    break
+  fi
+  sleep 15
+done

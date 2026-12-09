@@ -90,3 +90,25 @@ Networks:
       ipv6_subnet: "fd00:1b::"
       ipv6_netmask_bits: "64"
       ib_addr_mode: "dual-stack"
+
+# MetalLB BGP settings. Needed only when Kubernetes nodes sit in more than one subnet
+# (multi-subnet mode, BGP); ignored when all Kubernetes nodes are in one subnet.
+# Uncomment and adjust for a multi-subnet cluster. The peer address of each subnet is its
+# router (admin_network and additional_subnets above), so it is not entered again.
+# - my_asn:    ASN of the cluster, the same on every speaker node (required).
+# - peer_asn:  ASN shared by all ToR switches (required). Per-rack switch ASNs (peers[]) are not
+#              supported in this release and are rejected by input validation.
+# - speakers:  BGP speaker nodes by admin IP or hostname (required). Every subnet that holds
+#              Kubernetes worker nodes needs at least one speaker, otherwise validation fails; a
+#              subnet with only control-plane nodes needs none. One speaker only warns (no
+#              redundancy); two or more is the recommended setup. Each speaker is one BGP session
+#              on the rack's switch.
+# The switches need an explicit neighbor for every speaker IP and allowas-in 2 when they share an ASN.
+# k8s_bgp:
+#   my_asn: 64513
+#   peer_asn: 65000
+#   speakers:
+#     - 10.40.2.11
+#     - 10.40.2.12
+#     - 10.40.3.11
+#     - 10.40.3.12
