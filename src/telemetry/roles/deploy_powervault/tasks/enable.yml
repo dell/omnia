@@ -1,0 +1,97 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+- name: Set PowerVault configuration facts
+  ansible.builtin.set_fact:
+    _powervault_detailed_config: "{{ telemetry_config.powervault_configuration }}"
+
+- name: Validate PowerVault endpoint is not empty
+  ansible.builtin.fail:
+    msg: "{{ powervault_endpoint_empty_msg }}"
+  when: _powervault_detailed_config.powervault_endpoint | default('') | trim == ''
+
+- name: Validate PowerVault port range
+  ansible.builtin.fail:
+    msg: "{{ powervault_port_range_msg }}"
+  when: >-
+    (_powervault_detailed_config.powervault_port | default(443) | int < 1) or
+    (_powervault_detailed_config.powervault_port | default(443) | int > 65535)
+
+- name: Validate PowerVault API requests are defined
+  ansible.builtin.fail:
+    msg: "{{ powervault_requests_empty_msg }}"
+  when: _powervault_detailed_config.api_requests | default([]) | length == 0
+
+- name: Validate PowerVault credentials
+  ansible.builtin.fail:
+    msg: "{{ powervault_credentials_missing_msg }}"
+  when: >-
+    (hostvars['localhost']['powervault_username'] | default('') | trim == '') or
+    (hostvars['localhost']['powervault_password'] | default('') | trim == '')
+
+- name: Validate and read the CA certificate used to verify PowerVault TLS
+  delegate_to: localhost
+  block:
+    - name: Resolve telemetry input directory
+      ansible.builtin.set_fact:
+        powervault_input_dir: "{{ hostvars['localhost']['input_project_dir'] | realpath }}"
+
+    - name: Fail if the CA certificate path is not set
+      ansible.builtin.fail:
+        msg: "{{ powervault_ca_cert_missing_msg }}"
+      when: _powervault_detailed_config.powervault_ca_cert_path | default('') | trim == ''
+
+    - name: Check CA certificate path without following symlinks
+      ansible.builtin.stat:
+        path: "{{ _powervault_detailed_config.powervault_ca_cert_path | trim }}"
+        follow: false
+      register: _powervault_ca_cert_stat
+
+    - name: Fail if the CA certificate file does not exist
+      ansible.builtin.fail:
+        msg: "{{ powervault_ca_cert_missing_msg }}"
+      when: not _powervault_ca_cert_stat.stat.exists
+
+    - name: Fail if the CA certificate path is unsafe
+      ansible.builtin.fail:
+        msg: "{{ powervault_ca_cert_path_unsafe_msg }}"
+      when: >-
+        (not (_powervault_detailed_config.powervault_ca_cert_path | trim).startswith('/')) or
+        ('..' in (_powervault_detailed_config.powervault_ca_cert_path | trim).split('/')) or
+        _powervault_ca_cert_stat.stat.islnk or
+        (not _powervault_ca_cert_stat.stat.isreg) or
+        ((_powervault_detailed_config.powervault_ca_cert_path | trim) != ((_powervault_detailed_config.powervault_ca_cert_path | trim) | realpath)) or
+        (not (((_powervault_detailed_config.powervault_ca_cert_path | trim) | realpath) ~ '/').startswith(powervault_input_dir ~ '/'))
+
+    - name: Read CA certificate content
+      ansible.builtin.slurp:
+        src: "{{ _powervault_detailed_config.powervault_ca_cert_path | trim }}"
+      register: _powervault_ca_cert_content
+
+    - name: Set CA certificate content for template processing
+      ansible.builtin.set_fact:
+        powervault_ca_cert_content: "{{ _powervault_ca_cert_content.content | b64decode }}"
+
+- name: Display validated PowerVault configuration
+  ansible.builtin.debug:
+    msg:
+      - "PowerVault endpoint: https://{{ _powervault_detailed_config.powervault_endpoint }}:{{ _powervault_detailed_config.powervault_port | default(443) }}"
+      - "API requests: {{ _powervault_detailed_config.api_requests | map(attribute='name') | list }}"
+      - "CA certificate: {{ _powervault_detailed_config.powervault_ca_cert_path }}"
+      - "Scrape interval: {{ _powervault_detailed_config.scrape_interval | default('60s') }}"
+    verbosity: 2
+
+- name: Generate and apply PowerVault exporter manifests
+  ansible.builtin.include_tasks: generate_manifests.yml

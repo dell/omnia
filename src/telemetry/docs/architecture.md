@@ -17,6 +17,7 @@ cluster. It consists of:
    - UFM (Unified Fabric Manager, InfiniBand)
    - PowerScale (Dell Isilon storage)
    - VAST (VAST Data storage)
+   - PowerVault (Dell PowerVault ME storage, via the powervault-exporter)
 
 3. **Bridges** — Data ingestion pipelines:
    - Vector-LDMS (Kafka-to-VictoriaMetrics for LDMS)

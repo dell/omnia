@@ -405,6 +405,7 @@
               config_reloader: "{{ (_images.victoria_metrics | default({})).config_reloader | default('') }}"
             idrac: "{{ _images.idrac | default({}) }}"
             powerscale: "{{ _images.powerscale | default({}) }}"
+            powervault: "{{ _images.powervault | default({}) }}"
             ldms: "{{ _images.ldms | default({}) }}"
             vector: "{{ _images.vector | default({}) }}"
             support: "{{ _images.support | default({}) }}"

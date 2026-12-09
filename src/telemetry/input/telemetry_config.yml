@@ -97,7 +97,7 @@ cluster_inventory: ""
 # Each source can be independently enabled/disabled.
 # Sources produce telemetry data that flows through bridges to sinks.
 #
-# Supported sources: idrac, ldms, powerscale, ufm, vast, ome
+# Supported sources: idrac, ldms, powerscale, ufm, vast, powervault, ome
 
 telemetry_sources:
 
@@ -219,6 +219,27 @@ telemetry_sources:
     collection_targets:
       - "victoria_metrics"
       - "victoria_logs"
+
+  # --------------------------------------------------------------------------
+  # PowerVault — Dell PowerVault ME Storage Telemetry
+  # --------------------------------------------------------------------------
+  # Collects: Metrics returned by the PowerVault management REST API (JSON),
+  #           converted to Prometheus format by a small exporter deployed by Omnia
+  # Requires: Dell PowerVault ME array reachable from the service Kubernetes cluster
+  # Data path: PowerVault REST API (JSON) → powervault-exporter → vmagent(shared) → victoria_metrics
+  #
+  # NOTE: Omnia does NOT deploy PowerVault itself. Omnia deploys the
+  # powervault-exporter and configures the existing vmagent to scrape it.
+  powervault:
+    # Enable or disable PowerVault storage metrics collection
+    # Default: false
+    metrics_enabled: false
+
+    # PowerVault uses vmagent(shared) for metrics.
+    # victoria_metrics is required if metrics_enabled: true
+    # Supported values: "victoria_metrics"
+    collection_targets:
+      - "victoria_metrics"
 
   # --------------------------------------------------------------------------
   # OME — Dell OpenManage Enterprise Telemetry
@@ -590,3 +611,85 @@ vast_configuration:
   # - none: No authentication (VAST endpoint is open)
   # Default: "basic"
   auth_mode: "basic"
+
+# --------------------------------------------------------------------------
+# PowerVault Telemetry Configuration
+# --------------------------------------------------------------------------
+# PowerVault telemetry collects storage metrics from Dell PowerVault ME arrays.
+# The PowerVault REST API returns JSON, which vmagent cannot scrape directly.
+# Omnia therefore deploys a small exporter (powervault-exporter) that logs in to
+# the array, calls the configured API requests on every scrape, and exposes the
+# result in Prometheus format.
+#
+# DATA PIPELINE:
+#   PowerVault REST API (JSON) → powervault-exporter → vmagent(shared) → victoria_metrics
+#
+# NOTE: PowerVault does NOT use Vector bridges. It uses the shared vmagent instance
+#       for metrics collection.
+powervault_configuration:
+  # PowerVault management IP address or hostname (no scheme, port, or path)
+  # Required when telemetry_sources.powervault.metrics_enabled is true
+  # Example: "172.18.44.190" or "powervault.example.com"
+  powervault_endpoint: ""
+
+  # PowerVault REST API port. The exporter always connects over HTTPS.
+  # Default: 443
+  powervault_port: 443
+
+  # REST API path used to log in. The exporter calls it with HTTP basic
+  # authentication and reads the session key from .status[0].response.
+  # Default: "/api/login"
+  login_path: "/api/login"
+
+  # REST API requests that return the metrics, one per entry. The exporter sends
+  # each as a GET with the "datatype: json" and "sessionKey" headers.
+  # Each entry has:
+  #   name:       Short name used as the metric prefix (powervault_<name>_...)
+  #   path:       REST API path (must start with "/")
+  #   label_keys: Optional list of response keys that are always used as labels
+  #               instead of metric values (for example IDs and serial numbers)
+  # Numeric values become gauges. Text values in the same object become labels.
+  # Default: system, controllers, disks, volumes, sensors, ports, and fans
+  api_requests:
+    - name: "system"
+      path: "/api/show/system"
+    - name: "controller_statistics"
+      path: "/api/show/controller-statistics"
+    - name: "disks"
+      path: "/api/show/disks"
+    - name: "volumes"
+      path: "/api/show/volumes"
+    - name: "sensors"
+      path: "/api/show/sensor-status"
+      label_keys: ["sensor-type"]
+    - name: "ports"
+      path: "/api/show/ports"
+      label_keys: ["port"]
+    - name: "fans"
+      path: "/api/show/fans"
+
+  # Prometheus scrape interval for PowerVault metrics
+  # Accepted values: Prometheus duration format (e.g., "30s", "1m")
+  # Default: "60s"
+  scrape_interval: "60s"
+
+  # Prometheus scrape timeout (must be <= scrape_interval)
+  # Accepted values: Prometheus duration format (e.g., "30s")
+  # Default: "30s"
+  scrape_timeout: "30s"
+
+  # Timeout in seconds for each PowerVault REST API call made by the exporter
+  # Default: 20
+  api_timeout_seconds: 20
+
+  # Path to the PEM CA certificate used to verify the PowerVault HTTPS
+  # certificate. TLS verification is always on; there is no insecure mode.
+  # Required when telemetry_sources.powervault.metrics_enabled is true.
+  # - The certificate must be valid for powervault_endpoint (IP address or
+  #   hostname in its subject alternative names).
+  # - For an array with a self-signed certificate, use that certificate as the
+  #   CA file.
+  # - The file must be a regular file (not a symlink) inside the telemetry
+  #   input directory: $OMNIA_DATA_PATH/telemetry/input/$OMNIA_PROJECT_NAME/
+  # Example: "/opt/omnia/telemetry/input/project_default/powervault_ca.pem"
+  powervault_ca_cert_path: ""
