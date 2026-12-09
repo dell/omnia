@@ -78,7 +78,7 @@ def _skip_unless_magellan(tl):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(20)
+@pytest.mark.order(40301)
 def test_admin_inventory_validated(host):
     """DISCOVERY_FVT_EXECUTE_V025: Verify expanded admin inventory written."""
     tc = TC["magellan_admin_inventory_validated"]
@@ -106,7 +106,7 @@ def test_admin_inventory_validated(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(21)
+@pytest.mark.order(40302)
 def test_admin_inventory_carryforward(host):
     """DISCOVERY_FVT_EXECUTE_V026: Verify blank cells carry forward."""
     tc = TC["magellan_admin_inventory_carryforward"]
@@ -134,7 +134,7 @@ def test_admin_inventory_carryforward(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(22)
+@pytest.mark.order(40303)
 def test_inventory_expansion_ips(host):
     """DISCOVERY_FVT_EXECUTE_V027: Verify each entry receives distinct IP."""
     tc = TC["magellan_inventory_expansion_ips"]
@@ -164,7 +164,7 @@ def test_inventory_expansion_ips(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(23)
+@pytest.mark.order(40304)
 def test_inventory_expansion_slots(host):
     """DISCOVERY_FVT_EXECUTE_V028: Verify slots assigned per (ROW, RACK)."""
     tc = TC["magellan_inventory_expansion_slots"]
@@ -200,7 +200,7 @@ def test_inventory_expansion_slots(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(24)
+@pytest.mark.order(40305)
 def test_redfish_config_loaded(host):
     """DISCOVERY_FVT_EXECUTE_V029: Verify bmc_redfish_config.csv parsed."""
     tc = TC["magellan_redfish_config_loaded"]
@@ -233,7 +233,7 @@ def test_redfish_config_loaded(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(25)
+@pytest.mark.order(40306)
 def test_idrac_collection_service_tags(host):
     """DISCOVERY_FVT_EXECUTE_V030: Verify each server has correct service tag."""
     tc = TC["magellan_idrac_collection_service_tags"]
@@ -263,7 +263,7 @@ def test_idrac_collection_service_tags(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(26)
+@pytest.mark.order(40307)
 def test_idrac_collection_mac_addresses(host):
     """DISCOVERY_FVT_EXECUTE_V031: Verify MAC addresses populated."""
     tc = TC["magellan_idrac_collection_mac_addresses"]
@@ -296,7 +296,7 @@ def test_idrac_collection_mac_addresses(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(27)
+@pytest.mark.order(40308)
 def test_credential_no_leak(host):
     """DISCOVERY_FVT_EXECUTE_V032: Verify no credentials in output files."""
     tc = TC["magellan_credential_no_leak"]
@@ -326,7 +326,7 @@ def test_credential_no_leak(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(28)
+@pytest.mark.order(40309)
 def test_credential_re_encrypted(host):
     """DISCOVERY_FVT_EXECUTE_V033: Verify credential file encrypted after run."""
     tc = TC["magellan_credential_re_encrypted"]
@@ -355,7 +355,7 @@ def test_credential_re_encrypted(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(29)
+@pytest.mark.order(40310)
 def test_magellan_group_from_inventory(host):
     """DISCOVERY_FVT_EXECUTE_V034: Verify GROUP_NAME from admin inventory."""
     tc = TC["magellan_group_from_inventory"]
@@ -388,7 +388,7 @@ def test_magellan_group_from_inventory(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(30)
+@pytest.mark.order(40311)
 def test_magellan_xname_location_based(host):
     """DISCOVERY_FVT_EXECUTE_V035: Verify XNAMEs derived from location data."""
     tc = TC["magellan_xname_location_based"]
@@ -425,7 +425,7 @@ def test_magellan_xname_location_based(host):
 
 @pytest.mark.functional
 @pytest.mark.magellan
-@pytest.mark.order(31)
+@pytest.mark.order(40312)
 def test_magellan_status_mechanism(host):
     """DISCOVERY_FVT_EXECUTE_V036: Verify status records magellan mechanism."""
     tc = TC["magellan_status_mechanism"]
