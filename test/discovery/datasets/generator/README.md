@@ -27,14 +27,14 @@ the execution target. Selecting a name alone does not modify the target. With a
 non-empty name, input sync copies only that dataset's non-secret `input/`. An
 empty name selects `src/discovery/input/`.
 
-The `defaults` profile contains standard OME discovery configuration with example
-OME IP address and network settings.
+The `defaults` profile contains standard discovery configuration with example
+OME and OMRS IP addresses and network settings.
 
 ## Profiles
 
 | Profile | Description |
 |---------|-------------|
-| `defaults` | Base profile with standard OME discovery configuration |
+| `defaults` | Base profile with standard OME / OMRS discovery configuration |
 
 Custom profiles can be created to override specific parameters like OME IP,
 network settings, or discovery mechanism.
@@ -53,11 +53,15 @@ grep -R -n 'REPLACE WITH REAL VALUE' \
 ```
 
 Valid defaults are not replaced with fake active settings:
-- OME IP addresses remain as example values that should be replaced
+- OME and OMRS IP addresses remain as example values that should be replaced
 - Network configuration uses example subnets that should be adapted
 - Credentials remain external and are managed outside the dataset
 
-### OME Configuration
+### OME / OMRS Configuration
+
+`discovery_mechanism` selects the console (`ome`, the default, or `omrs`);
+set the IP of the selected one (`ome_ip` or `omrs_ip`) and keep
+`discovery_mechanism` in `test_config.yml` in step with it.
 
 The source sample contains placeholder OME IP addresses. The generator keeps
 these as searchable markers that should be replaced with real OME server
@@ -70,15 +74,17 @@ addresses:
 ```
 
 Replace `192.168.1.100` with the real OME server IP address reachable from the
-execution environment.
+execution environment. For OMRS, set `discovery_mechanism: omrs` and
+`omrs_ip` instead.
 
 ### Credentials
 
 Generated datasets never contain `discovery_credentials.yml`, credential keys,
 or credential backups. Never place real or dummy secrets in a dataset.
 
-The runtime credential contract requires OME username and password for discovery
-operations.
+The runtime credential contract requires the username and password of the
+selected console for discovery operations: `ome_username` / `ome_password` or
+`omrs_username` / `omrs_password`.
 
 From the generator directory, return to `test/discovery` before configuring
 the separate encrypted runtime store:

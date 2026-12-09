@@ -161,6 +161,526 @@ UT_TEST_CASE_IDS = {
             62: "test_no_credentials_appear_in_mapping_output_or_evidence",
         },
     ),
+    # ── discovery_mechanism schema (test_input_validation_schema.py) ─────
+    **_module_cases(
+        "test_input_validation_schema.py",
+        {
+            63: "test_discovery_mechanism_defaults_to_ome",
+            64: "test_discovery_mechanism_accepts_supported_values",
+            65: "test_discovery_mechanism_rejects_unsupported_values",
+            66: "test_omrs_requires_omrs_ip",
+            67: "test_omrs_does_not_require_ome_ip",
+            68: "test_ome_does_not_require_omrs_ip",
+            69: "test_omrs_ip_rejects_invalid_addresses",
+            70: "test_omrs_ip_accepts_valid_addresses",
+        },
+    ),
+    **_class_cases(
+        "test_input_validation_schema.py",
+        "TestCredentialRulesSchema",
+        {
+            71: "test_omrs_username_rule_exists",
+            72: "test_omrs_password_rule_exists",
+        },
+    ),
+    # ── discovery_mechanism L2 library validator ─────────────────────────
+    **_module_cases(
+        "test_discovery_config_validator.py",
+        {
+            73: "test_missing_discovery_mechanism_defaults_to_ome",
+            74: "test_omrs_config_passes_l2",
+            75: "test_omrs_missing_omrs_ip_fails",
+            76: "test_omrs_does_not_require_ome_ip_l2",
+            77: "test_ome_does_not_require_omrs_ip_l2",
+            78: "test_unsupported_discovery_mechanism_fails",
+            79: "test_omrs_loopback_ip_fails",
+            80: "test_omrs_ipv6_address_fails",
+        },
+    ),
+    # ── discovery_mechanism flow, client and contract ────────────────────
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestLiveValidationFlow",
+        {
+            81: "test_default_mechanism_requires_ome_ip",
+            82: "test_omrs_mechanism_requires_omrs_ip",
+            83: "test_omrs_mechanism_ignores_ome_ip",
+            84: "test_unsupported_mechanism_is_reported",
+            85: "test_unusable_addresses_are_rejected",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestInventoryClientMechanism",
+        {
+            86: "test_api_prefix_per_mechanism",
+            87: "test_default_mechanism_is_ome",
+            88: "test_unsupported_mechanism_raises",
+            89: "test_authenticate_uses_mechanism_prefix",
+            90: "test_authenticate_records_status_on_rejection",
+            91: "test_resource_urls_use_mechanism_prefix",
+            92: "test_logout_uses_mechanism_prefix",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestMechanismContract",
+        {
+            93: "test_profiles_match_across_components",
+            94: "test_default_mechanism_is_ome_everywhere",
+            95: "test_credential_rules_exist_for_every_mechanism",
+            96: "test_schema_declares_every_mechanism",
+            97: "test_input_template_defaults_to_ome",
+            98: "test_credential_template_has_every_mechanism",
+        },
+    ),
+    # ── inactive console address is ignored (schema and module) ──────────
+    **_module_cases(
+        "test_input_validation_schema.py",
+        {
+            99: "test_omrs_ignores_malformed_inactive_ome_ip",
+            100: "test_ome_ignores_malformed_inactive_omrs_ip",
+            101: "test_default_mechanism_ignores_malformed_omrs_ip",
+            102: "test_selected_malformed_address_is_still_rejected_when_inactive_is_valid",
+        },
+    ),
+    **_module_cases(
+        "test_input_validation_fail_closed.py",
+        {
+            103: "test_inactive_console_address_is_ignored_by_the_module",
+            104: "test_selected_console_address_is_still_validated_by_the_module",
+        },
+    ),
+    # ── selected address guard in the connectivity check ─────────────────
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestSelectedAddressGuard",
+        {
+            105: "test_usable_address_passes",
+            106: "test_unusable_address_is_rejected",
+            107: "test_address_check_runs_before_the_probe",
+            108: "test_every_entry_point_reaches_the_guard",
+        },
+    ),
+    # ── failure handling, publication and credential hardening (test_discovery_hardening.py) ────
+    **_class_cases(
+        "test_discovery_hardening.py",
+        "TestInventoryPageFailure",
+        {
+            109: "test_complete_inventory_is_returned",
+            110: "test_later_page_failure_fails_the_collection",
+            111: "test_first_page_failure_fails_the_collection",
+            112: "test_failure_is_reported_for_group_inventory_too",
+            113: "test_log_lines_name_the_selected_console",
+            114: "test_retry_warning_names_the_selected_console",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_hardening.py",
+        "TestPublicationOrder",
+        {
+            115: "test_link_is_advanced_after_the_report_and_before_success",
+            116: "test_mapping_task_does_not_advance_the_link",
+            117: "test_publish_task_replaces_the_link_with_a_rename",
+            118: "test_a_failure_in_the_pipeline_writes_a_failed_status",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_hardening.py",
+        "TestCredentialFileHandling",
+        {
+            119: "test_no_in_place_decrypt_in_credential_tasks",
+            120: "test_load_uses_the_shared_tmpfs_decrypt_task",
+            121: "test_update_validates_the_password_with_the_console_rule",
+            122: "test_update_stores_values_only_after_every_validation",
+            123: "test_password_length_rule_per_console",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_hardening.py",
+        "TestCredentialStoreExecution",
+        {
+            124: "test_special_characters_round_trip_and_other_keys_are_kept",
+            125: "test_file_stays_encrypted_with_mode_0600_and_no_plaintext_remains",
+            126: "test_failed_encryption_leaves_the_previous_file_unchanged",
+            127: "test_wrong_vault_key_leaves_the_file_unchanged",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_hardening.py",
+        "TestCredentialLoadExecution",
+        {
+            128: "test_load_keeps_the_file_encrypted_and_removes_the_temporary_file",
+            129: "test_failed_load_leaves_the_file_encrypted_and_no_plaintext",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_hardening.py",
+        "TestConnectivityGuardExecution",
+        {
+            130: "test_unusable_address_fails_before_the_probe",
+            131: "test_empty_address_fails_before_the_probe",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_hardening.py",
+        "TestGroupInventoryPrefix",
+        {
+            132: "test_group_inventory_details_use_the_console_prefix",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_hardening.py",
+        "TestAtomicLinkPublication",
+        {
+            133: "test_success_advances_the_link_and_leaves_no_temporary_link",
+            134: "test_failed_replacement_keeps_the_previous_link",
+            135: "test_failed_temporary_link_creation_keeps_the_previous_link",
+            136: "test_missing_mapping_keeps_the_previous_link",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_hardening.py",
+        "TestPipelinePublicationStatus",
+        {
+            137: "test_success_status_is_written_after_the_link_advances",
+            138: "test_failed_replacement_writes_a_failed_status_and_never_success",
+            139: "test_report_failure_keeps_the_previous_link_and_writes_a_failed_status",
+        },
+    ),
+    **_class_cases(
+        "test_mechanism_setup_resolution.py",
+        "TestSetupResolution",
+        {
+            140: "test_default_and_override_resolve_the_console",
+            141: "test_unsupported_value_fails_listing_supported_values",
+        },
+    ),
+    **_module_cases(
+        "test_cmd_quoting.py",
+        {
+            142: "test_plain_values_are_unchanged",
+            143: "test_glob_pattern_is_quoted_for_find",
+            144: "test_shell_metacharacters_do_not_execute",
+            145: "test_yaml_parse_quotes_path",
+            146: "test_unknown_template_name_raises_value_error",
+            147: "test_ansible_playbook_extra_vars_json_round_trips",
+            148: "test_ansible_playbook_extra_vars_survive_a_real_shell",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestLiveValidationFlow",
+        {
+            149: "test_magellan_mechanism_needs_no_console_ip",
+            150: "test_magellan_mechanism_ignores_console_ips",
+        },
+    ),
+    **_class_cases(
+        "test_discovery_mechanism.py",
+        "TestInventoryClientMechanism",
+        {
+            151: "test_magellan_is_not_a_console_mechanism",
+        },
+    ),
+    **_class_cases(
+        "test_flexible_group_mapping.py",
+        "TestDuplicateXnameRejection",
+        {
+            152: "test_same_location_produces_same_xname",
+            153: "test_different_locations_produce_unique_xnames",
+            154: "test_duplicate_detection_logic",
+            155: "test_no_duplicates_when_locations_differ",
+            156: "test_empty_xnames_skipped_in_duplicate_check",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping.py",
+        "TestCalculateAdminIp",
+        {
+            157: "test_valid_derivation",
+            158: "test_same_subnet",
+            159: "test_empty_subnet_returns_empty",
+            160: "test_empty_bmc_returns_empty",
+            161: "test_malformed_subnet_returns_empty",
+            162: "test_malformed_bmc_returns_empty",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping.py",
+        "TestCalculateIbIp",
+        {
+            163: "test_valid_derivation",
+            164: "test_empty_subnet_returns_empty",
+            165: "test_empty_bmc_returns_empty",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping.py",
+        "TestCalculateIbIpv6",
+        {
+            166: "test_valid_derivation",
+            167: "test_empty_subnet_returns_empty",
+            168: "test_empty_bmc_returns_empty",
+            169: "test_invalid_subnet_returns_empty",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping.py",
+        "TestGenerateHostname",
+        {
+            170: "test_default_padding",
+            171: "test_custom_prefix",
+            172: "test_number_exceeds_padding",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping.py",
+        "TestExtractSuFromHostname",
+        {
+            173: "test_extraction",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping.py",
+        "TestConstructXname",
+        {
+            174: "test_simple_case",
+            175: "test_string_inputs",
+            176: "test_invalid_returns_empty",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping.py",
+        "TestExtractNumber",
+        {
+            177: "test_extraction",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping.py",
+        "TestMagellanVsOmeGroupSource",
+        {
+            178: "test_magellan_reads_functional_group_ignores_group_name",
+            179: "test_ome_reads_group_name_ignores_functional_group",
+            180: "test_magellan_empty_functional_group_yields_empty",
+            181: "test_ome_empty_group_name_yields_empty",
+            182: "test_omrs_uses_same_path_as_ome",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping.py",
+        "TestXnameInHeaders",
+        {
+            183: "test_xname_is_last_header",
+        },
+    ),
+    **_class_cases(
+        "test_generate_pxe_mapping.py",
+        "TestMagellanGroupNameDerivation",
+        {
+            184: "test_magellan_uses_server_group_name_directly",
+            185: "test_magellan_falls_back_to_default",
+            186: "test_magellan_skips_su_extraction",
+            187: "test_ome_derives_su_from_hostname",
+            188: "test_ome_falls_back_to_default_when_no_su",
+            189: "test_omrs_uses_same_derivation_as_ome",
+        },
+    ),
+    **_module_cases(
+        "test_ib_nic_name_validation.py",
+        {
+            190: "test_valid_ib_nic_names_pass",
+            191: "test_injection_payloads_are_blocked",
+            192: "test_malformed_ib_nic_names_are_rejected",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_expander.py",
+        "TestValidExpansion",
+        {
+            193: "test_blank_cells_carry_forward",
+            194: "test_addresses_assigned_distinct_from_range",
+            195: "test_slots_assigned_per_row_rack",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_expander.py",
+        "TestInvalidExpansion",
+        {
+            196: "test_range_too_small_names_group_and_shortfall",
+            197: "test_duplicate_slot_is_rejected",
+            198: "test_missing_required_range_is_rejected",
+            199: "test_trailing_empty_comma_is_tolerated",
+            200: "test_extra_nonempty_column_is_rejected",
+            201: "test_out_of_range_rack_is_rejected",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_module.py",
+        "TestNormalizeMac",
+        {
+            202: "test_normalize",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_module.py",
+        "TestGetValue",
+        {
+            203: "test_exact_key",
+            204: "test_lowercase_key",
+            205: "test_uppercase_key",
+            206: "test_missing_key_returns_none",
+            207: "test_multiple_keys_returns_first_match",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_module.py",
+        "TestRedfishGet",
+        {
+            208: "test_success_on_first_attempt",
+            209: "test_4xx_returned_without_retry",
+            210: "test_5xx_retries_with_backoff",
+            211: "test_connection_error_retries_with_backoff",
+            212: "test_timeout_raises_after_all_retries",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_module.py",
+        "TestIsInfiniBandFunction",
+        {
+            213: "test_explicit_infiniband_type",
+            214: "test_explicit_ethernet_type",
+            215: "test_infiniband_in_function_id",
+            216: "test_infiniband_in_adapter_name",
+            217: "test_infiniband_in_adapter_model",
+            218: "test_mellanox_manufacturer_alone_is_not_ib",
+            219: "test_mellanox_ethernet_with_no_func_type_is_not_ib",
+            220: "test_empty_data_is_not_ib",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_module.py",
+        "TestFormatIbNicName",
+        {
+            221: "test_canonical_names_pass_through",
+            222: "test_nic_slot_converts_to_ib_slot",
+            223: "test_empty_returns_empty",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_inventory_module.py",
+        "TestCollectServerInventory",
+        {
+            224: "test_basic_collection",
+            225: "test_missing_bmc_ip_raises",
+            226: "test_service_tag_mismatch_raises",
+            227: "test_default_group_fallback",
+            228: "test_location_data_comes_from_csv_not_bmc",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_xname.py",
+        "TestLocationBasedXname",
+        {
+            229: "test_valid_location_yields_expected_xname",
+            230: "test_output_matches_the_shared_format",
+        },
+    ),
+    **_class_cases(
+        "test_magellan_xname.py",
+        "TestInvalidLocationYieldsNoXname",
+        {
+            231: "test_out_of_range_location_yields_empty",
+            232: "test_non_numeric_location_yields_empty",
+        },
+    ),
+    **_class_cases(
+        "test_validate_admin_inventory.py",
+        "TestModulePipelineValid",
+        {
+            233: "test_single_entry_produces_one_complete_row",
+            234: "test_multiple_entries_get_distinct_ips",
+            235: "test_no_location_columns_omits_row_rack_uslot",
+            236: "test_output_has_expected_columns_with_location",
+            237: "test_output_has_expected_columns_without_location",
+        },
+    ),
+    **_class_cases(
+        "test_validate_admin_inventory.py",
+        "TestModulePipelineErrors",
+        {
+            238: "test_missing_csv_raises",
+            239: "test_empty_csv_raises",
+            240: "test_missing_required_column_raises",
+            241: "test_invalid_functional_group_raises",
+            242: "test_invalid_group_name_raises",
+            243: "test_invalid_service_tag_raises",
+            244: "test_duplicate_service_tag_raises",
+            245: "test_overlapping_ranges_across_groups_raises",
+        },
+    ),
+    **_class_cases(
+        "test_validate_admin_inventory.py",
+        "TestSaveComplete",
+        {
+            246: "test_save_and_reload",
+        },
+    ),
+    **_class_cases(
+        "test_validate_bmc_redfish_config.py",
+        "TestReadCSV",
+        {
+            247: "test_valid_csv_returns_dict",
+            248: "test_csv_without_header_row",
+            249: "test_csv_with_header_row_skips_it",
+            250: "test_empty_csv_raises",
+            251: "test_single_column_row_raises",
+            252: "test_blank_rows_are_skipped",
+            253: "test_blank_key_rows_are_skipped",
+            254: "test_whitespace_is_stripped",
+            255: "test_full_csv_parses_all_keys",
+        },
+    ),
+    **_class_cases(
+        "test_validate_bmc_redfish_config.py",
+        "TestValidate",
+        {
+            256: "test_valid_data_passes",
+            257: "test_full_data_passes",
+            258: "test_missing_required_key_raises",
+            259: "test_empty_required_key_raises",
+            260: "test_endpoint_without_leading_slash_raises",
+            261: "test_endpoint_with_leading_slash_passes",
+            262: "test_empty_optional_endpoint_passes",
+            263: "test_multiple_errors_joined",
+        },
+    ),
+    **_class_cases(
+        "test_validate_bmc_redfish_config.py",
+        "TestConstants",
+        {
+            264: "test_required_keys_defined",
+            265: "test_endpoint_keys_defined",
+            266: "test_required_keys_subset_of_endpoint_or_other",
+        },
+    ),
+    **_class_cases(
+        "test_console_helpers.py",
+        "TestMechanismProfile",
+        {
+            267: "test_profile_follows_the_selected_mechanism",
+            268: "test_unsupported_mechanism_is_rejected_naming_the_allowed_values",
+        },
+    ),
+    **_class_cases(
+        "test_console_helpers.py",
+        "TestDeviceLookupWithoutMatch",
+        {
+            269: "test_device_not_found_is_a_clear_failure",
+            270: "test_admin_mac_check_reports_the_missing_device_instead_of_raising",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

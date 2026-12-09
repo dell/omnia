@@ -13,21 +13,22 @@
 # limitations under the License.
 ---
 
-- name: Collect OME server inventory
+- name: Collect server inventory from the discovery console
   ome_server_inventory:
-    ome_ip: "{{ ome_ip }}"
-    ome_username: "{{ ome_username }}"
-    ome_password: "{{ ome_password }}"
+    discovery_mechanism: "{{ discovery_mechanism }}"
+    console_ip: "{{ discovery_console_ip }}"
+    console_username: "{{ vars[discovery_console_username_var] }}"
+    console_password: "{{ vars[discovery_console_password_var] }}"
     device_type: "{{ ome_server_device_type }}"
     page_size: "{{ ome_page_size }}"
   register: ome_inventory_result
   no_log: true
 
-- name: Display OME pagination summary
+- name: Display console pagination summary
   ansible.builtin.debug:
     msg:
-      - "OME Pagination Summary:"
-      - "  Total devices in OME:    {{ ome_inventory_result.pagination.total_devices_in_ome }}"
+      - "{{ discovery_console_label }} Pagination Summary:"
+      - "  Total devices in {{ discovery_console_label }}:    {{ ome_inventory_result.pagination.total_devices_in_ome }}"
       - "  Page size:               {{ ome_inventory_result.pagination.page_size }}"
       - "  Total pages:             {{ ome_inventory_result.pagination.total_pages }}"
       - "  Pages fetched:           {{ ome_inventory_result.pagination.pages_fetched }}"
@@ -53,4 +54,4 @@
 
 - name: Display discovered server count
   ansible.builtin.debug:
-    msg: "Discovered {{ discovered_servers | length }} servers from OME"
+    msg: "Discovered {{ discovered_servers | length }} servers from {{ discovery_console_label }}"

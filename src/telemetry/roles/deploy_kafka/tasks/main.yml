@@ -22,8 +22,13 @@
 # Consumed by: iDRAC, LDMS, OME, and other Kafka-backed telemetry components.
 # Condition: kafka_support == true (set by derive_sink_support_flags.yml)
 #
-# Flow: prepare (download package + generate manifests) → deploy (apply manifests)
+# Flow: local-storage gate (only when kafka_on_local_disk is true)
+#       → prepare (download package + generate manifests) → deploy (apply manifests)
 # =============================================================================
+
+- name: Check Kafka local storage before any Kafka object is applied
+  ansible.builtin.include_tasks: local_storage_gate.yml
+  when: kafka_on_local_disk | bool
 
 - name: Initialize preserved Kafka cluster ID
   ansible.builtin.set_fact:

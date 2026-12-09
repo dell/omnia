@@ -26,6 +26,7 @@ Provides:
 
 import sys
 import os
+import re
 from datetime import datetime
 
 import pytest
@@ -71,11 +72,15 @@ from library.functions.validation_func import (  # noqa: E402
     validate_all,
     ConfigValidationError,
 )
+from library.vars import UT_TEST_CASE_IDS  # noqa: E402
 
 
 # =============================================================================
 # CUSTOM CLI OPTIONS
 # =============================================================================
+
+TC_ID_PATTERN = re.compile(r"DISCOVERY_(?:FVT_[A-Z_]+_[EV]\d{3}|NFT_\d{3})\b")
+
 
 def pytest_addoption(parser):
     """Add --marker option for custom marker expression filtering."""
@@ -110,9 +115,17 @@ def pytest_configure(config):
         "functional": "Functional verification",
         "regression": "Regression tests",
         "deploy": "Playbook deployment tests",
-        "nft": "Non-functional tests (performance, idempotency)",
+        "nft": "Non-functional quality-contract checks",
+        "performance": "Lifecycle duration checks",
+        "idempotency": "Repeated lifecycle execution checks",
+        "resilience": "Fault-injection checks of failure handling and link integrity",
+        "security": "Credential protection checks",
+        "supportability": "Console naming checks in tasks, failures, logs and status",
+        "compatibility": "Previous-release surface checks",
         "contract": "Contract tests (verify interface compatibility)",
-        "ome": "OME integration tests (require OME connectivity)",
+        "ome": "OME/OMRS console tests (require console connectivity)",
+        "omrs": "OME/OMRS console tests (require console connectivity)",
+        "magellan": "Magellan-only tests (require magellan discovery_mechanism)",
     }
     for name, desc in markers.items():
         config.addinivalue_line("markers", f"{name}: {desc}")
@@ -271,6 +284,14 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     print_summary_table()
 
 
+def _ut_test_node_key(item):
+    """Return the stable registry key (file::class::method) of a unit test item."""
+    node_id = item.nodeid.replace("\\", "/")
+    if "/ut/" not in f"/{node_id}":
+        return ""
+    return f"/{node_id}".split("/ut/", 1)[1].split("[", 1)[0]
+
+
 @pytest.hookimpl(tryfirst=True, hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     """Capture test results and output for the HTML report + summary."""
@@ -306,11 +327,12 @@ def pytest_runtest_makereport(item, call):
             + f"SKIPPED: {skip_reason}"
         )
 
-    tc_id = get_last_tc_id()
+    tc_id = UT_TEST_CASE_IDS.get(_ut_test_node_key(item), "") or get_last_tc_id()
     if not tc_id:
-        doc = getattr(item.obj, "__doc__", "") or ""
-        if doc.strip().startswith("TC_"):
-            tc_id = doc.strip().split(":", 1)[0].strip()
+        # run_playbook starts its own logger and clears the ID, so deploy tests
+        # carry their ID at the start of the docstring.
+        doc_id = TC_ID_PATTERN.match((getattr(item.obj, "__doc__", "") or "").strip())
+        tc_id = doc_id.group(0) if doc_id else ""
 
     add_session_result(
         test_name=item.name,
