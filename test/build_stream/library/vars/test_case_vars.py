@@ -891,7 +891,8 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     },
     "nft_oci_redaction": {
         "id": "BSM_NFT_OCI_001",
-        "title": "NFT-009: No regctl command line in the build logs carries an unredacted credential",
+        "title": "NFT-009: No regctl command line in the build logs carries an unredacted "
+                 "credential",
     },
     "nft_oci_action_lines": {
         "id": "BSM_NFT_OCI_002",

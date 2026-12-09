@@ -521,6 +521,7 @@ TEST_CASES = {
     },
     "nft_large_push": {
         "id": "IMGBM_NFT_014",
-        "title": "NFT-005: A 10 GiB image pushes within timeout_seconds; a short timeout is retried then reported",
+        "title": "NFT-005: A 10 GiB image pushes within timeout_seconds; a short timeout is "
+                 "retried then reported",
     },
 }
