@@ -190,6 +190,15 @@ UT_TEST_CASE_IDS = {
             154: "test_ldms_only_run_does_not_apply_empty_vmscrape_manifest",
         },
     ),
+    **_module_cases(
+        "test_image_digest_pinning.py",
+        {
+            155: "test_shipped_manifest_images_are_digest_pinned",
+            156: "test_unpinned_or_malformed_images_are_rejected",
+            157: "test_pinned_images_are_accepted",
+            158: "test_validate_telemetry_packages_reports_unpinned_image",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
