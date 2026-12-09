@@ -59,6 +59,36 @@ Usage:
     --repo-path clusters/cluster1/inputs/src/main/omnia.env \\
     --commit-message "Update omnia.env for cluster1"
 
+  # Create / refresh the input templates of one or more datasets of a cluster
+  python3 setup_gitlab_project.py --update \\
+    --gitlab-url https://gitlab.example.com \\
+    --token glpat-xxxx \\
+    --project-name omnia-pipeline \\
+    --omnia-src /path/to/omnia/src \\
+    --clusters cluster1 \\
+    --dataset dataset_1,dataset_2
+
+  # Update one file of a dataset: --repo-path is relative to
+  # clusters/<cluster>/inputs/<dataset>/
+  python3 setup_gitlab_project.py --update-file \\
+    --gitlab-url https://gitlab.example.com \\
+    --token glpat-xxxx \\
+    --project-name omnia-pipeline \\
+    --cluster cluster1 \\
+    --dataset dataset_2 \\
+    --file /path/to/omnia.env \\
+    --repo-path src/main/omnia.env
+
+  # Upload a local directory (recursive) into a dataset
+  python3 setup_gitlab_project.py --upload-dir \\
+    --gitlab-url https://gitlab.example.com \\
+    --token glpat-xxxx \\
+    --project-name omnia-pipeline \\
+    --cluster cluster1 \\
+    --dataset dataset_2 \\
+    --dir /path/to/local/orchestrator_inputs/ \\
+    --repo-path src/orchestrator/
+
   # Upload a local directory (recursive) to the repo
   python3 setup_gitlab_project.py --upload-dir \\
     --gitlab-url https://gitlab.example.com \\
@@ -114,6 +144,7 @@ _VALID_NAMESPACE_RE = re.compile(
     r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}(?:/[a-zA-Z0-9][a-zA-Z0-9._-]{0,254})*$'
 )
 _VALID_CLUSTER_RE = re.compile(r'^[a-zA-Z][a-zA-Z0-9_-]{0,63}$')
+_VALID_DATASET_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
 
 
 def _validate_url(url):
@@ -188,6 +219,44 @@ def _validate_cluster_name(name):
             "underscores, and be at most 64 characters."
         )
     return name
+
+
+def _validate_dataset_name(name):
+    """Validate a dataset name: it becomes a folder under clusters/<cluster>/inputs/."""
+    name = (name or "").strip()
+    if not _VALID_DATASET_RE.match(name):
+        raise ValueError(
+            f"Invalid dataset name: '{name}'. Use letters, digits, '_', '.' or '-' (at most 64 "
+            "characters), for example dataset_1."
+        )
+    return name
+
+
+def _datasets_of(args):
+    """Return the datasets to write with --create/--update ([""] = no dataset, as before)."""
+    return getattr(args, "dataset_list", None) or [""]
+
+
+def _dataset_repo_path(args, repo_path):
+    """Return the repo path inside clusters/<cluster>/inputs/<dataset>/ when --dataset is given.
+
+    With --dataset, --repo-path is relative to the dataset folder (for example
+    src/main/omnia.env), so the user names the dataset and never types the full path. Without
+    --dataset the repo path is used as given.
+    """
+    if not getattr(args, "dataset", None):
+        return repo_path
+    if not args.cluster:
+        raise ValueError("--dataset needs --cluster (the cluster that owns the dataset)")
+    cluster = _validate_cluster_name(args.cluster)
+    dataset = _validate_dataset_name(args.dataset)
+    if not repo_path:
+        raise ValueError("--dataset needs --repo-path, relative to the dataset folder "
+                         "(for example src/main/omnia.env or test/orchestrator/)")
+    if repo_path.replace("\\", "/").startswith("clusters/"):
+        raise ValueError("With --dataset, --repo-path is relative to the dataset folder "
+                         f"(clusters/{cluster}/inputs/{dataset}/), not a full clusters/... path")
+    return f"clusters/{cluster}/inputs/{dataset}/{repo_path.lstrip('/')}"
 
 
 def _validate_local_path(path, must_exist=True, kind="file"):
@@ -337,6 +406,7 @@ def load_pipeline_config(config_path):
             "dry_run": "DRY_RUN",
             "verbose": "VERBOSE",
             "skip_stages": "SKIP_STAGES",
+            "dataset": "DATASET",
         }
         for cfg_key, var_suffix in var_map.items():
             val = pipeline.get(cfg_key)
@@ -709,22 +779,29 @@ def _find_omnia_root(omnia_src_path):
     )
 
 
-def collect_input_files(omnia_root, cluster_names):
+def _inputs_root(cluster, dataset=""):
+    """Return the inputs folder of a cluster in the project, or of one dataset of it."""
+    return f"clusters/{cluster}/inputs/{dataset}" if dataset else f"clusters/{cluster}/inputs"
+
+
+def collect_input_files(omnia_root, cluster_names, dataset=""):
     """Collect all input files from omnia src/ for each cluster.
 
-    Returns a list of (local_path, repo_path) tuples.
+    With ``dataset`` the files go to clusters/<cluster>/inputs/<dataset>/ instead of
+    clusters/<cluster>/inputs/. Returns a list of (local_path, repo_path) tuples.
     """
     files = []
     omnia_root = Path(omnia_root)
 
     for cluster in cluster_names:
+        root = _inputs_root(cluster, dataset)
         # Domain input files
         for domain, src_rel in DOMAIN_INPUT_MAP.items():
             src_dir = omnia_root / src_rel
             if src_dir.is_dir():
                 for f in sorted(src_dir.iterdir()):
                     if f.is_file():
-                        repo_path = f"clusters/{cluster}/inputs/src/{domain}/{f.name}"
+                        repo_path = f"{root}/src/{domain}/{f.name}"
                         files.append((str(f), repo_path))
 
         # Catalog files (all files from src/main/samples/)
@@ -732,17 +809,17 @@ def collect_input_files(omnia_root, cluster_names):
         if samples_dir.is_dir():
             for f in sorted(samples_dir.iterdir()):
                 if f.is_file():
-                    files.append((str(f), f"clusters/{cluster}/inputs/src/main/{f.name}"))
+                    files.append((str(f), f"{root}/src/main/{f.name}"))
 
         # omnia.env template
         omnia_env = omnia_root / "src" / "main" / "omnia.env"
         if omnia_env.exists():
-            files.append((str(omnia_env), f"clusters/{cluster}/inputs/src/main/omnia.env"))
+            files.append((str(omnia_env), f"{root}/src/main/omnia.env"))
 
     return files
 
 
-def collect_test_files(omnia_root, cluster_names):
+def collect_test_files(omnia_root, cluster_names, dataset=""):
     """Collect test configuration template files for each domain per cluster.
 
     These are the test_config.yml and test_run_config.yml files that users
@@ -750,7 +827,8 @@ def collect_test_files(omnia_root, cluster_names):
     NOTE: test_creds.yml is excluded — it is set as a CI/CD File Variable.
 
     Returns a list of (local_path, repo_path) tuples.
-    Files are placed at: clusters/<cluster>/inputs/test/<domain>/<file>
+    Files are placed at: clusters/<cluster>/inputs/test/<domain>/<file>, or under
+    clusters/<cluster>/inputs/<dataset>/test/<domain>/<file> with ``dataset``
     """
     files = []
     omnia_root = Path(omnia_root)
@@ -763,7 +841,7 @@ def collect_test_files(omnia_root, cluster_names):
             for fname in info["files"]:
                 src_file = src_dir / fname
                 if src_file.exists():
-                    repo_path = f"clusters/{cluster}/inputs/test/{domain}/{fname}"
+                    repo_path = f"{_inputs_root(cluster, dataset)}/test/{domain}/{fname}"
                     files.append((str(src_file), repo_path))
 
     return files
@@ -864,8 +942,8 @@ def cmd_create(args, client):
     # Collect files
     print("\nCollecting files...")
     pipeline_files = collect_pipeline_files()
-    input_files = collect_input_files(omnia_root, cluster_names)
-    test_files = collect_test_files(omnia_root, cluster_names)
+    input_files = [f for ds in _datasets_of(args) for f in collect_input_files(omnia_root, cluster_names, ds)]
+    test_files = [f for ds in _datasets_of(args) for f in collect_test_files(omnia_root, cluster_names, ds)]
     print(f"  Pipeline files: {len(pipeline_files)}")
     print(f"  Input files:    {len(input_files)}")
     print(f"  Test files:     {len(test_files)}")
@@ -1092,12 +1170,12 @@ def cmd_update(args, client):
             cluster_names = []
 
         if cluster_names:
-            input_files = collect_input_files(omnia_root, cluster_names)
+            input_files = [f for ds in _datasets_of(args) for f in collect_input_files(omnia_root, cluster_names, ds)]
             for local_path, repo_path in input_files:
                 actions.append(client.build_file_action(project_id, local_path, repo_path))
             print(f"  Input files refreshed for clusters: {', '.join(cluster_names)}")
 
-            test_files = collect_test_files(omnia_root, cluster_names)
+            test_files = [f for ds in _datasets_of(args) for f in collect_test_files(omnia_root, cluster_names, ds)]
             for local_path, repo_path in test_files:
                 actions.append(client.build_file_action(project_id, local_path, repo_path))
             print(f"  Test files refreshed for clusters: {', '.join(cluster_names)} ({len(test_files)} files)")
@@ -1303,6 +1381,11 @@ def cmd_update_file(args, client):
         return False
 
     repo_path = args.repo_path
+    try:
+        repo_path = _dataset_repo_path(args, repo_path)
+    except ValueError as e:
+        print(f"ERROR: {e}")
+        return False
 
     # If no repo_path specified, derive it from the local file name
     if not repo_path:
@@ -1385,6 +1468,11 @@ def cmd_upload_dir(args, client):
         return False
 
     repo_dir = args.repo_path
+    try:
+        repo_dir = _dataset_repo_path(args, repo_dir)
+    except ValueError as e:
+        print(f"ERROR: {e}")
+        return False
 
     # Ensure repo_dir ends with /
     if repo_dir and not repo_dir.endswith("/"):
@@ -1497,6 +1585,7 @@ def cmd_delete_dir(args, client):
         return False
 
     try:
+        repo_dir = _dataset_repo_path(args, repo_dir)
         repo_dir = _validate_repo_path(repo_dir)
     except ValueError as e:
         print(f"ERROR: {e}")
@@ -1634,6 +1723,15 @@ def main():
                         help=f"Path to omnia repo root or src/ (default: {default_omnia_src})")
     parser.add_argument("--clusters", default="cluster1",
                         help="Comma-separated cluster names (default: cluster1)")
+    parser.add_argument("--cluster",
+                        help="Cluster that owns the dataset (with --dataset on --update-file, "
+                             "--upload-dir and --delete-dir)")
+    parser.add_argument("--dataset",
+                        help="Dataset name, a folder under clusters/<cluster>/inputs/ (for example "
+                             "dataset_1). With --create/--update the input and test templates go to "
+                             "that dataset. With --update-file, --upload-dir and --delete-dir "
+                             "(needs --cluster) --repo-path is relative to the dataset folder, "
+                             "for example src/main/omnia.env")
 
     # Config file
     parser.add_argument("--config",
@@ -1682,6 +1780,26 @@ def main():
         args.commit_message = _validate_commit_message(args.commit_message)
         if args.repo_path:
             args.repo_path = _validate_repo_path(args.repo_path)
+        args.dataset_list = [_validate_dataset_name(d) for d in (args.dataset or "").split(",")
+                             if d.strip()]
+        if args.dataset and not args.dataset_list:
+            raise ValueError("--dataset needs a dataset name, for example dataset_1")
+        if args.cluster:
+            if args.create or args.update:
+                raise ValueError("--cluster is not used by --create and --update, name the "
+                                 "clusters with --clusters (for example --clusters cluster1)")
+            if not args.dataset_list:
+                raise ValueError("--cluster is only used together with --dataset")
+        if args.dataset_list and not (args.create or args.update):
+            if len(args.dataset_list) != 1:
+                raise ValueError("--update-file, --upload-dir and --delete-dir take one dataset "
+                                 "name; run the command once per dataset")
+            if not (args.update_file or args.upload_dir or args.delete_dir):
+                raise ValueError("--dataset applies to --create, --update, --update-file, "
+                                 "--upload-dir and --delete-dir")
+            args.dataset = args.dataset_list[0]
+            if not args.cluster:
+                raise ValueError("--dataset needs --cluster (the cluster that owns the dataset)")
     except ValueError as e:
         print(f"ERROR: {e}")
         sys.exit(1)

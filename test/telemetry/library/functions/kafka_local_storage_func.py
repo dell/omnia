@@ -261,7 +261,8 @@ def get_kafka_node_storage_metrics(host: Any) -> list[dict[str, Any]]:
                     used = size - free
                     disk_pct = round((used / size) * 100, 2) if size > 0 else 0.0
                 except (ValueError, ZeroDivisionError):
-                    pass
+                    # Unparseable VG size output or zero size; leave disk_pct at default 0.0
+                    disk_pct = 0.0
 
         mem_cmd = "free -m | awk '/Mem:/ {printf(\"%.2f\", ($3/$2)*100)}'"
         mem_res = host.run(f"ssh -o StrictHostKeyChecking=no root@{node} \"{mem_cmd}\"")
@@ -270,7 +271,8 @@ def get_kafka_node_storage_metrics(host: Any) -> list[dict[str, Any]]:
             try:
                 mem_pct = float(mem_res.stdout.strip())
             except ValueError:
-                pass
+                # Unparseable memory output; leave mem_pct at default 0.0
+                mem_pct = 0.0
 
         metrics.append({
             "node": node,

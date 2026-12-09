@@ -10,7 +10,7 @@ It is sent when `EMAIL_RECIPIENTS`, `EMAIL_SENDER` and `SMTP_SERVER` are set; `S
 Layout:
 
 - **Banner:** the cluster and the verdict, `PASSED` (green), `FAILED` (red) or `UNKNOWN`.
-- **Details table:** cluster, mode, domains, repository, branch and commit (links to the web
+- **Details table:** cluster, dataset, mode, domains, repository, branch and commit (links to the web
   page of the repository), start time and pipeline (link).
 - **Failure box** (only after a failure): the failed jobs, each linked to its log, and the jobs
   that did not run after the first failure.
