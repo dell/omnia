@@ -125,19 +125,36 @@ def _digest_index(image_refs):
     return exact, by_path
 
 
-def _has_pull_policy(source, index, column):
-    """Return True when the container of the image line at index has an imagePullPolicy."""
-    key = re.compile(r'^\s{%d}imagePullPolicy:' % column)
+POLICY_LINE = re.compile(r'^(?P<lead>\s*(?:-\s+)?)imagePullPolicy:')
+ITEM_START = re.compile(r'^\s*-\s+')
 
+
+def _has_pull_policy(source, index, column):
+    """Return True when the list item of the image line at index has an imagePullPolicy.
+
+    The scan stays inside the current list item: it stops at a lower indentation and,
+    going up, at the ``- `` line that starts the item.
+    """
     def _inside(line):
         return not line.strip() or len(line) - len(line.lstrip(' ')) >= column
 
-    for step in (1, -1):
-        pos = index + step
-        while 0 <= pos < len(source) and _inside(source[pos]):
-            if key.match(source[pos]):
-                return True
-            pos += step
+    def _is_policy(line):
+        return (match := POLICY_LINE.match(line)) is not None and len(match['lead']) == column
+
+    def _starts_item(line):
+        return (match := ITEM_START.match(line)) is not None and len(match.group()) == column
+
+    pos = index + 1
+    while pos < len(source) and _inside(source[pos]):
+        if _is_policy(source[pos]):
+            return True
+        pos += 1
+    pos = index
+    while not _starts_item(source[pos]) and pos > 0 and (
+            _inside(source[pos - 1]) or _starts_item(source[pos - 1])):
+        pos -= 1
+        if _is_policy(source[pos]):
+            return True
     return False
 
 

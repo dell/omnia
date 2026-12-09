@@ -85,6 +85,12 @@ def _digest_pattern():
     return re.search(r"reject\('match', '([^']+)'\)", condition).group(1)
 
 
+def _digest_conflicts(catalog):
+    task = _task(_SETUP_TASKS, "Validate one digest per catalog image name and tag")
+    expression = task["vars"]["_catalog_image_digest_conflicts"]
+    return yaml.safe_load(_env().from_string(expression).render(catalog_data=catalog))
+
+
 def _catalog(*packages):
     return {"catalog": {"packages": {f"pkg{i}": pkg for i, pkg in enumerate(packages)}}}
 
@@ -153,6 +159,26 @@ def test_refs_keep_tag_only_and_skip_untagged_and_non_images():
 def test_digest_check_rejects_malformed_digests(bad):
     """ORCH_UT_392: The orchestrator digest check rejects malformed catalog digests."""
     assert not re.match(_digest_pattern(), f"docker.io/a/b:1@{bad}")
+
+
+def test_conflicting_digests_for_one_name_and_tag_are_rejected():
+    """ORCH_UT_420: One name:tag with two digests, or with and without one, fails;
+    identical duplicates and the shipped catalogs pass."""
+    other = "sha256:" + "c" * 64
+    image = {"name": "docker.io/a/b", "packagetype": "image", "tag": "1"}
+    assert _digest_conflicts(_catalog({**image, "digest": DIGEST},
+                                      {**image, "digest": other})) == ["docker.io/a/b:1"]
+    assert _digest_conflicts(_catalog({**image, "digest": DIGEST}, image)) == ["docker.io/a/b:1"]
+    assert _digest_conflicts(_catalog({**image, "digest": DIGEST},
+                                      {**image, "digest": DIGEST})) == []
+    assert _digest_conflicts(_catalog({**image, "digest": DIGEST},
+                                      {**image, "tag": "2", "digest": other})) == []
+    task = _task(_SETUP_TASKS, "Validate one digest per catalog image name and tag")
+    assert task["ansible.builtin.assert"]["that"] == ["_catalog_image_digest_conflicts | length == 0"]
+    names = [t.get("name") for t in yaml.safe_load(_SETUP_TASKS.read_text(encoding="utf-8"))]
+    assert names.index(task["name"]) < names.index("Build pinned image references from the catalog")
+    for path in _SHIPPED_CATALOGS:
+        assert _digest_conflicts(json.loads(path.read_text(encoding="utf-8"))) == [], path.name
 
 
 @pytest.mark.parametrize("refs, expected", [

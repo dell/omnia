@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image whose container has none (never overwriting an existing value); it is
   used for MetalLB, and the pinned nfs-subdir chart image sets
   `image.pullPolicy=IfNotPresent` explicitly.
+  The `imagePullPolicy` check stays inside the current list item, so a
+  container written as `- image: ...` gets the policy even when the previous
+  container has one, and a policy written first (`- imagePullPolicy: ...`) is
+  not added twice.
+- `orchestrator_setup` fails when the catalog lists the same image `name:tag`
+  with different digests, or with and without a digest, instead of silently
+  using the last entry. Identical duplicates are still accepted.
 - `additional_images_collector` adds `pinned_ref` (`package:tag@digest`); the
   node pre-pull still pulls by tag, then pulls the pinned reference to verify
   the digest. Failures stay non-fatal.

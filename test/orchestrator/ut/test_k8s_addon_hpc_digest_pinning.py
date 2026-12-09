@@ -152,6 +152,34 @@ def test_pull_policy_added_after_pinned_images_only_when_missing():
     assert pinner.pin_text(text, refs)[0].count("imagePullPolicy") == 1
 
 
+def test_pull_policy_check_stays_inside_the_list_item():
+    """ORCH_UT_419: A "- image:" item gets IfNotPresent even after an item with a policy,
+    and a policy written first ("- imagePullPolicy:") is not added twice."""
+    refs = {"quay.io/a/x:1": f"quay.io/a/x:1@{D1}", "quay.io/a/y:2": f"quay.io/a/y:2@{D2}"}
+    text = ("    containers:\n"
+            "    - image: quay.io/a/x:1\n"
+            "      imagePullPolicy: Always\n"
+            "      name: x\n"
+            "    - image: quay.io/a/y:2\n"
+            "      name: y\n"
+            "    initContainers:\n"
+            "    - imagePullPolicy: Never\n"
+            "      image: quay.io/a/x:1\n")
+    out = pinner.pin_text(text, refs, "IfNotPresent")[0]
+    assert out.splitlines() == [
+        "    containers:",
+        f"    - image: quay.io/a/x:1@{D1}",
+        "      imagePullPolicy: Always",
+        "      name: x",
+        f"    - image: quay.io/a/y:2@{D2}",
+        "      imagePullPolicy: IfNotPresent",
+        "      name: y",
+        "    initContainers:",
+        "    - imagePullPolicy: Never",
+        f"      image: quay.io/a/x:1@{D1}"]
+    assert pinner.pin_text(out, refs, "IfNotPresent")[0] == out
+
+
 def test_metallb_and_nfs_helm_set_pull_policy():
     """ORCH_UT_418: MetalLB manifests and the pinned nfs chart image get IfNotPresent."""
     task = _task(_K8S_TASKS, "Pin Calico and MetalLB manifest images by tag and digest")
