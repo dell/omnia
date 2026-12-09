@@ -105,7 +105,9 @@ def test_build_stream_pinned_pull_check_pull_retag(tmp_path, present, pulled):
     ref = "docker.io/dellhpcomniaaisolution/omnia_build_stream"
     tag = _load(_ROLES / "deploy_bsm" / "vars" / "main.yml")["build_stream_image_tag"]
     calls, _ = _run(tmp_path, run, {"build_stream_image_name": ref, "build_stream_image_tag": tag,
-                                    "build_stream_image_digest": D1},
+                                    "build_stream_image_digest": D1,
+                                    "build_stream_image_pull_retries": 1,
+                                    "build_stream_image_pull_delay": 0},
                     [f"{ref}@{D1}"] if present else [])
     assert calls == [f"image exists {ref}:{tag}", f"image exists {ref}@{D1}"] + (
         [f"pull {ref}:{tag}@{D1}"] if pulled else []) + [f"tag {ref}@{D1} {ref}:{tag}"]
@@ -116,7 +118,7 @@ def _gitlab_tasks():
     return [_find(tasks, "Resolve helper image tag"),
             _find(tasks, "Resolve pinned runner image references"),
             _find(tasks, "Pull GitLab runner image (force if container not running or flag set)"),
-            _find(tasks, "Pull GitLab runner helper image (always force to avoid stale cache)"),
+            _find(tasks, "Pull GitLab runner helper image (tag pull always forced, pinned digest pulled when missing)"),
             _find(tasks, "Pull default CI job image")]
 
 
@@ -133,10 +135,11 @@ def _gitlab_vars(arch, force):
             "gitlab_default_image_pull_fail_msg": "x"}, role_vars
 
 
+@pytest.mark.parametrize("force", [False, True], ids=["no-force", "force"])
 @pytest.mark.parametrize("arch", ["x86_64", "arm64"])
-def test_gitlab_images_pull_by_tag_and_digest_with_force_rules(tmp_path, arch):
-    """Runner honours force, helper always pulls, job image only when missing; tags re-pointed."""
-    variables, role_vars = _gitlab_vars(arch, force=False)
+def test_gitlab_images_pull_by_tag_and_digest_with_force_rules(tmp_path, arch, force):
+    """Present digests are pulled again only when forced (runner, helper); tags are re-pointed."""
+    variables, role_vars = _gitlab_vars(arch, force=force)
     helper_tag = f"{arch}-v19.5.2"
     images = {
         "runner": (*role_vars["gitlab_runner_image"].rsplit(":", 1),
@@ -151,7 +154,7 @@ def test_gitlab_images_pull_by_tag_and_digest_with_force_rules(tmp_path, arch):
     expected = []
     for key, (name, tag, digest) in images.items():
         expected.append(f"image exists {name}@{digest}")
-        if key == "helper":
+        if force and key in ("runner", "helper"):
             expected.append(f"pull {name}:{tag}@{digest}")
         expected.append(f"tag {name}@{digest} {name}:{tag}")
     assert calls == expected

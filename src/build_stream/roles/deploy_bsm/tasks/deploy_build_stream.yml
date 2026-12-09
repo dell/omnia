@@ -107,6 +107,9 @@
         argv: [podman, pull, "{{ build_stream_image_name }}:{{ build_stream_image_tag }}@{{ build_stream_image_digest }}"]
       register: _build_stream_pinned_pull
       changed_when: true
+      until: _build_stream_pinned_pull.rc == 0
+      retries: "{{ build_stream_image_pull_retries }}"
+      delay: "{{ build_stream_image_pull_delay }}"
       when: _build_stream_pinned_present.rc != 0
 
     - name: Point the omnia_build_stream tag at the pinned image

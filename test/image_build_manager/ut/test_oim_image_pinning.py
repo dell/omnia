@@ -127,7 +127,7 @@ def test_registry_restart_rule_counts_pinned_pull():
     task = _find(_load(_ROLES / "deploy_registry" / "tasks" / "main.yml"),
                  "Reconcile registry service with the configured image")
     expression = task["ansible.builtin.systemd_service"]["state"]
-    env = jinja2.Environment(undefined=jinja2.ChainableUndefined)
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined)
     env.filters["ternary"] = lambda value, yes, no: yes if value else no
 
     def state(quadlet, tag_pull, pinned_pull):
@@ -141,6 +141,7 @@ def test_registry_restart_rule_counts_pinned_pull():
     assert state(True, False, None) == "restarted"
     assert state(False, False, True) == "restarted"
     assert state(False, False, False) == "started"
+    assert state(False, True, None) == "restarted"
 
 
 def test_thrillhouse_digest_matches_every_catalog():

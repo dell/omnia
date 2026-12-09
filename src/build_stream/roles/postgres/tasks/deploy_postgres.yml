@@ -88,6 +88,9 @@
         argv: [podman, pull, "{{ postgres_image }}:{{ postgres_image_tag }}@{{ postgres_image_digest }}"]
       register: _postgres_pinned_pull
       changed_when: true
+      until: _postgres_pinned_pull.rc == 0
+      retries: "{{ postgres_image_pull_retries }}"
+      delay: "{{ postgres_image_pull_delay }}"
       when: _postgres_pinned_present.rc != 0
 
     - name: Point the omnia_postgres tag at the pinned image

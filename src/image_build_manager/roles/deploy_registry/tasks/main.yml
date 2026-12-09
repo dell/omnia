@@ -76,7 +76,7 @@
     name: registry
     state: >-
       {{ (registry_quadlet.changed or (registry_image_pull.changed | default(false))
-          or (registry_pinned_pull.changed | default(false)))
+          or ((registry_pinned_pull | default({})).changed | default(false)))
          | ternary('restarted', 'started') }}
     enabled: true
 

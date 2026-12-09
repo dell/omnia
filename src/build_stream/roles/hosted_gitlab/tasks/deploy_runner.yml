@@ -107,7 +107,7 @@
       ansible.builtin.fail:
         msg: "{{ gitlab_runner_image_pull_fail_msg }}"
 
-- name: Pull GitLab runner helper image (always force to avoid stale cache)
+- name: Pull GitLab runner helper image (tag pull always forced, pinned digest pulled when missing)
   block:
     - name: Pull GitLab runner helper image
       containers.podman.podman_image:
@@ -138,7 +138,7 @@
       delay: "{{ gitlab_image_pull_delay }}"
       when:
         - _gitlab_pinned_images.helper.digest | length > 0
-        - true or _helper_pinned_present.rc != 0
+        - (_runner_force_pull | bool) or _helper_pinned_present.rc != 0
 
     - name: Point the GitLab runner helper image tag at the pinned image
       ansible.builtin.command:

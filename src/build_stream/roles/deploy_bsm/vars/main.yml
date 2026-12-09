@@ -30,6 +30,8 @@ build_stream_image_tag: "1.4"
 # <image>:<tag> | sha256sum).
 build_stream_image_digest: "sha256:4f956cc422d1ec0891cc2bab912fc70133ae0f8541f3bbe81b7f34c2f97a326f"
 build_stream_image_ref: "{{ build_stream_image_name }}:{{ build_stream_image_tag }}@{{ build_stream_image_digest }}"
+build_stream_image_pull_retries: 5
+build_stream_image_pull_delay: 10
 
 # Dedicated Podman network shared with omnia_postgres (no host networking).
 # The database is reached by container name; only the API port is published.
