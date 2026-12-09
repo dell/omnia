@@ -1,0 +1,75 @@
+---
+name: Sync main into feature branches
+
+# Daily: merge origin/main into every feature/* branch.
+#   - clean merge  -> merge commit pushed to the branch (mode=merge)
+#   - conflict     -> nothing pushed; an issue is opened/updated and assigned
+#                     to the last committer, plus an optional Teams message
+#
+# Optional repository secrets:
+#   BRANCH_SYNC_TOKEN   PAT / GitHub App token with contents:write + workflows.
+#                       Without it the default GITHUB_TOKEN is used, which
+#                       (a) cannot push merges that touch .github/workflows/**
+#                       and (b) does not trigger CI on the pushed merge commit.
+#   TEAMS_WEBHOOK_URL   Teams incoming-webhook for the conflict summary.
+
+'on':
+  schedule:
+    - cron: '0 2 * * *'   # 02:00 UTC daily
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'merge = push clean merges; check = dry run, never push'
+        type: choice
+        options: [merge, check]
+        default: check
+      branch_prefix:
+        description: 'Branch prefix to sync'
+        default: 'feature/'
+      stale_days:
+        description: 'Flag branches whose oldest missing main commit is older than N days'
+        default: '7'
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-main-to-feature
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync main into feature/*
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.BRANCH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Merge main into feature branches
+        id: sync
+        env:
+          # Scheduled runs always merge; manual runs default to a dry run.
+          MODE: ${{ github.event_name == 'schedule' && 'merge' || inputs.mode }}
+          BRANCH_PREFIX: ${{ inputs.branch_prefix || 'feature/' }}
+          STALE_DAYS: ${{ inputs.stale_days || '7' }}
+          GH_TOKEN: ${{ secrets.BRANCH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/sync_main_to_feature.sh
+
+      - name: Notify Teams
+        if: steps.sync.outputs.conflicts != '0' || steps.sync.outputs.failed != '0'
+        env:
+          WEBHOOK: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          CONFLICTS: ${{ steps.sync.outputs.conflict_list }}
+          FAILED: ${{ steps.sync.outputs.failed_list }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ISSUES_URL: ${{ github.server_url }}/${{ github.repository }}/issues?q=is%3Aopen+label%3Abranch-sync-conflict
+        run: |
+          [ -n "${WEBHOOK:-}" ] || { echo "TEAMS_WEBHOOK_URL not set; skipping"; exit 0; }
+          text="**Omnia main→feature sync**<br>❌ Conflicts: ${CONFLICTS:-none}<br>⚠️ Push failed: ${FAILED:-none}<br>[Open issues](${ISSUES_URL}) · [Run](${RUN_URL})"
+          jq -n --arg t "$text" '{text: $t}' \
+            | curl -fsS -X POST -H 'Content-Type: application/json' -d @- "$WEBHOOK" || true
