@@ -101,3 +101,19 @@ def test_failed_packaging_is_recorded_as_an_error_only_section():
     recorded = [str(task.get("ansible.builtin.set_fact", "")) for task in rescue]
     assert any("oci_publish_results" in text for text in recorded)
     assert "{'error': _fg_error_text}" in text and "_fg_packaged | bool" in text
+
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-INPUT-001.3
+# ****
+def test_regctl_calls_pass_argv_lists_without_a_shell():
+    """Every regctl call passes an argv list, so no templated value reaches a shell."""
+    calls = [task for task in _leaf_tasks(_load("publish_oci_image.yml"))
+             if "ansible.builtin.command" in task
+             and "ext_oci_regctl_bin" in str(task["ansible.builtin.command"])]
+    assert len(calls) >= 3
+    for task in calls:
+        command = task["ansible.builtin.command"]
+        assert "argv" in command and "cmd" not in command
+        assert "ansible.builtin.shell" not in task
