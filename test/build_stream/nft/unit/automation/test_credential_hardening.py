@@ -176,7 +176,7 @@ class TestGitLabHostKey:
     def test_pinned_key_is_still_enforced(self):
         """GIVEN a pinned fingerprint THEN a mismatching host key stops the run."""
         check = _task(SSH_ROLE / "tasks" / "pin_host_key.yml",
-                      "Verify the GitLab host key fingerprint")
+                      "Verify the pinned fingerprint is present")
         assert check["ansible.builtin.assert"]["that"] == [
             "gitlab_host_key_fingerprint in _gitlab_host_fingerprints.stdout"]
 
@@ -195,3 +195,39 @@ class TestGitLabHostKey:
         """GIVEN the shipped input file THEN the key exists, empty by default."""
         sample = yaml.safe_load(_text(SAMPLE_INPUT))
         assert sample["gitlab_host_key_fingerprint"] == ""
+
+    def test_pinned_mode_adds_only_the_matching_key(self):
+        """GIVEN a pinned fingerprint THEN only the matching key line is added to known_hosts."""
+        path = SSH_ROLE / "tasks" / "pin_host_key.yml"
+        tasks = yaml.safe_load(_text(path))
+        
+        # Find the block that handles pinned mode
+        pinned_block = None
+        for task in _tasks(tasks):
+            if task.get("name") == "Verify the GitLab host key fingerprint and filter keys":
+                pinned_block = task
+                break
+        
+        assert pinned_block is not None, "Pinned mode block not found"
+        
+        # Verify that when fingerprint is set, we use a shell command to filter
+        # and add only the matching key
+        block_tasks = list(_tasks(pinned_block.get("block", [])))
+        filter_task = [t for t in block_tasks if t.get("name") == "Extract only the key line matching the pinned fingerprint"]
+        assert len(filter_task) == 1, "Filter task not found"
+        
+        # Verify the shell command filters by fingerprint
+        shell_cmd = filter_task[0]["ansible.builtin.shell"]["cmd"]
+        assert "gitlab_host_key_fingerprint" in shell_cmd
+        assert "break" in shell_cmd  # Ensures we stop after finding the match
+        
+        # Verify the known_hosts task uses the filtered output
+        add_task = [t for t in block_tasks if t.get("name") == "Add only the matching GitLab host key to known_hosts"]
+        assert len(add_task) == 1, "Add task not found"
+        assert add_task[0]["ansible.builtin.known_hosts"]["key"] == "{{ _matching_key_line.stdout | trim }}"
+        
+        # Verify unpinned mode still adds all keys
+        unpinned_task = [t for t in _tasks(tasks) if t.get("name") == "Add all scanned GitLab host keys to known_hosts (unpinned mode)"]
+        assert len(unpinned_task) == 1, "Unpinned mode task not found"
+        assert unpinned_task[0]["when"] == "gitlab_host_key_fingerprint | default('') | length == 0"
+        assert "loop" in unpinned_task[0]  # loop is a task-level key, not inside known_hosts
