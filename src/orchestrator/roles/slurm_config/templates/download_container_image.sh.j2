@@ -86,6 +86,13 @@ while IFS= read -r line || [ -n "$line" ]; do
         CONTAINER_REGISTRY="$line"
     fi
     
+    # Split an optional catalog digest (name:tag@sha256:...) from the tag reference
+    DIGEST=""
+    if [[ "$CONTAINER_REGISTRY" =~ ^(.+:[^:/@]+)@(sha256:[0-9a-f]{64})$ ]]; then
+        CONTAINER_REGISTRY="${BASH_REMATCH[1]}"
+        DIGEST="${BASH_REMATCH[2]}"
+    fi
+
     # Auto-generate SIF filename from image URI
     TAG=$(echo "$CONTAINER_REGISTRY" | grep -oP '(?<=:)[^:]+$' || echo "latest")
     IMAGE_NAME=$(echo "$CONTAINER_REGISTRY" | sed 's|docker://||' | rev | cut -d'/' -f1 | rev | cut -d':' -f1)
@@ -126,6 +133,23 @@ while IFS= read -r line || [ -n "$line" ]; do
 
         # Construct Pulp mirror URL (without registry prefix)
         PULP_IMAGE="docker://${PULP_SERVER}/${IMAGE_PATH_NO_REGISTRY}"
+
+        # Verify the pinned digest of the tag in Pulp before pulling by tag
+        if [ -n "$DIGEST" ]; then
+            PULP_DIGEST=$(curl -sfI --max-time 60 \
+                -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+                "https://${PULP_SERVER}/v2/${IMAGE_PATH_NO_REGISTRY%:*}/manifests/${IMAGE_PATH_NO_REGISTRY##*:}" \
+                | awk -F': ' 'tolower($1)=="docker-content-digest"{print $2}' | tr -d '\r')
+            if [ "$PULP_DIGEST" != "$DIGEST" ]; then
+                echo "[ERROR] Digest mismatch for ${IMAGE_PATH}: pulp=${PULP_DIGEST:-unreachable} catalog=${DIGEST}"
+                echo "[INFO] Re-run repo_manager.yml or update the catalog digest, then re-run this script."
+                echo "Result: FAILED (DIGEST MISMATCH)" >> /var/log/apptainer_pull.log
+                ((FAILED_COUNT++))
+                FAILED_IMAGES="${FAILED_IMAGES}\n  - ${line} (DIGEST MISMATCH)"
+                continue
+            fi
+            echo "[INFO] Pinned digest verified in Pulp: ${DIGEST}"
+        fi
 
         echo "[INFO] Pulling from Pulp mirror..."
         echo "[INFO] Pulp URL: $PULP_IMAGE"

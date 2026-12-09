@@ -44,6 +44,17 @@ postgres_tag: "11.5-alpine"
 haproxy_tag: "latest"
 acme_tag: "3.1.1"
 
+# OpenCHAMI image digests (pulled by tag and digest, then the tag is pointed at
+# the pinned image). haproxy is not pinned: upstream only publishes "latest".
+openchami_local_ca_digest: "sha256:ea4694759eea90d26683dfec90e9fc6245400413804342e3edac1d0c641ad355"
+openchami_smd_digest: "sha256:8db8a7721cd104a511092d86c2c53e8ef5c1996f31cea314da0a920b49488554"
+openchami_boot_service_digest: "sha256:f5685beef0519808a58b136205291a951e5a6a3d06219ce154e282eeb2f75a6e"
+openchami_metadata_service_digest: "sha256:c48d130a1f3ecf97f1c7e4dc3694077f16881da333b3062c36e8ac91ed832aa8"
+openchami_tokensmith_digest: "sha256:823a375257ace94aa022764f3dba071a050bfb776697c18139c9f4c67a745cdf"
+openchami_coresmd_digest: "sha256:3aeef1e9ce16df7f163af075b183c94dd27291a4fbe5b44d111a3497008d705f"
+postgres_digest: "sha256:611cad554d4f491ed6a0379f3ea897b375646a7dddff786e9fb9e4d964d9f25c"
+acme_digest: "sha256:ba4f08004c19374fe05f5e3c454ab1a1e470359a743e51238c689685edf696f8"
+
 # OpenCHAMI certificate renewal
 openchami_cert_renewal_service: openchami-cert-renewal.service
 openchami_cert_renewal_timer: openchami-cert-renewal.timer
@@ -53,15 +64,15 @@ openchami_haproxy_cert_volume: haproxy-certs
 # OpenCHAMI images list for podman pull on OIM
 # NOTE: MinIO and registry images are managed by image_build_manager domain.
 openchami_images:
-  - "ghcr.io/openchami/local-ca:{{ openchami_local_ca_tag }}"
-  - "ghcr.io/openchami/smd:{{ openchami_smd_tag }}"
-  - "ghcr.io/openchami/boot-service:{{ openchami_boot_service_tag }}"
-  - "ghcr.io/openchami/metadata-service:{{ openchami_metadata_service_tag }}"
-  - "ghcr.io/openchami/tokensmith:{{ openchami_tokensmith_tag }}"
-  - "ghcr.io/openchami/coresmd:{{ openchami_coresmd_tag }}"
-  - "docker.io/library/postgres:{{ postgres_tag }}"
+  - "ghcr.io/openchami/local-ca:{{ openchami_local_ca_tag }}@{{ openchami_local_ca_digest }}"
+  - "ghcr.io/openchami/smd:{{ openchami_smd_tag }}@{{ openchami_smd_digest }}"
+  - "ghcr.io/openchami/boot-service:{{ openchami_boot_service_tag }}@{{ openchami_boot_service_digest }}"
+  - "ghcr.io/openchami/metadata-service:{{ openchami_metadata_service_tag }}@{{ openchami_metadata_service_digest }}"
+  - "ghcr.io/openchami/tokensmith:{{ openchami_tokensmith_tag }}@{{ openchami_tokensmith_digest }}"
+  - "ghcr.io/openchami/coresmd:{{ openchami_coresmd_tag }}@{{ openchami_coresmd_digest }}"
+  - "docker.io/library/postgres:{{ postgres_tag }}@{{ postgres_digest }}"
   - "cgr.dev/chainguard/haproxy:{{ haproxy_tag }}"
-  - "docker.io/neilpang/acme.sh:{{ acme_tag }}"
+  - "docker.io/neilpang/acme.sh:{{ acme_tag }}@{{ acme_digest }}"
 
 # Usage: verify_openchami.yml
 cluster_env_key: "{{ oim_node_name | upper | replace('-', '_') }}_ACCESS_TOKEN"

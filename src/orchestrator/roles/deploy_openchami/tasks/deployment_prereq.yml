@@ -14,7 +14,7 @@
 ---
 - name: Check if OpenCHAMI images already exist
   ansible.builtin.command:
-    cmd: "podman image exists {{ item }}"
+    argv: [podman, image, exists, "{{ item | regex_replace(':[^:/@]+@', '@') }}"]
   loop: "{{ openchami_images }}"
   register: openchami_image_exists
   changed_when: false
@@ -38,3 +38,9 @@
     msg: "{{ image_pull_fail_msg }}"
   loop: "{{ pull_result.results | default([]) }}"
   when: item.rc is defined and item.rc != 0
+
+- name: Point OpenCHAMI image tags at the pinned images
+  ansible.builtin.command:
+    argv: [podman, tag, "{{ item | regex_replace(':[^:/@]+@', '@') }}", "{{ item | regex_replace('@sha256:[0-9a-f]{64}$', '') }}"]
+  loop: "{{ openchami_images | select('search', '@sha256:') | list }}"
+  changed_when: false
