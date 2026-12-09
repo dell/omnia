@@ -204,6 +204,48 @@
         - admin_nic_ipv6 | default('') | length > 0
         - minio_health_ipv6.status | default(-1) != 200
 
+    # The console publishes on its own port, so it is validated separately from the data port.
+    - name: Wait for MinIO console over IPv4
+      ansible.builtin.uri:
+        url: "http://{{ admin_nic_ip }}:{{ minio_console_port }}/"
+        method: GET
+        status_code: 200
+      register: minio_console_ipv4
+      retries: "{{ health_check_retries }}"
+      delay: "{{ health_check_delay }}"
+      until: minio_console_ipv4.status | default(-1) == 200
+      failed_when: false
+
+    - name: Fail if the MinIO console is not reachable over IPv4
+      ansible.builtin.fail:
+        msg: >-
+          MinIO console http://{{ admin_nic_ip }}:{{ minio_console_port }} is not
+          reachable over IPv4 (status {{ minio_console_ipv4.status | default('unknown') }}).
+      when: minio_console_ipv4.status | default(-1) != 200
+
+    - name: Wait for MinIO console over IPv6
+      ansible.builtin.uri:
+        url: "http://[{{ admin_nic_ipv6 }}]:{{ minio_console_port }}/"
+        method: GET
+        status_code: 200
+      register: minio_console_ipv6
+      retries: "{{ health_check_retries }}"
+      delay: "{{ health_check_delay }}"
+      until: minio_console_ipv6.status | default(-1) == 200
+      failed_when: false
+      when: admin_nic_ipv6 | default('') | length > 0
+
+    - name: Fail if the MinIO console is not reachable over IPv6
+      ansible.builtin.fail:
+        msg: >-
+          MinIO console http://[{{ admin_nic_ipv6 }}]:{{ minio_console_port }} is not
+          reachable over IPv6 (status {{ minio_console_ipv6.status | default('unknown') }}),
+          although the IPv4 console answers. An existing MinIO container must be
+          recreated (systemctl restart minio) to receive IPv6.
+      when:
+        - admin_nic_ipv6 | default('') | length > 0
+        - minio_console_ipv6.status | default(-1) != 200
+
     - name: Install s3cmd and configure S3 buckets
       ansible.builtin.include_tasks: s3_bucket.yml
 

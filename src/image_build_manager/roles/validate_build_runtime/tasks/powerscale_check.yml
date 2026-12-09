@@ -39,8 +39,8 @@
   when:
     - s3_configurations.provider | lower == 'powerscale'
     - s3_configurations.endpoint_url is defined
-    - s3_configurations.endpoint_url | regex_search('://[0-9a-fA-F]*:[0-9a-fA-F]*:')
-    - not (s3_configurations.endpoint_url | regex_search('://\['))
+    - s3_configurations.endpoint_url | regex_search('://[0-9a-fA-F]*:[0-9a-fA-F]*:') is not none
+    - s3_configurations.endpoint_url | regex_search('://\[') is none
 
 # FR-3.1: Validate boot_endpoint_url is IPv4 or hostname, never an IPv6 literal
 - name: Validate boot_endpoint_url is not an IPv6 literal
@@ -53,8 +53,8 @@
     - s3_configurations.boot_endpoint_url is defined
     - s3_configurations.boot_endpoint_url | default('') | length > 0
     - >-
-      s3_configurations.boot_endpoint_url | regex_search('://\[') or
-      s3_configurations.boot_endpoint_url | regex_search('://[0-9a-fA-F]*:[0-9a-fA-F]*:')
+      (s3_configurations.boot_endpoint_url | regex_search('://\[') is not none) or
+      (s3_configurations.boot_endpoint_url | regex_search('://[0-9a-fA-F]*:[0-9a-fA-F]*:') is not none)
 
 - name: Test PowerScale endpoint reachability
   ansible.builtin.uri:

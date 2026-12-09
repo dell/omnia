@@ -213,25 +213,6 @@ def _get_local_ips() -> list[str]:
     return ips
 
 
-def _get_local_ipv6s() -> list[str]:
-    """Return list of IPv6 addresses on local network interfaces."""
-    ips: list[str] = []
-    try:
-        result = subprocess.run(
-            ["ip", "-6", "-o", "addr", "show"],
-            capture_output=True, text=True, timeout=10, check=False,
-        )
-        for line in result.stdout.splitlines():
-            parts = line.split()
-            for i, part in enumerate(parts):
-                if part == "inet6" and i + 1 < len(parts):
-                    ip_cidr = parts[i + 1]
-                    ips.append(ip_cidr.split("/")[0])
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        pass
-    return ips
-
-
 def _get_ipv6_with_iface() -> list[tuple[str, str]]:
     """Return list of (ipv6_address, interface_name) tuples."""
     entries: list[tuple[str, str]] = []
