@@ -38,6 +38,7 @@ from typing import Dict, List, Mapping, Optional, Tuple
 
 CLUSTER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 ENABLED = ("true", "false")
+DATASET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 UTILS_MODES = ("default_logs", "install_os", "collect", "backup_oim_logs")
 PIPELINE_MODES = ("default", "deploy", "cleanup")
 DOMAIN_TAG_KEYS = ("repo_manager", "image_build_manager", "discovery", "orchestrator", "telemetry",
@@ -65,6 +66,7 @@ CLUSTER_SETTINGS: Tuple[Tuple[str, str, str, str], ...] = (
     ("pipeline", "verbose", "VERBOSE", "false"),
     ("pipeline", "skip_stages", "SKIP_STAGES", ""),
     ("pipeline", "tolerate_failures", "TOLERATE_FAILURES", ""),
+    ("pipeline", "dataset", "DATASET", ""),
 )
 GLOBAL_SETTINGS: Tuple[Tuple[str, str, str], ...] = (
     ("email", "recipients", "EMAIL_RECIPIENTS"), ("email", "sender", "EMAIL_SENDER"),
@@ -152,6 +154,8 @@ def _check(name: str, value: str) -> str:
         raise ConfigError(f"PIPELINE_MODE must be one of {', '.join(PIPELINE_MODES)}, got {value!r}")
     if name == "UTILS_MODE" and value not in UTILS_MODES:
         raise ConfigError(f"UTILS_MODE must be one of {', '.join(UTILS_MODES)}, got {value!r}")
+    if name == "DATASET" and value and not DATASET_NAME.match(value):
+        raise ConfigError(f"DATASET must be a plain folder name (letters, digits, _ . -), got {value!r}")
     if name == "SMTP_PORT" and not (value.isdigit() and 0 < int(value) < 65536):
         raise ConfigError(f"SMTP_PORT must be a port number, got {value!r}")
     if "\n" in value or "\r" in value or "\x00" in value:
