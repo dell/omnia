@@ -18,6 +18,10 @@ shared_path: "{{ hostvars['localhost']['shared_path'] }}"
 # Directory paths (image_build_manager domain-specific)
 data_oci_dir: "{{ shared_path }}/oci/data"
 
+# Network addresses (inherited from image_build_setup localhost facts)
+admin_nic_ip: "{{ hostvars['localhost']['admin_nic_ip'] }}"
+admin_nic_ipv6: "{{ hostvars['localhost']['admin_nic_ipv6'] | default('') }}"
+
 # Registry container settings
 registry_port: 5000
 registry_storage_dir: "{{ shared_path }}/registry/data"
@@ -38,3 +42,20 @@ download_delay: 10
 regctl_url: "https://github.com/regclient/regclient/releases/latest/download/regctl-linux-amd64"
 regctl_dest: "/usr/local/bin/regctl"
 file_perm_rwx: "0755"
+
+# Dual-stack registry failure messages
+registry_podman_ipv6_missing_fail_msg: >-
+  The default Podman network does not have an IPv6 subnet.
+  The dual-stack registry requires an IPv6-enabled container network.
+  Run setup (omnia.sh -s) to enable the dual-stack container network
+  before deploying image_build_manager with IPv6.
+registry_ipv4_unreachable_fail_msg: >-
+  Registry IPv4 endpoint http://{{ admin_nic_ip }}:{{ registry_port }} is not
+  reachable (status {{ registry_health_ipv4.status | default('unknown') }}).
+registry_ipv6_unreachable_fail_msg: >-
+  Registry IPv6 endpoint http://[{{ admin_nic_ipv6 }}]:{{ registry_port }} is not
+  reachable (status {{ registry_health_ipv6.status | default('unknown') }}),
+  although the IPv4 endpoint http://{{ admin_nic_ip }}:{{ registry_port }}
+  answers. Verify that the default Podman network has an IPv6 subnet and that
+  the container was created after it was enabled; an existing registry
+  container must be recreated (systemctl restart registry) to receive IPv6.
