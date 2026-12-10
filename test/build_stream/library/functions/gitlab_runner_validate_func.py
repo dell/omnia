@@ -24,11 +24,15 @@ Covers ER-MAIN-003 FR-10.2, AC-023, NFR-3, TC-FVT-019, TC-NFT-011:
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from library.functions.probe_func import Probe, summarize_probes, run_cmd
+from omnia_auto import run_on_host
+
+from library.functions.execute_probe_func import run_cmd
+from library.functions.probe_func import Probe, summarize_probes
 from library.functions.gitlab_mode_func import resolve_gitlab_mode
 from library.functions import gitlab_func
 from library.functions import gitlab_external_func as ext
 from library.gitlab_external_helpers import mode_is_ca_safe
+
 GITLAB_SECRET_DETECTORS: Dict[str, re.Pattern] = {
     "private key": re.compile(r"-----BEGIN (?:[A-Z0-9]{1,16} ){0,4}PRIVATE KEY-----"),
     "GitLab token": re.compile(
@@ -38,6 +42,10 @@ GITLAB_SECRET_DETECTORS: Dict[str, re.Pattern] = {
     "JWT": re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"),
     "bearer token": re.compile(
         r"(?i)\bbearer\s{1,5}(?!\[REDACTED|\*\*\*REDACTED)[A-Za-z0-9._~+/=-]{8,}"
+    ),
+    "URL credential": re.compile(
+        r"(?i)\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@]{1,128}:"
+        r"(?!\[REDACTED|\*\*\*REDACTED)[^\s@/]{1,256}@"
     ),
     "GitLab credential assignment": re.compile(
         r"(?i)(?:gitlab_api_token|gitlab_runner_auth_token|gitlab_root_token|"
@@ -85,7 +93,7 @@ def verify_custom_ca_trust(host: Any, ca_path: str) -> Tuple[bool, str, Dict[str
     Per ER-BSM-003 and FR-10.2:
     - Custom CA bundle must be root-owned (owner == 0).
     - File permissions must be 0644 or stricter (safe mode).
-    - Content must contain valid PEM certificate delimiters.
+    - Content must contain valid PEM certificate delimiters and no private key.
     - TLS certificate validation is always enforced (validate_certs=true).
 
     Args:
@@ -101,41 +109,35 @@ def verify_custom_ca_trust(host: Any, ca_path: str) -> Tuple[bool, str, Dict[str
             "custom_ca": False,
         }
 
-    stat_res = run_cmd(host, "file_stat", path=ca_path)
-    if stat_res.rc != 0:
-        return False, f"CA bundle file {ca_path} not found or unreadable", {
-            "tls_verified": True,
-            "custom_ca": True,
-        }
+    details: Dict[str, Any] = {"tls_verified": True, "custom_ca": True}
+    content = run_cmd(host, "cat_file", path=ca_path)
+    if content.rc != 0:
+        return False, f"CA bundle file {ca_path} not found or unreadable", details
 
-    owner, mode = stat_res.stdout.strip().split()
-    if owner != "0":
-        return False, f"CA bundle {ca_path} must be root-owned (found uid {owner})", {
-            "tls_verified": True,
-            "custom_ca": True,
-            "owner": owner,
-        }
+    text = content.stdout
+    if "-----BEGIN CERTIFICATE-----" not in text:
+        return False, f"CA bundle {ca_path} is not a valid PEM certificate bundle", details
 
-    if not mode_is_ca_safe(mode):
-        return False, f"CA bundle {ca_path} mode {mode} exceeds 0644 (too permissive)", {
-            "tls_verified": True,
-            "custom_ca": True,
-            "mode": mode,
-        }
+    if "-----BEGIN" in text and "PRIVATE KEY-----" in text:
+        return False, f"CA bundle {ca_path} contains private key material", details
 
-    pem_res = run_cmd(host, "ca_cert_format", path=ca_path)
-    if pem_res.rc != 0 or "-----BEGIN CERTIFICATE-----" not in pem_res.stdout:
-        return False, f"CA bundle {ca_path} is not a valid PEM certificate bundle", {
-            "tls_verified": True,
-            "custom_ca": True,
-        }
+    stat_res = run_cmd(host, "stat_owner_mode", path=ca_path)
+    owner, _, mode = stat_res.stdout.strip().partition("|")
+    details["owner"] = owner
+    details["mode"] = mode
 
-    return True, f"Valid root-owned PEM bundle {ca_path} (mode {mode}, TLS verified)", {
-        "tls_verified": True,
-        "custom_ca": True,
-        "owner": owner,
-        "mode": mode,
-    }
+    err = None
+    if stat_res.rc != 0 or not mode:
+        err = f"Failed to stat CA bundle {ca_path}"
+    elif owner != "0":
+        err = f"CA bundle {ca_path} must be root-owned (found uid {owner})"
+    elif not mode_is_ca_safe(mode):
+        err = f"CA bundle {ca_path} mode {mode} exceeds 0644 (too permissive)"
+
+    if err:
+        return False, err, details
+
+    return True, f"Valid root-owned PEM bundle {ca_path} (mode {mode}, TLS verified)", details
 
 
 def _check_hosted_runner_setup(host: Any) -> List[Probe]:
@@ -153,15 +155,19 @@ def _check_hosted_runner_setup(host: Any) -> List[Probe]:
 
 
 def _check_external_runner_setup(host: Any, config: Dict[str, Any]) -> List[Probe]:
-    """Execute external-mode runner and CA trust verification probes."""
+    """Execute external-mode runner and CA trust verification probes using existing helpers."""
+    del config
     probes: List[Probe] = [
         ("Runner deployment mode", "external (customer-managed)", True),
         ("TLS certificate validation", "enforced (validate_certs=true)", True),
     ]
 
-    ca_path = config.get("gitlab_ca_cert_path", "").strip()
-    ca_ok, ca_msg, _ = verify_custom_ca_trust(host, ca_path)
-    probes.append(("Custom CA trust bundle", ca_msg, ca_ok))
+    ca_res = ext.check_external_ca_bundle(host)
+    ca_ok = ca_res.get("success", False)
+    ca_summary = ca_res.get("summary") or ca_res.get("error") or (
+        "verified (system trust store or valid CA)" if ca_ok else "FAILED"
+    )
+    probes.append(("Custom CA trust bundle", ca_summary, ca_ok))
 
     runner_res = ext.check_external_runner(host)
     r_ok = runner_res.get("success", False)
@@ -218,22 +224,15 @@ def check_gitlab_runner_validate_setup(host: Any) -> Dict[str, Any]:
 
 
 def _read_host_log_texts(host: Any) -> str:
-    """Read available stage log content on the OIM host."""
-    log_dir = "/var/log/omnia/build_stream"
-    if run_cmd(host, "dir_exists", path=log_dir).rc != 0:
-        return ""
-
-    files_res = run_cmd(host, "list_files_recursive", path=log_dir)
-    if files_res.rc != 0 or not files_res.stdout.strip():
-        return ""
-
-    log_texts: List[str] = []
-    for rel_p in files_res.stdout.strip().split()[:5]:
-        if rel_p.endswith(".log"):
-            cat_res = run_cmd(host, "cat_file", path=f"{log_dir}/{rel_p}")
+    """Read available stage logs on the OIM host."""
+    texts: List[str] = []
+    log_res = run_on_host(host, "ls -1 /var/log/omnia/build_stream/*.log 2>/dev/null || true")
+    if log_res.rc == 0 and log_res.stdout.strip():
+        for log_file in log_res.stdout.strip().splitlines():
+            cat_res = run_cmd(host, "cat_file", path=log_file.strip())
             if cat_res.rc == 0:
-                log_texts.append(cat_res.stdout)
-    return "\n".join(log_texts)
+                texts.append(cat_res.stdout)
+    return "\n".join(texts)
 
 
 def check_gitlab_runner_token_redaction(
