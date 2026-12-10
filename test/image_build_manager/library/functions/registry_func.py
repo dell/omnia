@@ -25,23 +25,39 @@ from ..vars.common_vars import CMDS, REGISTRY_PORT
 # REGISTRY IMAGE VERIFICATION
 # =============================================================================
 
-def check_registry_image(host, expected_image: str) -> Dict[str, Any]:
+def check_registry_image(
+    host, expected_image: str, expected_digest: str = ""
+) -> Dict[str, Any]:
     """Verify the running registry container uses the release-pinned image.
 
-    Compares the image name without its registry path, so a mirrored copy of the
-    pinned image passes.
+    Podman reports a tag+digest container as ``name@digest``, so the tag and
+    digest are verified on the image record (RepoTags / RepoDigests).
+    The digest is mandatory when provided; the tag must also be present.
 
     Returns:
         Dict with 'success', 'actual' and 'details'.
     """
-    result = host.run("podman inspect registry --format '{{.Config.Image}}'")
+    result = host.run(
+        "podman image inspect $(podman inspect registry --format '{{.Image}}') "
+        "--format '{{json .RepoTags}}|{{json .RepoDigests}}'"
+    )
     actual = result.stdout.strip()
-    expected_name = expected_image.rsplit("/", maxsplit=1)[-1]
-    actual_name = actual.rsplit("/", maxsplit=1)[-1]
+    tags, _, digests = actual.partition("|")
+    repo_name = expected_image.rsplit(":", 1)[0].rsplit("/", 1)[-1]
+    tag_ok = f"{repo_name}:{expected_image.rsplit(':', 1)[-1]}" in tags
+    digest_ok = not expected_digest or (
+        f"{repo_name}@{expected_digest}" in digests
+    )
+    pinned = f"{expected_image}@{expected_digest}" if expected_digest else expected_image
     return {
-        "success": result.rc == 0 and actual_name == expected_name,
+        "success": result.rc == 0 and tag_ok and digest_ok,
         "actual": actual,
-        "details": f"Expected: {expected_image}\nActual:   {actual or '<not found>'}",
+        "details": (
+            f"Expected: {pinned}\n"
+            f"Tag:      {'ok' if tag_ok else 'MISSING'}\n"
+            f"Digest:   {'ok' if digest_ok else 'MISSING'}\n"
+            f"Actual:   {actual or '<not found>'}"
+        ),
     }
 
 
