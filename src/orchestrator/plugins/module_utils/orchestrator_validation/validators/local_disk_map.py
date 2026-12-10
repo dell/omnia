@@ -139,18 +139,37 @@ def _compute_etcd_mounts(
                 "mount_options": em.get("mount_options") or "defaults,nofail",
             })
     else:
-        sum_extra = sum(
-            int(em.get("percentage", 0)) for em in raw_extra if isinstance(em, dict)
+        # If any entry omitted percentage, distribute remainder among them instead of 0
+        omitted_count = sum(
+            1 for em in raw_extra if isinstance(em, dict) and em.get("percentage") is None
         )
-        etcd_pct = max(1, 100 - sum_extra)
+        sum_explicit = sum(
+            int(em.get("percentage", 0))
+            for em in raw_extra
+            if isinstance(em, dict) and em.get("percentage") is not None
+        )
+        if omitted_count > 0:
+            remaining_for_omitted = max(omitted_count, 100 - sum_explicit - 10)
+            split_omitted = remaining_for_omitted // omitted_count
+        else:
+            split_omitted = 0
+
         for idx, em in enumerate(raw_extra, start=1):
+            pct = em.get("percentage")
+            if pct is None:
+                assigned_pct = split_omitted
+            else:
+                assigned_pct = int(pct)
             computed_extra.append({
                 "name": em.get("name") or f"extra_lv{idx}",
                 "mount_point": em.get("mount_point"),
-                "percentage": int(em.get("percentage", 0)),
+                "percentage": assigned_pct,
                 "fs_type": em.get("fs_type") or etcd_fs,
                 "mount_options": em.get("mount_options") or "defaults,nofail",
             })
+
+        total_extra_assigned = sum(e["percentage"] for e in computed_extra)
+        etcd_pct = max(1, 100 - total_extra_assigned)
 
     return etcd_mount, etcd_fs, etcd_pct, computed_extra
 

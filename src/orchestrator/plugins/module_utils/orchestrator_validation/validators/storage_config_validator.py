@@ -371,10 +371,25 @@ def _validate_etcd_extra_mounts(
     if not isinstance(extra_mounts, list) or not extra_mounts:
         return
     pct_sum = 0
+    pct_count = 0
     seen_points = {str(entry.get("mount_point", "/var/lib/etcd")).rstrip("/")}
+    seen_names: set[str] = set()
+    total_valid_mounts = 0
+
     for em in extra_mounts:
         if not isinstance(em, dict):
             continue
+        total_valid_mounts += 1
+        em_name = em.get("name")
+        if em_name:
+            if em_name in seen_names:
+                record_error(
+                    errors,
+                    logger,
+                    f"Duplicate name '{em_name}' in extra_mounts of entry '{name}'.",
+                )
+            seen_names.add(str(em_name))
+
         em_point = str(em.get("mount_point", "")).rstrip("/")
         if em_point in seen_points:
             record_error(
@@ -385,6 +400,7 @@ def _validate_etcd_extra_mounts(
         seen_points.add(em_point)
         pct = em.get("percentage")
         if pct is not None:
+            pct_count += 1
             if not isinstance(pct, int) or pct < 1 or pct > 99:
                 record_error(
                     errors,
@@ -394,7 +410,15 @@ def _validate_etcd_extra_mounts(
                 )
             else:
                 pct_sum += pct
-    if pct_sum >= 100:
+
+    if 0 < pct_count < total_valid_mounts:
+        record_error(
+            errors,
+            logger,
+            f"In local_storage entry '{name}', either all extra_mounts must specify a "
+            "percentage, or all must omit it for an equal split.",
+        )
+    elif pct_count == total_valid_mounts and pct_sum >= 100:
         record_error(
             errors,
             logger,
