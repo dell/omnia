@@ -31,7 +31,7 @@ from library.vars.common_vars import PROFILE_DROP_IN, SYSTEM_ENV_FILE
 
 PODMAN_NETWORK_FILE = "/etc/containers/networks/podman.json"
 HOSTS_FILE = "/etc/hosts"
-STATE_DIR = "/var/tmp/omnia_fvt_podman_ipv6"
+STATE_DIR = "/var/lib/omnia_fvt_podman_ipv6"
 PODMAN_IPV6_SUBNET = "fd00:88::/64"
 FORWARDING_SYSCTL = "net.ipv6.conf.all.forwarding"
 SAVED_FILES = {"podman.json": PODMAN_NETWORK_FILE, "omnia.env": SYSTEM_ENV_FILE,
@@ -57,7 +57,7 @@ def _sh(host, command: str):
 
 def backup_lab_state(host) -> None:
     """Save the files and sysctl this suite changes (idempotent)."""
-    parts = [f"mkdir -p {STATE_DIR}", f"test -e {STATE_DIR}/.saved && exit 0"]
+    parts = [f"mkdir -p -m 0700 {STATE_DIR}", f"test -e {STATE_DIR}/.saved && exit 0"]
     for name, path in SAVED_FILES.items():
         parts.append(f"if [ -e {path} ]; then cp -a {path} {STATE_DIR}/{name}; "
                      f"else touch {STATE_DIR}/{name}.absent; fi")
