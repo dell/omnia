@@ -154,11 +154,27 @@ class Layout:
     New layout: inputs/src/<domain>/ (the input files of a domain), inputs/src/main/omnia.env,
     inputs/src/main/catalog_rhel.json and inputs/test/<domain>/. Older projects keep
     inputs/<domain>/, inputs/omnia.env and catalogs/catalog_rhel.json (inputs/test is the same).
+
+    A cluster can hold several datasets, each a full set of inputs: with DATASET (the
+    ``dataset`` of the cluster in pipeline_config.yml) set, the same layout is read from
+    inputs/<dataset>/ instead of inputs/. Without a dataset nothing changes.
     """
 
-    def __init__(self, cluster: str):
+    def __init__(self, cluster: str, dataset: Optional[str] = None):
+        self.dataset = _env("DATASET") if dataset is None else dataset
         self.cluster_root = f"clusters/{cluster}"
         self.root = f"{self.cluster_root}/inputs"
+        if self.dataset:
+            if not SAFE_NAME.match(self.dataset):
+                _fail(f"DATASET {self.dataset!r} is not a plain name. HOW TO FIX: set the dataset "
+                      "of the cluster in pipeline_config.yml to the name of a folder under "
+                      f"{self.root}/")
+            self.root = f"{self.root}/{self.dataset}"
+            if not os.path.isdir(self.root):
+                _fail(f"dataset {self.dataset} of cluster {cluster} not found: {self.root}/ is not "
+                      "in the project. HOW TO FIX: push the dataset (setup_gitlab_project.py "
+                      "--upload-dir --cluster ... --dataset ...) or correct the dataset name in "
+                      "pipeline_config.yml")
         self.new = os.path.isdir(f"{self.root}/src")
 
     def domain_dir(self, domain: str) -> str:
@@ -173,8 +189,12 @@ class Layout:
 
     @property
     def catalog(self) -> str:
-        return (f"{self.root}/src/main/catalog_rhel.json" if self.new
-                else f"{self.cluster_root}/catalogs/catalog_rhel.json")
+        if self.new:
+            return f"{self.root}/src/main/catalog_rhel.json"
+        own = f"{self.root}/catalog_rhel.json"
+        if self.dataset and os.path.isfile(own):
+            return own
+        return f"{self.cluster_root}/catalogs/catalog_rhel.json"
 
     @property
     def storage_config(self) -> str:
@@ -182,7 +202,8 @@ class Layout:
 
     @property
     def name(self) -> str:
-        return "inputs/src and inputs/test" if self.new else "inputs/<domain> (older layout)"
+        kind = "inputs/src and inputs/test" if self.new else "inputs/<domain> (older layout)"
+        return f"{kind} of dataset {self.dataset}" if self.dataset else kind
 
 
 ACTIVATE = """DATA=$(grep '^OMNIA_DATA_PATH=' {install}/src/main/omnia.env 2>/dev/null | cut -d= -f2)
@@ -388,11 +409,16 @@ def init() -> int:
             _fail(f"{name} is empty or has unsafe characters. HOW TO FIX: set the CI/CD variable")
     layout = Layout(cluster)
     if not os.path.isfile(layout.env_file):
-        _fail(f"{layout.env_file} not found in the project")
+        found = sorted(d for d in (os.listdir(layout.root) if os.path.isdir(layout.root) else [])
+                       if os.path.isdir(f"{layout.root}/{d}/src")) if not layout.dataset else []
+        hint = (f". HOW TO FIX: the cluster has datasets ({', '.join(found)}); set pipeline.dataset "
+                "in pipeline_config.yml to one of them") if found else ""
+        _fail(f"{layout.env_file} not found in the project{hint}")
     present = [d for d in DOMAIN_STEPS if os.path.isdir(layout.domain_dir(d))]
     _say(f"Cluster {cluster}: OIM {_env('PIPELINE_TARGET_IP')}, user {_env('PIPELINE_TARGET_USER')}")
     _say(f"Omnia {_env('OMNIA_REPO')} branch {_env('OMNIA_BRANCH')} at {install_path()}")
     _say(f"Project layout: {layout.name}")
+    _say(f"Dataset: {layout.dataset or '(none, the inputs folder of the cluster)'}")
     _say(f"Input folders in the project: {', '.join(present) or 'none'}")
     rc, _ = remote("echo SSH connection successful", retry=True)
     return rc
@@ -1307,7 +1333,8 @@ def _build_html_report(jobs: List[Dict[str, Any]]) -> Optional[Tuple[str, bytes,
     if os.path.isfile(COMMIT_FILE):
         with open(COMMIT_FILE, encoding="utf-8") as handle:
             commit = handle.read().strip()
-    info = {"cluster": _env("CLUSTER"), "mode": _env("PIPELINE_MODE"), "domains": _env("DOMAINS"),
+    info = {"cluster": _env("CLUSTER"), "dataset": _env("DATASET"), "mode": _env("PIPELINE_MODE"),
+            "domains": _env("DOMAINS"),
             "repo": _env("OMNIA_REPO"), "branch": _env("OMNIA_BRANCH"), "commit": commit,
             "pipeline_url": _env("CI_PIPELINE_URL"), "pipeline_id": pipeline_id,
             "user": _env("GITLAB_USER_LOGIN"), "trigger_time": _env("CI_PIPELINE_CREATED_AT"),
@@ -1392,7 +1419,8 @@ def _send_summary_email(jobs: List[Tuple[str, str, str]], reports: List[Tuple[st
     if os.path.isfile(COMMIT_FILE):
         with open(COMMIT_FILE, encoding="utf-8") as handle:
             commit = handle.read().strip()
-    info = {"cluster": _env("CLUSTER"), "mode": _env("PIPELINE_MODE"), "domains": _env("DOMAINS"),
+    info = {"cluster": _env("CLUSTER"), "dataset": _env("DATASET"), "mode": _env("PIPELINE_MODE"),
+            "domains": _env("DOMAINS"),
             "repo": _env("OMNIA_REPO"), "branch": _env("OMNIA_BRANCH"), "commit": commit,
             "pipeline_url": _env("CI_PIPELINE_URL"), "job_url": _env("CI_JOB_URL"),
             "trigger_time": _env("CI_PIPELINE_CREATED_AT")}

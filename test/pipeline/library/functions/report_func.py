@@ -171,7 +171,7 @@ def build_report(info: Mapping[str, str], jobs: Sequence[Job], logs: Mapping[str
     """Return the HTML report.
 
     Args:
-        info: cluster, mode, domains, repo, branch, commit, pipeline_url, pipeline_id, user,
+        info: cluster, dataset, mode, domains, repo, branch, commit, pipeline_url, pipeline_id, user,
             generated (text).
         jobs: dicts with name, status, id, url, duration, started_at, finished_at, runner,
             allow_failure.
@@ -189,6 +189,7 @@ def build_report(info: Mapping[str, str], jobs: Sequence[Job], logs: Mapping[str
     vclass = {"PASSED": "pass", "FAILED": "fail"}.get(verdict, "")
     repo = info.get("repo", "").removesuffix(".git")
     rows = [("Cluster", html.escape(info.get("cluster", "-"))),
+            ("Dataset", html.escape(info.get("dataset") or "-")),
             ("Mode", html.escape(info.get("mode", "-"))),
             ("Domains", html.escape(info.get("domains", "-"))),
             ("Repository", link(repo, repo or "-")),

@@ -83,6 +83,7 @@ cluster1:
     verbose: "false"
     skip_stages: ""
     tolerate_failures: ""
+    dataset: ""
   deploy_tags:
     repo_manager: ""
     image_build_manager: ""
@@ -118,6 +119,7 @@ cluster1:
 | `pipeline.dry_run` | `false` | Simulate without making changes |
 | `pipeline.verbose` | `false` | Detailed logging: pytest `-v` and ansible `-vvv` (`--ansible-verbosity 3`) in the cluster pipeline |
 | `pipeline.tolerate_failures` | `""` | Job names (comma or space separated, for example `cleanup_telemetry,test_cleanup_telemetry`) whose failure is tolerated: the job still runs and is shown as failed in the report and the mail, but it does not block the install and does not fail the pipeline |
+| `pipeline.dataset` | `""` | Name of the dataset to run: a folder under `clusters/<cluster>/inputs/` that holds a full set of inputs (`src/`, `test/`). Empty = the inputs of the cluster are read from `clusters/<cluster>/inputs/` directly. See [Datasets](#datasets) |
 | `pipeline.skip_stages` | `""` | Words to skip, comma or space separated, each matched exactly: a domain, a stage name, or `cleanup`, `test_cleanup`, `deploy`, `test`, `nfs_check`, `inputs` (table in [CLUSTER_PIPELINE.md](CLUSTER_PIPELINE.md)) |
 
 #### Deploy Tags
@@ -230,8 +232,60 @@ For each cluster, these variables are created with the cluster name prefix (e.g.
 | `<CLUSTER>_TEST_TELEMETRY_CMD` | config | Test command |
 | `<CLUSTER>_TEST_BUILD_STREAM_CMD` | config | Test command |
 | `<CLUSTER>_SKIP_STAGES` | config | Stages to skip |
+| `<CLUSTER>_DATASET` | config | Dataset (folder under `clusters/<cluster>/inputs/`) to run |
 | `<CLUSTER>_SSH_KNOWN_HOSTS` | `--scan-host-keys` | File variable with the OIM host key line. Required, unless `PIPELINE_SSH_SKIP_HOST_KEY` is `true` |
 | `<CLUSTER>_TEST_CREDS` | manual | Optional File variable with the test credentials |
+
+---
+
+## Datasets
+
+A cluster can have several sets of inputs, called datasets. Each dataset is a full copy of the
+inputs layout in a folder of its own:
+
+```
+clusters/cluster1/inputs/
+  dataset_1/
+    src/main/omnia.env, src/main/catalog_rhel.json, src/<domain>/...
+    test/<domain>/test_config.yml, test_run_config.yml
+  dataset_2/
+    src/...
+    test/...
+```
+
+Choose the dataset of a cluster in `pipeline_config.yml`:
+
+```yaml
+cluster1:
+  pipeline:
+    dataset: "dataset_2"
+```
+
+The pipeline reads only that dataset and copies it to the OIM (`<data>/<domain>/input/<project>/`),
+so one dataset is used per run. The cluster's OpenBao credentials, SSH variables and CI/CD
+variables are shared by all datasets. `initialization` stops with the dataset name and the folder it
+looked for when the dataset is not in the project. With `dataset` empty the pipeline reads
+`clusters/<cluster>/inputs/` directly, as before.
+
+Push to a dataset by naming it on the command line (`--dataset`, with `--cluster` for a single file
+or directory, see the commands above). `--create` and `--update` accept one or more dataset names
+(`--dataset dataset_1,dataset_2`) and write the input and test templates of each:
+
+```bash
+python3 setup_gitlab_project.py --update \
+    --gitlab-url https://gitlab.example.com \
+    --token glpat-xxxx \
+    --project-name omnia-pipeline \
+    --omnia-src /path/to/omnia \
+    --clusters cluster1 \
+    --dataset dataset_1,dataset_2
+```
+
+A dataset in the older `inputs/<domain>/` layout can hold its own `catalog_rhel.json` at the top of its
+folder; without one it uses the cluster's `catalogs/catalog_rhel.json`.
+
+To start a new dataset from an existing one, copy the folder in the project
+(for example `dataset_1` to `dataset_2`) and edit the files of the copy.
 
 ---
 
@@ -374,6 +428,31 @@ python3 setup_gitlab_project.py --update-file \
     --project-name omnia-pipeline \
     --file /path/to/omnia.env \
     --repo-path clusters/cluster1/inputs/src/main/omnia.env
+```
+
+### Update a file or upload a directory into a dataset
+
+Add `--cluster` and `--dataset`; `--repo-path` is then relative to
+`clusters/<cluster>/inputs/<dataset>/`, so the dataset name is always given on the command line:
+
+```bash
+python3 setup_gitlab_project.py --update-file \
+    --gitlab-url https://gitlab.example.com \
+    --token glpat-xxxx \
+    --project-name omnia-pipeline \
+    --cluster cluster1 \
+    --dataset dataset_2 \
+    --file /path/to/omnia.env \
+    --repo-path src/main/omnia.env
+
+python3 setup_gitlab_project.py --upload-dir \
+    --gitlab-url https://gitlab.example.com \
+    --token glpat-xxxx \
+    --project-name omnia-pipeline \
+    --cluster cluster1 \
+    --dataset dataset_2 \
+    --dir /path/to/test_configs/ \
+    --repo-path test/orchestrator/
 ```
 
 ### Upload a local directory to the repo
