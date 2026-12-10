@@ -98,7 +98,12 @@
     s3_endpoint: >-
       {{ s3_configurations.endpoint_url
          if s3_configurations.endpoint_url | default('') | length > 0
-         else ('http://' + admin_nic_ip + ':9000'
+         else ('http://' + oim_hostname + ':9000'
                if s3_configurations.provider | default('minio') == 'minio'
                else '') }}
+    s3_boot_endpoint_url: >-
+      {{ s3_configurations.boot_endpoint_url | default('')
+         if s3_configurations.provider | default('minio') != 'minio' and
+            s3_configurations.endpoint_url | default('') | regex_search('://\[') is not none
+         else '' }}
     cacheable: true

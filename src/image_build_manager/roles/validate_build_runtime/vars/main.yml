@@ -66,3 +66,18 @@ validate_repo_status_fail_msg: >
   repo_status.yml pre-check failed. overall_status is not 'synced'.
   Run repo_manager first:
     cd ../repo_manager && ansible-playbook repo_manager.yml
+
+# External S3 endpoint messages
+powerscale_unbracketed_ipv6_fail_msg: >-
+  s3_configurations.endpoint_url '{{ s3_configurations.endpoint_url }}'
+  contains an unbracketed IPv6 literal. IPv6 addresses in URLs must be
+  enclosed in brackets, e.g. https://[fd00::200]:9021.
+boot_endpoint_ipv6_fail_msg: >-
+  s3_configurations.boot_endpoint_url '{{ s3_configurations.boot_endpoint_url }}'
+  contains an IPv6 literal. The boot endpoint must be reachable over IPv4
+  (hostname or IPv4 address) because the initrd network is IPv4-only.
+boot_endpoint_ignored_warn_msg:
+  - "WARNING: s3_configurations.boot_endpoint_url '{{ s3_configurations.boot_endpoint_url }}' is ignored."
+  - "  Nodes fetch the root filesystem through the S3 hostname (endpoint_url); boot_endpoint_url"
+  - "  is used only for an external S3 whose endpoint_url is an IPv6 literal."
+  - "  Remove it from image_build_config.yml. The run continues in 10 seconds."
