@@ -75,7 +75,7 @@
     - name: Kafka Local Storage | Query active Kafka PVCs
       ansible.builtin.command: >
         kubectl get pvc -A -o jsonpath='{range .items[?(@.spec.storageClassName=="omnia-kafka-local")]}{.metadata.name}{"\n"}{end}'
-      delegate_to: "{{ cleanup_kube_vip }}"
+      delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
       register: _active_kafka_local_pvcs
       changed_when: false
       failed_when: false
@@ -114,7 +114,7 @@
         - name: Kafka Local Storage | Read approved disk map to identify worker nodes
           ansible.builtin.slurp:
             src: "{{ cleanup_k8s_mount_point }}/local_disk_mapping/disk-map.approved.json"
-          delegate_to: "{{ cleanup_kube_vip }}"
+          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
           register: _disk_map_raw
           failed_when: false
           when:
@@ -124,7 +124,7 @@
         - name: Kafka Local Storage | Discover Kafka-labelled nodes before label removal
           ansible.builtin.command: >
             kubectl get nodes -l omnia.dell.com/kafka-storage=true -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
-          delegate_to: "{{ cleanup_kube_vip }}"
+          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
           register: _kafka_labelled_nodes
           changed_when: false
           failed_when: false
@@ -169,7 +169,7 @@
         - name: Kafka Local Storage | Delete StorageClass
           ansible.builtin.command: >
             kubectl delete storageclass omnia-kafka-local --ignore-not-found=true
-          delegate_to: "{{ cleanup_kube_vip }}"
+          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
           register: _sc_delete_res
           changed_when: true
           failed_when: _sc_delete_res.rc != 0
@@ -178,7 +178,7 @@
         - name: Kafka Local Storage | Remove node label omnia.dell.com/kafka-storage
           ansible.builtin.command: >
             kubectl label nodes -l omnia.dell.com/kafka-storage=true omnia.dell.com/kafka-storage-
-          delegate_to: "{{ cleanup_kube_vip }}"
+          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
           register: _label_delete_res
           changed_when: true
           failed_when: _label_delete_res.rc != 0
@@ -187,7 +187,7 @@
         - name: Kafka Local Storage | Uninstall TopoLVM release
           ansible.builtin.command: >
             helm uninstall topolvm -n topolvm-system --wait --ignore-not-found
-          delegate_to: "{{ cleanup_kube_vip }}"
+          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
           register: _helm_uninstall_res
           changed_when: true
           failed_when: _helm_uninstall_res.rc != 0
@@ -196,7 +196,7 @@
         - name: Kafka Local Storage | Delete TopoLVM namespace
           ansible.builtin.command: >
             kubectl delete namespace topolvm-system --ignore-not-found=true --wait=true
-          delegate_to: "{{ cleanup_kube_vip }}"
+          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
           register: _ns_delete_res
           changed_when: true
           failed_when: _ns_delete_res.rc != 0
@@ -260,7 +260,7 @@
           ansible.builtin.file:
             path: "{{ cleanup_k8s_mount_point }}/local_disk_mapping"
             state: absent
-          delegate_to: "{{ cleanup_kube_vip }}"
+          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
           when:
             - cleanup_k8s_mount_point | default('') | length > 0
             - cleanup_kube_vip | default('') | length > 0
