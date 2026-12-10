@@ -161,6 +161,14 @@ class TestStatusModule(unittest.TestCase):
         data = gen._build_status_data("success", {}, {})  # pylint: disable=protected-access
         self.assertEqual(data["repo_manager"]["ipv6"], "")
 
+    def test_empty_hostname_fails_instead_of_using_ipv4(self):
+        """Verify an empty hostname fails and never falls back to the IPv4 address."""
+        gen = make_generator(self.module, "", "")
+        fake = gen.module
+        fake.fail_json.assert_called_once()
+        self.assertIn("pulp_server_hostname", fake.fail_json.call_args.kwargs["msg"])
+        self.assertNotIn("10.0.0.5", gen.pulp_endpoint_authority)
+
     def test_authority_param_removed(self):
         """Verify authority param removed."""
         self.assertNotIn("'pulp_endpoint_authority': {", MODULE.read_text())

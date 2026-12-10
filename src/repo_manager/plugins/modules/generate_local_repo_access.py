@@ -77,12 +77,11 @@ options:
     pulp_server_hostname:
         description: >-
             Pulp endpoint hostname. Every generated repository URL uses this
-            hostname in every stack mode. Repo Manager playbooks always supply
-            it; it is published as repo_manager.hostname. When empty, the
-            module defensively uses pulp_server_ip (direct module use only).
-        required: false
+            hostname in every stack mode and the module fails when it is
+            empty; there is no IP-based URL form. It is published as
+            repo_manager.hostname.
+        required: true
         type: str
-        default: ''
     pulp_server_ipv6:
         description: >-
             Optional Pulp IPv6 address. Published as repo_manager.ipv6 (empty
@@ -195,6 +194,11 @@ except ImportError:
 DEFAULT_DNF_REPOSITORY_PRIORITY = 99
 AGGREGATED_REPOSITORY_NAME = AGGREGATED_REPO_SUFFIX
 LEGACY_AGGREGATED_REPOSITORY_NAME = 'repo_manager-additional'
+MISSING_HOSTNAME_MSG = (
+    "No Pulp endpoint hostname is available. Set pulp_server_hostname in "
+    "repo_manager_endpoint_config.yml or define SYSTEM_OIM_HOSTNAME, then rerun. "
+    "Repository URLs are always hostname-based and never use the IPv4 address."
+)
 
 
 def _validated_priority(value, config_path):
@@ -329,9 +333,9 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
         self.pulp_server_port = module.params['pulp_server_port']
         self.pulp_protocol = 'https'
         # URLs are hostname-based in every stack mode (ER-REPO-001 FR-2.1).
-        self.pulp_endpoint_authority = (
-            self.pulp_server_hostname or self.pulp_server_ip
-        )
+        if not self.pulp_server_hostname:
+            module.fail_json(msg=MISSING_HOSTNAME_MSG)
+        self.pulp_endpoint_authority = self.pulp_server_hostname
         self.cluster_os_type = module.params['cluster_os_type']
         self.cluster_os_version = module.params['cluster_os_version']
         self.architectures = module.params['architectures']
@@ -959,7 +963,7 @@ def main():
     module = AnsibleModule(
         argument_spec={
             'pulp_server_ip': {'type': 'str', 'required': True},
-            'pulp_server_hostname': {'type': 'str', 'default': ''},
+            'pulp_server_hostname': {'type': 'str', 'required': True},
             'pulp_server_ipv6': {'type': 'str', 'default': ''},
             'pulp_server_port': {'type': 'int', 'required': True},
             'cluster_os_type': {'type': 'str', 'required': True},
