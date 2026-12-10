@@ -210,11 +210,17 @@
 
 # Restart when the CA changed so the runner and its jobs trust the new CA,
 # or when the quadlet or config was reconciled.
+- name: Set runner restart condition
+  ansible.builtin.set_fact:
+    _runner_should_restart: >-
+      {{ (runner_quadlet_deployed.changed or gitlab_runner_config_reconciled.changed
+         or (_gitlab_runner_ca_copy is defined and _gitlab_runner_ca_copy is changed)) }}
+
 - name: Enable and start GitLab runner service via quadlet
   ansible.builtin.systemd_service:
     name: "{{ gitlab_runner_container_name }}.service"
     enabled: true
-    state: "{{ 'restarted' if (runner_quadlet_deployed.changed or gitlab_runner_config_reconciled.changed or (_gitlab_runner_ca_copy is defined and _gitlab_runner_ca_copy is changed)) else 'started' }}"
+    state: "{{ 'restarted' if _runner_should_restart else 'started' }}"
 
 - name: Wait for an online project runner after deployment
   block:
