@@ -148,7 +148,10 @@ With `allow_degraded_pxeboot` (default `true`) the `pxeboot` job reads the PXE b
 run on the OIM (`failed_nodes.json` and `pxe_mapping_file.csv`) and accepts the failed nodes only
 when **all** of these hold:
 
-1. the report was written by this run, and it is the PXE boot phase;
+1. the report was written by this run: before the run the job records the clock of the OIM and
+   the `run_id` of the report that is already there (a report that exists but cannot be read stops
+   the check), and afterwards the report must be the PXE boot phase, carry a different `run_id`,
+   and have a timestamp between the start of the run and now;
 2. it covers every node of the PXE mapping, none is unverified, and the counts add up (a playbook
    that stopped halfway through the boots, or before them, leaves no such report);
 3. every failed node is a node of the PXE mapping;

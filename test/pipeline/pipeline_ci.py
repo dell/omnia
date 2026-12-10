@@ -109,7 +109,7 @@ PXE_CONTROL_PLANE = re.compile(
 PXEBOOT_MIN_ITEM = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]{0,63})=(\d{1,3})$")
 # Runs on the OIM: reads the PXE boot report of the run and the PXE mapping, prints one JSON line.
 PXEBOOT_REPORT = r"""import calendar, csv, json, sys, time
-mapping, report_file, started = sys.argv[1:4]
+mapping, report_file, started, previous = sys.argv[1:5]
 try:
     with open(report_file, encoding="utf-8") as handle:
         report = json.load(handle)
@@ -122,7 +122,9 @@ try:
     nodes = [{"hostname": r.get("HOSTNAME", ""), "admin_ip": r.get("ADMIN_IP", ""),
               "bmc_ip": r.get("BMC_IP", ""), "group": r.get("FUNCTIONAL_GROUP_NAME", "")}
              for r in rows]
-    print(json.dumps({"phase": report.get("phase"), "fresh": stamp >= int(started) - 5,
+    fresh = (int(started) - 5 <= stamp <= int(time.time()) + 5
+             and str(report.get("run_id", "")) not in ("", previous))
+    print(json.dumps({"phase": report.get("phase"), "fresh": fresh,
                       "total": report.get("total_nodes"), "success": report.get("success_count"),
                       "failure": report.get("failure_count"),
                       "unverified": report.get("unverified_count"), "failed": failed,
@@ -1271,8 +1273,9 @@ def pxeboot_assessment(report: Dict[str, Any],
     total = report.get("total")
     checks = (
         (report.get("phase") == "pxeboot", "the report is not a PXE boot report"),
-        (report.get("fresh") is True, "the PXE boot report is from an earlier run, so the playbook "
-                                      "stopped before it reached the PXE boot report"),
+        (report.get("fresh") is True, "the PXE boot report was not written by this run (an earlier "
+                                      "report, or a time out of range), so the playbook stopped "
+                                      "before it reached the PXE boot report"),
         (isinstance(total, int) and total == len(nodes) > 0,
          "the PXE boot report does not cover every node of the PXE mapping"),
         (report.get("unverified") == 0, "some nodes were not verified"),
@@ -1326,7 +1329,39 @@ def pxeboot_assessment(report: Dict[str, Any],
                       "bootstrap": [n.get("hostname") or n.get("admin_ip", "") for n in first]}
 
 
-def _degraded_pxeboot(rc: int, started: str) -> int:
+def _pxeboot_snapshot() -> Tuple[str, str]:
+    """Return (OIM clock, run_id of the PXE boot report already there) before the run.
+
+    The clock bounds the timestamp of the report this run writes, the run_id lets the report
+    of an earlier run be told apart from it ("-" when there was none). ("", "") when they cannot
+    be read, or when a report is there but unreadable: the failed nodes are then not accepted.
+    """
+    try:
+        data, project = _resolve_layout()
+    except SystemExit:
+        return "", ""
+    report = shlex.quote(f"{data}/orchestrator/output/{project}/failed_nodes.json")
+    rc, out = remote(f"""python3 - {report} <<'PYEOF'
+import json, os, sys, time
+run_id = "-"
+if os.path.exists(sys.argv[1]):
+    try:
+        with open(sys.argv[1], encoding="utf-8") as handle:
+            run_id = str(json.load(handle).get("run_id", "")) or "unreadable"
+    except (OSError, ValueError, AttributeError):
+        run_id = "unreadable"
+print(int(time.time()), run_id)
+PYEOF
+""", capture=True, retry=True)
+    parts = out.strip().splitlines()[-1].split() if out.strip() else []
+    if rc or len(parts) != 2 or not parts[0].isdigit() or parts[1] == "unreadable":
+        return "", ""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", parts[1]):
+        return "", ""
+    return parts[0], parts[1]
+
+
+def _degraded_pxeboot(rc: int, started: str, previous: str) -> int:
     """After a failed pxeboot run: accept the failed nodes when the minimums are still met."""
     minimums = pxeboot_minimums()
     if not started.isdigit():
@@ -1336,7 +1371,8 @@ def _degraded_pxeboot(rc: int, started: str) -> int:
     data, project = _resolve_layout()
     script = (f"python3 - {shlex.quote(f'{data}/orchestrator/input/{project}/pxe_mapping_file.csv')} "
               f"{shlex.quote(f'{data}/orchestrator/output/{project}/failed_nodes.json')} "
-              f"{shlex.quote(started)} <<'PYEOF'\n{PXEBOOT_REPORT}PYEOF\n")
+              f"{shlex.quote(started)} {shlex.quote(previous or '-')} "
+              f"<<'PYEOF'\n{PXEBOOT_REPORT}PYEOF\n")
     rc2, out = remote(script, capture=True, retry=True)
     line = next((x for x in reversed(out.splitlines()) if x.startswith("{")), "")
     try:
@@ -1380,16 +1416,15 @@ def pxeboot() -> int:
     require_cleanups_ok()
     allow = (_env("ALLOW_DEGRADED_PXEBOOT") or "true").lower() == "true"
     dry = _env("DRY_RUN").lower() == "true"
-    started = ""
+    started, previous = "", ""
     if allow and not dry:
         pxeboot_minimums()
-        _, out = remote("date -u +%s", capture=True, retry=True)
-        started = out.strip().splitlines()[-1].strip() if out.strip() else ""
+        started, previous = _pxeboot_snapshot()
     _say("===== orchestrator: pxeboot (omnia.sh --run orchestrator --tags pxeboot) =====")
     rc = _omnia_run("orchestrator", "pxeboot")
     if rc == 0 or not allow or dry:
         return rc
-    return _degraded_pxeboot(rc, started)
+    return _degraded_pxeboot(rc, started, previous)
 
 
 def prepare_base() -> int:
