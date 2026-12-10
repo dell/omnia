@@ -54,10 +54,11 @@
     mapping_nodes: "{{ hostvars['localhost']['read_mapping_file']['dict'] | dict2items }}"
     mapping_group_data: "{{ (lookup('file', hostvars['localhost']['functional_groups_config_path']) | from_yaml).groups }}"
 
-# K8s deployment validation - kube_vip is only added when ALL conditions are met:
-# 1. K8s functional groups (service_kube_*) are defined in PXE mapping file
-# 2. The deployed service_k8s_cluster entry in omnia_config.yml carries a
-#    virtual IP address
+# K8s deployment validation - kube_vip_group is written whenever K8s
+# functional groups (service_kube_*) are defined in the PXE mapping file.
+# Its address is the virtual_ip_address of the deployed service_k8s_cluster
+# entry in omnia_config.yml, or blank in multi-subnet (haproxy) mode, where
+# no floating VIP exists.
 - name: Check if Service K8s functional groups exist in mapping
   ansible.builtin.set_fact:
     k8s_groups_in_mapping: >-
@@ -110,6 +111,7 @@
   vars:
     mapping_nodes_var: "{{ mapping_nodes }}"
     inventory_kube_vip: "{{ kube_vip | default('') }}"
+    inventory_kube_vip_group: "{{ k8s_groups_in_mapping | default(false) }}"
 
 - name: Copy orchestrator inventory to localhost
   ansible.builtin.fetch:
