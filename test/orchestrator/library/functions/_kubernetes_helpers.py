@@ -19,8 +19,15 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..vars.pxeboot_vars import (
+    KUBERNETES_API_SERVER_PORT,
     KUBERNETES_ENDPOINT_MODE_HAPROXY,
     KUBERNETES_ENDPOINT_MODE_VIP,
+    KUBERNETES_HAPROXY_BACKEND_PATTERN,
+    KUBERNETES_HAPROXY_BIND_PATTERN,
+    KUBERNETES_HAPROXY_CONFIG_SEPARATOR,
+    KUBERNETES_HAPROXY_RELOADER_MD5_PATTERN,
+    KUBERNETES_LOCAL_ENDPOINT_HOST,
+    KUBERNETES_LOCAL_ENDPOINT_PORT,
     KUBERNETES_LOCAL_ENDPOINT_URL,
 )
 
@@ -164,3 +171,135 @@ def endpoint_probe_problems(values: Mapping[str, str]) -> list[str]:
 def kubelet_uses_local_endpoint(values: Mapping[str, str]) -> bool:
     """Return whether the kubelet kubeconfig points at the local proxy."""
     return values.get("kubelet_server") == KUBERNETES_LOCAL_ENDPOINT_URL
+
+
+def split_haproxy_config_probe(output: str) -> tuple[dict[str, str], str]:
+    """Split the central configuration probe into its key=value header and the file.
+
+    Raises:
+        ValueError: when the output has no separator, so no configuration was returned.
+            The FVT check catches it and reports the failure.
+    """
+    header, separator, config = output.partition(KUBERNETES_HAPROXY_CONFIG_SEPARATOR)
+    if not separator:
+        raise ValueError("The central HAProxy configuration probe returned no configuration")
+    return parse_endpoint_probe(header), config.lstrip("\n")
+
+
+def parse_haproxy_config(text: str) -> dict[str, list]:
+    """Return the bind addresses and ``(name, ip, port)`` backends of a configuration."""
+    binds: list[str] = []
+    backends: list[tuple[str, str, int]] = []
+    for line in text.splitlines():
+        bind = KUBERNETES_HAPROXY_BIND_PATTERN.match(line)
+        if bind:
+            binds.append(bind.group(1))
+            continue
+        server = KUBERNETES_HAPROXY_BACKEND_PATTERN.match(line)
+        if server:
+            backends.append((server.group(1), server.group(2), int(server.group(3))))
+    return {"binds": binds, "backends": backends}
+
+
+def haproxy_config_problems(
+    values: Mapping[str, str],
+    config: Mapping[str, list],
+    control_plane_ips: list[str],
+) -> list[str]:
+    """Return what is wrong with the central HAProxy configuration (empty when healthy).
+
+    The listener must be the loopback endpoint only, the backends must be exactly
+    the mapped control-plane admin IPs on the API server port, once each, and the
+    running HAProxy must accept the file.
+    """
+    problems = []
+    if not values.get("config_md5"):
+        problems.append("central haproxy.cfg was not found")
+    expected_bind = f"{KUBERNETES_LOCAL_ENDPOINT_HOST}:{KUBERNETES_LOCAL_ENDPOINT_PORT}"
+    if config["binds"] != [expected_bind]:
+        problems.append(f"listener is {config['binds'] or 'missing'}, expected [{expected_bind}]")
+    backend_ips = [ip for _name, ip, _port in config["backends"]]
+    duplicates = sorted({ip for ip in backend_ips if backend_ips.count(ip) > 1})
+    if duplicates:
+        problems.append(f"duplicate backends: {', '.join(duplicates)}")
+    missing = sorted(set(control_plane_ips) - set(backend_ips))
+    if missing:
+        problems.append(f"control planes missing from backends: {', '.join(missing)}")
+    extra = sorted(set(backend_ips) - set(control_plane_ips))
+    if extra:
+        problems.append(f"backends that are not mapped control planes: {', '.join(extra)}")
+    wrong_port = sorted(
+        f"{ip}:{port}" for _name, ip, port in config["backends"]
+        if port != KUBERNETES_API_SERVER_PORT
+    )
+    if wrong_port:
+        problems.append(
+            f"backends not on port {KUBERNETES_API_SERVER_PORT}: {', '.join(wrong_port)}"
+        )
+    if values.get("config_valid") != "ok":
+        problems.append("haproxy -c rejected the configuration in the running container")
+    return problems
+
+
+def haproxy_backend_outcomes(
+    control_rows: list[Mapping[str, str]],
+    backends: list[tuple[str, str, int]],
+) -> tuple[dict[str, tuple[bool, str]], list[tuple[str, str]]]:
+    """Return one outcome per mapped control plane and the unmapped backend lines.
+
+    A control plane passes when it is listed exactly once on the API server
+    port. Backends whose address is not a mapped control plane are returned as
+    ``(name, detail)`` so the report can show them.
+
+    The first value maps each hostname to ``(ok, detail)``: ``ok`` is True when the
+    control plane's admin IP is listed exactly once on the API server port, and
+    ``detail`` describes the matching backend line(s) or "no backend".
+    """
+    outcomes = {}
+    for row in control_rows:
+        entries = [entry for entry in backends if entry[1] == row["ADMIN_IP"]]
+        ok = len(entries) == 1 and entries[0][2] == KUBERNETES_API_SERVER_PORT
+        listed = "; ".join(f"backend {name} {ip}:{port}" for name, ip, port in entries)
+        if ok:
+            detail = listed
+        elif entries:
+            detail = f"{listed} (not listed once on port {KUBERNETES_API_SERVER_PORT})"
+        else:
+            detail = "no backend"
+        outcomes[row["HOSTNAME"]] = (ok, detail)
+    mapped = {row["ADMIN_IP"] for row in control_rows}
+    extras = [
+        (name, f"✗ {ip}:{port} | not a mapped control plane")
+        for name, ip, port in backends
+        if ip not in mapped
+    ]
+    return outcomes, extras
+
+
+def haproxy_sync_problems(values: Mapping[str, str], central_md5: str) -> list[str]:
+    """Return what is wrong with one node's HAProxy pod against the central checksum.
+
+    The node must read the same file, run both static pod containers, and its
+    config-reloader must report that checksum as the one it watches or last
+    reloaded, not as invalid.
+    """
+    problems = []
+    if values.get("haproxy") != "running":
+        problems.append("haproxy container is not running")
+    if values.get("reloader") != "running":
+        problems.append("config-reloader container is not running")
+    node_md5 = values.get("config_md5") or ""
+    if node_md5 != central_md5:
+        problems.append(f"node reads checksum {node_md5 or 'none'}, central is {central_md5}")
+    last = values.get("reloader_last") or ""
+    reported = KUBERNETES_HAPROXY_RELOADER_MD5_PATTERN.search(last)
+    if last.startswith("invalid") or "failed" in last:
+        problems.append(f"config-reloader reports: {last}")
+    elif not reported:
+        problems.append("config-reloader has not reported a configuration checksum")
+    elif reported.group(1) != central_md5:
+        problems.append(
+            f"config-reloader is on checksum {reported.group(1)}, not {central_md5} "
+            "(it polls every 30 s; a recent change may still be pending)"
+        )
+    return problems

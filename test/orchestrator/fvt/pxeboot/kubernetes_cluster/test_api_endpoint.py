@@ -19,6 +19,8 @@ from library.functions import (
     TestLogger,
     check_kubernetes_api_endpoint,
     check_kubernetes_endpoint_clients,
+    check_kubernetes_haproxy_central_config,
+    check_kubernetes_haproxy_config_sync,
 )
 from library.vars import TEST_CASES as TC
 
@@ -45,3 +47,25 @@ def test_kubernetes_endpoint_clients(host):
     tc = TC["kubernetes_endpoint_clients"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_kubernetes_endpoint_clients)
+
+
+@pytest.mark.buildstream
+@pytest.mark.sanity
+@pytest.mark.kubernetes
+@pytest.mark.order(40816)
+def test_kubernetes_haproxy_central_config(host):
+    """TC-FVT-030: the central haproxy.cfg lists the mapped control planes and passes haproxy -c."""
+    tc = TC["kubernetes_haproxy_central_config"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_pxeboot(test_log, tc, host, check_kubernetes_haproxy_central_config)
+
+
+@pytest.mark.buildstream
+@pytest.mark.sanity
+@pytest.mark.kubernetes
+@pytest.mark.order(40817)
+def test_kubernetes_haproxy_config_sync(host):
+    """TC-FVT-030: every node serves the central checksum through a healthy config-reloader."""
+    tc = TC["kubernetes_haproxy_config_sync"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_pxeboot(test_log, tc, host, check_kubernetes_haproxy_config_sync)
