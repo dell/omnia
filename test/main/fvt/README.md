@@ -64,6 +64,45 @@ The Omnia production venv remains owned by `omnia.sh --setup-venv`.
 
 ---
 
+## setup/podman_ipv6 (ER-MAIN-002 FR-2.3, FR-3.1, FR-3.2)
+
+Story `ER-MAIN-002-oim-dual-stack-identity-contract-container-network-and-enablement`
+(dell/omnia#5958, Omnia_Spec#1927). Each test runs the real
+`omnia.sh --setup-venv --deps-only` with standard input closed, piped or on a
+terminal (`script`), and changes only state that the module fixture saved first
+and restores afterwards: the Podman network file, `/etc/omnia/omnia.env`,
+`/etc/hosts` and the IPv6 forwarding sysctl. Run it on a lab OIM (ENV-01) that
+declares `SYSTEM_ADMIN_NIC_IPV6`; the tests skip when none is declared.
+
+| TC ID | Test | Suite | Markers | ER test case and description |
+|-------|------|-------|---------|------------------------------|
+| MAIN_FVT_PODMAN_V001 | `test_subnet_added_after_confirmation` | podman_ipv6/ | deploy, functional | TC-FVT-010: IPv6 subnet fd00:88::/64 added after a terminal `y`, IPv4 kept |
+| MAIN_FVT_PODMAN_V002 | `test_prompt_declined` | podman_ipv6/ | deploy, functional | TC-FVT-010: Declined prompt leaves the network unchanged and says so |
+| MAIN_FVT_PODMAN_V003 | `test_non_interactive_skips_prompt` | podman_ipv6/ | deploy, functional | TC-FVT-010: Closed or piped stdin never enables IPv6; summary line printed |
+| MAIN_FVT_PODMAN_V004 | `test_prompt_warns_about_side_effects` | podman_ipv6/ | deploy, functional | TC-FVT-010: Prompt warns about forwarding, Router Advertisement and redeploy |
+| MAIN_FVT_PODMAN_V005 | `test_existing_subnet_needs_no_prompt` | podman_ipv6/ | deploy, functional | TC-FVT-010: Enabled network: no prompt, file unchanged |
+| MAIN_FVT_PODMAN_V006 | `test_fixed_subnet_without_env_key` | podman_ipv6/ | deploy, functional | TC-FVT-010: Fixed subnet, no omnia.env override key |
+| MAIN_FVT_PODMAN_V007 | `test_overlapping_prefix_fails` | podman_ipv6/ | deploy, functional | TC-FVT-011: Overlapping admin /64 fails naming both prefixes, network unchanged |
+| MAIN_FVT_PODMAN_V008 | `test_subnet_retained_when_ipv6_removed` | podman_ipv6/ | deploy, functional | TC-FVT-011: IPv6 removed: subnet retained, residual-exposure advisory |
+| MAIN_FVT_PODMAN_V009 | `test_no_router_advertisement_service` | podman_ipv6/ | deploy, functional | TC-FVT-012: No Router Advertisement daemon running after setup |
+| MAIN_FVT_PODMAN_V010 | `test_published_port_answers_over_ipv6` | podman_ipv6/ | deploy, functional | TC-FVT-012: Throwaway published port answers over IPv6 from forwarding 0 |
+| MAIN_FVT_PODMAN_V011 | `test_ipv4_only_setup_unchanged` | podman_ipv6/ | deploy, functional | TC-FVT-013: No IPv6 value: no new message, network unchanged |
+| MAIN_FVT_PODMAN_V012 | `test_empty_value_treated_as_absent` | podman_ipv6/ | deploy, functional | TC-FVT-013: Empty value treated as absent and exported empty |
+| MAIN_FVT_PODMAN_V013 | `test_enable_dual_stack` | podman_ipv6/ | deploy, functional | TC-FVT-014: Add the value and confirm: dual-stack, domains receive IPv6 |
+| MAIN_FVT_PODMAN_V014 | `test_disable_dual_stack` | podman_ipv6/ | deploy, functional | TC-FVT-014: Remove the value: empty export, subnet kept, advisory |
+| MAIN_FVT_PODMAN_V015 | `test_network_file_absent` | podman_ipv6/ | deploy, functional | TC-FVT-017: podman.json absent: created with both subnets |
+| MAIN_FVT_PODMAN_V016 | `test_existing_foreign_subnet_accepted` | podman_ipv6/ | deploy, functional | TC-FVT-017: Foreign IPv6 subnet accepted as is, no prompt |
+
+The "domain precheck fails" scenario of TC-FVT-010 and the "domain outputs match
+the IPv4-only release" scenario of TC-FVT-013 belong to the repo_manager,
+image_build_manager and orchestrator suites.
+
+```bash
+./run_validation.sh fvt_main setup test --suite podman_ipv6 --marker functional
+```
+
+---
+
 ## setup (omnia.sh --setup-venv)
 
 | TC ID | Test | Suite | Markers | Description |
