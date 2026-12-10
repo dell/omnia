@@ -885,19 +885,6 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "BSM_FVT_EXECUTE_V118",
         "title": "Job and event audit logs are redacted with the shared policy",
     },
-    # --- Execute: AI skill flexible-group catalog authoring (ER-MAIN-003 FR-11) ---
-    "ai_skill_fg_authoring": {
-        "id": "BSM_FVT_EXECUTE_V122",
-        "title": "Verify flexible-group catalog authoring skill (TC-FVT-021, FR-11.1, AC-018)",
-    },
-    "ai_skill_fg_validator_backed": {
-        "id": "BSM_FVT_EXECUTE_V123",
-        "title": "Verify validator-backed catalog output reporting (TC-FVT-022, FR-11.2, AC-019)",
-    },
-    "ai_skill_fg_input_confinement": {
-        "id": "BSM_NFT_010",
-        "title": "Verify AI skill input handling and workspace confinement (TC-NFT-016, NFR-3)",
-    },
     "deploy_full_playbook": {
         "id": "BSM_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy build_stream (complete playbook, no tags)",

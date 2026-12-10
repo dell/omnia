@@ -403,7 +403,7 @@ When an operator requests drafting the catalog layer of a flexible functional gr
      `fg_<label>_<os>_<version>_<arch>` (e.g., `fg_gpu_compute_rhel_10_0_x86_64`).
    - Every flexible layer references exactly one `baseos_group` (or version-specific base OS group) and the flexible group's component group (e.g., `fg_<label>_group`).
    - Packages are placed in the component group, with sources matching the layer's OS version and architecture.
-   - Operator review metadata is included for generated drafts (`operator_review: {"approved": true, "status": "approved", "reviewer": "operator", ...}` or marked pending review).
+   - Operator review metadata is included for generated drafts (`operator_review: {"approved": false, "status": "pending", "reviewer": null, ...}`); generated drafts are labeled unvalidated drafts until reviewed and approved by an operator (Req-SEC-A-3).
 
 ### Base groups and hybrid package identity
 

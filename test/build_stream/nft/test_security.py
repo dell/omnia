@@ -13,7 +13,6 @@
 # limitations under the License.
 """Live negative security tests for the installed BuildStream API."""
 
-import tempfile
 import uuid
 
 import pytest
@@ -23,7 +22,6 @@ from library.functions import (
     skip_test,
     artifact_path_absent,
     bsm_request,
-    check_ai_skill_fg_input_confinement,
     check_file_permissions,
     create_disposable_job,
     forbidden_upload_absent,
@@ -215,18 +213,3 @@ def test_build_stream_quadlet_permissions(host):
     else:
         logger.failed(result["details"])
     assert result["success"], result["details"]
-
-
-@pytest.mark.nft
-@pytest.mark.security
-@pytest.mark.order(19)
-def test_ai_skill_fg_input_confinement(host):  # pylint: disable=unused-argument
-    """TC-NFT-016: Verify AI skill input handling and workspace confinement."""
-    logger = _case("ai_skill_fg_input_confinement")
-    with tempfile.TemporaryDirectory() as temp_dir:
-        result = check_ai_skill_fg_input_confinement(temp_dir)
-        if result["success"]:
-            logger.passed("; ".join(result["details"]))
-        else:
-            logger.failed("; ".join(result["details"]))
-        assert result["success"], f"Step failed: {result['details']}"

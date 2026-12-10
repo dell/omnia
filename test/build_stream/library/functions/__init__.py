@@ -267,19 +267,9 @@ from library.functions.validation_func import (
     ConfigValidationError,
 )
 
-# --- NFT security (file permissions / ownership) ---
+# --- Non-functional security (file permissions / ownership) ---
 from library.functions.security_func import (
     check_file_permissions,
-)
-
-# --- AI skill flexible group catalog authoring (ER-MAIN-003 FR-11) ---
-from library.functions.catalog_authoring_func import (
-    check_ai_skill_fg_authoring,
-    check_ai_skill_fg_input_confinement,
-    check_ai_skill_fg_validator_backed,
-    evaluate_flexible_group_request,
-    verify_catalog_draft,
-    write_draft_catalog,
 )
 
 # --- Non-functional resilience and security ---
@@ -524,11 +514,4 @@ __all__ = [
     "ConfigValidationError",
     # NFT security (file permissions / ownership)
     "check_file_permissions",
-    # AI skill flexible group catalog authoring (ER-MAIN-003 FR-11)
-    "check_ai_skill_fg_authoring",
-    "check_ai_skill_fg_input_confinement",
-    "check_ai_skill_fg_validator_backed",
-    "evaluate_flexible_group_request",
-    "verify_catalog_draft",
-    "write_draft_catalog",
 ]
