@@ -19,7 +19,7 @@
                 },
                 "boot_endpoint_url": {
                     "type": "string",
-                    "description": "Optional IPv4-reachable S3 endpoint for PXE boot initrd. Must be a hostname or IPv4 literal, never an IPv6 literal. When absent, derived from endpoint_url (MinIO: admin IPv4; PowerScale: endpoint_url if not IPv6).",
+                    "description": "Only for an external S3 whose endpoint_url is an IPv6 literal: optional IPv4-reachable S3 endpoint (hostname or IPv4 literal, never an IPv6 literal). Ignored with a warning for MinIO and for a hostname or IPv4 endpoint_url.",
                     "pattern": "^$|^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/.*)?$",
                     "default": ""
                 }

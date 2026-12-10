@@ -388,6 +388,10 @@ UT_TEST_CASE_IDS = {
             189: "test_schema_does_not_add_a_bucket_property",
             190: "test_minio_console_is_probed_separately_for_each_family",
             191: "test_boot_endpoint_is_derived_per_provider",
+            192: "test_boot_endpoint_is_empty_for_local_minio",
+            193: "test_build_status_template_uses_the_derived_value_without_an_ipv4_default",
+            194: "test_ignored_boot_endpoint_warns_and_pauses_ten_seconds",
+            195: "test_precheck_also_validates_the_oim_hostname",
         },
     ),
 }

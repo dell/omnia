@@ -51,9 +51,11 @@ repo_manager_output_path: ""
 # ---------------------------------------------------------------------------
 # provider: "minio" (deployed locally by image_build_manager) or "powerscale" (external).
 # endpoint_url: Required for powerscale; auto-detected for minio — leave empty.
-# boot_endpoint_url: Optional IPv4-reachable endpoint for PXE boot initrd.
-#   Must be a hostname or IPv4 address, never an IPv6 literal.
-#   Leave empty to auto-derive (MinIO: admin IPv4; PowerScale: endpoint_url if not IPv6).
+# boot_endpoint_url: Only for an external S3 (powerscale) whose endpoint_url is an IPv6 literal.
+#   Optional IPv4-reachable endpoint (hostname or IPv4 address, never an IPv6 literal)
+#   for nodes that boot from it. Leave empty otherwise: nodes fetch the root filesystem
+#   through the endpoint_url hostname, and a value set for MinIO or for a hostname or
+#   IPv4 endpoint is ignored with a warning.
 s3_configurations:
   provider: "minio"
   endpoint_url: ""

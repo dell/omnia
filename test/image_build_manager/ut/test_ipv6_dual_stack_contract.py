@@ -224,13 +224,52 @@ def _render(expression, **context):
 
 
 @pytest.mark.parametrize("s3, expected", [
-    ({"provider": "minio", "endpoint_url": ""}, "http://10.0.0.5:9000"),
-    ({"provider": "powerscale", "endpoint_url": "https://ps.lab:9021"}, "https://ps.lab:9021"),
+    ({"provider": "minio", "endpoint_url": ""}, ""),
+    ({"provider": "minio", "endpoint_url": "", "boot_endpoint_url": "http://10.0.0.5:9000"}, ""),
+    ({"provider": "powerscale", "endpoint_url": "https://ps.lab:9021"}, ""),
+    ({"provider": "powerscale", "endpoint_url": "https://10.0.0.200:9021",
+      "boot_endpoint_url": "https://10.0.0.201:9021"}, ""),
     ({"provider": "powerscale", "endpoint_url": "https://[fd00::200]:9021"}, ""),
     ({"provider": "powerscale", "endpoint_url": "https://[fd00::200]:9021",
       "boot_endpoint_url": "https://10.0.0.200:9021"}, "https://10.0.0.200:9021"),
 ])
 def test_boot_endpoint_is_derived_per_provider(s3, expected):
-    """MinIO uses the admin IPv4; an IPv6-literal external S3 has no boot endpoint by default."""
+    """Only an external S3 with an IPv6-literal endpoint_url carries a boot endpoint."""
     result = _render(_boot_endpoint_expression(), s3_configurations=s3, admin_nic_ip="10.0.0.5")
     assert result == expected
+
+
+def test_boot_endpoint_is_empty_for_local_minio():
+    """Local MinIO does not write boot_endpoint_url (ER-IMG-001 FR-3.1)."""
+    result = _render(_boot_endpoint_expression(),
+                     s3_configurations={"provider": "minio", "endpoint_url": ""},
+                     admin_nic_ip="10.0.0.5")
+    assert result == ""
+
+
+def test_build_status_template_uses_the_derived_value_without_an_ipv4_default():
+    """The template writes the derived boot endpoint and never falls back to the admin IPv4."""
+    path = SRC / "roles" / "build_os_images" / "templates" / "build_status.yml.j2"
+    text = path.read_text(encoding="utf-8")
+    assert 'boot_endpoint_url: "{{ s3_boot_endpoint_url }}"' in text
+    line = next(entry for entry in text.splitlines() if "boot_endpoint_url" in entry)
+    assert "admin_nic_ip" not in line
+
+
+def test_ignored_boot_endpoint_warns_and_pauses_ten_seconds():
+    """A boot endpoint that will be ignored prints a warning and pauses 10 seconds."""
+    tasks = yaml.safe_load(POWERSCALE_TASKS.read_text(encoding="utf-8"))
+    by_name = {task.get("name"): task for task in tasks}
+    warn = by_name["Warn that boot_endpoint_url is ignored"]
+    pause = by_name["Pause so the operator can read the warning"]
+    assert pause["ansible.builtin.pause"]["seconds"] == 10
+    assert warn["when"] == pause["when"]
+    assert "ignored" in "".join(warn["ansible.builtin.debug"]["msg"])
+
+
+def test_precheck_also_validates_the_oim_hostname():
+    """The standalone precheck enables the OIM hostname check as well as setup."""
+    path = SRC / "roles" / "precheck_environment" / "tasks" / "main.yml"
+    tasks = yaml.safe_load(path.read_text(encoding="utf-8"))
+    check = next(task for task in tasks if task.get("name") == "Cross-validate system environment")
+    assert check["validate_system_environment"]["validate_oim_hostname"] is True

@@ -56,6 +56,27 @@
       (s3_configurations.boot_endpoint_url | regex_search('://\[') is not none) or
       (s3_configurations.boot_endpoint_url | regex_search('://[0-9a-fA-F]*:[0-9a-fA-F]*:') is not none)
 
+# FR-3.1: boot_endpoint_url is used only for an external S3 whose endpoint_url is an IPv6
+# literal. Anywhere else a configured value is ignored; tell the operator and pause.
+- name: Warn that boot_endpoint_url is ignored
+  ansible.builtin.debug:
+    msg:
+      - "WARNING: s3_configurations.boot_endpoint_url '{{ s3_configurations.boot_endpoint_url }}' is ignored."
+      - "  Nodes fetch the root filesystem through the S3 hostname (endpoint_url); boot_endpoint_url"
+      - "  is used only for an external S3 whose endpoint_url is an IPv6 literal."
+      - "  Remove it from image_build_config.yml. The run continues in 10 seconds."
+  when: &boot_endpoint_ignored
+    - s3_configurations.boot_endpoint_url is defined
+    - s3_configurations.boot_endpoint_url | default('') | length > 0
+    - >-
+      (s3_configurations.provider | lower) != 'powerscale' or
+      (s3_configurations.endpoint_url | default('') | regex_search('://\[') is none)
+
+- name: Pause so the operator can read the warning
+  ansible.builtin.pause:
+    seconds: 10
+  when: *boot_endpoint_ignored
+
 - name: Test PowerScale endpoint reachability
   ansible.builtin.uri:
     url: "{{ s3_configurations.endpoint_url }}"

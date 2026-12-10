@@ -56,6 +56,7 @@
     validate_domain: true
     validate_ip: true
     validate_paths: true
+    validate_oim_hostname: true
   register: _sys_validation
 
 # =========================================================================

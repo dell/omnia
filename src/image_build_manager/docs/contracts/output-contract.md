@@ -39,7 +39,7 @@ image_build_type: "image-thrillhouse"
 
 s3_configurations:
   endpoint_url: "http://omniacp.omnia.test:9000"
-  boot_endpoint_url: "http://172.16.107.254:9000"
+  boot_endpoint_url: ""
   bucket: "boot-images"
 
 functional_group_images:
@@ -74,7 +74,7 @@ bucket or S3 scheme.
 | `overall_status` | string | Currently always `"success"`; a failed build does not produce a failed-status manifest |
 | `image_build_type` | string | Fixed producing engine: `"image-thrillhouse"` |
 | `s3_configurations.endpoint_url` | string | S3 HTTP(S) endpoint URL, without the artifact path. OIM hostname for MinIO (both dual-stack and ipv4-only), user-provided for PowerScale |
-| `s3_configurations.boot_endpoint_url` | string | IPv4-reachable S3 endpoint for PXE boot initrd. Always IPv4 or hostname, never an IPv6 literal. For MinIO this is always `http://<admin-ipv4>:9000` |
+| `s3_configurations.boot_endpoint_url` | string | Empty except for an external S3 whose `endpoint_url` is an IPv6 literal, where it holds the optional configured IPv4-reachable endpoint (hostname or IPv4 literal, never an IPv6 literal). Local MinIO and a hostname or IPv4 `endpoint_url` leave it empty: nodes fetch the root filesystem through the `endpoint_url` hostname |
 | `s3_configurations.bucket` | string | Artifact bucket; currently `"boot-images"` |
 | `functional_group_images[].<architecture>[].functional_group` | string | Group name with architecture suffix |
 | `functional_group_images[].<architecture>[].kernel` | string | Exact endpoint-relative kernel object path (`vmlinuz*`) |
@@ -91,10 +91,12 @@ engine from the `-imgth` artifact suffix. Other manifests must be regenerated.
 
 | Provider | Mode | `endpoint_url` | `boot_endpoint_url` |
 |----------|------|----------------|---------------------|
-| MinIO | Dual-stack (IPv6 declared) | `http://<oim_hostname>:9000` | `http://<admin-ipv4>:9000` |
-| MinIO | IPv4-only (no IPv6) | `http://<oim_hostname>:9000` | `http://<admin-ipv4>:9000` |
-| PowerScale | Hostname or IPv4 literal | Configured value | Optional configured boot endpoint, else configured value |
-| PowerScale | IPv6 literal | Configured value | Optional configured boot endpoint; empty when absent |
+| MinIO | Dual-stack (IPv6 declared) | `http://<oim_hostname>:9000` | Empty |
+| MinIO | IPv4-only (no IPv6) | `http://<oim_hostname>:9000` | Empty |
+| PowerScale | Hostname or IPv4 literal | Configured value | Empty |
+| PowerScale | IPv6 literal | Configured value | Optional configured IPv4-reachable boot endpoint; empty when absent (Orchestrator then rejects PXE) |
+
+A `boot_endpoint_url` configured for any other case is ignored with a warning.
 
 ---
 
