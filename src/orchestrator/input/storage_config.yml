@@ -354,8 +354,13 @@ mount_params:
 #
 # Purpose-specific fields:
 #   - etcd:
-#       fs_type     (required). Filesystem created on the disk (ext4 or xfs at runtime)
-#       mount_point (optional). Default: "/var/lib/etcd". Only "/var/lib/etcd" is allowed
+#       fs_type      (required). Filesystem created on the disk (ext4 or xfs at runtime)
+#       mount_point  (optional). Default: "/var/lib/etcd". Only "/var/lib/etcd" is allowed
+#       extra_mounts (optional). List of extra mounts carved from the same etcd disk via LVM:
+#           - mount_point: Absolute mount path (e.g. "/mnt/scratch"). Mandatory
+#             percentage:  Percentage (1-99) allocated to this mount. Optional (auto-splits if omitted)
+#             fs_type:     Filesystem (ext4 or xfs). Optional (defaults to etcd fs_type)
+#             mount_options: Mount options string. Optional (default: "defaults,nofail")
 #   - kafka:
 #       volume_group (required). LVM volume group name.
 #       fs_type and mount_point are not allowed; TopoLVM creates the filesystem
@@ -369,6 +374,13 @@ mount_params:
 #     disk_identity: "serial"
 #     fs_type: "ext4"
 #     mount_options: "noatime"
+#     extra_mounts:                       # optional: split drive into multiple mounts
+#       - mount_point: "/mnt/scratch"
+#         percentage: 30
+#         fs_type: "ext4"
+#       - mount_point: "/opt/logs"
+#         percentage: 30
+#         fs_type: "xfs"
 #   - name: "kafka_disk"
 #     purpose: "kafka"
 #     functional_group_prefix: ["service_kube_node"]

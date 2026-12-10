@@ -360,6 +360,49 @@ def _check_local_storage_disks(
             )
 
 
+def _validate_etcd_extra_mounts(
+    name: str,
+    entry: dict[str, Any],
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Validate extra_mounts definitions on an etcd local_storage entry."""
+    extra_mounts = entry.get("extra_mounts", [])
+    if not isinstance(extra_mounts, list) or not extra_mounts:
+        return
+    pct_sum = 0
+    seen_points = {str(entry.get("mount_point", "/var/lib/etcd")).rstrip("/")}
+    for em in extra_mounts:
+        if not isinstance(em, dict):
+            continue
+        em_point = str(em.get("mount_point", "")).rstrip("/")
+        if em_point in seen_points:
+            record_error(
+                errors,
+                logger,
+                f"Duplicate mount_point '{em_point}' in local_storage entry '{name}'.",
+            )
+        seen_points.add(em_point)
+        pct = em.get("percentage")
+        if pct is not None:
+            if not isinstance(pct, int) or pct < 1 or pct > 99:
+                record_error(
+                    errors,
+                    logger,
+                    f"Invalid percentage '{pct}' for extra_mount in entry '{name}'. "
+                    "Must be 1-99.",
+                )
+            else:
+                pct_sum += pct
+    if pct_sum >= 100:
+        record_error(
+            errors,
+            logger,
+            f"Sum of extra_mounts percentages ({pct_sum}%) in entry '{name}' "
+            "must be less than 100% to leave space for etcd.",
+        )
+
+
 def _validate_local_storage(
     storage_data: dict[str, Any],
     known_functional_groups: set[str],
@@ -377,8 +420,10 @@ def _validate_local_storage(
             continue
         name = _entry_name("local_storage", index, entry)
         purpose = entry.get("purpose", "")
-        if purpose == "etcd" and "nofail" in str(entry.get("mount_options", "")).split(","):
-            record_error(errors, logger, msg.local_storage_etcd_nofail_msg(name))
+        if purpose == "etcd":
+            if "nofail" in str(entry.get("mount_options", "")).split(","):
+                record_error(errors, logger, msg.local_storage_etcd_nofail_msg(name))
+            _validate_etcd_extra_mounts(name, entry, errors, logger)
         targets = _check_local_storage_targets(
             name,
             purpose,
