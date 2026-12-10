@@ -97,6 +97,15 @@ DEGRADED_FILE = f"{STATUS_DIR}/degraded/pxeboot.json"
 # minimum. The job is allowed to fail with it (pipeline_render.py), so the later stages run.
 PXEBOOT_DEGRADED_EXIT = 77
 PXEBOOT_DEFAULT_MIN = {"service_kube_control_plane": 1, "service_kube_node": 1}
+# Omnia starts the Kubernetes cluster on one control plane, the "first" one: the row of the PXE
+# mapping whose group is service_kube_control_plane_first_*, else the first row of a
+# service_kube_control_plane_* group (orchestrator_common/normalize_pxe_functional_groups.yml).
+PXE_CONTROL_PLANE_FIRST = re.compile(
+    r"^service_kube_control_plane_first_(?:(?:rhel|rocky|ubuntu|sles)(?:_[0-9]+)+_)?"
+    r"(?:x86_64|aarch64)$")
+PXE_CONTROL_PLANE = re.compile(
+    r"^service_kube_control_plane_(?:(?:rhel|rocky|ubuntu|sles)(?:_[0-9]+)+_)?"
+    r"(?:x86_64|aarch64)$")
 PXEBOOT_MIN_ITEM = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]{0,63})=(\d{1,3})$")
 # Runs on the OIM: reads the PXE boot report of the run and the PXE mapping, prints one JSON line.
 PXEBOOT_REPORT = r"""import calendar, csv, json, sys, time
@@ -1235,6 +1244,18 @@ def pxeboot_minimums() -> Dict[str, int]:
     return minimums
 
 
+def bootstrap_nodes(nodes: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Return the node(s) Omnia bootstraps the Kubernetes cluster on, in the way Omnia picks them.
+
+    The nodes of an explicit service_kube_control_plane_first_* group; without one, the first
+    node, in the order of the PXE mapping, of a service_kube_control_plane_* group.
+    """
+    explicit = [n for n in nodes if PXE_CONTROL_PLANE_FIRST.match(n.get("group", ""))]
+    if explicit:
+        return explicit
+    return next(([n] for n in nodes if PXE_CONTROL_PLANE.match(n.get("group", ""))), [])
+
+
 def pxeboot_assessment(report: Dict[str, Any],
                        minimums: Dict[str, int]) -> Tuple[bool, str, Dict[str, Any]]:
     """Decide whether the failed nodes of a PXE boot run can be accepted.
@@ -1277,6 +1298,15 @@ def pxeboot_assessment(report: Dict[str, Any],
         down[group] = down.get(group, 0) + 1
         listed.append({"hostname": node.get("hostname") or node.get("admin_ip", ""),
                        "group": group, "stage": node.get("stage", "")})
+    first = bootstrap_nodes(nodes) if minimums.get("service_kube_control_plane", 1) else []
+    keys = ("hostname", "admin_ip", "bmc_ip")
+    for node in first:
+        ids = {node[k] for k in keys if node.get(k)}
+        if any(ids & {n[k] for k in keys if n.get(k)} for n in failed):
+            name = node.get("hostname") or node.get("admin_ip")
+            return False, (f"the bootstrap control plane {name} ({node.get('group')}) failed: "
+                           "Omnia starts the Kubernetes cluster on it and the other control "
+                           "planes wait for it, so the cluster cannot form"), {}
     counts: Dict[str, int] = {}
     for node in nodes:
         counts[node.get("group", "")] = counts.get(node.get("group", ""), 0) + 1
@@ -1292,7 +1322,8 @@ def pxeboot_assessment(report: Dict[str, Any],
             short.append(f"{name} has {have} working node(s), the minimum is {minimum}")
     if short:
         return False, "; ".join(short), {"failed": listed, "groups": groups}
-    return True, "", {"failed": listed, "groups": groups}
+    return True, "", {"failed": listed, "groups": groups,
+                      "bootstrap": [n.get("hostname") or n.get("admin_ip", "") for n in first]}
 
 
 def _degraded_pxeboot(rc: int, started: str) -> int:
@@ -1319,7 +1350,9 @@ def _degraded_pxeboot(rc: int, started: str) -> int:
     names = ", ".join(f"{n['hostname']} ({n['group']})" for n in details["failed"])
     left = ", ".join(f"{g}: {v['working']}/{v['nodes']} (minimum {v['minimum']})"
                      for g, v in details["groups"].items())
-    message = f"PXE boot degraded: {names} failed; still working per group: {left}"
+    boot = ", ".join(details.get("bootstrap") or [])
+    message = (f"PXE boot degraded: {names} failed; still working per group: {left}"
+               + (f"; bootstrap control plane {boot} is up" if boot else ""))
     _say(f"WARNING: {message}. Every functional group meets its minimum, so the pipeline goes on")
     os.makedirs(os.path.dirname(DEGRADED_FILE), exist_ok=True)
     with open(DEGRADED_FILE, "w", encoding="utf-8") as handle:

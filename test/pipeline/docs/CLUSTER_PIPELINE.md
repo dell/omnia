@@ -152,7 +152,18 @@ when **all** of these hold:
 2. it covers every node of the PXE mapping, none is unverified, and the counts add up (a playbook
    that stopped halfway through the boots, or before them, leaves no such report);
 3. every failed node is a node of the PXE mapping;
-4. every functional group that has a minimum still has at least that many working nodes.
+4. every functional group that has a minimum still has at least that many working nodes;
+5. the bootstrap control plane is up (see below).
+
+**The bootstrap control plane.** Omnia starts the Kubernetes cluster (`kubeadm init`) on one
+control plane, the "first" one, and the other control planes wait for the join command it
+saves. Omnia picks it by renaming the first `service_kube_control_plane_*` row of the PXE
+mapping to `service_kube_control_plane_first_*` (or keeps a `service_kube_control_plane_first_*`
+row you wrote yourself). The pipeline picks the same node in the same way, and a failure of that
+node is never accepted: without it the cluster cannot form, whatever the other control planes
+do. With a single control plane (no HA) that node is the only control plane, so the minimum
+already covers it. Setting `service_kube_control_plane: 0` in `pxeboot_min_nodes` turns this
+check off together with the control plane minimum.
 
 The minimum per functional group is `pipeline.pxeboot_min_nodes` (variable `PXEBOOT_MIN_NODES`).
 The built-in defaults are `service_kube_control_plane: 1` and `service_kube_node: 1`; an entry
