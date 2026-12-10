@@ -33,8 +33,9 @@
 #   overall_status  -- "success" or "failed"
 #   image_build_type -- Engine that produced this manifest and its artifacts
 #   s3_configurations:
-#     endpoint_url  -- S3 endpoint (auto-detected for MinIO, user-provided for PowerScale)
-#     bucket        -- Always "boot-images"
+#     endpoint_url      -- S3 endpoint (OIM hostname for MinIO in every stack mode, user-provided for PowerScale)
+#     boot_endpoint_url -- Empty; set only for an external S3 whose endpoint_url is an IPv6 literal
+#     bucket            -- Always "boot-images"
 #   functional_group_images:
 #     - x86_64      -- List of x86_64 image entries
 #     - aarch64     -- List of aarch64 image entries (if aarch64 build was configured)
@@ -50,7 +51,8 @@ overall_status: "success"
 image_build_type: "image-thrillhouse"
 
 s3_configurations:
-  endpoint_url: "http://10.20.0.1:9000"
+  endpoint_url: "http://omniacp.omnia.test:9000"
+  boot_endpoint_url: ""   # empty for local MinIO; nodes use the endpoint_url hostname
   bucket: "boot-images"
 
 functional_group_images:
