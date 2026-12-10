@@ -65,8 +65,9 @@ pulp_validation_validate_endpoint_configuration_contract_msg: >-
   Invalid repo_manager_endpoint_config.yml. Only pulp_server_ipv4 (optional),
   pulp_server_ip (deprecated alias of pulp_server_ipv4), pulp_server_hostname
   (optional), pulp_server_ipv6 (optional), and pulp_server_port (required
-  integer from 1 to 65535) are supported. Either pulp_server_ipv4,
-  pulp_server_hostname, or SYSTEM_ADMIN_NIC_IPV4 must provide the endpoint.
+  integer from 1 to 65535) are supported. The IPv4 bind address comes from
+  pulp_server_ipv4 or SYSTEM_ADMIN_NIC_IPV4. The endpoint hostname comes from
+  pulp_server_hostname or SYSTEM_OIM_HOSTNAME and is mandatory.
 
 
 pulp_validation_validate_pulp_endpoint_ip_belongs_to_this_host_msg: >-

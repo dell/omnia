@@ -789,6 +789,7 @@ UT_TEST_CASE_IDS = {
             369: "test_endpoint_fields_published",
             370: "test_ipv6_empty_when_absent",
             371: "test_authority_param_removed",
+            397: "test_empty_hostname_fails_instead_of_using_ipv4",
         },
     ),
     **_class_cases(
