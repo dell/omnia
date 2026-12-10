@@ -89,14 +89,15 @@
 - name: Fail if the firewall does not permit the Pulp port over IPv6
   ansible.builtin.fail:
     msg: >-
-      firewalld does not permit Pulp port {{ pulp_server_port }}/tcp over IPv6.
-      The omnia-pulp service must be enabled in the active zone and must not be
+      firewalld does not permit Pulp port {{ pulp_server_port }}/tcp over IPv6
+      address {{ pulp_server_ipv6 }}. The firewalld service must be running and
+      the omnia-pulp service must be enabled in the active zone and must not be
       restricted to an IPv4 destination. Rerun setup or repo_manager deploy so
       the omnia-pulp firewall service is installed and enabled for both families.
   when:
     - pulp_server_ipv6 | default('') | length > 0
-    - _pulp_firewalld_state.rc | default(1) == 0
     - >-
+      (_pulp_firewalld_state.rc | default(1)) != 0 or
       (_pulp_firewall_service.rc | default(1)) != 0 or
       (((_pulp_firewall_service_info.stdout | default('')) is search('destination:[ ]*ipv4:')) and
        not ((_pulp_firewall_service_info.stdout | default('')) is search('ipv6:')))
