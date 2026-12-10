@@ -174,22 +174,25 @@
   when:
     - not (_pulp_certificate_valid | bool)
     - _pulp_tls_files.results[0].stat.exists
+    - _pulp_tls_files.results[1].stat.exists
 
 - name: Print the certificate transition plan before any change
   ansible.builtin.debug:
     msg:
-      - "PLAN: the installed Pulp TLS certificate must be regenerated (ER-ORCH-013 FR-8.3)."
+      - "PLAN: the installed Pulp TLS certificate must be regenerated."
       - >-
         Reason: {{ ((['expired or expiring soon, damaged, not a server CA, or key mismatch']
         if not (_pulp_certificate_base_valid | bool) else [])
         + (['missing required identities: ' + (_pulp_cert_missing_identities | join(', '))]
         if _pulp_cert_missing_identities | length > 0 else [])) | join('; ') }}
-      - "  Old SHA-256: {{ _pulp_old_cert_fingerprint.stdout | default('unknown') | trim }}"
+      - "  Old SHA-256: {{ _pulp_old_cert_fingerprint.stdout | default('unknown', true) | trim }}"
       - "  1. Inventory of holders that trust the old certificate: Orchestrator provisioned nodes (trust"
       - "     anchor), image_build_manager built images and the aarch64 build host, the Build Stream"
       - "     runner and any registry client."
-      - "  2. Preserve: the old certificate and key are kept as {{ _pulp_cert_backup_crt }} and"
-      - "     {{ _pulp_cert_backup_key }}."
+      - >-
+        2. Preserve: {{ 'the old certificate and key are kept as ' + _pulp_cert_backup_crt + ' and ' + _pulp_cert_backup_key
+        if _pulp_cert_backup_crt is defined
+        else 'no backup can be written because the old certificate or its key is missing' }}.
       - "  3. Identities first: the OIM name resolves on this host before any status file advertises it."
       - "  4. Regenerate: a new certificate with {{ cert_subject_alt_names | join(', ') }}; status files"
       - "     switch to hostname URLs only after the endpoint answers over the new certificate."
@@ -221,6 +224,29 @@
     - not (_pulp_certificate_valid | bool)
     - _pulp_tls_files.results[0].stat.exists
     - _pulp_tls_files.results[1].stat.exists
+
+- name: Find dated Pulp certificate backups
+  ansible.builtin.find:
+    paths: "{{ pulp_server_crt | dirname }}"
+    patterns: "{{ (pulp_server_crt | basename) }}.*.bak"
+  register: _pulp_cert_backups
+  when: _pulp_cert_backup_crt is defined
+
+- name: Select dated backups beyond the retention limit
+  ansible.builtin.set_fact:
+    _pulp_cert_stale_backups: >-
+      {{ (_pulp_cert_backups.files | map(attribute='path') | list | sort | reverse)
+         [pulp_cert_backup_retention | int:] }}
+  when: _pulp_cert_backup_crt is defined
+
+- name: Remove old dated Pulp certificate and key backups
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ _pulp_cert_stale_backups
+       + (_pulp_cert_stale_backups | map('regex_replace', '[.]crt[.]', '.key.') | list) }}
+  when: _pulp_cert_backup_crt is defined
 
 - name: Generate the Pulp TLS identity
   when: not (_pulp_certificate_valid | bool)
@@ -297,7 +323,7 @@
         msg: >-
           Regenerating the Pulp certificate failed. The previous certificate and key are
           {{ 'restored from ' + _pulp_cert_backup_crt if _pulp_cert_backup_crt is defined
-          else 'unchanged (no previous certificate existed)' }}. No hostname URL was advertised and
+          else 'left as they were; no backup existed because the previous certificate or its key was missing, so nothing was restored' }}. No hostname URL was advertised and
           the previous repo_status.yml is left in place. Fix the cause and rerun; the rerun continues
           the transition.
 
@@ -319,14 +345,17 @@
         if not (_pulp_certificate_base_valid | bool) else [])
         + (['missing required identities: ' + (_pulp_cert_missing_identities | join(', '))]
         if _pulp_cert_missing_identities | length > 0 else [])) | join('; ') }}
-      - "  Previous SHA-256: {{ _pulp_old_cert_fingerprint.stdout | default('unknown') }}"
+      - "  Previous SHA-256: {{ _pulp_old_cert_fingerprint.stdout | default('unknown', true) | trim }}"
       - "  New SHA-256: {{ _pulp_new_cert_fingerprint.stdout | default('unknown') }}"
       - "  Trust impact: a replacement self-signed certificate is not trusted by clients that"
       - "  trust only the previous one (OpenSSL error 18, even with the same key and subject)."
       - "  Holders that fail TLS verification until they receive the new certificate:"
       - "  image_build_manager built images, Orchestrator provisioned nodes and aarch64 build hosts."
-      - "  Reprovision or refresh them (ER-ORCH-013 FR-8.2)."
-      - "  Previous certificate and key are kept as {{ _pulp_cert_backup_crt }} and {{ _pulp_cert_backup_key }}."
+      - "  Reprovision or refresh them."
+      - >-
+        {{ '  Previous certificate and key are kept as ' + _pulp_cert_backup_crt + ' and ' + _pulp_cert_backup_key + '.'
+        if _pulp_cert_backup_crt is defined
+        else '  No backup was written because the previous certificate or its key was missing.' }}
       - "  The transition is complete only after every holder is refreshed; a holder that is not refreshed"
       - "  keeps failing TLS and must be listed and refreshed on a rerun. Restoring the backup for a holder"
       - "  that cannot be refreshed yet is manual and is not the supported path."

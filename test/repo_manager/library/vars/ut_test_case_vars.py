@@ -833,6 +833,18 @@ UT_TEST_CASE_IDS = {
             390: "test_report_says_the_transition_needs_every_holder_refreshed",
         },
     ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestCertificateTransitionBehaviour",
+        {
+            391: "test_missing_hostname_prints_plan_backs_up_and_regenerates",
+            392: "test_failed_regeneration_restores_the_previous_files",
+            393: "test_missing_key_writes_no_backup_and_reports_it",
+            394: "test_failure_without_a_backup_does_not_claim_a_restore",
+            395: "test_unreadable_certificate_prints_unknown_fingerprint",
+            396: "test_only_the_newest_backups_are_kept",
+        },
+    ),
 }
 
 

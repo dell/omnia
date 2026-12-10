@@ -12,26 +12,144 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Podman IPv6 prompt, skip states and removal advisory of omnia.sh (ER-MAIN-002 FR-2.3, FR-3.2)."""
+"""Podman IPv6 prompt, skip states and removal advisory of omnia.sh (ER-MAIN-002 FR-2.3, FR-3.2).
 
+The prompt and the subnet detection run for real against a stubbed podman and a temporary
+network file; only the shell text of the advisory and summary is checked as text.
+"""
+
+import json
+import os
 from pathlib import Path
+import pty
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 OMNIA_SH = REPO_ROOT / "src" / "main" / "omnia.sh"
+IPV4_ONLY_NETWORK = {"name": "podman", "ipv6_enabled": False,
+                     "subnets": [{"subnet": "10.88.0.0/16", "gateway": "10.88.0.1"}]}
+IPV6_SUBNET_NETWORK = {"name": "podman", "ipv6_enabled": False,
+                       "subnets": [{"subnet": "10.88.0.0/16", "gateway": "10.88.0.1"},
+                                   {"subnet": "fd00:99::/64", "gateway": "fd00:99::1"}]}
 
 
-def podman_section():
-    """Return the omnia.sh text that handles the Podman IPv6 network."""
-    text = OMNIA_SH.read_text(encoding="utf-8")
-    start = text.index("# --- Enable IPv6 on the default Podman network")
-    end = text.index('echo -e "${GREEN}Environment validated:${NC}"')
-    return text[start:end]
+def omnia_text():
+    """Return the omnia.sh source."""
+    return OMNIA_SH.read_text(encoding="utf-8")
 
 
-class PodmanIpv6PromptTest(unittest.TestCase):
-    """The prompt warns about the host-level side effects before asking."""
+def function_text(name):
+    """Return the source of one shell function of omnia.sh."""
+    text = omnia_text()
+    start = text.index(f"{name}() {{")
+    return text[start:text.index("\n}\n", start)]
+
+
+class PodmanHarness(unittest.TestCase):
+    """Run omnia.sh Podman helpers with a stubbed podman and a temporary network file."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.conf = self.dir / "podman.json"
+        self.stub_json = self.dir / "inspect.json"
+        stub = self.dir / "podman"
+        stub.write_text("#!/usr/bin/bash\ncat \"$PODMAN_STUB_JSON\"\n", encoding="utf-8")
+        stub.chmod(0o755)
+
+    def run_call(self, network, call, stdin="devnull", answer=b""):
+        """Source omnia.sh and run one call; stdin is devnull, a pipe or a terminal."""
+        self.stub_json.write_text(json.dumps([network]), encoding="utf-8")
+        env = dict(os.environ, PATH=f"{self.dir}:{os.environ['PATH']}",
+                   PODMAN_STUB_JSON=str(self.stub_json), PODMAN_NETWORK_CONF=str(self.conf),
+                   SYSTEM_ADMIN_NIC_IPV6="fd00::150")
+        script = f'source "{OMNIA_SH}"; {call}; echo "STATE=${{PODMAN_IPV6_STATE:-}}"'
+        cmd = ["/usr/bin/bash", "-c", script]
+        if stdin == "tty":
+            master, slave = pty.openpty()
+            self.addCleanup(os.close, master)
+            os.write(master, answer)
+            result = subprocess.run(cmd, stdin=slave, capture_output=True, text=True,
+                                    env=env, check=False)
+            os.close(slave)
+            return result
+        return subprocess.run(
+            cmd, input=answer.decode() if stdin == "pipe" else None,
+            stdin=subprocess.DEVNULL if stdin == "devnull" else None,
+            capture_output=True, text=True, env=env, check=False)
+
+    def state(self, result):
+        """Return the PODMAN_IPV6_STATE printed by run_call."""
+        return [line for line in result.stdout.splitlines()
+                if line.startswith("STATE=")][-1][len("STATE="):]
+
+
+class PodmanIpv6PromptTest(PodmanHarness):
+    """Only an operator answering on a terminal can enable the IPv6 subnet."""
+
+    call = "podman_ipv6_prompt_and_enable"
+
+    def test_closed_stdin_skips_without_changing_the_network(self):
+        """Closed standard input is a non-interactive skip."""
+        result = self.run_call(IPV4_ONLY_NETWORK, self.call, stdin="devnull")
+        self.assertEqual(self.state(result), "skipped-noninteractive",
+                         result.stdout + result.stderr)
+        self.assertFalse(self.conf.exists())
+
+    def test_piped_yes_does_not_enable_ipv6(self):
+        """A 'y' on a pipe is not an acknowledgement of the warning."""
+        result = self.run_call(IPV4_ONLY_NETWORK, self.call, stdin="pipe", answer=b"y\n")
+        self.assertEqual(self.state(result), "skipped-noninteractive",
+                         result.stdout + result.stderr)
+        self.assertFalse(self.conf.exists())
+
+    def test_terminal_yes_adds_the_ipv6_subnet_and_keeps_ipv4(self):
+        """A terminal 'y' adds fd00:88::/64 next to the IPv4 subnet."""
+        result = self.run_call(IPV4_ONLY_NETWORK, self.call, stdin="tty", answer=b"y\n")
+        self.assertEqual(self.state(result), "enabled", result.stdout + result.stderr)
+        config = json.loads(self.conf.read_text(encoding="utf-8"))
+        subnets = [entry["subnet"] for entry in config["subnets"]]
+        self.assertEqual(subnets, ["10.88.0.0/16", "fd00:88::/64"])
+        self.assertTrue(config["ipv6_enabled"])
+
+    def test_terminal_no_declines_and_leaves_the_network_unchanged(self):
+        """A terminal 'n' declines and says containers stay IPv4-only."""
+        result = self.run_call(IPV4_ONLY_NETWORK, self.call, stdin="tty", answer=b"n\n")
+        self.assertEqual(self.state(result), "declined")
+        self.assertFalse(self.conf.exists())
+        self.assertIn("will not be reachable over IPv6", result.stdout)
+
+    def test_prompt_warns_about_forwarding_ra_and_redeploy(self):
+        """The warning is printed before the question."""
+        result = self.run_call(IPV4_ONLY_NETWORK, self.call, stdin="tty", answer=b"n\n")
+        out = result.stdout + result.stderr
+        for text in ("global IPv6 forwarding", "Router Advertisement", "must be redeployed"):
+            self.assertIn(text, out)
+        self.assertLess(out.index("global IPv6 forwarding"),
+                        out.index("Enable IPv6 on the default Podman network?"))
+
+    def test_existing_ipv6_subnet_is_accepted_without_a_prompt(self):
+        """A subnet already on the network counts as enabled even when the flag is false."""
+        result = self.run_call(IPV6_SUBNET_NETWORK, self.call, stdin="devnull")
+        self.assertEqual(self.state(result), "unchanged")
+        self.assertNotIn("Enable IPv6 on the default Podman network?", result.stdout)
+        self.assertFalse(self.conf.exists())
+
+    def test_one_helper_reports_the_subnet_for_summary_and_advisory(self):
+        """The same helper finds the subnet for detection, the summary and the advisory."""
+        result = self.run_call(IPV6_SUBNET_NETWORK, 'echo "PRESENT=$(podman_ipv6_present)"; '
+                               'echo "SUBNET=$(podman_ipv6_subnet)"')
+        self.assertIn("PRESENT=True", result.stdout)
+        self.assertIn("SUBNET=fd00:99::/64", result.stdout)
+        absent = self.run_call(IPV4_ONLY_NETWORK, 'echo "PRESENT=$(podman_ipv6_present)"')
+        self.assertIn("PRESENT=False", absent.stdout)
+
+
+class PodmanIpv6SourceTest(unittest.TestCase):
+    """Text of the summary and the removal advisory, and the absence of unwanted actions."""
 
     def test_script_has_valid_bash_syntax(self):
         """omnia.sh parses."""
@@ -39,93 +157,54 @@ class PodmanIpv6PromptTest(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_prompt_warns_about_forwarding_ra_and_redeploy(self):
-        """The prompt states forwarding, Router Advertisement and redeploy consequences."""
-        section = podman_section()
-        self.assertIn("global IPv6 forwarding", section)
-        self.assertIn("Router Advertisement", section)
-        self.assertIn("must be redeployed", section)
-        self.assertLess(section.index("global IPv6 forwarding"),
-                        section.index("Enable IPv6 on the default Podman network?"))
+    def test_summary_states_unchanged_network_and_the_missing_confirmation(self):
+        """Both skip variants say the network was not changed and what confirmation is needed."""
+        text = omnia_text()
+        for variant in ("(operator declined)", "(non-interactive run)"):
+            line = next(entry for entry in text.splitlines()
+                        if "IPv6 is declared but the Podman network was not changed" in entry
+                        and variant in entry)
+            self.assertIn("until the operator confirms enablement", line)
 
-    def test_prompt_defaults_to_no(self):
-        """Only an explicit y or Y enables the subnet."""
-        self.assertIn("[y/N]", podman_section())
-        self.assertIn("=~ ^[Yy]$", podman_section())
+    def test_summary_and_advisory_use_the_shared_subnet_check(self):
+        """The summary and the advisory no longer read only the ipv6_enabled flag."""
+        validate_env = function_text("validate_env")
+        self.assertNotIn("get('ipv6_enabled',False)", validate_env)
+        self.assertGreaterEqual(validate_env.count("podman_ipv6_present"), 2)
 
     def test_no_router_advertisement_service_is_started(self):
         """Setup never starts a Router Advertisement daemon."""
-        text = OMNIA_SH.read_text(encoding="utf-8").lower()
+        text = omnia_text().lower()
         for daemon in ("radvd", "systemctl start radvd", "dnsmasq --enable-ra"):
             self.assertNotIn(daemon, text)
 
-
-class PodmanIpv6SkipStateTest(unittest.TestCase):
-    """A skipped prompt leaves the network unchanged and says so."""
-
-    def test_end_of_input_is_a_non_interactive_skip(self):
-        """A read that fails (closed stdin) is reported, not treated as consent."""
-        section = podman_section()
-        self.assertIn("if ! read -r -p", section)
-        self.assertIn('PODMAN_IPV6_STATE="skipped-noninteractive"', section)
-        self.assertIn("non-interactive run", section)
-
-    def test_summary_states_ipv6_declared_but_network_unchanged(self):
-        """The summary line states that IPv6 is declared but the network was not changed."""
-        text = OMNIA_SH.read_text(encoding="utf-8")
-        self.assertIn("IPv6 is declared but the Podman network was not changed", text)
-        self.assertIn("(operator declined)", text)
-        self.assertIn("(non-interactive run)", text)
-
-    def test_existing_ipv6_subnet_is_accepted_without_a_prompt(self):
-        """An IPv6 subnet already on the default network counts as enabled."""
-        section = podman_section()
-        self.assertIn("has_v6 = any(':' in s.get('subnet', '')", section)
-        self.assertIn('if [ "$podman_ipv6_enabled" != "True" ]', section)
-
-    def test_subnet_is_added_only_after_confirmation(self):
-        """The network file is written only in the confirmed branch."""
-        section = podman_section()
-        self.assertLess(section.index("=~ ^[Yy]$"), section.index("conf_path.write_text"))
-
-
-class PodmanIpv6RemovalAdvisoryTest(unittest.TestCase):
-    """Removing the IPv6 value never removes the subnet; the advisory is accurate."""
-
     def advisory(self):
         """Return the text printed when IPv6 is unset but the subnet remains."""
-        section = podman_section()
-        return section[section.index("SYSTEM_ADMIN_NIC_IPV6 is not set"):]
+        text = function_text("validate_env")
+        return text[text.index("SYSTEM_ADMIN_NIC_IPV6 is not set"):]
 
-    def test_state_is_residual_exposure_not_ipv4_only(self):
-        """The state is named IPv4 identity with residual IPv6 exposure."""
-        self.assertIn("IPv4 identity with residual IPv6 exposure", self.advisory())
-
-    def test_affected_published_ports_are_listed(self):
-        """MinIO, registry, OpenLDAP, Pulp and Build Stream are named."""
+    def test_removal_advisory_states_residual_exposure_and_ports(self):
+        """The state is named and the affected published ports are listed."""
         advisory = self.advisory()
+        self.assertIn("IPv4 identity with residual IPv6 exposure", advisory)
         for service in ("MinIO 9000/9001", "registry 5000", "OpenLDAP 389/636", "Pulp",
                         "Build Stream"):
             self.assertIn(service, advisory)
 
-    def test_supported_removal_sequence_is_given(self):
+    def test_removal_advisory_gives_the_supported_sequence(self):
         """The advisory describes re-creating the network and verifying afterwards."""
         advisory = self.advisory()
-        self.assertIn("re-create the default Podman", advisory)
-        self.assertIn("redeploy the domains", advisory)
-        self.assertIn("verify that no published port", advisory)
-
-    def test_unsupported_subnet_remove_command_is_not_suggested(self):
-        """podman network update does not remove a subnet, so it is not advised as the fix."""
-        advisory = self.advisory()
+        for text in ("re-create the default Podman", "redeploy the domains",
+                     "verify that no published port"):
+            self.assertIn(text, advisory)
         self.assertNotIn("--subnet-remove", advisory)
         self.assertIn("does not", advisory)
 
-    def test_subnet_is_never_removed_by_setup(self):
+    def test_setup_never_removes_the_subnet(self):
         """No code path deletes the IPv6 subnet from the Podman network."""
-        text = OMNIA_SH.read_text(encoding="utf-8")
-        for command in ("podman network rm", "subnet-remove", "podman network update"):
-            self.assertNotIn(f"{command} podman", text.replace("'podman network update'", ""))
+        text = omnia_text()
+        for command in ("podman network rm", "--subnet-remove"):
+            self.assertNotIn(command, text)
 
 
 if __name__ == "__main__":
