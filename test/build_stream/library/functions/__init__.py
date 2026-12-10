@@ -68,6 +68,14 @@ from library.functions.gitlab_func import (
     check_domain_input_dirs,
 )
 
+# --- Hosted runner isolation verification ---
+from library.functions.gitlab_runner_func import (
+    check_gitlab_runner_images,
+    check_gitlab_runner_job_network,
+    check_gitlab_runner_network,
+    check_gitlab_runner_security,
+)
+
 # --- GitLab mode (hosted / external) and external GitLab verification ---
 from library.functions.gitlab_mode_func import (
     check_gitlab_mode_inputs,
