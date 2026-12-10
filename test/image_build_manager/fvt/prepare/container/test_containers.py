@@ -37,7 +37,9 @@ from library.functions import (
     check_registry_reachable,
 )
 from library.vars import TEST_CASES as TC
-from library.vars.common_vars import REGISTRY_CONTAINER, REGISTRY_IMAGE
+from library.vars.common_vars import (
+    REGISTRY_CONTAINER, REGISTRY_IMAGE, REGISTRY_DIGEST,
+)
 from library.messages import (
     TEST_LOG_MSGS as LOG,
     TEST_ASSERT_MSGS as ASSERT,
@@ -181,12 +183,12 @@ def test_registry_image_version(host):
     """Verify the running registry uses the release-pinned image."""
     tc = TC["registry_image_version"]
     tl = TestLogger(tc["title"], tc["id"])
-    result = check_registry_image(host, REGISTRY_IMAGE)
+    result = check_registry_image(host, REGISTRY_IMAGE, REGISTRY_DIGEST)
     success = result["success"]
     details = result["details"]
 
     if success:
-        tl.passed(f"Registry image is {REGISTRY_IMAGE}", details)
+        tl.passed(f"Registry image is {REGISTRY_IMAGE}@{REGISTRY_DIGEST}", details)
     else:
         tl.failed("Registry image does not match the release pin", details)
 

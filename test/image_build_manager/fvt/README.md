@@ -86,7 +86,7 @@ These cases verify the infrastructure created by the `prepare` flow.
 | 4 | IMGBM_FVT_PREPARE_V004 | `test_firewall_ports_open` | sanity | Checks listeners used by the configured S3 backend and registry. | Registry port 5000 is listening; MinIO ports 9000 and 9001 are also required when MinIO is configured. |
 | 5 | IMGBM_FVT_PREPARE_V005 | `test_s3cmd_configured` | sanity | Checks the `s3cmd` executable and client configuration. | `s3cmd` is installed and `/root/.s3cfg` exists. |
 | 6 | IMGBM_FVT_PREPARE_V006 | `test_registry_reachable` | sanity | Calls the configured registry HTTP catalog endpoint. | Endpoint responds successfully and its repositories can be listed. |
-| 7 | IMGBM_FVT_PREPARE_V008 | `test_registry_image_version` | sanity | Inspects the running registry container image. | The active container uses `docker.io/library/registry:3.1.2`. |
+| 7 | IMGBM_FVT_PREPARE_V008 | `test_registry_image_version` | sanity | Inspects the running registry container image. | The active container uses `docker.io/library/registry:3.1.2@sha256:82f6ff4a…` (tag and digest from the deploy_registry role vars). |
 | 8 | IMGBM_FVT_PREPARE_V007 | `test_s3_buckets_after_prepare` | sanity | Lists required S3 buckets through `s3cmd` and reports each bucket name. | Both `s3://boot-images` and `s3://efi` are present. |
 
 ## Build test cases
