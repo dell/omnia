@@ -34,6 +34,10 @@ PODMAN_IPV6_LOG_MSGS: Dict[str, str] = {
     "network_file_absent": "Setup created podman.json with IPv4 and IPv6 subnets",
     "existing_subnet": "Existing foreign IPv6 subnet left as is",
     "skipped": "Skipped: {reason}",
+    "sanity_ipv4": "Default Podman network keeps IPv4 subnet {subnet}",
+    "sanity_flag": "ipv6_enabled={flag} agrees with the subnets {subnets}",
+    "sanity_env_clean": "omnia.env carries no Podman subnet override key",
+    "sanity_declared": "Declared admin IPv6 {address} is valid and outside {subnet}",
 }
 
 PODMAN_IPV6_ASSERT_MSGS: Dict[str, str] = {
@@ -48,5 +52,10 @@ PODMAN_IPV6_ASSERT_MSGS: Dict[str, str] = {
     "exported": "Exported SYSTEM_ADMIN_NIC_IPV6 expected {expected!r}, observed {observed!r}",
     "ra_running": "Router Advertisement service running: {services}",
     "port_status": "Published port over IPv6 expected HTTP 200, observed {status}",
+    "no_ipv4_subnet": "Default Podman network has no IPv4 subnet: {observed}",
+    "flag_mismatch": "ipv6_enabled={flag} but IPv6 subnets are {ipv6_subnets}",
+    "bad_ipv6": ("Declared SYSTEM_ADMIN_NIC_IPV6 {address!r} is not a usable global "
+                 "or unique-local address"),
+    "ipv6_overlap": "Declared admin IPv6 {address} lies inside the Podman subnet {subnet}",
     "no_state": "Lab state could not be saved: {error}",
 }
