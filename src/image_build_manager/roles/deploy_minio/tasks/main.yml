@@ -80,11 +80,7 @@
 
     - name: Fail if Podman network lacks IPv6 subnet
       ansible.builtin.fail:
-        msg: >-
-          The default Podman network does not have an IPv6 subnet.
-          Dual-stack MinIO requires an IPv6-enabled container network.
-          Run setup (omnia.sh -s) to enable the dual-stack container network
-          before deploying image_build_manager with IPv6.
+        msg: "{{ minio_podman_ipv6_missing_fail_msg }}"
       when: >-
         (_podman_network_inspect.stdout | from_json)[0].subnets |
         selectattr('subnet', 'match', '.*:.*') | list | length == 0
@@ -174,9 +170,7 @@
 
     - name: Fail if MinIO is not reachable over IPv4
       ansible.builtin.fail:
-        msg: >-
-          MinIO IPv4 endpoint http://{{ admin_nic_ip }}:{{ minio_port }} is not
-          reachable (status {{ minio_health.status | default('unknown') }}).
+        msg: "{{ minio_ipv4_unreachable_fail_msg }}"
       when: minio_health.status | default(-1) != 200
 
     - name: Wait for MinIO health endpoint over IPv6
@@ -193,13 +187,7 @@
 
     - name: Fail if MinIO is not reachable over IPv6
       ansible.builtin.fail:
-        msg: >-
-          MinIO IPv6 endpoint http://[{{ admin_nic_ipv6 }}]:{{ minio_port }} is not
-          reachable (status {{ minio_health_ipv6.status | default('unknown') }}),
-          although the IPv4 endpoint http://{{ admin_nic_ip }}:{{ minio_port }}
-          answers. Verify that the default Podman network has an IPv6 subnet and
-          that the container was created after it was enabled; an existing MinIO
-          container must be recreated (systemctl restart minio) to receive IPv6.
+        msg: "{{ minio_ipv6_unreachable_fail_msg }}"
       when:
         - admin_nic_ipv6 | default('') | length > 0
         - minio_health_ipv6.status | default(-1) != 200
@@ -218,9 +206,7 @@
 
     - name: Fail if the MinIO console is not reachable over IPv4
       ansible.builtin.fail:
-        msg: >-
-          MinIO console http://{{ admin_nic_ip }}:{{ minio_console_port }} is not
-          reachable over IPv4 (status {{ minio_console_ipv4.status | default('unknown') }}).
+        msg: "{{ minio_console_ipv4_unreachable_fail_msg }}"
       when: minio_console_ipv4.status | default(-1) != 200
 
     - name: Wait for MinIO console over IPv6
@@ -237,11 +223,7 @@
 
     - name: Fail if the MinIO console is not reachable over IPv6
       ansible.builtin.fail:
-        msg: >-
-          MinIO console http://[{{ admin_nic_ipv6 }}]:{{ minio_console_port }} is not
-          reachable over IPv6 (status {{ minio_console_ipv6.status | default('unknown') }}),
-          although the IPv4 console answers. An existing MinIO container must be
-          recreated (systemctl restart minio) to receive IPv6.
+        msg: "{{ minio_console_ipv6_unreachable_fail_msg }}"
       when:
         - admin_nic_ipv6 | default('') | length > 0
         - minio_console_ipv6.status | default(-1) != 200

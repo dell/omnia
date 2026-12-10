@@ -120,11 +120,44 @@ def test_minio_probes_run_even_when_minio_is_already_active():
         assert expected in names
 
 
+def _role_vars(role):
+    """Return the vars/main.yml mapping of an image_build_manager role."""
+    path = SRC / "roles" / role / "vars" / "main.yml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _render_text(template, **context):
+    """Render a Jinja message with the given facts."""
+    # pylint: disable=import-outside-toplevel
+    import jinja2
+
+    env = jinja2.Environment(autoescape=False)  # nosec B701 - test-only text rendering
+    return " ".join(env.from_string(template).render(**context).split())
+
+
 def test_minio_ipv6_failure_names_address_and_port():
     """The IPv6 failure message names the bracketed address and the MinIO port."""
-    text = MINIO_TASKS.read_text(encoding="utf-8")
-    assert "http://[{{ admin_nic_ipv6 }}]:{{ minio_port }} is not" in text
-    assert "systemctl restart minio" in text
+    message = _render_text(
+        _role_vars("deploy_minio")["minio_ipv6_unreachable_fail_msg"],
+        admin_nic_ip="10.0.0.5", admin_nic_ipv6="fd00::5", minio_port=9000,
+        minio_health_ipv6={"status": -1})
+    assert "http://[fd00::5]:9000" in message
+    assert "systemctl restart minio" in message
+
+
+def test_failure_and_warning_messages_live_in_role_vars():
+    """Every fail and the boot-endpoint warning take their text from a *_msg variable."""
+    for path in (MINIO_TASKS, REGISTRY_TASKS, POWERSCALE_TASKS):
+        for task in yaml.safe_load(path.read_text(encoding="utf-8")):
+            for block in [task, *task.get("block", [])]:
+                fail = block.get("ansible.builtin.fail")
+                if fail:
+                    assert re.fullmatch(r"\{\{ \w+_msg \}\}", fail["msg"].strip()), block["name"]
+    warn = next(task for task in yaml.safe_load(POWERSCALE_TASKS.read_text(encoding="utf-8"))
+                if task.get("name") == "Warn that boot_endpoint_url is ignored")
+    assert warn["ansible.builtin.debug"]["msg"] == "{{ boot_endpoint_ignored_warn_msg }}"
+    warning = _role_vars("validate_build_runtime")["boot_endpoint_ignored_warn_msg"]
+    assert "ignored" in " ".join(warning)
 
 
 def test_podman_ipv6_precheck_skips_external_s3():
@@ -144,8 +177,11 @@ def test_registry_checks_each_family_and_the_container_network():
                      "Wait for registry endpoint over IPv6",
                      "Fail if the registry is not reachable over IPv6"):
         assert expected in names
-    assert "http://[{{ admin_nic_ipv6 }}]:{{ registry_port }}" in REGISTRY_TASKS.read_text(
-        encoding="utf-8")
+    message = _render_text(
+        _role_vars("deploy_registry")["registry_ipv6_unreachable_fail_msg"],
+        admin_nic_ip="10.0.0.5", admin_nic_ipv6="fd00::5", registry_port=5000,
+        registry_health_ipv6={"status": -1})
+    assert "http://[fd00::5]:5000" in message
 
 
 def test_boot_endpoint_schema_rejects_ipv6_literals():
@@ -264,7 +300,7 @@ def test_ignored_boot_endpoint_warns_and_pauses_ten_seconds():
     pause = by_name["Pause so the operator can read the warning"]
     assert pause["ansible.builtin.pause"]["seconds"] == 10
     assert warn["when"] == pause["when"]
-    assert "ignored" in "".join(warn["ansible.builtin.debug"]["msg"])
+    assert warn["ansible.builtin.debug"]["msg"] == "{{ boot_endpoint_ignored_warn_msg }}"
 
 
 def test_precheck_also_validates_the_oim_hostname():

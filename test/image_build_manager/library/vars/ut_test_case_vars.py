@@ -392,6 +392,7 @@ UT_TEST_CASE_IDS = {
             193: "test_build_status_template_uses_the_derived_value_without_an_ipv4_default",
             194: "test_ignored_boot_endpoint_warns_and_pauses_ten_seconds",
             195: "test_precheck_also_validates_the_oim_hostname",
+            196: "test_failure_and_warning_messages_live_in_role_vars",
         },
     ),
 }
