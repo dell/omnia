@@ -219,7 +219,7 @@ def test_build_stream_quadlet_permissions(host):
 
 @pytest.mark.nft
 @pytest.mark.security
-@pytest.mark.order(17)
+@pytest.mark.order(19)
 def test_ai_skill_fg_input_confinement(host):  # pylint: disable=unused-argument
     """TC-NFT-016: Verify AI skill input handling and workspace confinement."""
     logger = _case("ai_skill_fg_input_confinement")
