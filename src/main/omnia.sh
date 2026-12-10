@@ -652,7 +652,9 @@ PYEOF
     if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
         echo -e "  Admin IPv6:  ${SYSTEM_ADMIN_NIC_IPV6} (verified on interface)"
         if [ "$(podman_ipv6_present)" = "True" ]; then
-            echo -e "  Podman IPv6: enabled ($(podman_ipv6_subnet))"
+            local _podman_v6_actual
+            _podman_v6_actual=$(podman_ipv6_subnet)
+            echo -e "  Podman IPv6: enabled (${_podman_v6_actual:-unknown})"
         else
             case "${PODMAN_IPV6_STATE:-declined}" in
                 skipped-noninteractive)

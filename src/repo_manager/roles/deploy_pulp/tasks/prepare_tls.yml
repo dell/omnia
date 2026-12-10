@@ -323,9 +323,10 @@
         msg: >-
           Regenerating the Pulp certificate failed. The previous certificate and key are
           {{ 'restored from ' + _pulp_cert_backup_crt if _pulp_cert_backup_crt is defined
-          else 'left as they were; no backup existed because the previous certificate or its key was missing, so nothing was restored' }}. No hostname URL was advertised and
-          the previous repo_status.yml is left in place. Fix the cause and rerun; the rerun continues
-          the transition.
+          else 'left as they were; no backup existed because the previous certificate'
+          + ' or its key was missing, so nothing was restored' }}.
+          No hostname URL was advertised and the previous repo_status.yml is left in place.
+          Fix the cause and rerun; the rerun continues the transition.
 
 - name: Report Pulp certificate generation
   ansible.builtin.debug:
