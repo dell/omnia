@@ -174,7 +174,7 @@ load_env() {
     export SYSTEM_ADMIN_NIC_IPV6="${SYSTEM_ADMIN_NIC_IPV6:-}"
 }
 
-# --- Podman IPv6 network helpers (ER-MAIN-002 FR-2.3) ---------------------------------
+# --- Podman IPv6 network helpers ---------------------------------------------------
 # The default Podman network counts as IPv6-enabled when the flag is set or it already
 # carries an IPv6 subnet, whoever added it. One check serves detection, the removal
 # advisory and the setup summary.
