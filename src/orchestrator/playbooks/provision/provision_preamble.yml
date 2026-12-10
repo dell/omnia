@@ -232,6 +232,7 @@
               | map(attribute='ADMIN_MAC') | select('string') | list)
              + (hostvars['localhost']['read_mapping_file']['dict'].values()
                 | map(attribute='BMC_MAC') | select('string') | list) }}
+        # Category classification must match _classify_functional_group_category() in reconciler.py
         _pxe_active_categories: >-
           {{ (hostvars['localhost']['read_mapping_file']['dict'].values()
               | map(attribute='FUNCTIONAL_GROUP_NAME') | select('string') | list)
