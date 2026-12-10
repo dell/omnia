@@ -19,7 +19,7 @@ gitlab_ctl_command: "gitlab-ctl"
 gitlab_repo_file_path: "/etc/yum.repos.d/gitlab_gitlab-ce.repo"
 
 # Omnibus package
-gitlab_package_name: "gitlab-ce-19.5.3"
+gitlab_package_name: "gitlab-ce-19.6.3"
 gitlab_package_state: "present"
 gitlab_repo_script_url: "https://packages.gitlab.com/install/repositories/gitlab/gitlab-ce/script.rpm.sh"
 
@@ -91,11 +91,24 @@ gitlab_initial_root_password_path: "/etc/gitlab/initial_root_password"
 gitlab_root_token_file_path: "/root/.gitlab_root_token"
 
 # Runner container
-gitlab_runner_image: "docker.io/gitlab/gitlab-runner:v19.5.2"
-gitlab_runner_default_image: "docker.io/library/alpine:3.24.2"
+gitlab_runner_image_registry: "docker.io/gitlab/gitlab-runner"
+gitlab_runner_image_version: "v19.6.2"
+gitlab_runner_image_digest: "sha256:0fa41ece7e48be5c2d3fc59339c172f85b0096dd7712d286045bf9cde116c2de"
+gitlab_runner_image: "{{ gitlab_runner_image_registry }}:{{ gitlab_runner_image_version }}@{{ gitlab_runner_image_digest }}"
+gitlab_runner_default_image_registry: "docker.io/library/alpine"
+gitlab_runner_default_image_version: "3.24.2"
+gitlab_runner_default_image_digest: "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+gitlab_runner_default_image: >-
+  {{ gitlab_runner_default_image_registry }}:{{ gitlab_runner_default_image_version }}@{{ gitlab_runner_default_image_digest }}
 gitlab_runner_helper_image_registry: "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper"
-gitlab_runner_helper_image_version: "v19.5.2"
+gitlab_runner_helper_image_version: "v19.6.2"
+gitlab_runner_helper_image_digests:
+  x86_64-v19.6.2: "sha256:43fe0297f6289a77e2e7b5e941e4d67f0b8b993d90bc380750598d2889b1fec1"
+  arm64-v19.6.2: "sha256:f08e9c7f2d236603e6e2059005661f4ad9f8f6dd2a490b4ace6265ffca5d16eb"
 gitlab_runner_container_name: "gitlab-runner"
+gitlab_runner_network_name: "gitlab_runner_net"
+gitlab_runner_network_quadlet: "gitlab_runner.network"
+gitlab_runner_network_quadlet_path: "{{ quadlet_dir }}/{{ gitlab_runner_network_quadlet }}"
 gitlab_restart_policy: "always"
 gitlab_runner_description: "Omnia Hosted Runner"
 gitlab_runner_tags: "omnia"
