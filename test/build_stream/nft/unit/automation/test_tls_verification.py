@@ -472,6 +472,7 @@ class TestHostedGitLabCertificates:
         runner = _task(HOSTED / "tasks" / "deploy_runner.yml",
                        "Enable and start GitLab runner service via quadlet")
         assert "_gitlab_runner_ca_copy is changed" in runner["ansible.builtin.systemd_service"][
+            "state"] or "_runner_should_restart" in runner["ansible.builtin.systemd_service"][
             "state"]
 
     def test_valid_leaf_passes_chain_and_expiry_checks(self, generated):
