@@ -207,6 +207,8 @@ clusters/<cluster>/inputs/
 | `test_mode` | `true` | Run the `verify` stages |
 | `enable_setup` | `false` | Run the install (`setup_main`) in `deploy` mode too |
 | `enable_discovery` | `false` | Run the discovery stages |
+| `allow_degraded_pxeboot` | `true` | Keep the pipeline going when only some nodes fail to PXE boot or register and every functional group still has its minimum of working nodes (`pxeboot_min_nodes`, default one Kubernetes control plane and one Kubernetes node); the failed nodes are a warning in the summary and the report. See [docs/CLUSTER_PIPELINE.md](docs/CLUSTER_PIPELINE.md#degraded-pxe-boot) |
+| `pxeboot_min_nodes` | k8s control plane 1, k8s node 1 | Minimum working nodes per functional group (name or its start, your own groups too; variable `PXEBOOT_MIN_NODES`) |
 | `dataset` | `""` | The dataset (folder under `clusters/<cluster>/inputs/`) whose inputs are copied to the OIM; empty = the inputs of the cluster itself (variable `DATASET`) |
 | `dry_run` | `false` | Print what would run on the OIM, change nothing |
 | `verbose` | `false` | pytest `-v` and ansible `-vvv` for the FVT runs of the cluster pipeline |
