@@ -54,9 +54,6 @@ from library.functions.gitlab_func import (
     check_gitlab_runner_container,
     check_gitlab_runner_quadlet,
     check_gitlab_runner_services,
-    check_gitlab_runner_network,
-    check_gitlab_runner_images,
-    check_gitlab_runner_security,
     check_gitlab_url_accessible,
     check_gitlab_services_running,
     check_gitlab_resources,
@@ -69,6 +66,14 @@ from library.functions.gitlab_func import (
     check_gitlab_pipeline_variables,
     check_omnia_env_in_repo,
     check_domain_input_dirs,
+)
+
+# --- Hosted runner isolation verification ---
+from library.functions.gitlab_runner_func import (
+    check_gitlab_runner_images,
+    check_gitlab_runner_job_network,
+    check_gitlab_runner_network,
+    check_gitlab_runner_security,
 )
 
 # --- GitLab mode (hosted / external) and external GitLab verification ---

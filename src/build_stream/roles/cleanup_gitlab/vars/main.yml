@@ -40,9 +40,9 @@ gitlab_runner_default_image: >-
   {{ gitlab_runner_default_image_registry }}:{{ gitlab_runner_default_image_version }}@{{ gitlab_runner_default_image_digest }}
 gitlab_runner_helper_image_registry: "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper"
 gitlab_runner_helper_image_version: "v19.6.2"
-gitlab_runner_helper_image_digest: "sha256:7eaf5523213e5def79a8258dddd97f2112d6e3554ba0752a504af0e8ec6578a9"
-gitlab_runner_helper_image: >-
-  {{ gitlab_runner_helper_image_registry }}:{{ gitlab_runner_helper_image_version }}@{{ gitlab_runner_helper_image_digest }}
+gitlab_runner_helper_image_digests:
+  x86_64-v19.6.2: "sha256:43fe0297f6289a77e2e7b5e941e4d67f0b8b993d90bc380750598d2889b1fec1"
+  arm64-v19.6.2: "sha256:f08e9c7f2d236603e6e2059005661f4ad9f8f6dd2a490b4ace6265ffca5d16eb"
 gitlab_runner_container_name: "gitlab-runner"
 gitlab_runner_network_name: "gitlab_runner_net"
 gitlab_runner_network_quadlet: "gitlab_runner.network"

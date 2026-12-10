@@ -871,6 +871,10 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "BSM_FVT_EXECUTE_V121",
         "title": "Verify GitLab runner startup security controls",
     },
+    "gitlab_runner_job_network": {
+        "id": "BSM_FVT_EXECUTE_V122",
+        "title": "Verify executor build and helper containers use the dedicated network",
+    },
 
     # --- Execute: configurable redaction policy (ER-BSM-003 FR-3.3, AC-010) ---
     "redaction_policy_baseline_shipped": {

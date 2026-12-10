@@ -19,9 +19,7 @@ Functions to verify GitLab server, runner, services, project,
 pipeline files, and CI/CD variables.
 """
 
-import re
-import shlex
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 
 # GitLab project/repository checks live in gitlab_project_func; they are
@@ -35,7 +33,6 @@ from library.functions.gitlab_project_func import (
     check_gitlab_repo_file_exists,
     check_omnia_env_in_repo,
 )
-from library.functions.probe_func import Probe, summarize_probes
 from library.functions.gitlab_ssh_func import (
     get_gitlab_config,
     gitlab_package_installed,
@@ -67,9 +64,6 @@ __all__ = [
     "check_gitlab_runner_container",
     "check_gitlab_runner_quadlet",
     "check_gitlab_runner_services",
-    "check_gitlab_runner_network",
-    "check_gitlab_runner_images",
-    "check_gitlab_runner_security",
     "check_gitlab_server_reachable",
     "check_gitlab_services_running",
     "check_gitlab_url_accessible",
@@ -297,74 +291,6 @@ def check_gitlab_runner_services(host) -> Dict[str, Any]:
         ]
         result["error"] = f"Not running: {', '.join(failed_names)}"
     return result
-
-
-_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}\b")
-
-
-def _runner_command(host: Any, command: str) -> str:
-    result = ssh_to_gitlab(host, command)
-    return result.get("stdout", "").strip() if result.get("success") else ""
-
-
-def check_gitlab_runner_network(host: Any) -> Dict[str, Any]:
-    quadlet = f"{GITLAB_RUNNER_QUADLET_DIR}/{GITLAB_RUNNER_QUADLET_FILE}"
-    content = _runner_command(host, f"cat {shlex.quote(quadlet)}")
-    inspect = _runner_command(
-        host,
-        "podman inspect --format '{{.HostConfig.NetworkMode}}|"
-        "{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' gitlab-runner",
-    )
-    mode, _, networks = inspect.partition("|")
-    attached = networks.split()
-    probes: List[Probe] = [
-        ("Runner quadlet host networking", "absent" if "Network=host" not in content else "FOUND",
-         bool(content) and "Network=host" not in content),
-        ("Runner quadlet dedicated network", "configured" if "Network=gitlab_runner.network" in content else "MISSING",
-         "Network=gitlab_runner.network" in content),
-        ("Runner runtime network mode", mode or "UNKNOWN", bool(mode) and mode != "host"),
-        ("Runner attached networks", " ".join(attached) or "none", "gitlab_runner_net" in attached),
-    ]
-    return summarize_probes("gitlab_runner_network", probes)
-
-
-def check_gitlab_runner_images(host: Any) -> Dict[str, Any]:
-    quadlet = f"{GITLAB_RUNNER_QUADLET_DIR}/{GITLAB_RUNNER_QUADLET_FILE}"
-    runner = _runner_command(host, f"grep -E '^Image=' {shlex.quote(quadlet)}")
-    config = _runner_command(
-        host,
-        "grep -E '^[[:space:]]*(image|helper_image)[[:space:]]*=' "
-        "/srv/gitlab-runner/config/config.toml",
-    )
-    config_images = [line.split("=", 1)[1].strip().strip('"') for line in config.splitlines() if "=" in line]
-    runtime = _runner_command(host, "podman inspect --format '{{.ImageName}}' gitlab-runner")
-    probes: List[Probe] = [
-        ("Runner quadlet image", runner or "MISSING", bool(_DIGEST.search(runner))),
-        ("Runner runtime image", runtime or "UNKNOWN", bool(_DIGEST.search(runtime))),
-        ("Default and helper images", " | ".join(config_images) or "MISSING",
-         len(config_images) == 2 and all(_DIGEST.search(image) for image in config_images)),
-    ]
-    return summarize_probes("gitlab_runner_images", probes)
-
-
-def check_gitlab_runner_security(host: Any) -> Dict[str, Any]:
-    quadlet = f"{GITLAB_RUNNER_QUADLET_DIR}/{GITLAB_RUNNER_QUADLET_FILE}"
-    content = _runner_command(host, f"cat {shlex.quote(quadlet)}")
-    uid = _runner_command(host, "podman exec gitlab-runner id -u")
-    security = _runner_command(
-        host,
-        "podman inspect --format '{{json .HostConfig.SecurityOpt}}|{{json .HostConfig.CapAdd}}' gitlab-runner",
-    )
-    probes: List[Probe] = [
-        ("Runner startup-compatible capabilities",
-         "default capabilities" if "DropCapability=ALL" not in content else "all dropped",
-         bool(content) and "DropCapability=ALL" not in content),
-        ("Runner no-new-privileges", security or "UNKNOWN", "no-new-privileges" in security),
-        ("Runner added capabilities", security or "UNKNOWN", security.endswith("|null") or security.endswith("|[]")),
-        ("Runner UID or controlled root exception", uid or "UNKNOWN",
-         uid.isdigit() and (uid != "0" or "no-new-privileges" in security)),
-    ]
-    return summarize_probes("gitlab_runner_security", probes)
 
 
 def check_gitlab_url_accessible(host) -> Dict[str, Any]:

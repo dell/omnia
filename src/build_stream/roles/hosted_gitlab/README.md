@@ -25,6 +25,12 @@ socket is owned by root. The socket cannot be mounted read-only because runner
 jobs must create, start, and remove containers. Running this container as a
 non-root UID would therefore prevent the executor from accessing the socket.
 
+The runner daemon and the executor's job and helper containers (`network_mode`
+in `config.toml`) are isolated on `gitlab_runner_net`. Managed executor settings
+(`image`, `helper_image`, `pull_policy`, `network_mode`) are reconciled in an
+existing `config.toml` on every run and the runner restarts when they change.
+The helper image is pinned per architecture (`x86_64-<version>`, `arm64-<version>`).
+
 The runner is isolated on `gitlab_runner_net`, runs with no additional Linux
 capabilities, and has `NoNewPrivileges` enabled. Its image, helper image, and
 default job image are digest-pinned. SELinux relabeling is applied to mounts

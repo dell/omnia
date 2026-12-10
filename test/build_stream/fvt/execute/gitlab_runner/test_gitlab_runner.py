@@ -27,7 +27,9 @@ from library.functions import (
     check_gitlab_runner_services,
     check_gitlab_runner_network,
     check_gitlab_runner_images,
+    check_gitlab_runner_job_network,
     check_gitlab_runner_security,
+    failure_summary,
     report_check,
 )
 from library.vars import TEST_CASES as TC
@@ -102,7 +104,7 @@ def test_gitlab_runner_network(host):
     tl = TestLogger(tc["title"], tc["id"])
     result = check_gitlab_runner_network(host)
     report_check(tl, result)
-    assert result["success"], result.get("error", "Runner network isolation failed")
+    assert result["success"], ASSERT["runner_network_failed"].format(failures=failure_summary(result))
 
 
 @pytest.mark.sanity
@@ -113,7 +115,7 @@ def test_gitlab_runner_images(host):
     tl = TestLogger(tc["title"], tc["id"])
     result = check_gitlab_runner_images(host)
     report_check(tl, result)
-    assert result["success"], result.get("error", "Runner image pinning failed")
+    assert result["success"], ASSERT["runner_images_failed"].format(failures=failure_summary(result))
 
 
 @pytest.mark.sanity
@@ -124,4 +126,15 @@ def test_gitlab_runner_security(host):
     tl = TestLogger(tc["title"], tc["id"])
     result = check_gitlab_runner_security(host)
     report_check(tl, result)
-    assert result["success"], result.get("error", "Runner security controls failed")
+    assert result["success"], ASSERT["runner_security_failed"].format(failures=failure_summary(result))
+
+
+@pytest.mark.sanity
+@pytest.mark.order(40208)
+def test_gitlab_runner_job_network(host):
+    """Run a minimal job and verify its build and helper containers' network."""
+    tc = TC["gitlab_runner_job_network"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_gitlab_runner_job_network(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["runner_job_network_failed"].format(failures=failure_summary(result))

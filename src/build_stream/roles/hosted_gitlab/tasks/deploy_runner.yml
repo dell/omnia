@@ -12,16 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-- name: Determine SELinux volume suffix
+- name: Determine SELinux volume suffix and helper image architecture
   ansible.builtin.set_fact:
     gitlab_runner_volume_suffix: "{{ ':z' if ansible_selinux is defined and ansible_selinux.status == 'enabled' else '' }}"
+    gitlab_runner_helper_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'x86_64' }}"
 
-- name: Resolve helper image tag
+- name: Resolve helper image tag and digest
   ansible.builtin.set_fact:
+    gitlab_runner_helper_tag: "{{ gitlab_runner_helper_arch }}-{{ gitlab_runner_helper_image_version }}"
     gitlab_runner_helper_image_resolved: >-
-      {{ gitlab_runner_helper_image_registry }}:{{ gitlab_runner_image
-        | regex_search('v[0-9]+\.[0-9]+\.[0-9]+')
-        | default(gitlab_runner_helper_image_version, true) }}@{{ gitlab_runner_helper_image_digest }}
+      {{ gitlab_runner_helper_image_registry }}:{{ gitlab_runner_helper_arch }}-{{ gitlab_runner_helper_image_version
+        }}@{{ gitlab_runner_helper_image_digests[gitlab_runner_helper_arch ~ '-' ~ gitlab_runner_helper_image_version] }}
 
 - name: Ensure quadlet directory exists
   ansible.builtin.file:
@@ -164,6 +165,8 @@
       - "{{ gitlab_runner_pull_policy }}"
       - --docker-helper-image
       - "{{ gitlab_runner_helper_image_resolved }}"
+      - --docker-network-mode
+      - "{{ gitlab_runner_network_name }}"
       - --docker-disable-cache
       - --description
       - "{{ gitlab_runner_description }}"
@@ -172,6 +175,27 @@
     network:
       - "{{ gitlab_runner_network_name }}"
   when: not gitlab_runner_config_stat.stat.exists
+
+- name: Reconcile managed executor settings in the runner configuration
+  ansible.builtin.lineinfile:
+    path: "{{ gitlab_runner_config_file }}"
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    insertafter: '^\s*\[runners\.docker\]'
+    firstmatch: true
+    backup: true
+  loop:
+    - regexp: '^\s*image\s*='
+      line: '    image = "{{ gitlab_runner_default_image }}"'
+    - regexp: '^\s*helper_image\s*='
+      line: '    helper_image = "{{ gitlab_runner_helper_image_resolved }}"'
+    - regexp: '^\s*pull_policy\s*='
+      line: '    pull_policy = ["{{ gitlab_runner_pull_policy }}"]'
+    - regexp: '^\s*network_mode\s*='
+      line: '    network_mode = "{{ gitlab_runner_network_name }}"'
+  loop_control:
+    label: "{{ item.line | trim | split(' = ') | first }}"
+  register: gitlab_runner_config_reconciled
 
 - name: Deploy GitLab runner quadlet file
   ansible.builtin.template:
@@ -188,7 +212,7 @@
   ansible.builtin.systemd_service:
     name: "{{ gitlab_runner_container_name }}.service"
     enabled: true
-    state: "{{ 'restarted' if runner_quadlet_deployed.changed else 'started' }}"
+    state: "{{ 'restarted' if (runner_quadlet_deployed.changed or gitlab_runner_config_reconciled.changed) else 'started' }}"
 
 - name: Wait for GitLab runner container to remain running
   containers.podman.podman_container_info:

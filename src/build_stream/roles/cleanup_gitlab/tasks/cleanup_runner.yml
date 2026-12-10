@@ -25,15 +25,24 @@
     state: absent
   failed_when: false
 
-- name: Remove pinned GitLab runner images
+- name: Remove pinned GitLab runner and default job images
   containers.podman.podman_image:
     name: "{{ item }}"
     state: absent
     force: true
   loop:
     - "{{ gitlab_runner_image }}"
-    - "{{ gitlab_runner_helper_image }}"
     - "{{ gitlab_runner_default_image }}"
+  failed_when: false
+
+- name: Remove pinned GitLab runner helper images for every architecture
+  containers.podman.podman_image:
+    name: "{{ gitlab_runner_helper_image_registry }}:{{ item.key }}@{{ item.value }}"
+    state: absent
+    force: true
+  loop: "{{ gitlab_runner_helper_image_digests | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
   failed_when: false
 
 - name: Remove named runner volumes by filter
