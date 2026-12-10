@@ -280,5 +280,53 @@ class TestUrlAndFirewallContracts(unittest.TestCase):
         self.assertIn("Fail if the firewall does not permit the Pulp port over IPv6", text)
 
 
+class TestCertificateTransitionPlan(unittest.TestCase):
+    """ER-ORCH-013 FR-8.3: plan first, dated backup, restore on failure."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tasks = PREPARE_TLS.read_text(encoding="utf-8")
+
+    def index(self, name):
+        """Return the position of a task name in prepare_tls.yml."""
+        return self.tasks.index(f"- name: {name}")
+
+    def test_plan_is_printed_before_any_change(self):
+        """The plan and the old fingerprint come before the backup and the regeneration."""
+        plan = self.index("Print the certificate transition plan before any change")
+        backup = self.index("Preserve the previous Pulp certificate and key as a dated backup")
+        self.assertLess(plan, backup)
+        self.assertLess(plan, self.index("Generate the Pulp TLS identity"))
+
+    def test_plan_lists_holders_backup_and_new_identities(self):
+        """The plan names the holder categories, the backup paths and the new identities."""
+        start = self.index("Print the certificate transition plan before any change")
+        plan = self.tasks[start:self.index(
+            "Preserve the previous Pulp certificate and key as a dated backup")]
+        for text in ("Orchestrator provisioned nodes", "built images", "aarch64 build host",
+                     "Build Stream", "_pulp_cert_backup_crt", "_pulp_cert_backup_key",
+                     "cert_subject_alt_names", "Old SHA-256"):
+            self.assertIn(text, plan)
+
+    def test_backup_precedes_regeneration_and_keeps_key_private(self):
+        """The previous certificate and key are copied first; the key backup stays 0600."""
+        start = self.index("Preserve the previous Pulp certificate and key as a dated backup")
+        backup = self.tasks[start:self.index("Generate the Pulp TLS identity")]
+        self.assertIn("pulp_private_key_permissions", backup)
+        self.assertIn("no_log: true", backup)
+
+    def test_failed_regeneration_restores_the_backup_and_stops(self):
+        """A failure restores the old files and fails without advertising a hostname URL."""
+        rescue = self.tasks[self.tasks.index("rescue:"):]
+        self.assertIn("Restore the previous Pulp certificate and key", rescue)
+        self.assertIn("No hostname URL was advertised", rescue)
+        self.assertIn("previous repo_status.yml is left in place", rescue)
+
+    def test_report_says_the_transition_needs_every_holder_refreshed(self):
+        """The regeneration report names the backup and the incomplete-holder rule."""
+        self.assertIn("complete only after every holder is refreshed", self.tasks)
+        self.assertIn("kept as {{ _pulp_cert_backup_crt }}", self.tasks)
+
+
 if __name__ == "__main__":
     unittest.main()

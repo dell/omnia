@@ -822,6 +822,17 @@ UT_TEST_CASE_IDS = {
             384: "test_firewall_check_uses_service_and_fails_closed",
         },
     ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestCertificateTransitionPlan",
+        {
+            386: "test_plan_is_printed_before_any_change",
+            387: "test_plan_lists_holders_backup_and_new_identities",
+            388: "test_backup_precedes_regeneration_and_keeps_key_private",
+            389: "test_failed_regeneration_restores_the_backup_and_stops",
+            390: "test_report_says_the_transition_needs_every_holder_refreshed",
+        },
+    ),
 }
 
 
