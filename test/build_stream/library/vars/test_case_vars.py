@@ -889,4 +889,14 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "BSM_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy build_stream (complete playbook, no tags)",
     },
+
+    # --- Execute: BuildStream validate stage GitLab setup (ER-MAIN-003 FR-10.2, AC-023) ---
+    "gitlab_runner_validate_setup": {
+        "id": "BSM_FVT_EXECUTE_V119",
+        "title": "Verify GitLab runner connectivity and CA trust for validate stage",
+    },
+    "gitlab_runner_token_redaction": {
+        "id": "BSM_NFT_008",
+        "title": "Verify zero GitLab credentials or CA material in logs, report or console",
+    },
 }
