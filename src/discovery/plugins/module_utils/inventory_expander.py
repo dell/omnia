@@ -61,7 +61,7 @@ REQUIRED_COLUMNS = [
 # Same pattern as generate_pxe_mapping.py: <prefix>_rhel_<major>_<minor>_<arch>
 # The prefix must start with [A-Za-z0-9] to block CSV formula injection
 # characters (=, +, -, @, \t, \r) per CWE-1236.
-_FUNCTIONAL_GROUP_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_]*_rhel_\d+_\d+_(x86_64|aarch64)$')
+_FUNCTIONAL_GROUP_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]*_rhel_\d+_\d+_(x86_64|aarch64)$')
 # Orchestrator GROUP_NAME pattern: grp0-grp100 or SU[A-Z]?[1-9][0-9]?|100
 _GROUP_NAME_RE = re.compile(r'^(?:grp(?:[0-9]|[1-9][0-9]|100)|[Ss][Uu][A-Za-z]?(?:0*[1-9][0-9]?|100))$')
 # Orchestrator SERVICE_TAG pattern: alphanumeric only
@@ -561,7 +561,7 @@ def save_complete_inventory_csv(path: str, complete: List[Dict[str, Any]]) -> No
         raise ValueError("No complete rows to write")
     fieldnames = [k for k in complete[0].keys() if not k.startswith("_")]
     sanitized = [
-        {k: sanitize_csv_value(str(v)) for k, v in row.items() if not k.startswith("_")}
+        {k: sanitize_csv_value(str(v) if v is not None else "") for k, v in row.items() if not k.startswith("_")}
         for row in complete
     ]
     with open(path, "w", newline="", encoding="utf-8") as f:
