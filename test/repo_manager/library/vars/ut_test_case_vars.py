@@ -749,6 +749,16 @@ UT_TEST_CASE_IDS = {
             345: "test_iso_spider_ends_options_before_url",
         },
     ),
+    # ── Pulp href validation ────────────────────────────────────────────────
+    **_class_cases(
+        "test_pulp_href_validation.py",
+        "ValidatePulpHrefTests",
+        {
+            362: "test_valid_href_is_returned_unchanged",
+            363: "test_none_returns_none",
+            364: "test_malformed_or_unsafe_href_is_rejected",
+        },
+    ),
     # ── Flexible Group Catalog Fixtures ─────────────────────────────────────
     **_class_cases(
         "test_flexible_group_catalog_fixtures.py",

@@ -338,7 +338,7 @@ def validate_pulp_href(href):
     # Capturing groups are used to reconstruct the href, breaking the taint chain
     pulp_href_pattern = re.compile(r'^(/pulp/api/v)(\d+)(/[a-zA-Z0-9/_-]+)([a-f0-9-]{36})(/)$')
 
-    match = pulp_href_pattern.match(href_str)
+    match = pulp_href_pattern.fullmatch(href_str)
     if not match:
         raise ValueError(f"Invalid Pulp href format: {href_str}")
 
