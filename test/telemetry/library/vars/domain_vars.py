@@ -56,6 +56,7 @@ FVT_TAGS: List[str] = [
 MARKERS: List[str] = [
     "sanity",
     "functional",
+    "resilience",
     "precheck",
     "sink",
     "source",
@@ -67,6 +68,7 @@ MARKERS: List[str] = [
     "vast",
     "sfm",
     "ufm",
+    "kafka",
     "nft",
     "performance",
     "idempotency",
@@ -78,7 +80,7 @@ MARKERS: List[str] = [
 
 SUITES: Dict[str, List[str]] = {
     "precheck": ["cluster"],
-    "validate": ["input"],
+    "validate": ["input", "contract_telemetry"],
     "deploy": ["sinks", "sources"],
     "deploy_sinks": [],
     "cleanup": ["cleanup", "status"],
@@ -103,7 +105,7 @@ ALL_EXEC_TAGS: List[str] = ["precheck", "validate", "deploy"]
 ALL_EXEC_MARKER: str = ""
 
 # Markers excluded from broad verification runs.
-ALL_VERIFY_EXCLUDE_MARKERS: List[str] = []
+ALL_VERIFY_EXCLUDE_MARKERS: List[str] = ["resilience"]
 
 # Tags restricted to verify-only mode.
 VERIFY_ONLY_TAGS: List[str] = []
@@ -115,7 +117,9 @@ REQUIRED_SUITE_TAGS: List[str] = []
 VERIFY_ONLY_SUITES: Dict[str, List[str]] = {}
 
 # Suites that manage their own playbook execution.
-SUITE_EXEC_OWNERS: Dict[str, List[str]] = {}
+SUITE_EXEC_OWNERS: Dict[str, List[str]] = {
+    "validate": ["contract_telemetry"],
+}
 
 # =====================================================================
 # Tags excluded from "all" verify (run only when explicit)

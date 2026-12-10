@@ -50,6 +50,40 @@
   failed_when: false
   when: _pulp_tls_files.results[0].stat.exists
 
+- name: Check existing certificate hostname identity
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -checkhost
+      - "{{ pulp_server_hostname }}"
+      - -noout
+      - -in
+      - "{{ pulp_server_crt }}"
+  register: _pulp_cert_hostname_identity
+  changed_when: false
+  failed_when: false
+  when:
+    - _pulp_tls_files.results[0].stat.exists
+    - pulp_server_hostname | default('') | length > 0
+
+- name: Check existing certificate IPv6 identity
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -checkip
+      - "{{ pulp_server_ipv6 }}"
+      - -noout
+      - -in
+      - "{{ pulp_server_crt }}"
+  register: _pulp_cert_ipv6_identity
+  changed_when: false
+  failed_when: false
+  when:
+    - _pulp_tls_files.results[0].stat.exists
+    - pulp_server_ipv6 | default('') | length > 0
+
 - name: Check existing certificate trust purposes
   ansible.builtin.command:
     argv:
@@ -82,9 +116,9 @@
   when: _pulp_tls_files.results[1].stat.exists
   no_log: true
 
-- name: Determine whether the existing Pulp certificate is reusable
+- name: Determine whether the existing certificate is structurally valid
   ansible.builtin.set_fact:
-    _pulp_certificate_valid: >-
+    _pulp_certificate_base_valid: >-
       {{ _pulp_tls_files.results[0].stat.exists and
          _pulp_tls_files.results[1].stat.exists and
          (_pulp_cert_expiry.rc | default(1)) == 0 and
@@ -95,6 +129,34 @@
          (_pulp_private_public_key.rc | default(1)) == 0 and
          (_pulp_cert_public_key.stdout | default('')) ==
          (_pulp_private_public_key.stdout | default('')) }}
+
+- name: Build list of missing certificate identities
+  ansible.builtin.set_fact:
+    _pulp_cert_missing_identities: >-
+      {{ ((['DNS:' + pulp_server_hostname]
+           if pulp_server_hostname | default('') | length > 0 and
+              (_pulp_cert_hostname_identity.rc | default(1)) != 0
+           else [])
+         + (['IP:' + pulp_server_ipv6]
+            if pulp_server_ipv6 | default('') | length > 0 and
+               (_pulp_cert_ipv6_identity.rc | default(1)) != 0
+            else [])) }}
+
+- name: Determine whether the existing certificate can be kept
+  ansible.builtin.set_fact:
+    _pulp_certificate_valid: >-
+      {{ _pulp_certificate_base_valid | bool and
+         _pulp_cert_missing_identities | length == 0 }}
+
+- name: Read previous certificate SHA-256 fingerprint
+  ansible.builtin.command:
+    argv: [openssl, x509, -fingerprint, -sha256, -noout, -in, "{{ pulp_server_crt }}"]
+  register: _pulp_old_cert_fingerprint
+  changed_when: false
+  failed_when: false
+  when:
+    - not (_pulp_certificate_valid | bool)
+    - _pulp_tls_files.results[0].stat.exists
 
 - name: Generate Pulp TLS private key
   community.crypto.openssl_privatekey:
@@ -110,7 +172,7 @@
   community.crypto.openssl_csr:
     path: "{{ pulp_server_csr }}"
     privatekey_path: "{{ pulp_server_key }}"
-    common_name: "{{ pulp_server_ip }}"
+    common_name: "{{ pulp_server_hostname if pulp_server_hostname | default('') | length > 0 else pulp_server_ip }}"
     subject_alt_name: "{{ cert_subject_alt_names }}"
     use_common_name_for_san: false
     basic_constraints:
@@ -138,6 +200,42 @@
     force: true
   register: _pulp_certificate_generation
   when: not _pulp_certificate_valid
+
+- name: Read new certificate SHA-256 fingerprint after regeneration
+  ansible.builtin.command:
+    argv: [openssl, x509, -fingerprint, -sha256, -noout, -in, "{{ pulp_server_crt }}"]
+  register: _pulp_new_cert_fingerprint
+  changed_when: false
+  when: not (_pulp_certificate_valid | bool)
+
+- name: Report Pulp certificate generation
+  ansible.builtin.debug:
+    msg:
+      - "Pulp TLS certificate generated with identities: {{ cert_subject_alt_names | join(', ') }}"
+      - "  New SHA-256: {{ _pulp_new_cert_fingerprint.stdout | default('unknown') }}"
+  when:
+    - not (_pulp_certificate_valid | bool)
+    - not _pulp_tls_files.results[0].stat.exists
+
+- name: Report Pulp certificate regeneration and trust impact
+  ansible.builtin.debug:
+    msg:
+      - "NOTICE: The existing Pulp TLS certificate was regenerated."
+      - >-
+        Reason: {{ ((['expired or expiring soon, damaged, not a server CA, or key mismatch']
+        if not (_pulp_certificate_base_valid | bool) else [])
+        + (['missing required identities: ' + (_pulp_cert_missing_identities | join(', '))]
+        if _pulp_cert_missing_identities | length > 0 else [])) | join('; ') }}
+      - "  Previous SHA-256: {{ _pulp_old_cert_fingerprint.stdout | default('unknown') }}"
+      - "  New SHA-256: {{ _pulp_new_cert_fingerprint.stdout | default('unknown') }}"
+      - "  Trust impact: a replacement self-signed certificate is not trusted by clients that"
+      - "  trust only the previous one (OpenSSL error 18, even with the same key and subject)."
+      - "  Holders that fail TLS verification until they receive the new certificate:"
+      - "  image_build_manager built images, Orchestrator provisioned nodes and aarch64 build hosts."
+      - "  Reprovision or refresh them (ER-ORCH-013 FR-8.2)."
+  when:
+    - not (_pulp_certificate_valid | bool)
+    - _pulp_tls_files.results[0].stat.exists
 
 - name: Enforce Pulp TLS file permissions
   ansible.builtin.file:

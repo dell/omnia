@@ -23,7 +23,6 @@ Exec=/init
 ContainerName={{ pulp_container_name }}
 AddDevice={{ device_name }}
 HostName={{ pulp_container_name }}
-PodmanArgs=--privileged
 {% for vol in volumes_https %}
 Volume={{ vol }}
 {% endfor %}
@@ -33,6 +32,9 @@ Environment=PULP_SETTINGS={{ pulp_deployment_defaults.container_mounts.settings_
 PodmanArgs={{ env_arg }}
 {% endfor %}
 PublishPort={{ pulp_publish_port }}
+{% if pulp_server_ipv6 | default('') | length > 0 %}
+PublishPort={{ pulp_publish_port_ipv6 }}
+{% endif %}
 
 [Service]
 Restart=always

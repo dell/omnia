@@ -711,16 +711,42 @@ UT_TEST_CASE_IDS = {
             333: "test_secrets_are_still_masked",
         },
     ),
+    # ── Pulp Quadlet least privilege ──────────────────────────────────────
+    "test_pulp_quadlet_contract.py::test_pulp_quadlet_is_not_privileged": "RM_UT_334",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_pulp_quadlet_keeps_selinux_confinement"
+    ): "RM_UT_335",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_selinux_storage_check_runs_before_pulp_changes"
+    ): "RM_UT_336",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_network_filesystems_map_to_selinux_booleans"
+    ): "RM_UT_337",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_selinux_relabel_paths_follow_detected_filesystems"
+    ): "RM_UT_338",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_pulp_volumes_apply_relabel_per_storage_path"
+    ): "RM_UT_385",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_pulp_volumes_do_not_use_global_selinux_option"
+    ): "RM_UT_340",
     # ── wget end-of-options hardening (CWE-88) ────────────────────────────
     **_class_cases(
         "test_wget_argument_contract.py",
         "WgetArgumentContractTests",
         {
-            334: "test_every_wget_argv_ends_options_before_url",
-            335: "test_artifact_url_rejects_option_like_values",
-            336: "test_direct_rpm_wget_calls_end_options_before_url",
-            337: "test_tarball_spider_keeps_user_agent_before_end_of_options",
-            338: "test_iso_spider_ends_options_before_url",
+            341: "test_every_wget_argv_ends_options_before_url",
+            342: "test_artifact_url_rejects_option_like_values",
+            343: "test_direct_rpm_wget_calls_end_options_before_url",
+            344: "test_tarball_spider_keeps_user_agent_before_end_of_options",
+            345: "test_iso_spider_ends_options_before_url",
         },
     ),
     # ── Flexible Group Catalog Fixtures ─────────────────────────────────────
@@ -739,6 +765,61 @@ UT_TEST_CASE_IDS = {
             358: "test_unreviewed_generated_catalog_rejected",
             359: "test_unsupported_architecture_rejected",
             360: "test_warning_os_version_produces_warning_not_error",
+        },
+    ),
+    # ── Hostname-only endpoint contract (ER-REPO-001) ───────────────────────
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestValidateEndpoint",
+        {
+            361: "test_hostname_resolving_to_declared_ipv4_passes",
+            362: "test_hostname_not_resolving_to_declared_address_fails_naming_all_values",
+            363: "test_ipv6_not_resolved_by_hostname_fails",
+            364: "test_rejected_ipv6_classes_name_field_and_accepted_classes",
+            365: "test_invalid_ipv6_is_rejected",
+            366: "test_ipv6_not_assigned_to_host_is_rejected",
+            367: "test_local_ipv6_check_skipped_when_facts_unavailable",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestStatusModule",
+        {
+            368: "test_urls_use_hostname_not_ipv4_or_ipv6",
+            369: "test_endpoint_fields_published",
+            370: "test_ipv6_empty_when_absent",
+            371: "test_authority_param_removed",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestPlaybookContracts",
+        {
+            372: "test_ipv4_ownership_check_is_unconditional",
+            373: "test_hostname_is_mandatory_and_authority",
+            374: "test_no_ipv4_authority_fallback_in_tls_or_resolution",
+            375: "test_incomplete_certificate_is_regenerated",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestEndpointSchema",
+        {
+            376: "test_rejected_ipv6_classes",
+            377: "test_accepted_ipv6_classes",
+            378: "test_hostname_syntax_is_enforced_without_optional_format_plugins",
+            379: "test_unknown_keys_rejected_and_ipv4_names_accepted",
+            380: "test_ipv4_alias_conflict_and_deprecation_are_wired",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestUrlAndFirewallContracts",
+        {
+            381: "test_unbracketed_ipv6_url_is_rejected_with_actionable_message",
+            382: "test_bracketed_ipv6_url_and_hostnames_are_accepted",
+            383: "test_registry_authority_keeps_brackets",
+            384: "test_firewall_check_uses_service_and_fails_closed",
         },
     ),
 }

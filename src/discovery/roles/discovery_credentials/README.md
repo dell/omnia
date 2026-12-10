@@ -1,6 +1,6 @@
 # discovery_credentials
 
-Collects, validates, encrypts, and stores the OME credentials that Discovery needs.
+Collects, validates, encrypts, and stores the credentials that Discovery needs for the selected `discovery_mechanism` (OME or OMRS).
 
 ## What it does
 
@@ -14,9 +14,11 @@ Runs three task files in order:
 
 | Item | Value |
 |------|-------|
-| Mandatory fields | `ome_username`, `ome_password` |
+| Mandatory fields | `ome_username`, `ome_password` (mechanism `ome`) or `omrs_username`, `omrs_password` (mechanism `omrs`) |
 | Credential file | `<input_project_dir>/discovery_credentials.yml` (mode `0600`, Ansible Vault encrypted) |
 | Vault key | `<input_project_dir>/.discovery_credentials_key` |
+
+Only the missing pair of the selected mechanism is prompted for; a stored pair of the other console is left untouched. The prompt keys come from the mechanism profile resolved by `discovery_setup`.
 
 The role runs for the default flow, `credentials`, and `execute`; the `validate`, `precheck`, `cleanup`, and `cleanup_credentials` routes skip credential prompting. Removal of the file and key is handled by `discovery_cleanup`.
 
