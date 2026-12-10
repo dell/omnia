@@ -299,3 +299,7 @@ deploy_pulp_verify_pulp_container_is_running_msg: |
   2. Check systemd status: systemctl status {{ pulp_container_name }}
   3. Verify storage is accessible
   4. Run cleanup and redeploy if needed
+
+# Dated certificate and key backups kept next to the live files; older ones are removed
+# after each regeneration. The key backups are mode 0600 and owned by root.
+pulp_cert_backup_retention: 3

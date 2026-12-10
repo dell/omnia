@@ -174,6 +174,94 @@ load_env() {
     export SYSTEM_ADMIN_NIC_IPV6="${SYSTEM_ADMIN_NIC_IPV6:-}"
 }
 
+# --- Podman IPv6 network helpers ---------------------------------------------------
+# The default Podman network counts as IPv6-enabled when the flag is set or it already
+# carries an IPv6 subnet, whoever added it. One check serves detection, the removal
+# advisory and the setup summary.
+podman_ipv6_present() {
+    podman network inspect podman 2>/dev/null | python3 -c "
+import sys, json
+data = json.load(sys.stdin)[0]
+has_v6 = any(':' in s.get('subnet', '') for s in data.get('subnets', []))
+print(bool(data.get('ipv6_enabled', False) or has_v6))" 2>/dev/null || echo "False"
+}
+
+podman_ipv6_subnet() {
+    podman network inspect podman 2>/dev/null | python3 -c "
+import sys, json
+data = json.load(sys.stdin)[0]
+for s in data.get('subnets', []):
+    if ':' in s.get('subnet', ''):
+        print(s.get('subnet', ''))
+        break
+" 2>/dev/null || echo "unknown"
+}
+
+podman_ipv6_add_subnet() {
+    python3 - "${PODMAN_NETWORK_CONF:-/etc/containers/networks/podman.json}" "${PODMAN_IPV6_SUBNET}" <<'PYEOF'
+import json, sys, pathlib, ipaddress
+conf_path = pathlib.Path(sys.argv[1])
+ipv6_subnet = sys.argv[2]                           # e.g. "fd00:88::/64"
+ipv6_gateway = str(ipaddress.ip_network(ipv6_subnet, strict=False).network_address + 1)
+if conf_path.exists():
+    cfg = json.loads(conf_path.read_text())
+else:
+    # Inspect the live network to get current settings
+    import subprocess
+    out = subprocess.check_output(["podman", "network", "inspect", "podman"], text=True)
+    cfg = json.loads(out)[0]
+# Add IPv6 subnet if not already present
+has_ipv6_subnet = any(":" in s.get("subnet", "") for s in cfg.get("subnets", []))
+if not has_ipv6_subnet:
+    cfg.setdefault("subnets", []).append({
+        "subnet": ipv6_subnet,
+        "gateway": ipv6_gateway
+    })
+cfg["ipv6_enabled"] = True
+# Remove runtime-only keys that are not valid in the config file
+for key in ("created", "containers"):
+    cfg.pop(key, None)
+conf_path.parent.mkdir(parents=True, exist_ok=True)
+conf_path.write_text(json.dumps(cfg, indent=5) + "\n")
+print("Podman network config updated:", conf_path)
+PYEOF
+}
+
+# Sets PODMAN_IPV6_STATE to: unchanged (already enabled), enabled, declined or
+# skipped-noninteractive. Only an operator answering on a terminal can enable IPv6;
+# a closed or non-terminal stdin never counts as consent.
+podman_ipv6_prompt_and_enable() {
+    PODMAN_IPV6_STATE="unchanged"
+    if [ "$(podman_ipv6_present)" = "True" ]; then
+        return 0
+    fi
+    echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
+    echo -e "  network does not have IPv6 enabled. Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
+    echo -e "  to the default Podman network so that published container ports are reachable"
+    echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved."
+    echo -e "  WARNING: enabling IPv6 on the container network enables global IPv6 forwarding"
+    echo -e "  (net.ipv6.conf.all.forwarding=1) on this host and changes Router Advertisement"
+    echo -e "  acceptance on its interfaces, which can drop a Router Advertisement-learned IPv6"
+    echo -e "  default route. Omnia does not verify routes or firewall rules; check them manually."
+    echo -e "  Existing containers must be redeployed before they receive IPv6.${NC}"
+    echo ""
+    local _podman_ipv6_confirm=""
+    if [ ! -t 0 ] || ! read -r -p "  Enable IPv6 on the default Podman network? [y/N]: " _podman_ipv6_confirm; then
+        PODMAN_IPV6_STATE="skipped-noninteractive"
+        echo ""
+        echo -e "  ${YELLOW}INFO: no terminal answer is available (non-interactive run); the Podman network was not changed.${NC}"
+        return 0
+    fi
+    if [[ "${_podman_ipv6_confirm}" =~ ^[Yy]$ ]]; then
+        echo -e "  ${YELLOW}Enabling IPv6 on default Podman network...${NC}"
+        podman_ipv6_add_subnet
+        PODMAN_IPV6_STATE="enabled"
+    else
+        PODMAN_IPV6_STATE="declined"
+        echo -e "  ${YELLOW}Skipped: Podman IPv6 subnet not added. Containers will not be reachable over IPv6.${NC}"
+    fi
+}
+
 validate_env() {
     local errors=0
     local warnings=0
@@ -535,73 +623,24 @@ PYEOF
 
     # --- Enable IPv6 on the default Podman network for dual-stack containers ---
     if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
-        local podman_net_conf="/etc/containers/networks/podman.json"
-        local podman_ipv6_enabled
-        podman_ipv6_enabled=$(podman network inspect podman 2>/dev/null \
-            | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
-        if [ "$podman_ipv6_enabled" != "True" ]; then
-            echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
-            echo -e "  network does not have IPv6 enabled. Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
-            echo -e "  to the default Podman network so that published container ports are reachable"
-            echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved.${NC}"
-            echo ""
-            read -r -p "  Enable IPv6 on the default Podman network? [y/N]: " _podman_ipv6_confirm || true
-            if [[ "${_podman_ipv6_confirm:-}" =~ ^[Yy]$ ]]; then
-            echo -e "  ${YELLOW}Enabling IPv6 on default Podman network...${NC}"
-            python3 - "$podman_net_conf" "${PODMAN_IPV6_SUBNET}" <<'PYEOF'
-import json, sys, pathlib, ipaddress
-conf_path = pathlib.Path(sys.argv[1])
-ipv6_subnet = sys.argv[2]                           # e.g. "fd00:88::/64"
-ipv6_gateway = str(ipaddress.ip_network(ipv6_subnet, strict=False).network_address + 1)
-if conf_path.exists():
-    cfg = json.loads(conf_path.read_text())
-else:
-    # Inspect the live network to get current settings
-    import subprocess
-    out = subprocess.check_output(["podman", "network", "inspect", "podman"], text=True)
-    cfg = json.loads(out)[0]
-# Add IPv6 subnet if not already present
-has_ipv6_subnet = any(":" in s.get("subnet", "") for s in cfg.get("subnets", []))
-if not has_ipv6_subnet:
-    cfg.setdefault("subnets", []).append({
-        "subnet": ipv6_subnet,
-        "gateway": ipv6_gateway
-    })
-cfg["ipv6_enabled"] = True
-# Remove runtime-only keys that are not valid in the config file
-for key in ("created", "containers"):
-    cfg.pop(key, None)
-conf_path.parent.mkdir(parents=True, exist_ok=True)
-conf_path.write_text(json.dumps(cfg, indent=5) + "\n")
-print("Podman network config updated:", conf_path)
-PYEOF
-            else
-                echo -e "  ${YELLOW}Skipped: Podman IPv6 subnet not added. Containers will not be reachable over IPv6.${NC}"
-            fi
-        fi
+        podman_ipv6_prompt_and_enable
     else
         # IPv6 value not set — check if Podman still has an IPv6 subnet and advise
-        local _podman_v6_check
-        _podman_v6_check=$(podman network inspect podman 2>/dev/null \
-            | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
-        if [ "$_podman_v6_check" = "True" ]; then
+        if [ "$(podman_ipv6_present)" = "True" ]; then
             local _podman_v6_subnet
-            _podman_v6_subnet=$(podman network inspect podman 2>/dev/null \
-                | python3 -c "
-import sys, json
-data = json.load(sys.stdin)[0]
-for s in data.get('subnets', []):
-    if ':' in s.get('gateway', ''):
-        print(s.get('subnet', ''))
-        break
-" 2>/dev/null || echo "unknown")
+            _podman_v6_subnet=$(podman_ipv6_subnet)
             echo -e "  ${YELLOW}NOTE: SYSTEM_ADMIN_NIC_IPV6 is not set but the default Podman network"
             echo -e "  still has an IPv6 subnet (${_podman_v6_subnet:-unknown}). Omnia does not remove"
             echo -e "  this subnet automatically because it cannot determine whether it was added by"
             echo -e "  Omnia or configured independently by the operator."
-            echo -e "  If IPv6 container forwarding is no longer desired, remove it manually:"
-            echo -e "    podman network update podman --subnet-remove <subnet>"
-            echo -e "  or edit /etc/containers/networks/podman.json${NC}"
+            echo -e "  State: IPv4 identity with residual IPv6 exposure (not IPv4-only until the subnet is removed)."
+            echo -e "  Containers that publish ports stay reachable over IPv6 on this host's addresses:"
+            echo -e "    MinIO 9000/9001, container registry 5000, OpenLDAP 389/636, Pulp, Build Stream"
+            echo -e "  To remove the exposure: stop the affected containers, re-create the default Podman"
+            echo -e "  network with the IPv4 subnet only (or edit /etc/containers/networks/podman.json and"
+            echo -e "  restart the containers), redeploy the domains, then verify that no published port"
+            echo -e "  answers over IPv6. 'podman network update' changes DNS settings only and does not"
+            echo -e "  remove a subnet.${NC}"
         fi
     fi
 
@@ -612,23 +651,17 @@ for s in data.get('subnets', []):
     echo -e "  Admin IPv4:  ${SYSTEM_ADMIN_NIC_IPV4} (verified on interface)"
     if [ -n "${SYSTEM_ADMIN_NIC_IPV6:-}" ]; then
         echo -e "  Admin IPv6:  ${SYSTEM_ADMIN_NIC_IPV6} (verified on interface)"
-        local _podman_v6_state _podman_v6_actual
-        _podman_v6_state=$(podman network inspect podman 2>/dev/null \
-            | python3 -c "import sys,json; print(json.load(sys.stdin)[0].get('ipv6_enabled',False))" 2>/dev/null || echo "False")
-        if [ "$_podman_v6_state" = "True" ]; then
-            _podman_v6_actual=$(podman network inspect podman 2>/dev/null \
-                | python3 -c "
-import sys, json
-data = json.load(sys.stdin)[0]
-for s in data.get('subnets', []):
-    gw = s.get('gateway', '')
-    if ':' in gw:
-        print(s.get('subnet', ''))
-        break
-" 2>/dev/null || echo "unknown")
+        if [ "$(podman_ipv6_present)" = "True" ]; then
+            local _podman_v6_actual
+            _podman_v6_actual=$(podman_ipv6_subnet)
             echo -e "  Podman IPv6: enabled (${_podman_v6_actual:-unknown})"
         else
-            echo -e "  Podman IPv6: ${YELLOW}not enabled (operator declined)${NC}"
+            case "${PODMAN_IPV6_STATE:-declined}" in
+                skipped-noninteractive)
+                    echo -e "  Podman IPv6: ${YELLOW}IPv6 is declared but the Podman network was not changed (non-interactive run); containers will not be reachable over IPv6 until the operator confirms enablement${NC}" ;;
+                *)
+                    echo -e "  Podman IPv6: ${YELLOW}IPv6 is declared but the Podman network was not changed (operator declined); containers will not be reachable over IPv6 until the operator confirms enablement${NC}" ;;
+            esac
         fi
     fi
     echo -e "  Data path:   ${OMNIA_DATA_PATH}"

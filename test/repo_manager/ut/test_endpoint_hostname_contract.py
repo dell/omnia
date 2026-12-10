@@ -21,11 +21,17 @@ FR-3.1 (certificate regeneration instead of an IPv4 URL fallback).
 
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RM_SRC = REPO_ROOT / "src" / "repo_manager"
@@ -278,6 +284,181 @@ class TestUrlAndFirewallContracts(unittest.TestCase):
         self.assertIn("--query-service=omnia-pulp", text)
         self.assertNotIn("--query-port", text)
         self.assertIn("Fail if the firewall does not permit the Pulp port over IPv6", text)
+
+
+class TestCertificateTransitionPlan(unittest.TestCase):
+    """ER-ORCH-013 FR-8.3: plan first, dated backup, restore on failure."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tasks = PREPARE_TLS.read_text(encoding="utf-8")
+
+    def index(self, name):
+        """Return the position of a task name in prepare_tls.yml."""
+        return self.tasks.index(f"- name: {name}")
+
+    def test_plan_is_printed_before_any_change(self):
+        """The plan and the old fingerprint come before the backup and the regeneration."""
+        plan = self.index("Print the certificate transition plan before any change")
+        backup = self.index("Preserve the previous Pulp certificate and key as a dated backup")
+        self.assertLess(plan, backup)
+        self.assertLess(plan, self.index("Generate the Pulp TLS identity"))
+
+    def test_plan_lists_holders_backup_and_new_identities(self):
+        """The plan names the holder categories, the backup paths and the new identities."""
+        start = self.index("Print the certificate transition plan before any change")
+        plan = self.tasks[start:self.index(
+            "Preserve the previous Pulp certificate and key as a dated backup")]
+        for text in ("Orchestrator provisioned nodes", "built images", "aarch64 build host",
+                     "Build Stream", "_pulp_cert_backup_crt", "_pulp_cert_backup_key",
+                     "cert_subject_alt_names", "Old SHA-256"):
+            self.assertIn(text, plan)
+
+    def test_backup_precedes_regeneration_and_keeps_key_private(self):
+        """The previous certificate and key are copied first; the key backup stays 0600."""
+        start = self.index("Preserve the previous Pulp certificate and key as a dated backup")
+        backup = self.tasks[start:self.index("Generate the Pulp TLS identity")]
+        self.assertIn("pulp_private_key_permissions", backup)
+        self.assertIn("no_log: true", backup)
+
+    def test_failed_regeneration_restores_the_backup_and_stops(self):
+        """A failure restores the old files and fails without advertising a hostname URL."""
+        rescue = self.tasks[self.tasks.index("rescue:"):]
+        self.assertIn("Restore the previous Pulp certificate and key", rescue)
+        self.assertIn("No hostname URL was advertised", rescue)
+        self.assertIn("previous repo_status.yml is left in place", rescue)
+
+    def test_report_says_the_transition_needs_every_holder_refreshed(self):
+        """The regeneration report names the backup and the incomplete-holder rule."""
+        self.assertIn("complete only after every holder is refreshed", self.tasks)
+        self.assertIn("Previous certificate and key are kept as", self.tasks)
+
+
+def _ansible_with_crypto():
+    """Return the ansible-playbook path when community.crypto is usable, else None."""
+    playbook = shutil.which("ansible-playbook")
+    doc = shutil.which("ansible-doc")
+    if not playbook or not doc or not shutil.which("openssl"):
+        return None
+    probe = subprocess.run([doc, "community.crypto.x509_certificate", "-t", "module"],
+                           capture_output=True, check=False)
+    return playbook if probe.returncode == 0 else None
+
+
+@unittest.skipUnless(_ansible_with_crypto(),
+                     "ansible-playbook with community.crypto and openssl required")
+class TestCertificateTransitionBehaviour(unittest.TestCase):
+    """Run prepare_tls.yml against temporary certificates (plan, backup, rescue, retention)."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.crt = self.dir / "pulp.crt"
+        self.key = self.dir / "pulp.key"
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout",
+             str(self.dir / "old.key"), "-out", str(self.dir / "old.crt"), "-days", "30",
+             "-subj", "/CN=10.0.0.5", "-addext",
+             "subjectAltName=IP:10.0.0.5,DNS:pulp,DNS:localhost",
+             "-addext", "basicConstraints=critical,CA:TRUE",
+             "-addext", "keyUsage=digitalSignature,keyEncipherment,keyCertSign",
+             "-addext", "extendedKeyUsage=serverAuth"],
+            check=True, capture_output=True)
+        playbook = {
+            "hosts": "localhost", "gather_facts": False,
+            "vars": {
+                "pulp_server_crt": str(self.crt), "pulp_server_key": str(self.key),
+                "pulp_server_csr": str(self.dir / "pulp.csr"), "pulp_server_ip": "10.0.0.5",
+                "pulp_server_hostname": "oim.lab.test", "pulp_server_ipv6": "",
+                "cert_renewal_threshold_seconds": 3600, "cert_validity_days": 30,
+                "pulp_private_key_permissions": "0600", "pulp_csr_permissions": "0600",
+                "pulp_certificate_permissions": "0644", "pulp_legacy_ca_trust_files": [],
+                "pulp_ca_trust_file": str(self.dir / "trust.crt"),
+                "pulp_cert_backup_retention": 2,
+                "cert_subject_alt_names": ["IP:10.0.0.5", "DNS:pulp", "DNS:localhost",
+                                           "DNS:oim.lab.test"],
+            },
+            "handlers": [{"name": "update pulp certificate trust",
+                          "ansible.builtin.debug": {"msg": "trust"}}],
+            "tasks": [{"ansible.builtin.include_tasks": str(PREPARE_TLS)}],
+        }
+        (self.dir / "play.yml").write_text(yaml.safe_dump([playbook]), encoding="utf-8")
+
+    def install_old(self, with_key=True):
+        """Install the certificate that lacks the hostname."""
+        shutil.copy(self.dir / "old.crt", self.crt)
+        if with_key:
+            shutil.copy(self.dir / "old.key", self.key)
+        elif self.key.exists():
+            self.key.unlink()
+
+    def run_play(self, *extra):
+        """Run the playbook and return the completed process."""
+        return subprocess.run(
+            [shutil.which("ansible-playbook"), str(self.dir / "play.yml"), *extra],
+            capture_output=True, text=True, check=False, cwd=self.dir,
+            env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_LOCALHOST_WARNING="False"))
+
+    def backups(self):
+        """Return the dated backup files next to the live certificate."""
+        return sorted(path.name for path in self.dir.glob("pulp.*.bak"))
+
+    def test_missing_hostname_prints_plan_backs_up_and_regenerates(self):
+        """The plan comes first, files are backed up and the new certificate has the name."""
+        self.install_old()
+        result = self.run_play()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertLess(result.stdout.index("PLAN:"), result.stdout.index("Preserve the previous"))
+        self.assertIn("missing required identities: DNS:oim.lab.test", result.stdout)
+        self.assertEqual(len(self.backups()), 2)
+        san = subprocess.run(["openssl", "x509", "-in", str(self.crt), "-noout", "-ext",
+                              "subjectAltName"], capture_output=True, text=True, check=True)
+        self.assertIn("DNS:oim.lab.test", san.stdout)
+        self.assertEqual(self.run_play().returncode, 0)
+        self.assertNotIn("PLAN:", self.run_play().stdout)
+
+    def test_failed_regeneration_restores_the_previous_files(self):
+        """A failure after the key is rewritten restores the old certificate and key."""
+        self.install_old()
+        before = (self.crt.read_bytes(), self.key.read_bytes())
+        result = self.run_play("-e", "cert_validity_days=bad")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("restored from", result.stdout)
+        self.assertIn("No hostname URL was advertised", result.stdout)
+        self.assertEqual((self.crt.read_bytes(), self.key.read_bytes()), before)
+
+    def test_missing_key_writes_no_backup_and_reports_it(self):
+        """A certificate without its key has nothing to back up; the plan and report say so."""
+        self.install_old(with_key=False)
+        result = self.run_play()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.backups(), [])
+        self.assertIn("no backup can be written", result.stdout)
+        self.assertIn("No backup was written", result.stdout)
+        self.assertNotIn("kept as", result.stdout)
+
+    def test_failure_without_a_backup_does_not_claim_a_restore(self):
+        """The failure message does not say the files were restored when no backup existed."""
+        self.install_old(with_key=False)
+        result = self.run_play("-e", "cert_validity_days=bad")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("restored from", result.stdout)
+        self.assertIn("nothing was restored", result.stdout)
+
+    def test_unreadable_certificate_prints_unknown_fingerprint(self):
+        """A damaged certificate shows 'unknown' instead of an empty old fingerprint."""
+        self.crt.write_text("not a certificate", encoding="utf-8")
+        shutil.copy(self.dir / "old.key", self.key)
+        result = self.run_play()
+        self.assertIn("Old SHA-256: unknown", result.stdout)
+
+    def test_only_the_newest_backups_are_kept(self):
+        """Older dated backups beyond the retention limit are removed with their keys."""
+        for _ in range(4):
+            self.install_old()
+            self.assertEqual(self.run_play().returncode, 0)
+            time.sleep(1.1)
+        self.assertEqual(len(self.backups()), 4)
 
 
 if __name__ == "__main__":
