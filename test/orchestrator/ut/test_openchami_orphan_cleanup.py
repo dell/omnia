@@ -426,6 +426,122 @@ def test_component_only_orphan_without_hardware_record_is_cleaned():
     assert smd.calls["delete_components"] == 2
 
 
+def test_category_guarded_cleanup_preserves_absent_categories():
+    """AC-021: Nodes belonging to categories absent from mapping are preserved.
+
+    When running a flexible-only mapping (active_categories=['flexible']),
+    existing Slurm or Kubernetes nodes must not be purged as orphans.
+    """
+    slurm_node = Node(0, "slurm_node_rhel_10_2_x86_64")
+    kube_node = Node(1, "service_kube_node_rhel_10_2_x86_64")
+    flex_node = Node(2, "fg_ai_inference_rhel_10_2_x86_64")
+
+    hardware, interfaces, groups = build_state([slurm_node, kube_node, flex_node])
+    # Mapping contains ONLY the flexible node
+    tags, macs = current_mapping([flex_node])
+    smd = StatefulFakeSMD(hardware, interfaces, groups)
+
+    result = _reconciler(smd).cleanup_orphan_smd_entries(
+        current_service_tags=tags,
+        current_macs=macs,
+        active_categories=["flexible"],
+    )
+
+    # Slurm and K8s nodes must NOT be marked as orphans or deleted
+    assert result["changed"] is False
+    assert result["orphan_xnames"] == []
+    assert smd.calls["delete_group_member"] == 0
+    assert smd.calls["delete_hardware"] == 0
+    # All hardware records remain intact
+    remaining_hw_ids = {r["ID"] for r in smd.hardware_inventory()}
+    assert slurm_node.xname in remaining_hw_ids
+    assert kube_node.xname in remaining_hw_ids
+    assert flex_node.xname in remaining_hw_ids
+
+
+def test_category_guarded_cleanup_purges_orphans_in_represented_category():
+    """AC-021: Replaced nodes within a represented category are still cleaned.
+
+    If mapping is flexible-only, an old flexible node that was replaced
+    must be purged, while predefined Slurm nodes are preserved.
+    """
+    old_flex = Node(10, "fg_web_rhel_10_2_x86_64")
+    new_flex = Node(11, "fg_web_rhel_10_2_x86_64")
+    slurm_node = Node(20, "slurm_node_rhel_10_2_x86_64")
+
+    hardware, interfaces, groups = build_state([old_flex, new_flex, slurm_node])
+    # Mapping contains new_flex only
+    tags, macs = current_mapping([new_flex])
+    smd = StatefulFakeSMD(hardware, interfaces, groups)
+
+    result = _reconciler(smd).cleanup_orphan_smd_entries(
+        current_service_tags=tags,
+        current_macs=macs,
+        active_categories=["flexible"],
+    )
+
+    # old_flex was in category 'flexible' (represented), so it must be purged.
+    # slurm_node was in category 'slurm' (unrepresented), so it must be preserved.
+    assert result["changed"] is True
+    assert result["orphan_xnames"] == [old_flex.xname]
+    remaining_hw_ids = {r["ID"] for r in smd.hardware_inventory()}
+    assert old_flex.xname not in remaining_hw_ids
+    assert new_flex.xname in remaining_hw_ids
+    assert slurm_node.xname in remaining_hw_ids
+
+
+def test_category_guarded_cleanup_predefined_only_preserves_flexible_nodes():
+    """AC-021: Predefined-only mapping preserves flexible nodes."""
+    slurm_node = Node(30, "slurm_node_rhel_10_2_x86_64")
+    flex_node = Node(31, "fg_research_rhel_10_2_x86_64")
+
+    hardware, interfaces, groups = build_state([slurm_node, flex_node])
+    # Mapping contains ONLY slurm_node
+    tags, macs = current_mapping([slurm_node])
+    smd = StatefulFakeSMD(hardware, interfaces, groups)
+
+    result = _reconciler(smd).cleanup_orphan_smd_entries(
+        current_service_tags=tags,
+        current_macs=macs,
+        active_categories=["slurm"],
+    )
+
+    assert result["changed"] is False
+    assert result["orphan_xnames"] == []
+    remaining_hw_ids = {r["ID"] for r in smd.hardware_inventory()}
+    assert slurm_node.xname in remaining_hw_ids
+    assert flex_node.xname in remaining_hw_ids
+
+
+def test_category_guarded_cleanup_fails_closed_when_node_has_no_group():
+    """AC-021: Nodes with unresolvable category fail closed and are not purged."""
+    orphan_no_group = Node(40, "")
+    new_node = Node(41, "fg_db_rhel_10_2_x86_64")
+
+    # Build state without assigning orphan_no_group to any functional group
+    hardware = [orphan_no_group.hardware(), new_node.hardware()]
+    interfaces = orphan_no_group.ifaces() + new_node.ifaces()
+    groups = [
+        {"label": new_node.group, "members": {"ids": [new_node.xname]}},
+        {"label": "ssh", "members": {"ids": [orphan_no_group.xname, new_node.xname]}},
+    ]
+    tags, macs = current_mapping([new_node])
+    smd = StatefulFakeSMD(hardware, interfaces, groups)
+
+    result = _reconciler(smd).cleanup_orphan_smd_entries(
+        current_service_tags=tags,
+        current_macs=macs,
+        active_categories=["flexible"],
+    )
+
+    # orphan_no_group has no group; category is unresolvable -> preserved (fail-closed)
+    assert result["changed"] is False
+    assert result["orphan_xnames"] == []
+    remaining_hw_ids = {r["ID"] for r in smd.hardware_inventory()}
+    assert orphan_no_group.xname in remaining_hw_ids
+    assert new_node.xname in remaining_hw_ids
+
+
 def _group_removals(smd):
     """Return the group membership removals a run performed."""
     return smd.removals
