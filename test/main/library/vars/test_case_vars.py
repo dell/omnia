@@ -494,4 +494,24 @@ TEST_CASES = {
         "id": "MAIN_FVT_PODMAN_V016",
         "title": 'Verify an existing foreign IPv6 subnet is accepted as is',
     },
+    "podman_sanity_ipv4_subnet": {
+        "id": "MAIN_FVT_PODMAN_V017",
+        "title": 'Verify the default Podman network keeps its IPv4 subnet',
+    },
+    "podman_sanity_flag": {
+        "id": "MAIN_FVT_PODMAN_V018",
+        "title": 'Verify the Podman ipv6_enabled flag matches the IPv6 subnets',
+    },
+    "podman_sanity_no_ra": {
+        "id": "MAIN_FVT_PODMAN_V019",
+        "title": 'Verify no Router Advertisement daemon is running',
+    },
+    "podman_sanity_env_key": {
+        "id": "MAIN_FVT_PODMAN_V020",
+        "title": 'Verify omnia.env carries no Podman subnet override key',
+    },
+    "podman_sanity_declared_ipv6": {
+        "id": "MAIN_FVT_PODMAN_V021",
+        "title": 'Verify a declared admin IPv6 is valid and outside the Podman subnet',
+    },
 }

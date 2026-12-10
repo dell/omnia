@@ -92,6 +92,11 @@ declares `SYSTEM_ADMIN_NIC_IPV6`; the tests skip when none is declared.
 | MAIN_FVT_PODMAN_V014 | `test_disable_dual_stack` | podman_ipv6/ | deploy, functional | TC-FVT-014: Remove the value: empty export, subnet kept, advisory |
 | MAIN_FVT_PODMAN_V015 | `test_network_file_absent` | podman_ipv6/ | deploy, functional | TC-FVT-017: podman.json absent: created with both subnets |
 | MAIN_FVT_PODMAN_V016 | `test_existing_foreign_subnet_accepted` | podman_ipv6/ | deploy, functional | TC-FVT-017: Foreign IPv6 subnet accepted as is, no prompt |
+| MAIN_FVT_PODMAN_V017 | `test_podman_keeps_ipv4_subnet` | podman_ipv6/ | sanity | Read-only: default Podman network keeps its IPv4 subnet |
+| MAIN_FVT_PODMAN_V018 | `test_ipv6_flag_matches_subnets` | podman_ipv6/ | sanity | Read-only: `ipv6_enabled` matches the presence of an IPv6 subnet |
+| MAIN_FVT_PODMAN_V019 | `test_no_router_advertisement_daemon` | podman_ipv6/ | sanity | Read-only: no radvd, dnsmasq-ra or rtadvd running |
+| MAIN_FVT_PODMAN_V020 | `test_env_has_no_subnet_override_key` | podman_ipv6/ | sanity | Read-only: omnia.env has no Podman subnet override key |
+| MAIN_FVT_PODMAN_V021 | `test_declared_ipv6_is_valid` | podman_ipv6/ | sanity | Read-only: declared admin IPv6 is global/unique-local and outside fd00:88::/64 (skipped when none declared) |
 
 The "domain precheck fails" scenario of TC-FVT-010 and the "domain outputs match
 the IPv4-only release" scenario of TC-FVT-013 belong to the repo_manager,
