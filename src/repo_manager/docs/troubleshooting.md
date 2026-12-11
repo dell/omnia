@@ -127,7 +127,7 @@ remain unavailable until `prepare` redeploys and reconfigures Pulp.
 
 ---
 
-### 5a. Endpoint hostname, IPv6 or certificate regeneration
+### 5a. Endpoint hostname, IPv6 or certificate identity
 
 **Symptoms**: Deployment stops with one of these messages.
 
@@ -144,13 +144,32 @@ remain unavailable until `prepare` redeploys and reconfigures Pulp.
   firewalld and enable the `omnia-pulp` service in the active zone for both
   families. A stopped firewalld also fails this check.
 
-**Certificate regenerated**: when the installed Pulp certificate lacks the
-hostname or the declared IPv6 address (including a certificate installed by an
-earlier IPv4-only release), the run regenerates it and prints the reason and the
-previous and new SHA-256 fingerprints. Nodes, built images and aarch64 build
-hosts that trust only the previous certificate fail TLS verification until they
-are reprovisioned or refreshed (ER-ORCH-013 FR-8.2). Rerunning with unchanged
-inputs does not regenerate the certificate again.
+**Deployment stops because the Pulp certificate lacks a required identity**:
+when the installed Pulp certificate lacks the hostname, the IPv4 address or the
+declared IPv6 address (including a certificate installed by an earlier
+IPv4-only release, or after you changed `pulp_server_hostname` or the IPv6
+value), the run stops before any change. It names the missing identities, the
+current SHA-256 fingerprint and the holders that trust the certificate. It does
+not regenerate the certificate, write a backup or change `repo_status.yml`.
+
+1. If you want to keep the old certificate and key, copy the files named in the
+   message first. Cleanup deletes them, and the run keeps no copy.
+2. Run repo_manager cleanup: `./omnia.sh --run repo_manager --tags cleanup`. It
+   removes the Pulp deployment and its data, including the certificate and key.
+3. Rerun repo_manager: `./omnia.sh --run repo_manager`. It deploys Pulp again,
+   generates a certificate with the full identity set and prints the new SHA-256
+   fingerprint.
+
+Components that trusted the old certificate fail TLS verification against the new
+one (OpenSSL error 18, even with the same key and subject) until they receive it.
+The run output lists them, and the transition is complete only after every one of
+them is refreshed.
+
+If the stop was caused by an endpoint input you changed by mistake, restore the
+previous value instead and rerun; no cleanup is needed. An expired, damaged or key-mismatched
+certificate is replaced by the run itself, with the same output and the same
+holders to refresh. Rerunning with unchanged inputs and a complete certificate
+keeps it.
 
 ---
 
