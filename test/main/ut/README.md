@@ -40,7 +40,7 @@ catalog directories.
 
 ## Podman IPv6 setup (`test_omnia_podman_ipv6.py`)
 
-The 16 cases cover the Podman IPv6 handling of `omnia.sh` setup (ER-MAIN-002 FR-2.3
+The 19 cases cover the Podman IPv6 handling of `omnia.sh` setup (ER-MAIN-002 FR-2.3
 and FR-3.2). The prompt and subnet detection run against a stubbed `podman` and a
 temporary network file, with standard input closed, piped and a terminal:
 
@@ -49,7 +49,8 @@ temporary network file, with standard input closed, piped and a terminal:
 - the prompt warns about forwarding, Router Advertisement and redeploy before it asks;
 - an IPv6 subnet already on the network is accepted without a prompt, a network with
   only the `ipv6_enabled` flag is not treated as enabled and is prompted for and repaired,
-  and one helper serves detection, the setup summary and the removal advisory;
+  the prompt note says so ("has ipv6_enabled set but no IPv6 subnet") instead of "does not
+  have IPv6 enabled", and one helper serves detection, the setup summary and the removal advisory;
 - the summary and the removal advisory text (residual-exposure state, affected ports,
   supported removal sequence, no `podman network update`), and that setup never
   removes the subnet.
