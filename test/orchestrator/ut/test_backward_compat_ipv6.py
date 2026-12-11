@@ -1536,7 +1536,6 @@ def test_ib_addresses_of_the_stack_on_a_row_with_a_nic_name(tmp_path, mode, nic,
     assert len(errors) == len(expected), f"expected {expected}, got {errors}"
     for item in expected:
         column, _, kind = item.partition("-")
-        column = column if column.startswith("IB_") else column
         key = "has IB_NIC_NAME set" if item.endswith("-required") else "is empty"
         assert any(column in error and key in error for error in errors), (
             f"{item} not reported: {errors}")

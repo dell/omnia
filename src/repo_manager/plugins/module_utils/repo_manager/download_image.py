@@ -16,6 +16,7 @@
 # disable=import-error,no-name-in-module,too-many-branches,too-many-positional-arguments,too-many-arguments,too-many-locals,too-many-statements,broad-exception-caught,broad-exception-raised
 """This module handles mirroring of container images in the local repository."""
 
+import logging
 import re
 from multiprocessing import Lock
 from ansible.module_utils.repo_manager.process_parallel import docker_password_cipher
@@ -539,6 +540,8 @@ def process_image(package, status_file_path, version_variables,
     if logger is None and hasattr(architecture, "info"):
         logger = architecture
         architecture = None
+    if logger is None:
+        logger = logging.getLogger(__name__)
     logger.info(f"--- {process_image.__name__} START ---")
     status = "Success"
     result = False

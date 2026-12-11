@@ -626,7 +626,7 @@ def render_html(  # pylint: disable=too-many-arguments,too-many-positional-argum
 
     env = jinja2.Environment(
         loader=jinja2.FileSystemLoader(TEMPLATE_DIR),
-        autoescape=jinja2.select_autoescape(["html"]),
+        autoescape=True,
     )
     template = env.get_template(TEMPLATE_NAME)
     return template.render(

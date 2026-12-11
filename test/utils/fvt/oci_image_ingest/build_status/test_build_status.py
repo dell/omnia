@@ -64,6 +64,7 @@ def test_oci_build_status_valid(host):
     # Cross-reference: verify S3 object count matches artifact count
     from library.functions.oci_image_ingest_func import list_s3_objects_live
     s3_bucket = result["status_data"].get("s3_configurations", {}).get("bucket", "")
+    s3_objs = {}
     if s3_bucket:
         s3_objs = list_s3_objects_live(host, s3_bucket)
         assert s3_objs["success"], f"Cannot list S3: {s3_objs['error']}"
