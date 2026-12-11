@@ -61,7 +61,7 @@ watcher_systemd_path: "/etc/systemd/system"
 build_stream_watcher_exec: "/usr/bin/python3 {{ (omnia_src_path ~ '/build_stream/app/playbook-watcher/playbook_watcher_service.py') | realpath }}"
 omnia_src_path: "{{ lookup('env', 'OMNIA_SRC_PATH') | default(playbook_dir ~ '/../../../', true) }}"
 venv_path: "{{ lookup('env', 'OMNIA_VENV_PATH') | default('/opt/omnia/venv', true) }}"
-system_admin_nic_ipv4: "{{ lookup('env', 'SYSTEM_ADMIN_NIC_IPV4') | default('', true) }}"
+system_admin_nic_ipv4: "{{ (ansible_env | default({})).get('SYSTEM_ADMIN_NIC_IPV4', '') }}"
 project_name: "{{ hostvars['localhost']['project_name'] }}"
 watcher_restart_sec: 10
 watcher_startup_delay_seconds: 20

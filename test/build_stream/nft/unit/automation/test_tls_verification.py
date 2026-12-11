@@ -303,7 +303,8 @@ class TestHostedGitLabCalls:
     def test_every_call_verifies_with_the_hosted_ca(self):
         """GIVEN hosted mode WHEN a GitLab API call runs THEN it uses the shared CA path."""
         calls = self._calls()
-        assert len(calls) == 54
+        # 54 before the BSM_API_CERT runner gate; its four calls live in publish_bsm_api_url.yml.
+        assert len(calls) == 58
         for name, task in calls:
             uri = task["ansible.builtin.uri"]
             assert uri.get("validate_certs") is True, (name, task["name"])

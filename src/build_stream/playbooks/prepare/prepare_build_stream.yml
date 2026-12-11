@@ -52,10 +52,10 @@
       build_stream_api_plan:
         build_stream_host: "{{ build_stream_host | default('') }}"
         removed_host_value: "{{ build_stream_host_ip | default('') }}"
-        oim_hostname: "{{ lookup('env', 'SYSTEM_OIM_HOSTNAME') | default('', true) }}"
+        oim_hostname: "{{ (ansible_env | default({})).get('SYSTEM_OIM_HOSTNAME', '') }}"
         short_hostname: "{{ ansible_hostname | default('') }}"
-        oim_ipv4: "{{ lookup('env', 'SYSTEM_ADMIN_NIC_IPV4') | default('', true) }}"
-        oim_ipv6: "{{ lookup('env', 'SYSTEM_ADMIN_NIC_IPV6') | default('', true) }}"
+        oim_ipv4: "{{ (ansible_env | default({})).get('SYSTEM_ADMIN_NIC_IPV4', '') }}"
+        oim_ipv6: "{{ (ansible_env | default({})).get('SYSTEM_ADMIN_NIC_IPV6', '') }}"
         local_addresses: "{{ (ansible_all_ipv4_addresses | default([])) + (ansible_all_ipv6_addresses | default([])) }}"
         cert_path: "{{ oim_shared_path }}/build_stream/ssl/bs_cert.pem"
         key_path: "{{ oim_shared_path }}/build_stream/ssl/bs_key.pem"
