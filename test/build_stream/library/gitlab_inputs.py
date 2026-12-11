@@ -19,7 +19,9 @@ Pure functions over the parsed ``build_stream_config.yml`` and
 so the BuildStream unit job can run them.
 """
 
+import importlib.util
 import re
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .vars.execute_vars import (
@@ -42,9 +44,29 @@ _URL_RE = re.compile(
     r"^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$"
 )
 _NAMESPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*$")
-_IPV4_RE = re.compile(
-    r"^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
+
+# The product host rule (ER-BSM-006 FR-2.1): hostname, IPv4 or unbracketed IPv6.
+# host_rule.py uses the standard library only, so this module stays dependency-free.
+_HOST_RULE_PATH = (
+    Path(__file__).resolve().parents[3] / "src" / "build_stream" / "plugins" / "module_utils"
+    / "input_validation" / "validators" / "host_rule.py"
 )
+
+
+def _load_host_rule():
+    spec = importlib.util.spec_from_file_location("bsm_fvt_host_rule", _HOST_RULE_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_HOST_RULE = _load_host_rule()
+
+
+def is_valid_gitlab_host(value: str) -> bool:
+    """Return whether ``value`` passes the product gitlab_host rule."""
+    kind, _ = _HOST_RULE.classify_host(value)
+    return kind is not None
 
 
 def gitlab_mode_of(config: Dict[str, Any]) -> str:
@@ -95,7 +117,8 @@ def is_valid_namespace(value: str) -> bool:
 def mode_input_probes(mode: str, config: Dict[str, Any], expected_mode: str = "") -> List[Probe]:
     """Return the probes that validate the inputs ``mode`` needs.
 
-    Hosted needs an IPv4 ``gitlab_host``; external needs an HTTPS
+    Hosted needs a ``gitlab_host`` that passes the host rule (hostname, IPv4
+    or IPv6); external needs an HTTPS
     ``gitlab_external_url``, a group path and, when set, a CA path.
     ``expected_mode`` ("" = any) must equal ``mode``.
     """
@@ -107,7 +130,7 @@ def mode_input_probes(mode: str, config: Dict[str, Any], expected_mode: str = ""
     if mode == GITLAB_MODE_HOSTED:
         host_value = str(config.get(keys["hosted_host"]) or "")
         probes.append((keys["hosted_host"], host_value or "MISSING",
-                       bool(_IPV4_RE.match(host_value))))
+                       is_valid_gitlab_host(host_value)))
         ignored = [keys[name] for name in ("url", "namespace")
                    if str(config.get(keys[name]) or "").strip()]
         if ignored:

@@ -1,0 +1,71 @@
+# ER-BSM-006 FR-1.2 (holder refresh gate), external mode: the customer's GitLab
+# runner trusts the API certificate stored in BSM_API_CERT. The hostname URL is
+# published only after GitLab holds the certificate this OIM serves. Included by
+# configure_cicd_variables.yml before any CI/CD variable is written.
+
+- name: Store the API certificate in the external GitLab (create or reconcile)
+  ansible.builtin.uri:
+    url: "{{ _egl_url }}/api/v4/projects/{{ _egl_project_id }}/variables/BSM_API_CERT"
+    method: PUT
+    headers: "{{ _egl_headers }}"
+    ca_path: "{{ _egl_ca | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    body_format: json
+    body:
+      value: "{{ _egl_bs_cert.content | b64decode }}"
+      variable_type: env_var
+      masked: false
+      protected: false
+    status_code: [200, 404]
+  register: _egl_bsm_cert_put
+  no_log: true
+
+- name: Create the API certificate variable when the external GitLab has none
+  ansible.builtin.uri:
+    url: "{{ _egl_url }}/api/v4/projects/{{ _egl_project_id }}/variables"
+    method: POST
+    headers: "{{ _egl_headers }}"
+    ca_path: "{{ _egl_ca | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    body_format: json
+    body:
+      key: BSM_API_CERT
+      value: "{{ _egl_bs_cert.content | b64decode }}"
+      variable_type: env_var
+      masked: false
+      protected: false
+    status_code: "{{ external_gitlab_status_codes.var_write }}"
+  when: _egl_bsm_cert_put.status == 404
+  no_log: true
+
+- name: Read the API certificate back from the external GitLab
+  ansible.builtin.uri:
+    url: "{{ _egl_url }}/api/v4/projects/{{ _egl_project_id }}/variables/BSM_API_CERT"
+    method: GET
+    headers: "{{ _egl_headers }}"
+    ca_path: "{{ _egl_ca | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    status_code: 200
+  register: _egl_bsm_cert_stored
+  no_log: true
+
+- name: Confirm the external GitLab holds the API certificate this OIM serves
+  ansible.builtin.assert:
+    that:
+      - (_egl_bsm_cert_stored.json.value | default('') | trim) == (_egl_bs_cert.content | b64decode | trim)
+    fail_msg: "{{ external_gitlab_bs_cert_not_refreshed_msg }}"
+    quiet: true
+  no_log: true
+
+- name: Publish the hostname API URL in the status file
+  vars:
+    _egl_bsm_api_url: "https://{{ ('[' ~ build_stream_host ~ ']') if ':' in build_stream_host else build_stream_host }}:{{ build_stream_port | default(8010) }}"
+  ansible.builtin.lineinfile:
+    path: "{{ hostvars['localhost']['output_project_dir'] }}/build_stream_status.yml"
+    regexp: '^bsm_api_url:'
+    line: 'bsm_api_url: "{{ _egl_bsm_api_url }}"'
+  delegate_to: localhost
+  run_once: true

@@ -70,7 +70,7 @@ BSM_CREDENTIALS_KEY = ".build_stream_credentials_key"
 BSM_TLS_CERT = "build_stream/ssl/bs_cert.pem"
 BSM_CONFIG_KEYS = {
     "enabled": "enable_build_stream",
-    "api_host": "build_stream_host_ip",
+    "api_host": "build_stream_host",
     "api_port": "build_stream_port",
     "gitlab_host": "gitlab_host",
     "gitlab_port": "gitlab_https_port",

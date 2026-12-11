@@ -66,6 +66,12 @@ from ..vars.execute_vars import (
 )
 
 
+def _authority(value: Any) -> str:
+    """Return a host value ready for a URL authority (IPv6 literals bracketed)."""
+    text = str(value)
+    return f"[{text}]" if ":" in text and not text.startswith("[") else text
+
+
 def bsm_tls(host: Any) -> ssl.SSLContext:
     """Return a context that trusts only the BuildStream API certificate.
 
@@ -138,7 +144,7 @@ def load_bsm_context(host: Any) -> Dict[str, Any]:
                     for key in ("api_host", "api_port", "gitlab_host", "gitlab_port")}
         token_key = BSM_CREDENTIAL_KEYS["gitlab_token"]
         project_key = BSM_CREDENTIAL_KEYS["gitlab_project_id"]
-        gitlab_url = (f"https://{config.get(BSM_CONFIG_KEYS['gitlab_host'])}:"
+        gitlab_url = (f"https://{_authority(config.get(BSM_CONFIG_KEYS['gitlab_host']))}:"
                       f"{config.get(BSM_CONFIG_KEYS['gitlab_port'])}")
     missing = [key for key, value in required.items() if not value]
     missing += [name for name in (token_key, project_key) if not credentials.get(name)]
@@ -153,8 +159,8 @@ def load_bsm_context(host: Any) -> Dict[str, Any]:
         "gitlab_mode": GITLAB_MODE_EXTERNAL if external else "hosted",
         "config": config,
         "input_dir": input_dir,
-        "bsm_url": (f"https://{config[BSM_CONFIG_KEYS['api_host']]}:"
-                    f"{config[BSM_CONFIG_KEYS['api_port']]}"),
+        "bsm_url": f"https://{_authority(config[BSM_CONFIG_KEYS['api_host']])}:"
+                   f"{config[BSM_CONFIG_KEYS['api_port']]}",
         "gitlab_url": gitlab_url,
         "gitlab_api": f"{gitlab_url}{GITLAB_API}/projects/{project_id}",
         "gitlab_branch": (config.get(BSM_CONFIG_KEYS["gitlab_branch"])

@@ -45,6 +45,37 @@
       ansible.builtin.meta: end_play
       when: not (enable_build_stream | default(false) | bool)
 
+    # ER-BSM-006 FR-1.1, FR-1.2, FR-7.2: resolve build_stream_host once, check it
+    # against the OIM addresses and classify the installed API certificate
+    # BEFORE any change. A failure here leaves the system untouched.
+    - name: Plan the Build Stream API addresses and certificate
+      build_stream_api_plan:
+        build_stream_host: "{{ build_stream_host | default('') }}"
+        removed_host_value: "{{ build_stream_host_ip | default('') }}"
+        oim_hostname: "{{ lookup('env', 'SYSTEM_OIM_HOSTNAME') | default('', true) }}"
+        short_hostname: "{{ ansible_hostname | default('') }}"
+        oim_ipv4: "{{ lookup('env', 'SYSTEM_ADMIN_NIC_IPV4') | default('', true) }}"
+        oim_ipv6: "{{ lookup('env', 'SYSTEM_ADMIN_NIC_IPV6') | default('', true) }}"
+        local_addresses: "{{ (ansible_all_ipv4_addresses | default([])) + (ansible_all_ipv6_addresses | default([])) }}"
+        cert_path: "{{ oim_shared_path }}/build_stream/ssl/bs_cert.pem"
+        key_path: "{{ oim_shared_path }}/build_stream/ssl/bs_key.pem"
+      register: build_stream_api_plan
+
+    - name: Report the Build Stream API addresses
+      ansible.builtin.debug:
+        msg:
+          - "build_stream_host '{{ build_stream_host }}' ({{ build_stream_api_plan.kind }}) resolves to: {{ build_stream_api_plan.addresses | join(', ') }}"
+          - "The API listens on: {{ build_stream_api_plan.bind_addresses | join(', ') }} port {{ build_stream_port | default(8010) }}"
+          - "API hostname: {{ build_stream_api_plan.advertised_name }}"
+          - "Installed API certificate: {{ build_stream_api_plan.cert_state }}{{ (' (SHA-256 ' ~ build_stream_api_plan.cert_fingerprint ~ ')') if build_stream_api_plan.cert_fingerprint else '' }}"
+
+    - name: Warn about API addresses outside the admin network
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: the Build Stream API also listens on {{ build_stream_api_plan.outside_admin_addresses | join(', ') }},
+          which is outside the OIM admin network. The same authentication and TLS settings apply on every address.
+      when: build_stream_api_plan.outside_admin_addresses | length > 0
+
     - name: Load build_stream credentials for Postgres
       block:
         - name: Check if build_stream credentials file exists
@@ -127,8 +158,15 @@
         ansible_connection: local
         postgres_user: "{{ postgres_user }}"
         postgres_password: "{{ postgres_password }}"
-        build_stream_host_ip: "{{ build_stream_host_ip }}"
+        build_stream_host: "{{ build_stream_host }}"
         build_stream_port: "{{ build_stream_port | default(8010) }}"
+        build_stream_api_bind_addresses: "{{ build_stream_api_plan.bind_addresses }}"
+        build_stream_api_name: "{{ build_stream_api_plan.advertised_name }}"
+        build_stream_api_san_dns: "{{ build_stream_api_plan.san_dns }}"
+        build_stream_api_san_ips: "{{ build_stream_api_plan.san_ips }}"
+        build_stream_api_subject: "{{ build_stream_api_plan.subject }}"
+        build_stream_api_network_ipv6: "{{ build_stream_api_plan.network_ipv6 }}"
+        build_stream_api_cert_state: "{{ build_stream_api_plan.cert_state }}"
         oim_shared_path: "{{ oim_shared_path }}"
         selinux_option: "{{ selinux_option }}"
       no_log: true
@@ -166,7 +204,7 @@
         content: |
           ---
           overall_status: "prepared"
-          build_stream_host: "{{ build_stream_host_ip | default('') }}"
+          build_stream_host: "{{ build_stream_host | default('') }}"
           build_stream_port: {{ build_stream_port | default(8010) }}
           gitlab_mode: "{{ gitlab_mode | default('') }}"
           gitlab_host: "{{ gitlab_host | default('') }}"
@@ -175,7 +213,9 @@
             if (gitlab_mode | default('')) == 'external'
             else ('https://' ~ (gitlab_host | default('')) ~ ':' ~ (gitlab_https_port | default(443)))
             if (gitlab_mode | default('')) == 'hosted' else '' }}"
-          bsm_api_url: "https://{{ build_stream_host_ip | default('') }}:{{ build_stream_port | default(8010) }}"
+          # Empty until the execute step has refreshed the GitLab runner's copy of the
+          # API certificate (ER-BSM-006 FR-1.2); the hostname URL is written then.
+          bsm_api_url: ""
         dest: "{{ output_project_dir }}/build_stream_status.yml"
         mode: "0644"
       when: enable_build_stream | default(false) | bool

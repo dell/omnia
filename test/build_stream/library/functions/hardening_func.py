@@ -22,6 +22,7 @@ container name, and the API user gets only the access it needs to the paths
 it shares with the root playbook watcher.
 """
 
+import ipaddress
 import re
 import shlex
 from typing import Any, Dict, List
@@ -36,7 +37,7 @@ from library.vars.common_vars import (
     BSM_CONTAINER_GID,
     BSM_CONTAINER_OMNIA_PATH,
     BSM_CONTAINER_UID,
-    BSM_HOST_IP_KEY,
+    BSM_HOST_KEY,
     BSM_NETWORK_NAME,
     BSM_PORT_KEY,
     ENV_OMNIA_PROJECT_NAME,
@@ -106,14 +107,34 @@ def check_no_host_networking(host: Any) -> Dict[str, Any]:
                        BSM_NETWORK_NAME in attached))
     postgres_ports = _run(host, f"podman port {POSTGRES_CONTAINER_NAME}").stdout.strip()
     probes.append(("omnia_postgres published ports", postgres_ports or "none", not postgres_ports))
-    host_ip = _get_bsm_config_value(host, BSM_HOST_IP_KEY)
+    api_host = _get_bsm_config_value(host, BSM_HOST_KEY)
     port = _get_bsm_config_value(host, BSM_PORT_KEY)
     published = _run(host, f"podman port {BSM_CONTAINER_NAME}").stdout.strip().splitlines()
     bound = [line.split("->")[-1].strip() for line in published]
-    probes.append((f"omnia_build_stream publishes only {host_ip}:{port}",
+    probes.append((f"omnia_build_stream publishes only declared addresses on port {port}",
                    ", ".join(bound) or "none",
-                   bool(host_ip and port) and bound == [f"{host_ip}:{port}"]))
+                   _declared_bindings_only(api_host, port, bound)))
     return summarize_probes("no_host_networking", probes)
+
+
+def _declared_bindings_only(api_host: Any, port: Any, bound: List[str]) -> bool:
+    """True when every binding is a specific address on the API port (ER-BSM-006 FR-1.1).
+
+    The API publishes one binding per address that build_stream_host names plus
+    the OIM IPv6; a wildcard binding would expose undeclared interfaces. When
+    build_stream_host is an address literal, its binding must be present.
+    """
+    if not (api_host and port and bound):
+        return False
+    wildcard = {f"0.0.0.0:{port}", f"[::]:{port}"}
+    if any(entry in wildcard or not entry.endswith(f":{port}") for entry in bound):
+        return False
+    try:
+        literal = ipaddress.ip_address(str(api_host))
+    except ValueError:
+        return True
+    expected = f"[{literal}]:{port}" if literal.version == 6 else f"{literal}:{port}"
+    return expected in bound
 
 
 def check_images_pinned_by_digest(host: Any) -> Dict[str, Any]:

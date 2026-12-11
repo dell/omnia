@@ -672,7 +672,7 @@ both the runtime environment and the application source.
 
 ```yaml
 enable_build_stream: true
-build_stream_host_ip: "100.10.0.28"
+build_stream_host: "100.10.0.28"   # hostname, IPv4 or IPv6 assigned on the OIM
 build_stream_port: 8010
 gitlab_host: "100.10.0.112"
 gitlab_https_port: 443

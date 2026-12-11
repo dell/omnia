@@ -13,9 +13,9 @@
 # limitations under the License.
 ---
 
-- name: Set build_stream_host_ip fact from localhost
+- name: Set build_stream_host fact from localhost
   ansible.builtin.set_fact:
-    build_stream_host_ip: "{{ hostvars['localhost']['build_stream_host_ip'] }}"
+    build_stream_host: "{{ hostvars['localhost']['build_stream_host'] }}"
 
 - name: Check if playbook_watcher service is running
   ansible.builtin.systemd_service:

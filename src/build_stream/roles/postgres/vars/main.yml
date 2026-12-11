@@ -31,6 +31,9 @@ postgres_port: 5432
 bs_network_quadlet_path: "/etc/containers/systemd/omnia_build_stream.network"
 bs_network_name: "omnia_build_stream_net"
 bs_network_quadlet_file_mode: "0644"
+# IPv6 subnet on the network when the API binds an IPv6 address (ER-BSM-006
+# FR-1.1); set by build_stream_api_plan in prepare_build_stream.yml.
+bs_network_ipv6: "{{ build_stream_api_network_ipv6 | default(false) | bool }}"
 
 # Database configuration
 # postgres_user and postgres_password are passed as host vars from prepare_build_stream.yml

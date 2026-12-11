@@ -79,7 +79,10 @@ ssh_connection_failure_msg: 'Passwordless SSH to {{ gitlab_host }} failed. Verif
 # Input validation messages
 gitlab_host_invalid_format_msg: >-
   gitlab_host in build_stream_config.yml contains invalid characters or template syntax.
-  Value must be a valid hostname containing only alphanumeric characters, dots, and hyphens.
+  Use a hostname, an IPv4 address or an IPv6 address without brackets (ER-BSM-006 FR-2.1).
+# Port that proves gitlab_host is reachable from the OIM before any change
+# (ER-BSM-006 FR-2.1): the SSH port Ansible uses for the hosted GitLab host.
+gitlab_reachability_port: 22
 gitlab_ssh_retries: 6
 gitlab_ssh_retry_delay: 10
 gitlab_key_bootstrap_no_password_msg: >-
