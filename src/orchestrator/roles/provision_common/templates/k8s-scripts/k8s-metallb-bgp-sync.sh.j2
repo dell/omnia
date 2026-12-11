@@ -5,13 +5,42 @@
 set -euo pipefail
 export KUBECONFIG=/etc/kubernetes/admin.conf
 RESOURCES="{{ k8s_client_mount_path }}/metallb/bgp-resources.yaml"
+# The node's root and /var/log live in memory; keep the log on the NFS share so it survives a reboot.
+LOG_DIR="{{ k8s_client_mount_path }}/metallb/logs"
+LOG="$LOG_DIR/sync.log"
+mkdir -p "$LOG_DIR"
+if [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 1048576 ]; then
+  mv -f "$LOG" "$LOG.1"
+fi
+exec > >(tee -a "$LOG") 2>&1
+echo "=== MetalLB BGP sync on $(hostname -s) at $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
 if ! kubectl get crd bgppeers.metallb.io >/dev/null 2>&1; then
   echo "MetalLB is not installed yet; nothing to sync."
   exit 0
 fi
 status=0
 if [ -s "$RESOURCES" ]; then
-  kubectl apply -f "$RESOURCES" || status=1
+  # kubectl diff exits 0 when the cluster already matches; apply only on a change, because apply
+  # reports the admission policy as "configured" on every run even when nothing changed.
+  diff_status=0
+  kubectl diff -f "$RESOURCES" >/dev/null 2>&1 || diff_status=$?
+  if [ "$diff_status" -eq 0 ]; then
+    echo "BGP resources unchanged."
+  else
+    kubectl apply -f "$RESOURCES" || status=1
+  fi
+  # Remove the BGPPeers Omnia created for racks that no longer hold Kubernetes nodes.
+  if wanted=$(kubectl create --dry-run=client -o name -f "$RESOURCES"); then
+    for peer in $(kubectl get bgppeers.metallb.io -n metallb-system \
+        -l "app.kubernetes.io/managed-by=omnia" -o name); do
+      if ! grep -qxF "$peer" <<< "$wanted"; then
+        echo "Removing stale $peer"
+        kubectl delete -n metallb-system "$peer" || status=1
+      fi
+    done
+  else
+    status=1
+  fi
 else
   echo "No BGP resources at $RESOURCES"
   status=1

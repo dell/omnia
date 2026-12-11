@@ -19,6 +19,7 @@ from library.functions import (
     TestLogger,
     check_credential_file_permissions,
     check_log_file_permissions,
+    check_metallb_rendered_no_credentials,
     check_ssh_private_key_permissions,
     check_vault_encryption,
 )
@@ -65,3 +66,13 @@ def test_vault_encryption(host):
     tc = TC["vault_encryption"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_nft(test_log, tc, host, check_vault_encryption)
+
+
+@pytest.mark.nft
+@pytest.mark.security
+@pytest.mark.order(60015)
+def test_metallb_rendered_no_credentials(host):
+    """TC-NFT-005: the published MetalLB BGP resources carry no password, secret or token key."""
+    tc = TC["metallb_rendered_no_credentials"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_nft(test_log, tc, host, check_metallb_rendered_no_credentials)

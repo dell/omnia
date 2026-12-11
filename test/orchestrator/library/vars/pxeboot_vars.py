@@ -458,6 +458,15 @@ PXEBOOT_COMMANDS: dict[str, str] = {
         "KUBECONFIG=/etc/kubernetes/admin.conf "
         "kubectl get pod,pvc --namespace %s -o json"
     ),
+    "calico_ippools": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get ippools.crd.projectcalico.org -o json"
+    ),
+    "kubernetes_pod_http_get": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl exec --namespace %s %s -- wget -q -O - -T 5 http://%s:8080/"
+    ),
+    "ip_route_get": "ip -o route get %s",
     "kubernetes_read_probe": (
         "KUBECONFIG=/etc/kubernetes/admin.conf "
         "kubectl exec --namespace %s workload -- cat /data/probe"

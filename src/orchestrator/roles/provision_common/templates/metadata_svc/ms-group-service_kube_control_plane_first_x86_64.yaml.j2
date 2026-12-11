@@ -491,6 +491,12 @@
         - firewall-cmd --permanent --zone=trusted --add-port=7472/udp
         - firewall-cmd --permanent --zone=trusted --add-port=7946/tcp
         - firewall-cmd --permanent --zone=trusted --add-port=7946/udp
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+        # Multi-subnet: BFD to the rack routers and Calico IPIP (IP protocol 4, not 'ipip', which is 94)
+        - firewall-cmd --permanent --zone=trusted --add-port=3784/udp
+        - firewall-cmd --permanent --zone=trusted --add-port=3785/udp
+        - firewall-cmd --permanent --zone=trusted --add-protocol=4
+{% endif %}
         - firewall-cmd --permanent --zone=trusted --add-port=9090/tcp
         - firewall-cmd --permanent --zone=trusted --add-port=8080/tcp
         
@@ -686,6 +692,13 @@
             else
               echo "IP_AUTODETECTION_METHOD already present in $CALICO_YAML"
             fi
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            # Multi-subnet: encapsulate pod traffic only between subnets; nodes in one rack route directly.
+            sed -i '/name: CALICO_IPV4POOL_IPIP/{n;s/value: "Always"/value: "CrossSubnet"/}' "$CALICO_YAML"
+            grep -A1 'name: CALICO_IPV4POOL_IPIP' "$CALICO_YAML" | grep -q '"CrossSubnet"' \
+              || { echo "ERROR: Could not set CALICO_IPV4POOL_IPIP to CrossSubnet in $CALICO_YAML"; exit 1; }
+            echo "CALICO_IPV4POOL_IPIP set to CrossSubnet in $CALICO_YAML"
+{% endif %}
             
             echo "Applying the Calico manifest ..."
             calico_applied=false
@@ -939,7 +952,8 @@
             done
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
             echo "Labelling nodes with their subnet and BGP speaker role (waits for the others to join)"
-            nohup setsid /usr/local/bin/k8s-label-nodes.sh > /var/log/k8s-label-nodes.log 2>&1 &
+            mkdir -p {{ k8s_client_mount_path }}/metallb/logs
+            nohup setsid /usr/local/bin/k8s-label-nodes.sh >> {{ k8s_client_mount_path }}/metallb/logs/label-nodes.log 2>&1 &
 {% endif %}
 
             #update the kubelet config.yaml
@@ -984,26 +998,48 @@
             fi
 
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
-            echo "Installing MetalLB (FRR-K8s, BGP mode)"
-            kubectl create -f {{ k8s_client_mount_path }}/metallb/{{ metallb_frr_package }}.yml
-            echo "Waiting for MetalLB pods to be ready..."
-            kubectl wait --namespace metallb-system --for=condition=Ready pods --all --timeout=300s || echo "WARNING: Some MetalLB pods are not Ready yet. Continuing initialization."
-            echo "Waiting for MetalLB webhook to be ready..."
-            METALLB_WEBHOOK_ATTEMPTS=0
-            METALLB_WEBHOOK_MAX=120
-            until kubectl get endpoints metallb-webhook-service -n metallb-system \
-              -o jsonpath='{.subsets[*].addresses[*].ip}' | grep -qE '[0-9]'; do
-              METALLB_WEBHOOK_ATTEMPTS=$((METALLB_WEBHOOK_ATTEMPTS + 1))
-              if [ "$METALLB_WEBHOOK_ATTEMPTS" -ge "$METALLB_WEBHOOK_MAX" ]; then
-                echo "WARNING: MetalLB webhook not ready after ${METALLB_WEBHOOK_MAX} attempts. Continuing."
-                break
-              fi
-              echo "Webhook endpoints not ready yet (attempt ${METALLB_WEBHOOK_ATTEMPTS}/${METALLB_WEBHOOK_MAX}). Retrying in 5s..."
-              sleep 5
-            done
-            echo "MetalLB webhook wait completed."
-            echo "Deploy BGP configuration (pool, advertisement, per-subnet peers, label protection)"
-            kubectl apply -f {{ k8s_client_mount_path }}/metallb/bgp-resources.yaml || echo "WARNING: Failed to apply the BGP configuration; omnia-metallb-bgp-sync.timer retries it."
+            # A failed MetalLB install fails the deployment (HLD M-5). The log is kept on the NFS share
+            # because this node's /var/log is lost on reboot.
+            METALLB_LOG="{{ k8s_client_mount_path }}/metallb/logs/install.log"
+            rm -f /tmp/metallb-install.ok
+            (
+              echo "=== MetalLB install on $(hostname -s) at $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+              echo "Installing MetalLB (FRR-K8s, BGP mode)"
+              kubectl create -f {{ k8s_client_mount_path }}/metallb/{{ metallb_frr_package }}.yml \
+                || { echo "ERROR: Failed to create the MetalLB FRR-K8s manifest."; exit 1; }
+              echo "Waiting for MetalLB pods to be ready..."
+              kubectl wait --namespace metallb-system --for=condition=Ready pods --all --timeout=300s || echo "WARNING: Some MetalLB pods are not Ready yet. Continuing initialization."
+              echo "Waiting for MetalLB webhook to be ready..."
+              METALLB_WEBHOOK_ATTEMPTS=0
+              METALLB_WEBHOOK_MAX=120
+              until kubectl get endpoints metallb-webhook-service -n metallb-system \
+                -o jsonpath='{.subsets[*].addresses[*].ip}' | grep -qE '[0-9]'; do
+                METALLB_WEBHOOK_ATTEMPTS=$((METALLB_WEBHOOK_ATTEMPTS + 1))
+                if [ "$METALLB_WEBHOOK_ATTEMPTS" -ge "$METALLB_WEBHOOK_MAX" ]; then
+                  echo "WARNING: MetalLB webhook not ready after ${METALLB_WEBHOOK_MAX} attempts. Continuing."
+                  break
+                fi
+                echo "Webhook endpoints not ready yet (attempt ${METALLB_WEBHOOK_ATTEMPTS}/${METALLB_WEBHOOK_MAX}). Retrying in 5s..."
+                sleep 5
+              done
+              echo "MetalLB webhook wait completed."
+              echo "Deploy BGP configuration (pool, advertisement, per-subnet peers, label protection)"
+              bgp_applied=false
+              for attempt in $(seq 1 30); do
+                if kubectl apply -f {{ k8s_client_mount_path }}/metallb/bgp-resources.yaml; then
+                  bgp_applied=true
+                  break
+                fi
+                echo "BGP configuration apply failed (attempt ${attempt}/30), retrying in 10s ..."
+                sleep 10
+              done
+              [ "$bgp_applied" = "true" ] || { echo "ERROR: Failed to apply the BGP configuration within 5 minutes."; exit 1; }
+              touch /tmp/metallb-install.ok
+            ) 2>&1 | tee -a "$METALLB_LOG"
+            if [ ! -f /tmp/metallb-install.ok ]; then
+              echo "ERROR: MetalLB installation failed. See $METALLB_LOG on the Kubernetes NFS share."
+              exit 1
+            fi
             systemctl daemon-reload
             systemctl enable --now omnia-metallb-bgp-sync.timer
 {% else %}
