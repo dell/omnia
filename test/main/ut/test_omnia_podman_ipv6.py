@@ -31,6 +31,8 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 OMNIA_SH = REPO_ROOT / "src" / "main" / "omnia.sh"
 IPV4_ONLY_NETWORK = {"name": "podman", "ipv6_enabled": False,
                      "subnets": [{"subnet": "10.88.0.0/16", "gateway": "10.88.0.1"}]}
+FLAG_ONLY_NETWORK = {"name": "podman", "ipv6_enabled": True,
+                     "subnets": [{"subnet": "10.88.0.0/16", "gateway": "10.88.0.1"}]}
 IPV6_SUBNET_NETWORK = {"name": "podman", "ipv6_enabled": False,
                        "subnets": [{"subnet": "10.88.0.0/16", "gateway": "10.88.0.1"},
                                    {"subnet": "fd00:99::/64", "gateway": "fd00:99::1"}]}
@@ -137,6 +139,20 @@ class PodmanIpv6PromptTest(PodmanHarness):
         self.assertEqual(self.state(result), "unchanged")
         self.assertNotIn("Enable IPv6 on the default Podman network?", result.stdout)
         self.assertFalse(self.conf.exists())
+
+    def test_flag_only_network_is_not_treated_as_enabled(self):
+        """The ipv6_enabled flag without an IPv6 subnet does not count as IPv6 present."""
+        result = self.run_call(FLAG_ONLY_NETWORK, 'echo "PRESENT=$(podman_ipv6_present)"')
+        self.assertIn("PRESENT=False", result.stdout)
+
+    def test_flag_only_network_is_prompted_and_repaired(self):
+        """A flag-only network gets the prompt and, on 'y', the IPv6 subnet next to IPv4."""
+        result = self.run_call(FLAG_ONLY_NETWORK, self.call, stdin="tty", answer=b"y\n")
+        self.assertEqual(self.state(result), "enabled", result.stdout + result.stderr)
+        config = json.loads(self.conf.read_text(encoding="utf-8"))
+        subnets = [entry["subnet"] for entry in config["subnets"]]
+        self.assertEqual(subnets, ["10.88.0.0/16", "fd00:88::/64"])
+        self.assertTrue(config["ipv6_enabled"])
 
     def test_one_helper_reports_the_subnet_for_summary_and_advisory(self):
         """The same helper finds the subnet for detection, the summary and the advisory."""

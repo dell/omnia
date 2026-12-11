@@ -58,15 +58,16 @@ python3 -m unittest ut.test_omnia_hosts_check
 
 ## Podman IPv6 setup (`test_omnia_podman_ipv6.py`)
 
-The 14 cases cover the Podman IPv6 handling of `omnia.sh` setup (ER-MAIN-002 FR-2.3
+The 16 cases cover the Podman IPv6 handling of `omnia.sh` setup (ER-MAIN-002 FR-2.3
 and FR-3.2). The prompt and subnet detection run against a stubbed `podman` and a
 temporary network file, with standard input closed, piped and a terminal:
 
 - closed or piped input never enables IPv6 and reports a non-interactive skip;
 - a terminal `y` adds `fd00:88::/64` and keeps the IPv4 subnet, a terminal `n` declines;
 - the prompt warns about forwarding, Router Advertisement and redeploy before it asks;
-- an IPv6 subnet already on the network is accepted without a prompt, and one helper
-  serves detection, the setup summary and the removal advisory;
+- an IPv6 subnet already on the network is accepted without a prompt, a network with
+  only the `ipv6_enabled` flag is not treated as enabled and is prompted for and repaired,
+  and one helper serves detection, the setup summary and the removal advisory;
 - the summary and the removal advisory text (residual-exposure state, affected ports,
   supported removal sequence, no `podman network update`), and that setup never
   removes the subnet.

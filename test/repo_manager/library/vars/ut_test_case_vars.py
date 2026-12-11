@@ -860,6 +860,15 @@ UT_TEST_CASE_IDS = {
             415: "test_unreadable_certificate_prints_unknown_fingerprint",
         },
     ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestPodmanIpv6Precheck",
+        {
+            398: "test_no_subnet_and_no_flag_directs_the_operator_to_setup",
+            399: "test_flag_only_network_names_the_missing_subnet_and_the_repair",
+            400: "test_an_ipv6_subnet_passes_with_or_without_the_flag",
+        },
+    ),
 }
 
 
