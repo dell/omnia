@@ -52,6 +52,19 @@ options:
     default: 5
 '''
 
+EXAMPLES = r'''
+- name: Accept a hostname, IPv4 or IPv6 gitlab_host
+  validate_host_value:
+    field: gitlab_host
+    value: "{{ gitlab_host }}"
+
+- name: Also require the host to accept TCP connections on port 22 from this machine
+  validate_host_value:
+    field: gitlab_host
+    value: "{{ gitlab_host }}"
+    reachable_port: 22
+'''
+
 RETURN = r'''
 kind:
   description: hostname, ipv4, ipv6, or empty for an accepted empty value.

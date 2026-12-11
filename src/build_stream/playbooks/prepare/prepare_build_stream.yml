@@ -67,7 +67,9 @@
           - "build_stream_host '{{ build_stream_host }}' ({{ build_stream_api_plan.kind }}) resolves to: {{ build_stream_api_plan.addresses | join(', ') }}"
           - "The API listens on: {{ build_stream_api_plan.bind_addresses | join(', ') }} port {{ build_stream_port | default(8010) }}"
           - "API hostname: {{ build_stream_api_plan.advertised_name }}"
-          - "Installed API certificate: {{ build_stream_api_plan.cert_state }}{{ (' (SHA-256 ' ~ build_stream_api_plan.cert_fingerprint ~ ')') if build_stream_api_plan.cert_fingerprint else '' }}"
+          - >-
+            Installed API certificate: {{ build_stream_api_plan.cert_state }}{{
+            ' (SHA-256 ' ~ build_stream_api_plan.cert_fingerprint ~ ')' if build_stream_api_plan.cert_fingerprint else '' }}
 
     - name: Warn about API addresses outside the admin network
       ansible.builtin.debug:

@@ -75,6 +75,23 @@ options:
     required: true
 '''
 
+EXAMPLES = r'''
+- name: Plan the Build Stream API addresses and certificate before any change
+  build_stream_api_plan:
+    build_stream_host: "bsm.lab"
+    removed_host_value: ""
+    oim_hostname: "mithilesh.omnia.test"
+    short_hostname: "mithilesh"
+    oim_ipv4: "182.10.0.250"
+    oim_ipv6: "fd00:40:7::249"
+    local_addresses:
+      - "182.10.0.250"
+      - "100.10.0.79"
+      - "fd00:40:8::249"
+    cert_path: "<OMNIA_DATA_PATH>/build_stream/ssl/bs_cert.pem"
+    key_path: "<OMNIA_DATA_PATH>/build_stream/ssl/bs_key.pem"
+'''
+
 RETURN = r'''
 kind:
   description: hostname, ipv4 or ipv6.

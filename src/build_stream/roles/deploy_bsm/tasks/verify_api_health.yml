@@ -15,7 +15,7 @@
   delay: "{{ health_check_delay }}"
   until: api_health.status | default(0) == health_check_status_code
 
-- name: Fail when {{ bound_address }} does not answer
+- name: Fail when a bound address does not answer
   ansible.builtin.fail:
     msg: "{{ build_stream_health_failed_msg }}"
   vars:

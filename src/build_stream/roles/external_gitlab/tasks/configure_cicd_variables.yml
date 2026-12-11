@@ -17,11 +17,17 @@
     src: "{{ external_gitlab_bs_cert_path }}"
   register: _egl_bs_cert
 
+- name: Work out the BSM API address for the CI/CD variables
+  ansible.builtin.set_fact:
+    _egl_bsm_api_host: "{{ ('[' ~ build_stream_host ~ ']') if ':' in build_stream_host else build_stream_host }}"
+    _egl_bsm_api_url: "https://{{ _egl_bsm_api_host }}:{{ build_stream_port | default(8010) }}"
+  no_log: true
+
 - name: Build the CI/CD variable set
   ansible.builtin.set_fact:
     _egl_variables:
       - {key: GITLAB_API_TOKEN, value: "{{ _egl_ci_token }}", masked: true, protected: true}
-      - {key: BSM_API_URL, value: "https://{{ ('[' ~ build_stream_host ~ ']') if ':' in build_stream_host else build_stream_host }}:{{ build_stream_port | default(8010) }}", masked: false, protected: false}
+      - {key: BSM_API_URL, value: "{{ _egl_bsm_api_url }}", masked: false, protected: false}
       - {key: BSM_API_USERNAME, value: "{{ build_stream_auth_username }}", masked: false, protected: true}
       - {key: BSM_API_PASSWORD, value: "{{ build_stream_auth_password }}", masked: true, protected: true}
       - {key: BSM_API_CERT, value: "{{ _egl_bs_cert.content | b64decode }}", masked: false, protected: false}
