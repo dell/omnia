@@ -237,9 +237,11 @@ user does not run precheck separately. The role name is kept for compatibility.
 `discovery_setup` resolves the mechanism once, after loading
 `discovery_config.yml`: `discovery_mechanism` (default `ome`) selects an entry of
 `discovery_mechanism_profiles` in `vars/common_vars.yml`, which supplies the
-console label, the IP key, and the credential keys. Later roles consume the
-resolved `discovery_console_*` facts instead of hard-coding `ome_*` names. The
-REST API prefix (`/api` for OME, `/api/v1` for OMRS) is owned by the
+console label, the IP key, and a `credential_prefix` used to derive the vaulted
+`discovery_credentials.yml` key names as `<credential_prefix>_username` /
+`<credential_prefix>_password`. Later roles consume the resolved
+`discovery_console_*` facts instead of hard-coding `ome_*` names. The REST API
+prefix (`/api` for OME, `/api/v1` for OMRS) is owned by the
 `ome_server_inventory` module and derived from the same mechanism, so it is
 defined in a single place.
 
