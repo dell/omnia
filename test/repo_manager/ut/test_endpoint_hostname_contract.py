@@ -197,12 +197,15 @@ class TestPlaybookContracts(unittest.TestCase):
         self.assertFalse((RM_SRC / "roles" / "pulp_validation" / "tasks"
                           / "resolve_cert_aware_authority.yml").exists())
 
-    def test_incomplete_certificate_is_regenerated(self):
-        """Verify incomplete certificate is regenerated."""
+    def test_incomplete_certificate_is_not_regenerated(self):
+        """Verify an incomplete certificate stops the run and is never regenerated."""
+        check = CHECK_TLS.read_text()
         text = PREPARE_TLS.read_text()
-        self.assertIn("_pulp_cert_missing_identities | length == 0", text)
-        self.assertIn("Report Pulp certificate regeneration and trust impact", text)
-        self.assertNotIn("existing certificate kept", text.lower())
+        self.assertIn("_pulp_cert_missing_identities | length == 0", check)
+        self.assertIn("Stop when an installed certificate lacks a required identity", check)
+        self.assertIn("check_tls_identity.yml", text)
+        self.assertNotIn("regenerat", text.lower())
+        self.assertNotIn("existing certificate kept", (check + text).lower())
 
 
 def schema_errors(document):
@@ -294,52 +297,82 @@ class TestUrlAndFirewallContracts(unittest.TestCase):
         self.assertIn("Fail if the firewall does not permit the Pulp port over IPv6", text)
 
 
-class TestCertificateTransitionPlan(unittest.TestCase):
-    """ER-ORCH-013 FR-8.3: plan first, dated backup, restore on failure."""
+CHECK_TLS = RM_SRC / "roles" / "deploy_pulp" / "tasks" / "check_tls_identity.yml"
+PREFLIGHT = RM_SRC / "roles" / "deploy_pulp" / "tasks" / "preflight_checks.yml"
+DEPLOY_PLAYBOOK = RM_SRC / "playbooks" / "deploy" / "deploy_pulp.yml"
+DEPLOY_VARS = RM_SRC / "roles" / "deploy_pulp" / "vars" / "main.yml"
+
+
+class TestCertificateStopRule(unittest.TestCase):
+    """ER-REPO-001 FR-3.1 rule 2: the run stops before any change and writes no backup."""
 
     @classmethod
     def setUpClass(cls):
-        cls.tasks = PREPARE_TLS.read_text(encoding="utf-8")
+        cls.check = CHECK_TLS.read_text(encoding="utf-8")
+        cls.prepare = PREPARE_TLS.read_text(encoding="utf-8")
+        cls.preflight = PREFLIGHT.read_text(encoding="utf-8")
+        cls.vars = yaml.safe_load(DEPLOY_VARS.read_text(encoding="utf-8"))
 
-    def index(self, name):
-        """Return the position of a task name in prepare_tls.yml."""
-        return self.tasks.index(f"- name: {name}")
+    def test_identity_check_runs_in_preflight_before_the_common_role(self):
+        """The check is in the preflight and the preflight runs before firewall and SELinux."""
+        self.assertIn("ansible.builtin.include_tasks: check_tls_identity.yml", self.preflight)
+        tasks = yaml.safe_load(DEPLOY_PLAYBOOK.read_text(encoding="utf-8"))[0]["tasks"]
+        names = [task.get("name") for task in tasks]
+        self.assertLess(names.index("Run Pulp deployment preflight checks"),
+                        names.index("Configure SELinux, firewall, and registry access"))
+        self.assertLess(self.preflight.index("check_tls_identity.yml"),
+                        self.preflight.index("Check if Pulp container exists"))
 
-    def test_plan_is_printed_before_any_change(self):
-        """The plan and the old fingerprint come before the backup and the regeneration."""
-        plan = self.index("Print the certificate transition plan before any change")
-        backup = self.index("Preserve the previous Pulp certificate and key as a dated backup")
-        self.assertLess(plan, backup)
-        self.assertLess(plan, self.index("Generate the Pulp TLS identity"))
+    def test_check_is_read_only_and_stops_only_for_a_missing_identity(self):
+        """The check changes nothing; the stop needs a structurally valid certificate."""
+        tasks = yaml.safe_load(self.check)
+        modules = {key for task in tasks for key in task
+                   if key.startswith(("ansible.builtin.", "community."))}
+        self.assertFalse(modules & {"ansible.builtin.copy", "ansible.builtin.file",
+                                    "community.crypto.openssl_privatekey",
+                                    "community.crypto.x509_certificate"})
+        stop = next(task for task in tasks if task["name"].startswith("Stop when"))
+        self.assertEqual(stop["ansible.builtin.fail"]["msg"],
+                         "{{ deploy_pulp_certificate_identity_stop_msg }}")
+        self.assertEqual(stop["when"], ["_pulp_certificate_base_valid | bool",
+                                        "_pulp_cert_missing_identities | length > 0"])
 
-    def test_plan_lists_holders_backup_and_new_identities(self):
-        """The plan names the holder categories, the backup paths and the new identities."""
-        start = self.index("Print the certificate transition plan before any change")
-        plan = self.tasks[start:self.index(
-            "Preserve the previous Pulp certificate and key as a dated backup")]
-        for text in ("Orchestrator provisioned nodes", "built images", "aarch64 build host",
-                     "Build Stream", "_pulp_cert_backup_crt", "_pulp_cert_backup_key",
-                     "cert_subject_alt_names", "Old SHA-256"):
-            self.assertIn(text, plan)
+    def test_identity_list_covers_hostname_ipv4_and_ipv6(self):
+        """The missing identities include the hostname, the IPv4 address and the IPv6 address."""
+        text = self.check[self.check.index("Build list of missing certificate identities"):
+                          self.check.index("Determine whether the existing certificate can be kept")]
+        for identity in ("'DNS:' + pulp_server_hostname", "'IP:' + pulp_server_ip",
+                         "'IP:' + pulp_server_ipv6"):
+            self.assertIn(identity, text)
 
-    def test_backup_precedes_regeneration_and_keeps_key_private(self):
-        """The previous certificate and key are copied first; the key backup stays 0600."""
-        start = self.index("Preserve the previous Pulp certificate and key as a dated backup")
-        backup = self.tasks[start:self.index("Generate the Pulp TLS identity")]
-        self.assertIn("pulp_private_key_permissions", backup)
-        self.assertIn("no_log: true", backup)
+    def test_no_backup_restore_or_retention_is_left(self):
+        """The generation path has no dated backup, no restore and no retention setting."""
+        for text in (self.check, self.prepare):
+            for word in ("backup", "rescue:", "Restore the previous", "retention"):
+                self.assertNotIn(word, text.replace("No backup", "").replace("no backup", ""))
+        self.assertNotIn("pulp_cert_backup_retention", self.vars)
 
-    def test_failed_regeneration_restores_the_backup_and_stops(self):
-        """A failure restores the old files and fails without advertising a hostname URL."""
-        rescue = self.tasks[self.tasks.index("rescue:"):]
-        self.assertIn("Restore the previous Pulp certificate and key", rescue)
-        self.assertIn("No hostname URL was advertised", rescue)
-        self.assertIn("previous repo_status.yml is left in place", rescue)
+    def test_stop_message_names_what_the_operator_needs(self):
+        """The stop message names Pulp, the identities, the fingerprint, holders and cleanup."""
+        raw = self.vars["deploy_pulp_certificate_identity_stop_msg"]
+        self.assertGreaterEqual(len(raw.splitlines()), 20)
+        message = " ".join(raw.split())
+        for text in ("Pulp stopped before any change", "_pulp_cert_missing_identities",
+                     "Current SHA-256:", "Orchestrator provisioned nodes", "built images",
+                     "aarch64 build host", "1. Run repo_manager cleanup:",
+                     "./omnia.sh --run repo_manager --tags cleanup",
+                     "2. Rerun repo_manager: ./omnia.sh --run repo_manager",
+                     "restore the previous value", "no backup was written",
+                     "repo_status.yml is unchanged"):
+            self.assertIn(text, message)
+        for text in ("remove the Pulp certificate and key", "--run orchestrator",
+                     "--run image_build_manager", "reprovision"):
+            self.assertNotIn(text, message)
 
-    def test_report_says_the_transition_needs_every_holder_refreshed(self):
-        """The regeneration report names the backup and the incomplete-holder rule."""
-        self.assertIn("complete only after every holder is refreshed", self.tasks)
-        self.assertIn("Previous certificate and key are kept as", self.tasks)
+    def test_replacement_report_states_the_holder_rule_without_a_backup(self):
+        """The replacement report keeps the holder rule and says no backup was written."""
+        self.assertIn("complete only after every holder is refreshed", self.prepare)
+        self.assertIn("No backup of the previous certificate or key was written", self.prepare)
 
 
 def _ansible_with_crypto():
@@ -355,8 +388,8 @@ def _ansible_with_crypto():
 
 @unittest.skipUnless(_ansible_with_crypto(),
                      "ansible-playbook with community.crypto and openssl required")
-class TestCertificateTransitionBehaviour(unittest.TestCase):
-    """Run prepare_tls.yml against temporary certificates (plan, backup, rescue, retention)."""
+class TestCertificateStopBehaviour(unittest.TestCase):
+    """Run the certificate tasks against temporary certificates."""
 
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
@@ -372,101 +405,148 @@ class TestCertificateTransitionBehaviour(unittest.TestCase):
              "-addext", "keyUsage=digitalSignature,keyEncipherment,keyCertSign",
              "-addext", "extendedKeyUsage=serverAuth"],
             check=True, capture_output=True)
-        playbook = {
-            "hosts": "localhost", "gather_facts": False,
-            "vars": {
-                "pulp_server_crt": str(self.crt), "pulp_server_key": str(self.key),
-                "pulp_server_csr": str(self.dir / "pulp.csr"), "pulp_server_ip": "10.0.0.5",
-                "pulp_server_hostname": "oim.lab.test", "pulp_server_ipv6": "",
-                "cert_renewal_threshold_seconds": 3600, "cert_validity_days": 30,
-                "pulp_private_key_permissions": "0600", "pulp_csr_permissions": "0600",
-                "pulp_certificate_permissions": "0644", "pulp_legacy_ca_trust_files": [],
-                "pulp_ca_trust_file": str(self.dir / "trust.crt"),
-                "pulp_cert_backup_retention": 2,
-                "cert_subject_alt_names": ["IP:10.0.0.5", "DNS:pulp", "DNS:localhost",
-                                           "DNS:oim.lab.test"],
-            },
-            "handlers": [{"name": "update pulp certificate trust",
-                          "ansible.builtin.debug": {"msg": "trust"}}],
-            "tasks": [{"ansible.builtin.include_tasks": str(PREPARE_TLS)}],
+        variables = {
+            "pulp_server_crt": str(self.crt), "pulp_server_key": str(self.key),
+            "pulp_server_csr": str(self.dir / "pulp.csr"), "pulp_server_ip": "10.0.0.5",
+            "pulp_server_hostname": "oim.lab.test", "pulp_server_ipv6": "",
+            "cert_renewal_threshold_seconds": 3600, "cert_validity_days": 30,
+            "pulp_private_key_permissions": "0600", "pulp_csr_permissions": "0600",
+            "pulp_certificate_permissions": "0644", "pulp_legacy_ca_trust_files": [],
+            "pulp_ca_trust_file": str(self.dir / "trust.crt"),
+            "cert_subject_alt_names": ["IP:10.0.0.5", "DNS:pulp", "DNS:localhost",
+                                       "DNS:oim.lab.test"],
         }
-        (self.dir / "play.yml").write_text(yaml.safe_dump([playbook]), encoding="utf-8")
+        messages = {"deploy_pulp_certificate_identity_stop_msg": yaml.safe_load(
+            DEPLOY_VARS.read_text(encoding="utf-8"))["deploy_pulp_certificate_identity_stop_msg"]}
+        (self.dir / "messages.yml").write_text(yaml.safe_dump(messages), encoding="utf-8")
+        for name, task_file in (("generate", PREPARE_TLS), ("check", CHECK_TLS)):
+            playbook = {
+                "hosts": "localhost", "gather_facts": False,
+                "vars": variables,
+                "vars_files": [str(self.dir / "messages.yml")],
+                "handlers": [{"name": "update pulp certificate trust",
+                              "ansible.builtin.debug": {"msg": "trust"}}],
+                "tasks": [{"ansible.builtin.include_tasks": str(task_file)}],
+            }
+            (self.dir / f"{name}.yml").write_text(yaml.safe_dump([playbook]), encoding="utf-8")
 
-    def install_old(self, with_key=True):
-        """Install the certificate that lacks the hostname."""
+    def install_old(self):
+        """Install the certificate that lacks the hostname and the IPv6 address."""
         shutil.copy(self.dir / "old.crt", self.crt)
-        if with_key:
-            shutil.copy(self.dir / "old.key", self.key)
-        elif self.key.exists():
-            self.key.unlink()
+        shutil.copy(self.dir / "old.key", self.key)
 
-    def run_play(self, *extra):
-        """Run the playbook and return the completed process."""
+    def run_play(self, name, *extra):
+        """Run one playbook and return the completed process."""
         return subprocess.run(
-            [shutil.which("ansible-playbook"), str(self.dir / "play.yml"), *extra],
+            [shutil.which("ansible-playbook"), str(self.dir / f"{name}.yml"), *extra],
             capture_output=True, text=True, check=False, cwd=self.dir,
             env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_LOCALHOST_WARNING="False"))
 
-    def backups(self):
-        """Return the dated backup files next to the live certificate."""
-        return sorted(path.name for path in self.dir.glob("pulp.*.bak"))
+    def untouched(self):
+        """Assert that the installed files, backups and CSR are exactly as installed."""
+        self.assertEqual(self.crt.read_bytes(), (self.dir / "old.crt").read_bytes())
+        self.assertEqual(self.key.read_bytes(), (self.dir / "old.key").read_bytes())
+        self.assertEqual(sorted(path.name for path in self.dir.glob("pulp.*.bak")), [])
+        self.assertFalse((self.dir / "pulp.csr").exists())
 
-    def test_missing_hostname_prints_plan_backs_up_and_regenerates(self):
-        """The plan comes first, files are backed up and the new certificate has the name."""
+    def stopped(self, result, *texts):
+        """Assert the run stopped with the cleanup message naming the given texts."""
+        out = " ".join((result.stdout + result.stderr).split())
+        self.assertNotEqual(result.returncode, 0, out)
+        for text in ("Pulp stopped before any change", "Run repo_manager cleanup",
+                     "--tags cleanup", "Rerun repo_manager", *texts):
+            self.assertIn(text, out)
+        self.assertRegex(out, r"Current SHA-256: ([0-9A-F]{2}:){31}[0-9A-F]{2} ")
+
+    def test_certificate_without_the_hostname_stops_before_any_change(self):
+        """Verify a certificate without the hostname stops before any change."""
         self.install_old()
-        result = self.run_play()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertLess(result.stdout.index("PLAN:"), result.stdout.index("Preserve the previous"))
-        self.assertIn("missing required identities: DNS:oim.lab.test", result.stdout)
-        self.assertEqual(len(self.backups()), 2)
-        san = subprocess.run(["openssl", "x509", "-in", str(self.crt), "-noout", "-ext",
-                              "subjectAltName"], capture_output=True, text=True, check=True)
-        self.assertIn("DNS:oim.lab.test", san.stdout)
-        self.assertEqual(self.run_play().returncode, 0)
-        self.assertNotIn("PLAN:", self.run_play().stdout)
+        result = self.run_play("generate")
+        self.stopped(result, "DNS:oim.lab.test")
+        self.untouched()
 
-    def test_failed_regeneration_restores_the_previous_files(self):
-        """A failure after the key is rewritten restores the old certificate and key."""
+    def test_certificate_without_the_ipv6_identity_stops(self):
+        """Verify a certificate without the declared IPv6 identity stops."""
         self.install_old()
-        before = (self.crt.read_bytes(), self.key.read_bytes())
-        result = self.run_play("-e", "cert_validity_days=bad")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("restored from", result.stdout)
-        self.assertIn("No hostname URL was advertised", result.stdout)
-        self.assertEqual((self.crt.read_bytes(), self.key.read_bytes()), before)
+        result = self.run_play("generate", "-e", "pulp_server_hostname=pulp",
+                               "-e", "pulp_server_ipv6=fd00::150")
+        self.stopped(result, "IP:fd00::150")
+        self.untouched()
 
-    def test_missing_key_writes_no_backup_and_reports_it(self):
-        """A certificate without its key has nothing to back up; the plan and report say so."""
-        self.install_old(with_key=False)
-        result = self.run_play()
+    def test_changed_endpoint_input_stops_and_names_the_input(self):
+        """Verify a changed hostname stops and names the endpoint input."""
+        self.install_old()
+        result = self.run_play("generate", "-e", "pulp_server_hostname=pulp.site.example")
+        self.stopped(result, "DNS:pulp.site.example", "pulp_server_hostname",
+                     "restore the previous value")
+        self.untouched()
+
+    def test_changed_ipv4_address_stops(self):
+        """Verify a changed IPv4 address stops instead of replacing the certificate."""
+        self.install_old()
+        result = self.run_play("generate", "-e", "pulp_server_hostname=pulp",
+                               "-e", "pulp_server_ip=10.0.0.9")
+        self.stopped(result, "IP:10.0.0.9")
+        self.untouched()
+
+    def test_the_read_only_check_stops_on_its_own(self):
+        """Verify the preflight check alone stops without touching any file."""
+        self.install_old()
+        result = self.run_play("check")
+        self.stopped(result, "DNS:oim.lab.test")
+        self.untouched()
+
+    def test_rerun_after_cleanup_generates_the_full_identity_set(self):
+        """Verify the rerun after cleanup generates every identity and reports the fingerprint."""
+        self.install_old()
+        self.assertNotEqual(self.run_play("generate").returncode, 0)
+        self.crt.unlink()
+        self.key.unlink()
+        identities = ["IP:10.0.0.5", "DNS:pulp", "DNS:localhost", "DNS:oim.lab.test",
+                      "IP:fd00::150"]
+        result = self.run_play("generate", "-e", json.dumps(
+            {"pulp_server_ipv6": "fd00::150", "cert_subject_alt_names": identities}))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.backups(), [])
-        self.assertIn("no backup can be written", result.stdout)
-        self.assertIn("No backup was written", result.stdout)
-        self.assertNotIn("kept as", result.stdout)
+        self.assertRegex(result.stdout, r"New SHA-256: .*Fingerprint=")
+        for check in (["-checkhost", "oim.lab.test"], ["-checkip", "10.0.0.5"],
+                      ["-checkip", "fd00::150"]):
+            self.assertEqual(subprocess.run(
+                ["openssl", "x509", "-noout", "-in", str(self.crt), *check],
+                capture_output=True, check=False).returncode, 0, check)
+        self.assertEqual(sorted(path.name for path in self.dir.glob("pulp.*.bak")), [])
 
-    def test_failure_without_a_backup_does_not_claim_a_restore(self):
-        """The failure message does not say the files were restored when no backup existed."""
-        self.install_old(with_key=False)
-        result = self.run_play("-e", "cert_validity_days=bad")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn("restored from", result.stdout)
-        self.assertIn("nothing was restored", result.stdout)
+    def test_a_complete_certificate_is_kept(self):
+        """Verify a certificate with every identity is kept and the run does not stop."""
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout",
+             str(self.key), "-out", str(self.crt), "-days", "30", "-subj", "/CN=oim.lab.test",
+             "-addext", "subjectAltName=IP:10.0.0.5,DNS:pulp,DNS:localhost,DNS:oim.lab.test",
+             "-addext", "basicConstraints=critical,CA:TRUE",
+             "-addext", "keyUsage=digitalSignature,keyEncipherment,keyCertSign",
+             "-addext", "extendedKeyUsage=serverAuth"],
+            check=True, capture_output=True)
+        before = self.crt.read_bytes()
+        result = self.run_play("generate")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.crt.read_bytes(), before)
+
+    def test_an_expiring_certificate_is_replaced_without_a_backup(self):
+        """Verify an expiring certificate is replaced, with a plan, a report and no backup."""
+        self.install_old()
+        result = self.run_play("generate", "-e", "cert_renewal_threshold_seconds=999999999")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PLAN: the installed Pulp TLS certificate will be replaced", result.stdout)
+        self.assertIn("The existing Pulp TLS certificate was replaced", result.stdout)
+        self.assertNotEqual(self.crt.read_bytes(), (self.dir / "old.crt").read_bytes())
+        self.assertEqual(sorted(path.name for path in self.dir.glob("pulp.*.bak")), [])
 
     def test_unreadable_certificate_prints_unknown_fingerprint(self):
-        """A damaged certificate shows 'unknown' instead of an empty old fingerprint."""
+        """Verify a damaged certificate shows 'unknown' instead of an empty old fingerprint."""
         self.crt.write_text("not a certificate", encoding="utf-8")
         shutil.copy(self.dir / "old.key", self.key)
-        result = self.run_play()
+        result = self.run_play("generate")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Old SHA-256: unknown", result.stdout)
-
-    def test_only_the_newest_backups_are_kept(self):
-        """Older dated backups beyond the retention limit are removed with their keys."""
-        for _ in range(4):
-            self.install_old()
-            self.assertEqual(self.run_play().returncode, 0)
-            time.sleep(1.1)
-        self.assertEqual(len(self.backups()), 4)
 
 
 if __name__ == "__main__":
