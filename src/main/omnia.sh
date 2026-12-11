@@ -262,6 +262,43 @@ podman_ipv6_prompt_and_enable() {
     fi
 }
 
+# --- OIM IPv6 class check -----------------------------------------------------------
+# Usage: oim_ipv6_class_check <address>
+# Prints "OK:<canonical form>", or "INVALID:<message>" / "REJECTED:<message>". Only global
+# unicast (2000::/3) and unique-local (fc00::/7) addresses are accepted (ER-MAIN-002 FR-1.1);
+# every other range, including link-local, loopback, multicast, unspecified, IPv4-mapped,
+# site-local (fec0::/10) and IETF-reserved blocks, is rejected.
+oim_ipv6_class_check() {
+    python3 - "$1" <<'PYEOF'
+import ipaddress
+import sys
+
+raw = sys.argv[1]
+ONLY = "only global unicast and unique-local addresses are accepted"
+try:
+    addr = ipaddress.ip_address(raw)
+except ValueError:
+    print(f"INVALID:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is not a valid IPv6 address")
+    sys.exit(0)
+if not isinstance(addr, ipaddress.IPv6Address):
+    print(f"INVALID:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is not an IPv6 address")
+    sys.exit(0)
+for kind, rejected in (("a link-local address", addr.is_link_local),
+                       ("a loopback address", addr.is_loopback),
+                       ("a multicast address", addr.is_multicast),
+                       ("the unspecified address", addr.is_unspecified),
+                       ("an IPv4-mapped address", addr.ipv4_mapped is not None)):
+    if rejected:
+        print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is {kind} — {ONLY}")
+        sys.exit(0)
+if not (addr in ipaddress.ip_network("2000::/3") or addr in ipaddress.ip_network("fc00::/7")):
+    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is outside the global unicast (2000::/3) "
+          f"and unique-local (fc00::/7) ranges — {ONLY}")
+    sys.exit(0)
+print(f"OK:{addr}")
+PYEOF
+}
+
 validate_env() {
     local errors=0
     local warnings=0
@@ -369,34 +406,7 @@ PYEOF
         # Accepted: global unicast and unique-local.
         # Rejected: link-local, loopback, multicast, unspecified, IPv4-mapped.
         local _ipv6_result
-        _ipv6_result=$(python3 - "${SYSTEM_ADMIN_NIC_IPV6}" <<'PYEOF'
-import ipaddress, sys
-raw = sys.argv[1]
-try:
-    addr = ipaddress.ip_address(raw)
-except ValueError:
-    print(f"INVALID:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is not a valid IPv6 address")
-    sys.exit(0)
-if not isinstance(addr, ipaddress.IPv6Address):
-    print(f"INVALID:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is not an IPv6 address")
-    sys.exit(0)
-if addr.is_link_local:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a link-local address — only global unicast and unique-local addresses are accepted")
-elif addr.is_loopback:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a loopback address — only global unicast and unique-local addresses are accepted")
-elif addr.is_multicast:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a multicast address — only global unicast and unique-local addresses are accepted")
-elif addr.is_unspecified:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is the unspecified address — only global unicast and unique-local addresses are accepted")
-elif addr.ipv4_mapped:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is an IPv4-mapped address — only global unicast and unique-local addresses are accepted")
-elif addr.is_reserved:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a reserved address — only global unicast and unique-local addresses are accepted")
-else:
-    # Valid — emit canonical (compressed, lowercase) form
-    print(f"OK:{str(addr)}")
-PYEOF
-        )
+        _ipv6_result=$(oim_ipv6_class_check "${SYSTEM_ADMIN_NIC_IPV6}")
         local _ipv6_status="${_ipv6_result%%:*}"
         local _ipv6_msg="${_ipv6_result#*:}"
 

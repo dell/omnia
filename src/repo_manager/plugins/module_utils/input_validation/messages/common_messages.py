@@ -30,8 +30,8 @@ INVALID_GROUP_NAME_MSG = "Groups must be defined in the form of grp<n> where n i
 
 INVALID_SWITCH_PORTS_MSG = "Please provide any port ranges as start-end (example: 0-15,4:4,51-53)."
 INVALID_ENDPOINT_IPV6_MSG = (
-    "pulp_server_ipv6 must be a valid global unicast or unique-local IPv6 address "
-    "assigned to the admin NIC; link-local, loopback and multicast addresses are rejected."
+    "pulp_server_ipv6 must be a valid global unicast (2000::/3) or unique-local (fc00::/7) "
+    "IPv6 address assigned to the admin NIC; every other range is rejected."
 )
 INVALID_ENDPOINT_HOSTNAME_MSG = (
     "pulp_server_hostname must be a valid DNS hostname (RFC 1123: letters, digits and hyphens "

@@ -48,13 +48,15 @@ def _block_task_names(tasks, block_name):
     return [task.get("name") for task in block["block"]]
 
 
-@pytest.mark.parametrize("address", ["fe80::1", "::1", "ff02::1", "::", "::ffff:10.0.0.1"])
+@pytest.mark.parametrize("address", [
+    "fe80::1", "::1", "ff02::1", "::", "::ffff:10.0.0.1", "4000::1", "fec0::1", "fe00::1",
+    "100::1", "8000::1", "e000::1", "64:ff9b::1"])
 def test_rejected_ipv6_classes_are_named(env_module, address):
-    """Link-local, loopback, multicast, unspecified and IPv4-mapped values are rejected."""
+    """Every range outside global unicast and unique-local (2000::/3, fc00::/7) is rejected."""
     assert env_module._ipv6_class_error(address)  # pylint: disable=protected-access
 
 
-@pytest.mark.parametrize("address", ["fd00::150", "2001:db8::1"])
+@pytest.mark.parametrize("address", ["fd00::150", "2001:db8::1", "fc00::1", "2000::1", "3fff::1"])
 def test_unique_local_and_global_unicast_are_accepted(env_module, address):
     """Unique-local and global unicast addresses pass the class check."""
     assert env_module._ipv6_class_error(address) == ""  # pylint: disable=protected-access

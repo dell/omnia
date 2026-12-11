@@ -366,8 +366,9 @@ export SYSTEM_ADMIN_NIC_IPV4=172.16.107.254
 ERROR: SYSTEM_ADMIN_NIC_IPV6 (fe80::1) is a link-local address — only global unicast and unique-local addresses are accepted
 ```
 
-The value is malformed, or of a rejected class (link-local, loopback, multicast,
-unspecified, IPv4-mapped or reserved).
+The value is malformed, or outside the accepted ranges (only global unicast
+`2000::/3` and unique-local `fc00::/7` are accepted; link-local, loopback,
+multicast, unspecified, IPv4-mapped, site-local and reserved addresses are rejected).
 
 **Solution**: Use a global unicast or unique-local address, or remove the value
 to stay IPv4-only:
