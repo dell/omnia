@@ -601,6 +601,14 @@ def pytest_runtest_makereport(item, call):
     outcome = yield
     result = outcome.get_result()
 
+    if result.when == "teardown":
+        # A fixture teardown error arrives after the test body already passed.
+        if result.failed:
+            teardown_report = get_current_report()
+            if teardown_report:
+                teardown_report.record_teardown_failure(item.name, str(result.longrepr))
+        return
+
     if result.when not in {"call", "setup"}:
         return
 
@@ -640,6 +648,10 @@ def pytest_runtest_makereport(item, call):
                     break
         if not skip_reason and hasattr(result, "wasxfail"):
             skip_reason = str(result.wasxfail).strip()
+
+    if result.skipped and hasattr(result, "wasxfail"):
+        xfail_reason = str(result.wasxfail or skip_reason).strip()
+        skip_reason = "expected failure (xfail)" + (f": {xfail_reason}" if xfail_reason else "")
 
     if status == "SKIPPED" and skip_reason:
         details = (

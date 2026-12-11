@@ -298,10 +298,18 @@ def pytest_runtest_makereport(item, call):
     outcome = yield
     result = outcome.get_result()
 
+    if result.when == "teardown":
+        # A fixture teardown error arrives after the test body already passed.
+        if result.failed:
+            teardown_report = get_current_report()
+            if teardown_report:
+                teardown_report.record_teardown_failure(item.name, str(result.longrepr))
+        return
+
     if result.when not in {"call", "setup"}:
         return
 
-    if result.when == "setup" and not result.skipped:
+    if result.when == "setup" and result.passed:
         return
 
     status = "PASSED" if result.passed else (
@@ -320,6 +328,10 @@ def pytest_runtest_makereport(item, call):
             skip_reason = rep_text.split("Skipped:", 1)[-1].strip()
         elif "SKIP" in rep_text:
             skip_reason = rep_text.split("SKIP", 1)[-1].strip()
+
+    if result.skipped and hasattr(result, "wasxfail"):
+        xfail_reason = str(result.wasxfail or skip_reason).strip()
+        skip_reason = "expected failure (xfail)" + (f": {xfail_reason}" if xfail_reason else "")
 
     if status == "SKIPPED" and skip_reason:
         details = (

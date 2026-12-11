@@ -49,10 +49,44 @@ _STATUS_FAIL = "fail"
 _STATUS_FAIL_UPPER = "FAIL"
 
 _FAILURE_INDICATORS = [
-    "failed=1", "unreachable=1", "fatal:", "failed: [",
+    "fatal:", "failed: [",
     "molecule converge: failed", "molecule verify: failed",
     "molecule test: failed",
 ]
+# The PLAY RECAP prints failed=N and unreachable=N for every host. Only a
+# non-zero count is a failure, so failed=2 counts and failed=0 does not.
+_RECAP_FAILURE_RE = re.compile(r"\b(?:failed|unreachable)=[1-9]\d*")
+# PASS:/FAIL:/SKIP: are coloured only as a standalone word, not inside BYPASS:.
+_STATUS_WORD_RE = {
+    word: re.compile(rf"(?<![A-Za-z0-9_]){word}:")
+    for word in (_STATUS_PASS_UPPER, _STATUS_FAIL_UPPER, _STATUS_SKIP_UPPER)
+}
+_ERROR_LIMIT = 4000
+_ERROR_HEAD = 600
+
+
+def playbook_log_failed(logs: str) -> bool:
+    """Return True when playbook output shows a failed or unreachable host or task."""
+    lowered = logs.lower()
+    return bool(_RECAP_FAILURE_RE.search(lowered)) or any(
+        indicator in lowered for indicator in _FAILURE_INDICATORS
+    )
+
+
+def _truncate_error(text: str, limit: int = _ERROR_LIMIT) -> str:
+    """Shorten a long error but keep its end, where pytest prints the assertion."""
+    if len(text) <= limit:
+        return text
+    omitted = len(text) - limit
+    tail = limit - _ERROR_HEAD
+    return f"{text[:_ERROR_HEAD]}\n... [{omitted} characters omitted] ...\n{text[-tail:]}"
+
+
+def _overall_status(passed: int, failed: int) -> str:
+    """FAILED on any failure, NO TESTS RUN when nothing executed, else PASSED."""
+    if failed:
+        return "FAILED"
+    return "PASSED" if passed else "NO TESTS RUN"
 
 
 def _strip_ansi(text: str) -> str:
@@ -180,11 +214,10 @@ def generate_html(data: Dict[str, Any]) -> str:
                 # Capture playbook logs per suite (first occurrence)
                 if module.get("playbook_logs") and suite not in playbook_logs_by_suite:
                     raw_logs = module["playbook_logs"]
-                    log_lower = raw_logs.lower()
                     playbook_logs_by_suite[suite] = {
                         "logs": _redact_sensitive(raw_logs),
                         "command": (module.get("command_type") or "execution").upper(),
-                        "failed": any(ind in log_lower for ind in _FAILURE_INDICATORS),
+                        "failed": playbook_log_failed(raw_logs),
                         "issues": module.get("log_issues") or _count_log_issues(raw_logs),
                     }
 
@@ -209,6 +242,7 @@ def generate_html(data: Dict[str, Any]) -> str:
                         "error": _redact_sensitive(result.get("error", "")),
                         "server": server_ip,
                         "tc_id": result.get("tc_id", ""),
+                        "previous_attempts": result.get("previous_attempts") or [],
                         "run_id": run_id,
                     })
 
@@ -221,8 +255,10 @@ def generate_html(data: Dict[str, Any]) -> str:
     pass_rate = round(total_passed / max(total_executed, 1) * 100, 1)
     total_duration = sum(s["duration"] for s in suite_stats.values())
     duration_str = str(timedelta(seconds=int(total_duration)))
-    overall_status = "PASSED" if total_failed == 0 else "FAILED"
-    overall_class = _STATUS_PASS if overall_status == "PASSED" else _STATUS_FAIL
+    overall_status = _overall_status(total_passed, total_failed)
+    overall_class = {"PASSED": _STATUS_PASS, "FAILED": _STATUS_FAIL}.get(
+        overall_status, _STATUS_SKIP
+    )
 
     timestamp = datetime.now().strftime("%B %d, %Y %I:%M %p")
     servers_display = ", ".join(server_info_list) if server_info_list else "N/A"
@@ -271,7 +307,10 @@ def generate_html(data: Dict[str, Any]) -> str:
     for suite_name in _newest_first(tests_by_suite, suite_started):
         suite_tests = tests_by_suite[suite_name]
         s = suite_stats[suite_name]
-        suite_status = _STATUS_PASS if s["fail"] == 0 else _STATUS_FAIL
+        suite_status = (
+            _STATUS_FAIL if s["fail"]
+            else _STATUS_PASS if s["pass"] else _STATUS_SKIP
+        )
         esc_name = _escape_html(suite_name)
         section_id = f"scenario-{suite_name.replace(' ', '_').replace('/', '_')}"
 
@@ -314,6 +353,12 @@ def generate_html(data: Dict[str, Any]) -> str:
 
                 # TC ID display
                 tc_prefix = f"[{_escape_html(t['tc_id'])}] " if t.get("tc_id") else ""
+                earlier = [a.get("status", "") for a in t.get("previous_attempts") or []]
+                retry_tag = (
+                    f' <span class="retry-tag">retried, earlier: '
+                    f'{_escape_html(", ".join(earlier))}</span>'
+                    if earlier else ""
+                )
 
                 log_section = ""
                 if has_log:
@@ -321,9 +366,15 @@ def generate_html(data: Dict[str, Any]) -> str:
                     if t.get("details"):
                         screen, _, playbook = t["details"].partition(PLAYBOOK_OUTPUT_MARKER)
                         det = _escape_html(screen)
-                        det = det.replace("PASS:", "<span style='color:var(--clr-pass);font-weight:600;'>PASS:</span>")
-                        det = det.replace("FAIL:", "<span style='color:var(--clr-fail);font-weight:600;'>FAIL:</span>")
-                        det = det.replace("SKIP:", "<span style='color:var(--clr-skip);font-weight:600;'>SKIP:</span>")
+                        for word, colour in (
+                            (_STATUS_PASS_UPPER, "pass"),
+                            (_STATUS_FAIL_UPPER, "fail"),
+                            (_STATUS_SKIP_UPPER, "skip"),
+                        ):
+                            det = _STATUS_WORD_RE[word].sub(
+                                f"<span style='color:var(--clr-{colour});font-weight:600;'>{word}:</span>",
+                                det,
+                            )
                         if screen.strip():
                             log_parts += f'<pre class="log-pre">{det}</pre>'
                         if playbook.strip():
@@ -334,7 +385,7 @@ def generate_html(data: Dict[str, Any]) -> str:
                                 f'<pre class="pb-log" tabindex="0">{_highlight_playbook(playbook)}</pre>'
                             )
                     if t.get("error"):
-                        err = _escape_html(t["error"][:2000])
+                        err = _escape_html(_truncate_error(t["error"]))
                         log_parts += f'<div class="error-block"><strong>Error:</strong>\n{err}</div>'
                     log_section = f'''
                         <tr class="log-row" id="log-{idx}" style="display:none;">
@@ -343,8 +394,8 @@ def generate_html(data: Dict[str, Any]) -> str:
 
                 run_rows += f'''
                     <tr class="test-row {sc}" onclick="toggleLog('log-{idx}')"
-                        data-status="{sc}" data-suite="{esc_name}">
-                      <td>{tc_prefix}{_escape_html(t["test_name"])}</td>
+                        data-status="{sc}" data-suite="{esc_name}" data-log="log-{idx}">
+                      <td>{tc_prefix}{_escape_html(t["test_name"])}{retry_tag}</td>
                       <td class="center"><span class="badge badge-{sc}">{sl}</span></td>
                       <td class="center">{t["duration"]:.2f}s</td>
                       <td class="center">{log_icon}</td>
@@ -387,6 +438,7 @@ def generate_html(data: Dict[str, Any]) -> str:
                 <span class="td-fail">{s["fail"]} failed</span>
                 <span class="td-skip">{s["skip"]} skipped</span>
                 <span class="text-muted">{s["duration"]:.1f}s</span>
+                <span class="scenario-shown"></span>
               </span>
             </div>
             <div class="scenario-body" id="{section_id}">
@@ -470,6 +522,7 @@ def generate_html(data: Dict[str, Any]) -> str:
   /* Banner */
   .overall-banner {{ text-align:center; padding:14px; font-size:16px; font-weight:700; letter-spacing:1px; box-shadow:var(--shadow); }}
   .overall-banner.pass {{ background:var(--banner-pass-bg); color:var(--banner-pass-fg); border-bottom:3px solid var(--clr-pass); }}
+  .overall-banner.skip {{ background:var(--badge-skip-bg); color:var(--badge-skip-fg); border-bottom:3px solid var(--clr-skip); }}
   .overall-banner.fail {{ background:var(--banner-fail-bg); color:var(--banner-fail-fg); border-bottom:3px solid var(--clr-fail); }}
 
   /* Container */
@@ -535,6 +588,10 @@ def generate_html(data: Dict[str, Any]) -> str:
   .td-pass {{ color:var(--clr-pass); font-weight:600; }}
   .td-fail {{ color:var(--clr-fail); font-weight:600; }}
   .td-skip {{ color:var(--clr-skip); font-weight:600; }}
+  [hidden] {{ display:none !important; }}
+  .retry-tag {{ font-size:10px; padding:1px 6px; border-radius:4px; background:var(--badge-skip-bg); color:var(--badge-skip-fg); margin-left:6px; }}
+  .scenario-shown {{ font-weight:600; color:var(--clr-brand); }}
+  .filter-count {{ font-size:12px; margin:0 0 10px; color:var(--text-sec); }}
   tr.test-row {{ cursor:pointer; transition:all 0.2s ease; }}
   tr.test-row:hover {{ background:var(--row-hover); }}
   tr.test-row.fail {{ border-left:3px solid var(--clr-fail); background:rgba(239,68,68,0.02); }}
@@ -662,7 +719,7 @@ def generate_html(data: Dict[str, Any]) -> str:
     <div class="panel-header">
       <h2>Detailed Test Results</h2>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-        <input type="text" class="search-box" id="searchBox" placeholder="Search tests..." onkeyup="filterTests()">
+        <input type="text" class="search-box" id="searchBox" placeholder="Search tests..." oninput="applyFilters()">
         <div class="filter-controls">
           <button class="filter-btn active" data-status="all" onclick="filterByStatus('all',this)">All</button>
           <button class="filter-btn" data-status="pass" onclick="filterByStatus('pass',this)">Pass</button>
@@ -672,6 +729,8 @@ def generate_html(data: Dict[str, Any]) -> str:
       </div>
     </div>
     <div style="padding:16px;" id="scenarioContainer">
+      <div class="filter-count" id="filterCount" hidden></div>
+      <p class="text-muted" id="noMatches" hidden>No tests match the current filter.</p>
       {detailed_sections_html}
     </div>
   </div>
@@ -702,29 +761,65 @@ def generate_html(data: Dict[str, Any]) -> str:
     if (el) el.style.display = el.style.display === 'none' ? 'table-row' : 'none';
   }}
 
-  /* Filter by status */
-  function filterByStatus(status, btn) {{
-    document.querySelectorAll('.filter-btn').forEach(function(b) {{ b.classList.remove('active'); }});
-    if (btn) btn.classList.add('active');
-    else {{
-      document.querySelectorAll('.filter-btn').forEach(function(b) {{
-        if (b.getAttribute('data-status') === status) b.classList.add('active');
-      }});
-    }}
-    document.querySelectorAll('#scenarioContainer .test-row').forEach(function(row) {{
-      if (status === 'all' || row.getAttribute('data-status') === status) {{
-        row.style.display = '';
-      }} else {{
-        row.style.display = 'none';
+  /* Combined status + search filter */
+  var omniaStatus = 'all';
+
+  /* True when a row passes both the status filter and the search text. */
+  function omniaVisible(status, query, rowStatus, rowText) {{
+    var statusOk = status === 'all' || rowStatus === status;
+    var queryOk = !query || rowText.toLowerCase().indexOf(query) !== -1;
+    return statusOk && queryOk;
+  }}
+
+  function omniaOpen(body, arrowId) {{
+    if (body) body.style.display = '';
+    var arrow = document.getElementById(arrowId);
+    if (arrow) arrow.innerHTML = '&#9660;';
+  }}
+
+  function applyFilters() {{
+    var query = document.getElementById('searchBox').value.toLowerCase().trim();
+    var filtering = omniaStatus !== 'all' || query !== '';
+    var rows = document.querySelectorAll('#scenarioContainer .test-row');
+    var shown = 0;
+    rows.forEach(function(row) {{
+      var visible = omniaVisible(omniaStatus, query, row.getAttribute('data-status'), row.textContent);
+      row.hidden = !visible;
+      var log = document.getElementById(row.getAttribute('data-log'));
+      if (log) log.style.display = 'none';
+      if (visible) shown += 1;
+    }});
+    document.querySelectorAll('.run-section').forEach(function(run) {{
+      var count = run.querySelectorAll('.test-row:not([hidden])').length;
+      run.hidden = count === 0;
+      if (filtering && count > 0) {{
+        var body = run.querySelector('.run-body');
+        if (body) omniaOpen(body, 'arrow-' + body.id);
       }}
     }});
-    document.querySelectorAll('#scenarioContainer .log-row').forEach(function(r) {{ r.style.display = 'none'; }});
     document.querySelectorAll('.scenario-section').forEach(function(sec) {{
-      var hasVisible = sec.querySelectorAll('.test-row:not([style*="display: none"])').length > 0
-                    || sec.querySelectorAll('.test-row:not([style*="display:none"])').length > 0;
-      if (status === 'all') hasVisible = true;
-      sec.style.display = hasVisible ? '' : 'none';
+      var total = sec.querySelectorAll('.test-row').length;
+      var count = sec.querySelectorAll('.test-row:not([hidden])').length;
+      sec.hidden = count === 0;
+      var label = sec.querySelector('.scenario-shown');
+      if (label) label.textContent = filtering ? 'showing ' + count + ' of ' + total : '';
+      if (filtering && count > 0) {{
+        var body = sec.querySelector('.scenario-body');
+        if (body) omniaOpen(body, 'arrow-' + body.id);
+      }}
     }});
+    var counter = document.getElementById('filterCount');
+    counter.hidden = !filtering;
+    counter.textContent = 'Showing ' + shown + ' of ' + rows.length + ' tests';
+    document.getElementById('noMatches').hidden = shown !== 0 || rows.length === 0;
+  }}
+
+  function filterByStatus(status, btn) {{
+    omniaStatus = status;
+    document.querySelectorAll('.filter-btn').forEach(function(b) {{
+      b.classList.toggle('active', b.getAttribute('data-status') === status);
+    }});
+    applyFilters();
   }}
 
   /* Filter from clicking a summary card */
@@ -759,20 +854,6 @@ def generate_html(data: Dict[str, Any]) -> str:
       if (arrow) arrow.innerHTML = '&#9654;';
     }}
   }}
-
-  /* Search tests */
-  function filterTests() {{
-    var query = document.getElementById('searchBox').value.toLowerCase();
-    document.querySelectorAll('#scenarioContainer .test-row').forEach(function(row) {{
-      row.style.display = row.textContent.toLowerCase().includes(query) ? '' : 'none';
-    }});
-    document.querySelectorAll('.scenario-section').forEach(function(sec) {{
-      var hasVisible = sec.querySelectorAll('.test-row:not([style*="display: none"])').length > 0
-                    || sec.querySelectorAll('.test-row:not([style*="display:none"])').length > 0;
-      sec.style.display = hasVisible ? '' : 'none';
-    }});
-  }}
-
 
 </script>
 </body>
