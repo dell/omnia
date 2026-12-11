@@ -539,7 +539,9 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "kubernetes_cross_rack_pod_networking": {
         "id": "ORCH_FVT_PXEBOOT_V906",
-        "title": "Verify pods reach each other across racks with IPIP only between racks (TC-FVT-018)",
+        "title": (
+            "Verify pods reach each other across racks with IPIP only between racks (TC-FVT-018)"
+        ),
         "component": "Kubernetes cross-rack pod networking",
     },
     "kubernetes_workload": {
@@ -1061,7 +1063,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "hpc_benchmarks_prerequisites": {
         "id": "ORCH_FVT_PXEBOOT_V225",
-        "title": "Verify benchmark prerequisites: script, platform, tools list, mount (NFS export informational)",
+        "title": (
+            "Verify benchmark prerequisites: script, platform, tools list, "
+            "mount (NFS export informational)"
+        ),
         "component": "HPC benchmarks prerequisites",
     },
     "hpc_benchmarks_staging_fingerprint_idempotency": {
