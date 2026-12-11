@@ -186,6 +186,14 @@ data = json.load(sys.stdin)[0]
 print(any(':' in s.get('subnet', '') for s in data.get('subnets', [])))" 2>/dev/null || echo "False"
 }
 
+# True when the network has the ipv6_enabled flag; used only to word the prompt note.
+podman_ipv6_flag_set() {
+    podman network inspect podman 2>/dev/null | python3 -c "
+import sys, json
+data = json.load(sys.stdin)[0]
+print(bool(data.get('ipv6_enabled', False)))" 2>/dev/null || echo "False"
+}
+
 podman_ipv6_subnet() {
     podman network inspect podman 2>/dev/null | python3 -c "
 import sys, json
@@ -235,10 +243,18 @@ podman_ipv6_prompt_and_enable() {
     if [ "$(podman_ipv6_present)" = "True" ]; then
         return 0
     fi
-    echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
-    echo -e "  network does not have IPv6 enabled. Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
-    echo -e "  to the default Podman network so that published container ports are reachable"
-    echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved."
+    if [ "$(podman_ipv6_flag_set)" = "True" ]; then
+        echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}). The default Podman network"
+        echo -e "  has ipv6_enabled set but no IPv6 subnet, so containers cannot get IPv6 addresses yet."
+        echo -e "  Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET}) to the default Podman network"
+        echo -e "  so that published container ports are reachable over both IPv4 and IPv6."
+        echo -e "  Existing IPv4 networking is preserved."
+    else
+        echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
+        echo -e "  network does not have IPv6 enabled. Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
+        echo -e "  to the default Podman network so that published container ports are reachable"
+        echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved."
+    fi
     echo -e "  WARNING: enabling IPv6 on the container network enables global IPv6 forwarding"
     echo -e "  (net.ipv6.conf.all.forwarding=1) on this host and changes Router Advertisement"
     echo -e "  acceptance on its interfaces, which can drop a Router Advertisement-learned IPv6"
