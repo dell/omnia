@@ -549,5 +549,78 @@ class TestCertificateStopBehaviour(unittest.TestCase):
         self.assertIn("Old SHA-256: unknown", result.stdout)
 
 
+DEPLOY_HTTPS = RM_SRC / "roles" / "deploy_pulp" / "tasks" / "deploy_container_https.yml"
+PODMAN_NETWORKS = {
+    "no_subnet_no_flag": {"ipv6_enabled": False, "subnets": [{"subnet": "10.88.0.0/16"}]},
+    "flag_only": {"ipv6_enabled": True, "subnets": [{"subnet": "10.88.0.0/16"}]},
+    "subnet_present": {"ipv6_enabled": True, "subnets": [{"subnet": "10.88.0.0/16"},
+                                                         {"subnet": "fd00:88::/64"}]},
+    "subnet_without_flag": {"ipv6_enabled": False, "subnets": [{"subnet": "10.88.0.0/16"},
+                                                               {"subnet": "fd00:99::/64"}]},
+}
+
+
+@unittest.skipUnless(shutil.which("ansible-playbook"), "ansible-playbook required")
+class TestPodmanIpv6Precheck(unittest.TestCase):
+    """Run the real Podman IPv6 precheck block against a stubbed podman network."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        stub = self.dir / "podman"
+        stub.write_text('#!/bin/sh\ncat "$PODMAN_STUB_JSON"\n', encoding="utf-8")
+        stub.chmod(0o755)
+
+    def precheck(self, network):
+        """Return (failed, message) of the precheck for the given network state."""
+        tasks = yaml.safe_load(DEPLOY_HTTPS.read_text(encoding="utf-8"))
+        block = next(task for task in tasks
+                     if task.get("name") == "Validate Podman default network has IPv6 subnet")
+        (self.dir / "network.json").write_text(json.dumps([network]), encoding="utf-8")
+        (self.dir / "extra.json").write_text(json.dumps({"pulp_server_ipv6": "fd00::150"}),
+                                             encoding="utf-8")
+        play = [{"hosts": "localhost", "gather_facts": False,
+                 "vars_files": [str(RM_SRC / "roles" / "deploy_pulp" / "vars" / "main.yml")],
+                 "tasks": [block]}]
+        (self.dir / "play.yml").write_text(yaml.safe_dump(play), encoding="utf-8")
+        env = dict(os.environ, PATH=f"{self.dir}:{os.environ['PATH']}",
+                   PODMAN_STUB_JSON=str(self.dir / "network.json"),
+                   ANSIBLE_STDOUT_CALLBACK="json", ANSIBLE_LOCALHOST_WARNING="False",
+                   ANSIBLE_NOCOLOR="1")
+        result = subprocess.run(
+            [shutil.which("ansible-playbook"), "-i", "localhost,", "-c", "local",
+             "-e", f"@{self.dir / 'extra.json'}", str(self.dir / "play.yml")],
+            capture_output=True, text=True, check=False, cwd=self.dir, env=env)
+        outcome = next(entry["hosts"]["localhost"]
+                       for play_result in json.loads(result.stdout)["plays"]
+                       for entry in play_result["tasks"]
+                       if entry["task"]["name"] == "Fail if Podman network lacks IPv6 subnet")
+        return outcome.get("failed", False), " ".join(outcome.get("msg", "").split())
+
+    def test_no_subnet_and_no_flag_directs_the_operator_to_setup(self):
+        """Verify no subnet and no flag directs the operator to setup."""
+        failed, message = self.precheck(PODMAN_NETWORKS["no_subnet_no_flag"])
+        self.assertTrue(failed)
+        self.assertIn("does not have an IPv6 subnet", message)
+        self.assertIn("Run setup (omnia.sh -s)", message)
+
+    def test_flag_only_network_names_the_missing_subnet_and_the_repair(self):
+        """Verify a flag-only network names the missing subnet and says to repair first."""
+        failed, message = self.precheck(PODMAN_NETWORKS["flag_only"])
+        self.assertTrue(failed)
+        self.assertIn("ipv6_enabled set but no IPv6 subnet", message)
+        self.assertIn("add an IPv6 subnet", message)
+        self.assertIn("remove the flag-only IPv6 configuration", message)
+        self.assertIn("Repair the network first", message)
+        self.assertNotIn("Run setup (omnia.sh -s) to enable", message)
+
+    def test_an_ipv6_subnet_passes_with_or_without_the_flag(self):
+        """Verify an IPv6 subnet passes with or without the flag."""
+        for name in ("subnet_present", "subnet_without_flag"):
+            with self.subTest(name):
+                failed, _ = self.precheck(PODMAN_NETWORKS[name])
+                self.assertFalse(failed)
+
+
 if __name__ == "__main__":
     unittest.main()
