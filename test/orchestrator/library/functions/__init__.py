@@ -227,8 +227,11 @@ from .fg_recovery_func import (
 from .fg_non_pulp_func import (
     NonPulpValidationResult,
     check_fg_non_pulp_repositories,
+    check_fg_pipeline_evidence_dual_gitlab,
+    check_fg_release_qualification_single_build,
     evaluate_non_pulp_node,
     parse_yum_repo_configuration,
+    verify_airgap_network_trace,
     verify_first_boot_cloud_init_packages,
     verify_repository_signature_enforcement,
 )
@@ -708,8 +711,11 @@ __all__ = [
     "check_fg_non_pulp_repositories",
     "check_fg_scoped_validation",
     "NonPulpValidationResult",
+    "check_fg_pipeline_evidence_dual_gitlab",
+    "check_fg_release_qualification_single_build",
     "evaluate_non_pulp_node",
     "parse_yum_repo_configuration",
+    "verify_airgap_network_trace",
     "verify_first_boot_cloud_init_packages",
     "verify_repository_signature_enforcement",
     "check_fg_services_and_cloudinit",
