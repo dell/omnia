@@ -74,13 +74,18 @@
   until: gitlab_status.rc == 0
   changed_when: false
 
+# Serve a newly installed server certificate before any verified API call.
+- name: Reload GitLab NGINX when the server certificate changed
+  ansible.builtin.meta: flush_handlers
+
 - name: Wait for GitLab API to be ready
   block:
     - name: Probe GitLab API version endpoint
       ansible.builtin.uri:
         url: "{{ gitlab_external_url_computed }}/api/v4/version"
         method: GET
-        validate_certs: false
+        validate_certs: true
+        ca_path: "{{ gitlab_ca_cert_file }}"
         status_code: "{{ gitlab_default_status_codes.api_version }}"
       register: gitlab_api_check
       retries: "{{ gitlab_api_check_retries }}"
