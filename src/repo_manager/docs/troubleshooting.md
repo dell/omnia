@@ -140,6 +140,16 @@ remain unavailable until `prepare` redeploys and reconfigures Pulp.
 - `pulp_server_ipv6 ... is not assigned to this host` or `... link-local,
   loopback, multicast ...`: use a global unicast or unique-local address
   assigned to the admin NIC, or remove the value.
+- `The repository endpoint changed to ... and N of M published repository URLs did
+  not answer HTTP 200`: after a run moves `repo_status.yml` to another endpoint
+  (for example from the IPv4 address of an earlier release to the OIM hostname),
+  Repo Manager requests every published repository and file-repository URL, with
+  TLS verified against the Pulp certificate, before it writes the new file. The
+  message lists the failing URLs and the HTTP status or error. Check that Pulp
+  serves the new endpoint (its published content origin, the certificate and the
+  DNS or `/etc/hosts` entry for the name), then rerun. The content does not need
+  a re-sync, and the previous `repo_status.yml` stays in place until the check
+  passes.
 - `firewalld does not permit Pulp port ... over IPv6 address ...`: start
   firewalld and enable the `omnia-pulp` service in the active zone for both
   families. A stopped firewalld also fails this check.
