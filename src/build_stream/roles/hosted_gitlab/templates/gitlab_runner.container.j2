@@ -18,13 +18,15 @@
 # ===============================================================
 [Unit]
 Description=GitLab Runner Container
-After=network-online.target
+After=network-online.target gitlab_runner-network.service
 Wants=network-online.target
+Requires=gitlab_runner-network.service
 
 [Container]
 ContainerName={{ gitlab_runner_container_name }}
 Image={{ gitlab_runner_image }}
-Network=host
+Network={{ gitlab_runner_network_quadlet }}
+NoNewPrivileges=true
 
 # Volume mounts
 Volume={{ gitlab_runner_config_path }}:/etc/gitlab-runner{{ gitlab_runner_volume_suffix | default('') }}

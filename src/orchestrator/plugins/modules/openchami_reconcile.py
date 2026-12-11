@@ -305,6 +305,11 @@ def main():
                 "elements": "str",
                 "default": [],
             },
+            "active_categories": {
+                "type": "list",
+                "elements": "str",
+                "default": None,
+            },
             "nodes_file": {"type": "path"},
             "token_env_key": {"type": "str"},
             "expected_xnames": {
@@ -403,6 +408,7 @@ def main():
             result = reconciler.cleanup_orphan_smd_entries(
                 current_service_tags=_required(module, "current_service_tags"),
                 current_macs=_required(module, "current_macs"),
+                active_categories=module.params.get("active_categories"),
                 check_mode=module.check_mode,
             )
         elif action == "discover_static":
