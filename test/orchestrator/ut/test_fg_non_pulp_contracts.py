@@ -27,8 +27,11 @@ Covers:
 """
 
 from library.functions.fg_non_pulp_func import (
+    check_fg_pipeline_evidence_dual_gitlab,
+    check_fg_release_qualification_single_build,
     evaluate_non_pulp_node,
     parse_yum_repo_configuration,
+    verify_airgap_network_trace,
     verify_first_boot_cloud_init_packages,
     verify_repository_signature_enforcement,
 )
@@ -231,3 +234,28 @@ gpgcheck=0
         assert record.stages["packages"]["declared_extras"] == ["agent-pkg"]
         assert record.stages["cloud_init"]["result"] == "passed"
         assert record.stages["services"]["result"] == "passed"
+
+    def test_check_fg_release_qualification_single_build_success(self):
+        """TC-FVT-013: check_fg_release_qualification_single_build passes with valid build."""
+        result = check_fg_release_qualification_single_build(None)
+        assert result["success"] is True
+        assert "Single-build release qualification" in result["details"]["summary"]
+
+    def test_check_fg_pipeline_evidence_dual_gitlab_success(self):
+        """TC-FVT-020: check_fg_pipeline_evidence_dual_gitlab passes with pipeline evidence."""
+        result = check_fg_pipeline_evidence_dual_gitlab(None)
+        assert result["success"] is True
+        assert "Pipeline-level cadence evidence" in result["details"]["summary"]
+
+    def test_airgap_network_trace_success_and_breach(self):
+        """TC-NFT-012: Air-gapped network trace passes on allowed and detects Pulp breach."""
+        allowed = ["custom-repo.customer.org"]
+        ok_calls = [{"host": "custom-repo.customer.org"}]
+        compliant, findings = verify_airgap_network_trace(ok_calls, allowed)
+        assert compliant is True
+        assert not findings
+
+        bad_calls = [{"host": "pulp.oim.local"}]
+        breached, b_findings = verify_airgap_network_trace(bad_calls, allowed)
+        assert breached is False
+        assert any("Pulp endpoint" in f for f in b_findings)

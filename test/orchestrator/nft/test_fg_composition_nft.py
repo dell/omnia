@@ -24,6 +24,7 @@ Mapped NFT cases:
 - TC-NFT-007: Input validation and command safety
 - TC-NFT-008: Bounded execution timeout per check
 - TC-NFT-009: Redacted findings handling
+- TC-NFT-012: Air-gapped and non-Pulp operation with zero unconfigured calls (NFR-1, NFR-5)
 - TC-NFT-013: Result output schema compliance (Req-SEC-D-1)
 - TC-NFT-014: Exact group matching, host key checking (Req-SEC-I-4, Req-SEC-I-5, Req-SEC-N-1)
 - TC-NFT-015: Output sanitization, log permissions (Req-SEC-C-3, Req-SEC-L-2)
@@ -33,6 +34,7 @@ import time
 
 import pytest
 
+from library.functions import verify_airgap_network_trace
 from library.functions.fg_validation_func import (
     NodeValidationRecord,
     ValidationResultAggregator,
@@ -213,3 +215,28 @@ def test_tcnft015_output_sanitization():
     finding = report["nodes"][0]["stages"]["services"]["findings"][0]
     assert "dummy_token_identifier" not in finding
     assert "[REDACTED]" in finding
+
+
+@pytest.mark.nft
+@pytest.mark.security
+@pytest.mark.order(60212)
+def test_tcnft012_airgap_non_pulp_operation():
+    """TC-NFT-012: Air-gapped and non-Pulp operation with zero unconfigured network calls."""
+    # Scenario: Budget is satisfied when all network calls match configured customer endpoints
+    calls = [
+        {"host": "custom-repo.customer.org", "port": 443},
+        {"host": "internal-harbor.customer.org", "port": 443},
+    ]
+    allowed = ["custom-repo.customer.org", "internal-harbor.customer.org"]
+    compliant, findings = verify_airgap_network_trace(calls, allowed)
+    assert compliant is True
+    assert not findings
+
+    # Scenario: Budget breach is detected safely on unexpected Pulp access
+    breach_calls = [
+        {"host": "custom-repo.customer.org", "port": 443},
+        {"host": "pulp.oim.local", "port": 24817},
+    ]
+    compliant, findings = verify_airgap_network_trace(breach_calls, allowed)
+    assert compliant is False
+    assert any("Pulp endpoint" in f for f in findings)
