@@ -732,7 +732,7 @@ UT_TEST_CASE_IDS = {
     (
         "test_pulp_quadlet_contract.py"
         "::test_pulp_volumes_apply_relabel_per_storage_path"
-    ): "RM_UT_385",
+    ): "RM_UT_361",
     (
         "test_pulp_quadlet_contract.py"
         "::test_pulp_volumes_do_not_use_global_selinux_option"
@@ -747,6 +747,16 @@ UT_TEST_CASE_IDS = {
             343: "test_direct_rpm_wget_calls_end_options_before_url",
             344: "test_tarball_spider_keeps_user_agent_before_end_of_options",
             345: "test_iso_spider_ends_options_before_url",
+        },
+    ),
+    # ── Pulp href validation ────────────────────────────────────────────────
+    **_class_cases(
+        "test_pulp_href_validation.py",
+        "ValidatePulpHrefTests",
+        {
+            362: "test_valid_href_is_returned_unchanged",
+            363: "test_none_returns_none",
+            364: "test_malformed_or_unsafe_href_is_rejected",
         },
     ),
     # ── Flexible Group Catalog Fixtures ─────────────────────────────────────

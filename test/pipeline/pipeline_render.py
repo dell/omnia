@@ -39,9 +39,13 @@ Failure rules:
 
 import os
 import sys
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Union
 
 HELPER = "ci_tools/pipeline_ci.py"
+# Exit code of the pxeboot job when some nodes failed but every functional group still meets its
+# minimum (ALLOW_DEGRADED_PXEBOOT). The job is allowed to fail with it, so the later stages run.
+# Keep in sync with PXEBOOT_DEGRADED_EXIT in pipeline_ci.py.
+PXEBOOT_DEGRADED_EXIT = 77
 COMMON_ARTIFACTS = ("pipeline_job_status/", "pipeline_job_logs/", "pipeline_reports/")
 HERE = os.path.dirname(os.path.abspath(__file__))
 KINDS = ("parent", "cluster", "build_stream", "utils")
@@ -394,7 +398,7 @@ def _domain_condition(domain: str) -> str:
 
 def _job(name: str, stage: str, script: Sequence[str], conditions: Sequence[str],
          when: str = "on_success", needs: Optional[Sequence[str]] = None,
-         optional: Sequence[str] = (), allow_failure: Optional[bool] = None,
+         optional: Sequence[str] = (), allow_failure: Union[bool, Sequence[int], None] = None,
          skip: Sequence[str] = (), id_tokens: bool = False,
          artifacts: Sequence[str] = (), variables: Optional[dict] = None,
          python_blocks: Sequence[str] = ()) -> List[str]:
@@ -405,7 +409,9 @@ def _job(name: str, stage: str, script: Sequence[str], conditions: Sequence[str]
     domain's jobs while ``test_cleanup_telemetry`` skips only that one.
     """
     lines = [f"{name}:", f"  stage: {stage}", "  timeout: 3h"]
-    if allow_failure is not None:
+    if isinstance(allow_failure, (list, tuple)):
+        lines += ["  allow_failure:", "    exit_codes:"] + [f"      - {code}" for code in allow_failure]
+    elif allow_failure is not None:
         lines.append(f"  allow_failure: {str(allow_failure).lower()}")
     if variables:
         lines += ["  variables:"]
@@ -480,6 +486,7 @@ def _cluster_jobs() -> List[List[str]]:
         if domain == "orchestrator":
             jobs.append(_job("pxeboot", "pxeboot", ["pxeboot"],
                              [f"{DEPLOY_MODE} && {_domain_condition(domain)}"],
+                             allow_failure=[PXEBOOT_DEGRADED_EXIT],
                              skip=("pxeboot", domain, "deploy")))
         jobs.append(_job(f"test_{domain}", f"test_{domain}", [f"verify {domain}"],
                          [f'{extra}{DEPLOY_MODE} && $TEST_MODE == "true" && '

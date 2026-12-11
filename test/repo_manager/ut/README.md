@@ -504,6 +504,16 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_337 | `test_tarball_spider_keeps_user_agent_before_end_of_options` | The tarball probe keeps `--user-agent` as an option and the URL positional. |
 | RM_UT_338 | `test_iso_spider_ends_options_before_url` | The remote ISO probe terminates wget options before the URL. |
 
+### Pulp href validation (`test_pulp_href_validation.py`) -- 3 tests
+
+#### ValidatePulpHrefTests
+
+| TC ID | Test | Description |
+|-------|------|-------------|
+| RM_UT_362 | `test_valid_href_is_returned_unchanged` | A well-formed Pulp href is returned unchanged. |
+| RM_UT_363 | `test_none_returns_none` | `None` is passed through as `None`. |
+| RM_UT_364 | `test_malformed_or_unsafe_href_is_rejected` | Bad prefix, id, slash, whitespace, shell metacharacters and trailing newline raise `ValueError`. |
+
 ## Registry summary
 
 | Suite | Count | Coverage |
@@ -531,6 +541,7 @@ explicitly excluded from aggregate FVT execution.
 | `test_no_log_counters.py` | 4 | no_log does not mask the package counters of a sync result; secrets stay masked |
 | `test_pulp_command_contract.py` | 13 | Central structured argv and allowlisted grammar |
 | `test_pulp_container_remote_api.py` | 6 | Authenticated container remote API compatibility |
+| `test_pulp_href_validation.py` | 3 | Pulp href allowlist validation: unchanged output and rejection of unsafe values |
 | `test_pulp_object_state.py` | 9 | Tri-state Pulp queries, digest reuse and distribution bindings |
 | `test_pulp_repo_name_migration_contract.py` | 3 | Pulp repo name migration config and HTTP method contracts |
 | `test_repo_file_state.py` | 3 | Atomic, read-only and symlink-safe DNF repo files |

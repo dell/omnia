@@ -25,6 +25,7 @@ from threading import Event
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+import requests
 
 from cadence_manager import (
     _default_build_stream_config_path,
@@ -99,6 +100,7 @@ class TestGitLabCatalogFetch:
                 "cadence_catalog_rhel.json",
                 "main",
                 target_file,
+                True,
             )
 
     def test_fetch_replaces_local_catalog_after_validation(
@@ -1093,10 +1095,10 @@ class TestExternalGitLabAccess:
 
         assert self._thread(config, temp_dir).gitlab_verify is True
 
-    def test_hosted_keeps_existing_url_token_and_tls(
+    def test_hosted_verifies_against_the_hosted_gitlab_ca(
         self, sample_cadence_config, temp_dir
     ):
-        """TC-UT-013-003: hosted behavior is unchanged."""
+        """GH-1985: hosted mode verifies against the OIM copy of the hosted GitLab CA."""
         config = {
             **sample_cadence_config,
             "gitlab_host": "10.0.0.5",
@@ -1108,7 +1110,53 @@ class TestExternalGitLabAccess:
 
         assert thread.gitlab_url == "https://10.0.0.5:8443"
         assert thread.gitlab_token == "root-token"
-        assert thread.gitlab_verify is False
+        assert thread.gitlab_verify == str(
+            temp_dir / "build_stream" / "ssl" / "gitlab_ca.crt"
+        )
+
+    def test_verification_cannot_be_disabled_by_omission(self, temp_dir):
+        """GH-1985: callers must pass verify; there is no insecure default."""
+        with pytest.raises(TypeError):
+            fetch_cadence_catalog_from_gitlab(  # pylint: disable=no-value-for-parameter
+                "https://gitlab.example.test", "t", "42", "c.json", "main",
+                temp_dir / "catalog.json",
+            )
+        with pytest.raises(TypeError):
+            update_catalog_via_gitlab_api(  # pylint: disable=no-value-for-parameter
+                "https://gitlab.example.test", "t", "42", "c.json", "{}", "1.1",
+                "main",
+            )
+
+    def test_redirect_is_not_followed_with_the_token(self, temp_dir):
+        """GH-1985: a GitLab redirect is refused, so PRIVATE-TOKEN is never resent."""
+        moved = Mock(status_code=302, text="")
+        with patch("cadence_manager.requests.get", return_value=moved) as get:
+            assert fetch_cadence_catalog_from_gitlab(
+                "https://10.0.0.5:443", "t", "42", "c.json", "main",
+                temp_dir / "catalog.json", "/ca/gitlab_ca.crt",
+            ) is False
+        with patch("cadence_manager.requests.put", return_value=moved) as put:
+            assert update_catalog_via_gitlab_api(
+                "https://10.0.0.5:443", "t", "42", "c.json", "{}", "1.1", "main",
+                "/ca/gitlab_ca.crt",
+            ) is False
+
+        assert get.call_args.kwargs["allow_redirects"] is False
+        assert put.call_args.kwargs["allow_redirects"] is False
+        assert not (temp_dir / "catalog.json").exists()
+
+    def test_hosted_ca_mismatch_fails_closed(self, temp_dir):
+        """GH-1985: a certificate that does not chain to the CA sends nothing further."""
+        error = requests.exceptions.SSLError("certificate verify failed")
+        with patch("cadence_manager.requests.get", side_effect=error) as get:
+            assert fetch_cadence_catalog_from_gitlab(
+                "https://10.0.0.5:443", "t", "42", "c.json", "main",
+                temp_dir / "catalog.json", "/ca/gitlab_ca.crt",
+            ) is False
+
+        assert get.call_count == 1
+        assert get.call_args.kwargs["verify"] == "/ca/gitlab_ca.crt"
+        assert not (temp_dir / "catalog.json").exists()
 
     def test_fetch_passes_verify_to_requests(self, temp_dir):
         """TC-UT-013-004: The CA bundle reaches the GET request."""
