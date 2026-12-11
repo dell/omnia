@@ -119,6 +119,8 @@ cluster1:
 | `pipeline.dry_run` | `false` | Simulate without making changes |
 | `pipeline.verbose` | `false` | Detailed logging: pytest `-v` and ansible `-vvv` (`--ansible-verbosity 3`) in the cluster pipeline |
 | `pipeline.tolerate_failures` | `""` | Job names (comma or space separated, for example `cleanup_telemetry,test_cleanup_telemetry`) whose failure is tolerated: the job still runs and is shown as failed in the report and the mail, but it does not block the install and does not fail the pipeline |
+| `pipeline.allow_degraded_pxeboot` | `true` | Go on when only some nodes fail to PXE boot or register and every functional group still has its minimum of working nodes; the failed nodes are a warning. `false` = any failed node fails the `pxeboot` stage. See [CLUSTER_PIPELINE.md](CLUSTER_PIPELINE.md#degraded-pxe-boot) |
+| `pipeline.pxeboot_min_nodes` | `service_kube_control_plane: 1`, `service_kube_node: 1` | Minimum working nodes per functional group (a name or its start, your own groups included, for example `fg_webserver: 1`; `0` = no minimum). Entries are added to the defaults; the bootstrap (first) control plane must be up whatever the minimums are. Also a variable `PXEBOOT_MIN_NODES`, a comma list `service_kube_node=1,fg_webserver=1` |
 | `pipeline.dataset` | `""` | Name of the dataset to run: a folder under `clusters/<cluster>/inputs/` that holds a full set of inputs (`src/`, `test/`). Empty = the inputs of the cluster are read from `clusters/<cluster>/inputs/` directly. See [Datasets](#datasets) |
 | `pipeline.skip_stages` | `""` | Words to skip, comma or space separated, each matched exactly: a domain, a stage name, or `cleanup`, `test_cleanup`, `deploy`, `test`, `nfs_check`, `inputs` (table in [CLUSTER_PIPELINE.md](CLUSTER_PIPELINE.md)) |
 
@@ -233,6 +235,8 @@ For each cluster, these variables are created with the cluster name prefix (e.g.
 | `<CLUSTER>_TEST_BUILD_STREAM_CMD` | config | Test command |
 | `<CLUSTER>_SKIP_STAGES` | config | Stages to skip |
 | `<CLUSTER>_DATASET` | config | Dataset (folder under `clusters/<cluster>/inputs/`) to run |
+| `<CLUSTER>_ALLOW_DEGRADED_PXEBOOT` | config | `true` (default) / `false`: accept failed nodes while every functional group keeps its minimum |
+| `<CLUSTER>_PXEBOOT_MIN_NODES` | config | Minimum working nodes per functional group, `name=number` comma list |
 | `<CLUSTER>_SSH_KNOWN_HOSTS` | `--scan-host-keys` | File variable with the OIM host key line. Required, unless `PIPELINE_SSH_SKIP_HOST_KEY` is `true` |
 | `<CLUSTER>_TEST_CREDS` | manual | Optional File variable with the test credentials |
 
