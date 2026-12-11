@@ -513,3 +513,88 @@
     (hostvars['localhost']['_cleanup_all'] | bool
     or hostvars['localhost']['_cleanup_vast'] | bool)
     and _vast_check.stdout | default('') | length > 0
+
+- name: Mark PowerVault cleanup as attempted
+  ansible.builtin.set_fact:
+    _cleanup_active_component: powervault
+    _cleanup_component_results: >-
+      {{
+        hostvars['localhost']['_cleanup_component_results']
+        | combine({'powervault': 'attempted'})
+      }}
+  delegate_to: localhost
+  delegate_facts: true
+  when: >-
+    hostvars['localhost']['_cleanup_all'] | bool
+    or hostvars['localhost']['_cleanup_powervault'] | bool
+
+- name: Check if PowerVault resources exist
+  ansible.builtin.command: >
+    kubectl -n {{ telemetry_namespace }} get deployment powervault-exporter
+    --ignore-not-found=true --output=name
+  register: _powervault_check
+  changed_when: false
+  when: >-
+    hostvars['localhost']['_cleanup_all'] | bool
+    or hostvars['localhost']['_cleanup_powervault'] | bool
+  failed_when: false
+
+- name: Cleanup PowerVault telemetry
+  ansible.builtin.include_tasks: powervault.yml
+  when: >-
+    (hostvars['localhost']['_cleanup_all'] | bool
+    or hostvars['localhost']['_cleanup_powervault'] | bool)
+    and _powervault_check.stdout | default('') | length > 0
+
+- name: Mark PowerVault cleanup as cleaned
+  ansible.builtin.set_fact:
+    _cleanup_active_component: ""
+    _cleanup_component_results: >-
+      {{
+        hostvars['localhost']['_cleanup_component_results']
+        | combine({'powervault': 'cleaned'})
+      }}
+  delegate_to: localhost
+  delegate_facts: true
+  when: >-
+    (hostvars['localhost']['_cleanup_all'] | bool
+    or hostvars['localhost']['_cleanup_powervault'] | bool)
+    and _powervault_check.stdout | default('') | length > 0
+
+- name: Mark PowerVault cleanup as skipped
+  ansible.builtin.set_fact:
+    _cleanup_active_component: ""
+    _cleanup_component_results: >-
+      {{
+        hostvars['localhost']['_cleanup_component_results']
+        | combine({'powervault': 'skipped'})
+      }}
+  delegate_to: localhost
+  delegate_facts: true
+  when: >-
+    (hostvars['localhost']['_cleanup_all'] | bool
+    or hostvars['localhost']['_cleanup_powervault'] | bool)
+    and _powervault_check.stdout | default('') | length == 0
+
+- name: Mark PowerVault cleanup as skipped (not selected)
+  ansible.builtin.set_fact:
+    _cleanup_active_component: ""
+    _cleanup_component_results: >-
+      {{
+        hostvars['localhost']['_cleanup_component_results']
+        | combine({'powervault': 'skipped'})
+      }}
+  delegate_to: localhost
+  delegate_facts: true
+  when: >-
+    not (hostvars['localhost']['_cleanup_all'] | bool)
+    and not (hostvars['localhost']['_cleanup_powervault'] | bool)
+
+- name: Cleanup PowerVault credentials
+  ansible.builtin.include_tasks: cleanup_credentials.yml
+  vars:
+    _cleanup_credential_component: powervault
+  when: >-
+    (hostvars['localhost']['_cleanup_all'] | bool
+    or hostvars['localhost']['_cleanup_powervault'] | bool)
+    and _powervault_check.stdout | default('') | length > 0

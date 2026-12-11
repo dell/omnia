@@ -1,0 +1,57 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+telemetry_deploy_dir: "{{ k8s_cluster_mount }}/telemetry"
+telemetry_deployments_dir: "{{ telemetry_deploy_dir }}/deployments"
+telemetry_namespace: "telemetry"
+
+powervault_exporter:
+  app_name: "powervault-exporter"
+  service_name: "powervault-exporter"
+  script_configmap_name: "powervault-exporter-script"
+  credentials_secret_name: "powervault-telemetry-credentials"
+  metrics_port: 9103
+  image: "{{ telemetry_registry.images.powervault.exporter | default('docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016') }}"
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "200m"
+      memory: "128Mi"
+
+powervault_endpoint_empty_msg: >-
+  PowerVault telemetry is enabled but powervault_endpoint is empty.
+  Set powervault_configuration.powervault_endpoint in telemetry_config.yml.
+
+powervault_credentials_missing_msg: >-
+  PowerVault telemetry is enabled but powervault_username or powervault_password is not set.
+  Provide PowerVault credentials in telemetry_credentials.yml.
+
+powervault_ca_cert_missing_msg: >-
+  PowerVault telemetry is enabled but powervault_ca_cert_path is empty or the file
+  was not found. TLS verification is always on; provide the PEM CA certificate for
+  the PowerVault HTTPS endpoint inside the telemetry input directory.
+
+powervault_ca_cert_path_unsafe_msg: >-
+  powervault_ca_cert_path must be an absolute path without '..', must not be a symlink
+  (or be reached through one), must be a regular file, and must be inside the telemetry
+  input directory {{ powervault_input_dir | default('') }}.
+
+powervault_port_range_msg: >-
+  PowerVault port must be between 1 and 65535.
+
+powervault_requests_empty_msg: >-
+  PowerVault telemetry is enabled but powervault_configuration.api_requests is empty.

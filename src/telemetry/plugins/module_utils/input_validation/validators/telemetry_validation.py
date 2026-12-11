@@ -17,7 +17,9 @@
 """
 This module contains functions for validating telemetry configuration.
 """
+import ipaddress
 import os
+import re
 import subprocess
 
 import yaml
@@ -163,6 +165,57 @@ def _check_remote_directory(host, mount_path):
     )
 
 
+POWERVAULT_HOSTNAME_RE = re.compile(
+    r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+)
+
+
+def _is_valid_powervault_endpoint(endpoint):
+    """Return True for an IPv4/IPv6 address or a hostname (no scheme, port, or path)."""
+    if not isinstance(endpoint, str) or not endpoint or len(endpoint) > 253:
+        return False
+    try:
+        ipaddress.ip_address(endpoint)
+        return True
+    except ValueError:
+        return bool(POWERVAULT_HOSTNAME_RE.match(endpoint))
+
+
+def _validate_powervault_ca_cert_path(ca_cert_path, input_dir):
+    """Validate the PowerVault CA certificate path.
+
+    The file must be given as an absolute path without parent references, must
+    not be a symlink (nor reached through one), must be a regular file inside
+    the telemetry input directory, and must look like a PEM certificate.
+    """
+    key = "powervault_configuration.powervault_ca_cert_path"
+    if not isinstance(ca_cert_path, str) or not ca_cert_path.strip():
+        return [create_error_msg(
+            key, ca_cert_path,
+            "powervault_ca_cert_path is required when PowerVault telemetry is enabled. "
+            "Provide the PEM CA certificate used to verify the PowerVault HTTPS certificate."
+        )]
+    path = ca_cert_path.strip()
+    if not os.path.isabs(path) or ".." in path.split(os.sep):
+        return [create_error_msg(key, path, "powervault_ca_cert_path must be an absolute path without '..'.")]
+    if os.path.islink(path) or os.path.realpath(path) != os.path.abspath(path):
+        return [create_error_msg(key, path, "powervault_ca_cert_path must not be a symlink or be reached through one.")]
+    base = os.path.realpath(input_dir)
+    if os.path.commonpath([base, os.path.realpath(path)]) != base or os.path.realpath(path) == base:
+        return [create_error_msg(
+            key, path, f"powervault_ca_cert_path must be inside the telemetry input directory {base}."
+        )]
+    if not os.path.isfile(path):
+        return [create_error_msg(key, path, "powervault_ca_cert_path does not reference an existing regular file.")]
+    try:
+        with open(path, "r", encoding="utf-8") as cert_file:
+            if "-----BEGIN CERTIFICATE-----" not in cert_file.read(8192):
+                return [create_error_msg(key, path, "powervault_ca_cert_path is not a PEM-format certificate.")]
+    except (OSError, UnicodeDecodeError):
+        return [create_error_msg(key, path, "powervault_ca_cert_path could not be read as a PEM certificate.")]
+    return []
+
+
 def validate_telemetry_config(
     input_file_path, data, logger, module, omnia_base_dir, module_utils_base, project_name
 ) -> list:
@@ -170,7 +223,7 @@ def validate_telemetry_config(
     Validates the telemetry configuration from telemetry_config.yml.
 
     This function validates the new three-layer telemetry configuration structure:
-    - telemetry_sources (idrac, ldms, powerscale, ufm, vast, ome)
+    - telemetry_sources (idrac, ldms, powerscale, ufm, vast, powervault, ome)
     - telemetry_bridges (vector_ldms, vector_ome)
     - telemetry_sinks (victoria_metrics, victoria_logs, kafka)
 
@@ -371,6 +424,7 @@ def validate_telemetry_config(
     powerscale_source = telemetry_sources.get("powerscale", {})
     ufm_source = telemetry_sources.get("ufm", {})
     vast_source = telemetry_sources.get("vast", {})
+    powervault_source = telemetry_sources.get("powervault", {})
 
     ome_source = telemetry_sources.get("ome", {})
 
@@ -1008,6 +1062,78 @@ def validate_telemetry_config(
                 auth_mode,
                 "auth_mode must be 'basic' or 'none'."
             ))
+
+    # =========================================================================
+    # Validate PowerVault telemetry configuration
+    # =========================================================================
+    powervault_metrics_enabled = powervault_source.get("metrics_enabled", False)
+    powervault_detailed_config = data.get("powervault_configuration", {}) or {}
+
+    if powervault_metrics_enabled:
+        powervault_targets = set(powervault_source.get("collection_targets", []))
+        if "victoria_metrics" not in powervault_targets:
+            errors.append(create_error_msg(
+                "telemetry_sources.powervault.collection_targets",
+                list(powervault_targets),
+                "PowerVault collection_targets must include 'victoria_metrics' when metrics_enabled is true."
+            ))
+
+        powervault_endpoint = powervault_detailed_config.get("powervault_endpoint", "")
+        if not powervault_endpoint or (isinstance(powervault_endpoint, str) and powervault_endpoint.strip() == ""):
+            errors.append(create_error_msg(
+                "powervault_configuration.powervault_endpoint",
+                powervault_endpoint,
+                "powervault_endpoint is required when PowerVault telemetry is enabled. Provide the PowerVault management IP address or hostname."
+            ))
+        elif not _is_valid_powervault_endpoint(powervault_endpoint):
+            errors.append(create_error_msg(
+                "powervault_configuration.powervault_endpoint",
+                powervault_endpoint,
+                "powervault_endpoint must be an IP address or hostname without scheme, port, or path."
+            ))
+
+        powervault_port = powervault_detailed_config.get("powervault_port", 443)
+        if isinstance(powervault_port, bool) or not isinstance(powervault_port, int) or powervault_port < 1 or powervault_port > 65535:
+            errors.append(create_error_msg(
+                "powervault_configuration.powervault_port",
+                powervault_port,
+                "powervault_port must be an integer between 1 and 65535."
+            ))
+
+        api_requests = powervault_detailed_config.get("api_requests", [])
+        if not isinstance(api_requests, list) or not api_requests:
+            errors.append(create_error_msg(
+                "powervault_configuration.api_requests",
+                api_requests,
+                "api_requests must contain at least one request when PowerVault telemetry is enabled."
+            ))
+        else:
+            seen_names = set()
+            for idx, request in enumerate(api_requests):
+                req_name = request.get("name", "") if isinstance(request, dict) else ""
+                if req_name in seen_names:
+                    errors.append(create_error_msg(
+                        f"powervault_configuration.api_requests[{idx}].name",
+                        req_name,
+                        "api_requests names must be unique."
+                    ))
+                seen_names.add(req_name)
+
+        interval = str(powervault_detailed_config.get("scrape_interval", "60s"))
+        timeout = str(powervault_detailed_config.get("scrape_timeout", "30s"))
+        units = {"s": 1, "m": 60, "h": 3600}
+        if interval[-1:] in units and timeout[-1:] in units and interval[:-1].isdigit() and timeout[:-1].isdigit():
+            if int(timeout[:-1]) * units[timeout[-1]] > int(interval[:-1]) * units[interval[-1]]:
+                errors.append(create_error_msg(
+                    "powervault_configuration.scrape_timeout",
+                    timeout,
+                    "scrape_timeout must be less than or equal to scrape_interval."
+                ))
+
+        errors.extend(_validate_powervault_ca_cert_path(
+            powervault_detailed_config.get("powervault_ca_cert_path", ""),
+            os.path.dirname(os.path.abspath(input_file_path)),
+        ))
 
     return errors
 

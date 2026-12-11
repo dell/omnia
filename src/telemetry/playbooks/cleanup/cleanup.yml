@@ -59,7 +59,7 @@
 #   Sinks:   cleanup_sinks (with -e sinks=kafka,victoria_metrics,victoria_logs
 #            or short-form -e kafka -e victoria_metrics -e victoria_logs)
 #   Sources: cleanup_idrac, cleanup_ldms, cleanup_ome, cleanup_powerscale,
-#            cleanup_ufm, cleanup_vast
+#            cleanup_ufm, cleanup_vast, cleanup_powervault
 # Design: Sinks (Kafka, VictoriaMetrics, VictoriaLogs) are shared
 # infrastructure. Selective sink cleanup (cleanup_sinks) checks for running
 # dependent sources before removing any sink. If ANY requested sink is blocked
@@ -89,6 +89,7 @@
     - cleanup_powerscale
     - cleanup_ufm
     - cleanup_vast
+    - cleanup_powervault
   tasks:
     - name: Initialize telemetry cleanup
       ansible.builtin.include_role:
@@ -110,6 +111,7 @@
     - cleanup_powerscale
     - cleanup_ufm
     - cleanup_vast
+    - cleanup_powervault
   tasks:
     - name: Execute selected telemetry cleanup
       ansible.builtin.include_role:
@@ -131,6 +133,7 @@
     - cleanup_powerscale
     - cleanup_ufm
     - cleanup_vast
+    - cleanup_powervault
   vars:
     telemetry_namespace: "telemetry"
   tasks:
@@ -152,6 +155,7 @@
     - cleanup_powerscale
     - cleanup_ufm
     - cleanup_vast
+    - cleanup_powervault
   tasks:
     - name: Finalize telemetry cleanup
       ansible.builtin.include_role:

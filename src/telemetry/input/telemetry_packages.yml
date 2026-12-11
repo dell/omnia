@@ -145,6 +145,14 @@ images:
     nginx: "docker.io/nginxinc/nginx-unprivileged:1.30.4"
     python: "docker.io/library/python:3.12-slim"
 
+  # -- Source: PowerVault (exporter) ------------------------------------------
+  # Source: https://hub.docker.com/_/python
+  # The exporter uses only the Python standard library. Pinned by digest
+  # (multi-arch OCI index of python:3.12-slim). To update, resolve the digest of
+  # the new tag and replace it here and in roles/deploy_powervault/vars/main.yml.
+  powervault:
+    exporter: "docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+
   # -- Source: LDMS -----------------------------------------------------------
   # Source: https://hub.docker.com/r/dellhpcomniaaisolution/ubuntu-ldms
   # Tag updated to 1.3 for non-root user fix (CWE-250)

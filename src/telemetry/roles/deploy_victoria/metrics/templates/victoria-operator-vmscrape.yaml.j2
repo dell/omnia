@@ -207,3 +207,32 @@ spec:
         - targetLabel: job
           replacement: vast-storage-metrics
 {% endif %}
+
+---
+{% if telemetry_config.telemetry_sources.powervault.metrics_enabled | default(false) %}
+# VMServiceScrape for PowerVault ME Storage Metrics (powervault-exporter)
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: powervault-storage-metrics
+  namespace: {{ telemetry_namespace }}
+spec:
+  jobLabel: powervault
+  selector:
+    matchLabels:
+      app: powervault-exporter
+  endpoints:
+    - port: metrics
+      interval: {{ telemetry_config.powervault_configuration.scrape_interval | default('60s') }}
+      scrapeTimeout: {{ telemetry_config.powervault_configuration.scrape_timeout | default('30s') }}
+      scheme: http
+      path: /metrics
+      honorLabels: true
+      relabelConfigs:
+        - targetLabel: source
+          replacement: powervault
+        - targetLabel: subsystem
+          replacement: storage
+        - targetLabel: job
+          replacement: powervault-storage-metrics
+{% endif %}

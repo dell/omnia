@@ -102,6 +102,10 @@
   tags: deploy
   when: hostvars['localhost']['telemetry_config'].telemetry_sources.vast.metrics_enabled | default(false) | bool
 
+- name: "Phase 2 | Deploy PowerVault telemetry"
+  ansible.builtin.import_playbook: sources/deploy_powervault.yml
+  tags: deploy
+
 - name: "Phase 2 | Deploy OME telemetry"
   ansible.builtin.import_playbook: sources/deploy_ome.yml
   tags: deploy
@@ -276,6 +280,14 @@
       changed_when: false
       failed_when: false
 
+    - name: Check PowerVault exporter (powervault-exporter)
+      ansible.builtin.command: >
+        kubectl get deployment powervault-exporter -n {{ telemetry_namespace | quote }}
+        -o jsonpath='{.status.availableReplicas}'
+      register: _powervault_check
+      changed_when: false
+      failed_when: false
+
     - name: Check Vector-OME pods
       ansible.builtin.command: >
         kubectl get pods -n {{ telemetry_namespace | quote }} -l app=vector-ome --no-headers
@@ -338,6 +350,7 @@
           _powerscale_pods: "{{ _powerscale_pods }}"
           _ufm_check: "{{ _ufm_check }}"
           _vast_check: "{{ _vast_check }}"
+          _powervault_check: "{{ _powervault_check }}"
           _vector_ome_pods: "{{ _vector_ome_pods }}"
           _vector_ldms_deployment: "{{ _vector_ldms_deployment }}"
           _vmagent_vector_pods: "{{ _vmagent_vector_pods }}"
@@ -478,6 +491,10 @@
         _ufm_ok: "{{ _kv['_ufm_check'].rc | default(1) == 0 }}"
         _vast_m_on: "{{ _cfg.telemetry_sources.vast.metrics_enabled | default(false) | bool }}"
         _vast_l_on: "{{ _cfg.telemetry_sources.vast.logs_enabled | default(false) | bool }}"
+        _powervault_m_on: "{{ _cfg.telemetry_sources.powervault.metrics_enabled | default(false) | bool }}"
+        _powervault_ok: >-
+          {{ (_kv['_powervault_check'].rc | default(1) == 0)
+             and ((_kv['_powervault_check'].stdout | default('0') | trim or '0') | int) >= 1 }}
         _ome_m_on: >-
           {{ (_cfg.telemetry_sources.ome.metrics_enabled | default(false) | bool)
              and (_cfg.telemetry_bridges.vector_ome.metrics_enabled | default(false) | bool) }}
@@ -504,6 +521,9 @@
           {{ 'skipped' if not (_vast_m_on | bool) else 'deployed' }}
         _deploy_result_vast_logs: >-
           {{ 'skipped' if not (_vast_l_on | bool) else 'deployed' }}
+        _deploy_result_powervault_metrics: >-
+          {{ 'disabled' if not (_powervault_m_on | bool)
+             else ('deployed' if (_powervault_ok | bool) else 'failed') }}
         _deploy_result_ome_metrics: >-
           {{ 'skipped' if not (_ome_m_on | bool)
              else ('deployed' if ((_vome_running | bool)
