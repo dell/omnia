@@ -916,22 +916,22 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     },
     # --- Execute: OCI image name (ER-BSM-004, suite oci_metadata) ---
     "oci_registered_names": {
-        "id": "BSM_FVT_EXECUTE_V119",
+        "id": "BSM_FVT_EXECUTE_V123",
         "title": "TC-FVT-005: Each image stores the OCI name its build_status.yml names, "
                  "next to the S3 name",
     },
     "oci_api_names": {
-        "id": "BSM_FVT_EXECUTE_V120",
+        "id": "BSM_FVT_EXECUTE_V124",
         "title": "TC-FVT-005: GET /api/v1/images returns image_name and oci_image_name "
                  "matching the table",
     },
     "oci_reader_contract": {
-        "id": "BSM_FVT_EXECUTE_V121",
+        "id": "BSM_FVT_EXECUTE_V125",
         "title": "TC-FVT-005: The reader selects the local reference, rejects missing, "
                  "invalid and non-success files, and drops over-length names",
     },
     "oci_migration_round_trip": {
-        "id": "BSM_FVT_EXECUTE_V122",
+        "id": "BSM_FVT_EXECUTE_V126",
         "title": "TC-FVT-006: Migration 012 adds a nullable oci_image_name, keeps rows, "
                  "and downgrades cleanly",
     },
