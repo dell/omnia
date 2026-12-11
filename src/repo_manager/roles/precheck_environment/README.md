@@ -40,6 +40,7 @@ None.
 1. **Environment Variables**: Validates required environment variables are set
 2. **System Requirements**: Checks system IP configuration and path accessibility
 3. **Upstream Contracts**: Validates upstream dependencies (if any exist)
+4. **Pulp TLS certificate identities**: For the runs that deploy Pulp (no tags, `precheck`, `prepare`, `deploy`), stops before anything is changed when an installed Pulp certificate lacks the hostname, the IPv4 address or the declared IPv6 address, and asks the operator to run repo_manager cleanup first and then rerun (ER-REPO-001 FR-3.1). The deploy preflight repeats the same read-only check.
 
 ## Notes
 
