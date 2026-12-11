@@ -12,16 +12,50 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-- name: Determine SELinux volume suffix and helper image arch
+- name: Determine SELinux volume suffix and helper image architecture
   ansible.builtin.set_fact:
     gitlab_runner_volume_suffix: "{{ ':z' if ansible_selinux is defined and ansible_selinux.status == 'enabled' else '' }}"
     gitlab_runner_helper_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'x86_64' }}"
 
-- name: Resolve helper image tag
+- name: Resolve helper image tag and digest
   ansible.builtin.set_fact:
+    gitlab_runner_helper_tag: "{{ gitlab_runner_helper_arch }}-{{ gitlab_runner_helper_image_version }}"
     gitlab_runner_helper_image_resolved: >-
-      {{ gitlab_runner_helper_image_registry }}:{{ gitlab_runner_helper_arch
-        }}-{{ gitlab_runner_image | regex_search('v[0-9]+\.[0-9]+\.[0-9]+') | default(gitlab_runner_helper_image_version) }}
+      {{ gitlab_runner_helper_image_registry }}:{{ gitlab_runner_helper_arch }}-{{ gitlab_runner_helper_image_version
+        }}@{{ gitlab_runner_helper_image_digests[gitlab_runner_helper_arch ~ '-' ~ gitlab_runner_helper_image_version] }}
+
+- name: Ensure quadlet directory exists
+  ansible.builtin.file:
+    path: "{{ quadlet_dir }}"
+    state: directory
+    mode: "{{ quadlet_dir_mode }}"
+
+- name: Create dedicated GitLab runner network quadlet
+  ansible.builtin.copy:
+    dest: "{{ gitlab_runner_network_quadlet_path }}"
+    content: |
+      [Network]
+      NetworkName={{ gitlab_runner_network_name }}
+    owner: root
+    group: root
+    mode: "{{ quadlet_file_mode }}"
+  register: gitlab_runner_network_quadlet_deployed
+
+- name: Reload systemd for GitLab runner network
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: gitlab_runner_network_quadlet_deployed.changed # noqa: no-handler
+
+- name: Check if the GitLab runner network exists
+  ansible.builtin.command: podman network exists {{ gitlab_runner_network_name | quote }}
+  register: gitlab_runner_network_exists
+  changed_when: false
+  failed_when: gitlab_runner_network_exists.rc not in [0, 1]
+
+- name: Ensure the GitLab runner network exists
+  ansible.builtin.systemd_service:
+    name: gitlab_runner-network.service
+    state: "{{ 'started' if gitlab_runner_network_exists.rc == 0 else 'restarted' }}"
 
 - name: Remove ALL existing GitLab runner images (any version) before deployment
   ansible.builtin.shell: |
@@ -131,18 +165,37 @@
       - "{{ gitlab_runner_pull_policy }}"
       - --docker-helper-image
       - "{{ gitlab_runner_helper_image_resolved }}"
+      - --docker-network-mode
+      - "{{ gitlab_runner_network_name }}"
       - --docker-disable-cache
       - --description
       - "{{ gitlab_runner_description }}"
     volume:
       - "{{ gitlab_runner_config_path }}:/etc/gitlab-runner{{ gitlab_runner_volume_suffix | default('') }}"
+    network:
+      - "{{ gitlab_runner_network_name }}"
   when: not gitlab_runner_config_stat.stat.exists
 
-- name: Ensure quadlet directory exists
-  ansible.builtin.file:
-    path: "{{ quadlet_dir }}"
-    state: directory
-    mode: "{{ quadlet_dir_mode }}"
+- name: Reconcile managed executor settings in the runner configuration
+  ansible.builtin.lineinfile:
+    path: "{{ gitlab_runner_config_file }}"
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    insertafter: '^\s*\[runners\.docker\]'
+    firstmatch: true
+    backup: true
+  loop:
+    - regexp: '^\s*image\s*='
+      line: '    image = "{{ gitlab_runner_default_image }}"'
+    - regexp: '^\s*helper_image\s*='
+      line: '    helper_image = "{{ gitlab_runner_helper_image_resolved }}"'
+    - regexp: '^\s*pull_policy\s*='
+      line: '    pull_policy = ["{{ gitlab_runner_pull_policy }}"]'
+    - regexp: '^\s*network_mode\s*='
+      line: '    network_mode = "{{ gitlab_runner_network_name }}"'
+  loop_control:
+    label: "{{ item.line | trim | split(' = ') | first }}"
+  register: gitlab_runner_config_reconciled
 
 - name: Deploy GitLab runner quadlet file
   ansible.builtin.template:
@@ -155,11 +208,19 @@
   ansible.builtin.systemd_service:
     daemon_reload: true
 
+# Restart when the CA changed so the runner and its jobs trust the new CA,
+# or when the quadlet or config was reconciled.
+- name: Set runner restart condition
+  ansible.builtin.set_fact:
+    _runner_should_restart: >-
+      {{ (runner_quadlet_deployed.changed or gitlab_runner_config_reconciled.changed
+         or (_gitlab_runner_ca_copy is defined and _gitlab_runner_ca_copy is changed)) }}
+
 - name: Enable and start GitLab runner service via quadlet
   ansible.builtin.systemd_service:
     name: "{{ gitlab_runner_container_name }}.service"
     enabled: true
-    state: started
+    state: "{{ 'restarted' if _runner_should_restart else 'started' }}"
 
 - name: Wait for an online project runner after deployment
   block:
@@ -169,7 +230,9 @@
         method: GET
         headers:
           PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
         status_code: "{{ gitlab_default_status_codes.project_runners_list }}"
       register: gitlab_project_runners_online
       retries: "{{ gitlab_runner_online_check_retries }}"
@@ -177,6 +240,7 @@
       until: >-
         (
           gitlab_project_runners_online.json
+          | selectattr('description', 'equalto', gitlab_runner_description)
           | selectattr('status', 'equalto', 'online')
           | list
           | length

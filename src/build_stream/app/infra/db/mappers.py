@@ -296,6 +296,30 @@ class ImageGroupMapper:
         )
 
 
+MAX_OCI_IMAGE_NAME_LENGTH = 512
+
+
+def _checked_oci_image_name(value):
+    """Return the OCI image name for storage, or raise when it is not storable.
+
+    Args:
+        value: The ``oci_image_name`` of an Image entity.
+
+    Returns:
+        The value unchanged; None stays None.
+
+    Raises:
+        ValueError: When the value is not a string of at most 512 characters.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > MAX_OCI_IMAGE_NAME_LENGTH:
+        raise ValueError(
+            f"oci_image_name must be a string of at most {MAX_OCI_IMAGE_NAME_LENGTH} characters"
+        )
+    return value
+
+
 class ImageMapper:
     """Mapper for Image entity ↔ ImageModel ORM."""
 
@@ -315,6 +339,7 @@ class ImageMapper:
             role=entity.role,
             image_name=entity.image_name,
             manifest_path=entity.manifest_path,
+            oci_image_name=_checked_oci_image_name(entity.oci_image_name),
             created_at=entity.created_at,
         )
 
@@ -334,5 +359,6 @@ class ImageMapper:
             role=model.role,
             image_name=model.image_name,
             manifest_path=model.manifest_path,
+            oci_image_name=model.oci_image_name,
             created_at=model.created_at,
         )

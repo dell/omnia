@@ -338,20 +338,14 @@ def validate_pulp_href(href):
     # Capturing groups are used to reconstruct the href, breaking the taint chain
     pulp_href_pattern = re.compile(r'^(/pulp/api/v)(\d+)(/[a-zA-Z0-9/_-]+)([a-f0-9-]{36})(/)$')
 
-    match = pulp_href_pattern.match(href_str)
+    match = pulp_href_pattern.fullmatch(href_str)
     if not match:
         raise ValueError(f"Invalid Pulp href format: {href_str}")
 
-    # Reconstruct href from captured groups - this creates a new untainted string
-    # Then apply shlex.quote to sanitize for shell safety (recognized sanitizer)
-    sanitized_href = "".join(match.groups())
-    # Remove quotes added by shlex.quote since we're using argument list (not shell)
-    # shlex.quote adds quotes around the string which we need to strip
-    quoted = shlex.quote(sanitized_href)
-    # shlex.quote returns the string with quotes if it contains special chars,
-    # or the original string if safe. Since our regex only allows safe chars,
-    # it should return the same string, but this marks it as sanitized for Checkmarx
-    return quoted.strip("'")
+    # The regex allowlist above is the security control: it only permits
+    # [a-zA-Z0-9/_-] characters, so no further quoting/escaping is needed.
+    # Reconstruct href from captured groups as a new string.
+    return "".join(match.groups())
 
 
 def validate_repository_version_href(href):

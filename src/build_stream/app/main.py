@@ -138,6 +138,18 @@ if CORS_ORIGINS:
 
 app.include_router(api_router)
 
+# The API is served only over HTTPS; tell clients never to downgrade.
+HSTS_HEADER_VALUE = "max-age=63072000; includeSubDomains; preload"
+
+
+@app.middleware("http")
+async def add_strict_transport_security(request, call_next):
+    """Add Strict-Transport-Security to every HTTPS response (never over HTTP)."""
+    response = await call_next(request)
+    if request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = HSTS_HEADER_VALUE
+    return response
+
 
 @app.get(
     "/",

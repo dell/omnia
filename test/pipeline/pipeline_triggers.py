@@ -38,6 +38,8 @@ from typing import Dict, List, Mapping, Optional, Tuple
 
 CLUSTER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 ENABLED = ("true", "false")
+DATASET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+PXEBOOT_MIN_ITEM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}=\d{1,3}$")
 UTILS_MODES = ("default_logs", "install_os", "collect", "backup_oim_logs")
 PIPELINE_MODES = ("default", "deploy", "cleanup")
 DOMAIN_TAG_KEYS = ("repo_manager", "image_build_manager", "discovery", "orchestrator", "telemetry",
@@ -65,6 +67,9 @@ CLUSTER_SETTINGS: Tuple[Tuple[str, str, str, str], ...] = (
     ("pipeline", "verbose", "VERBOSE", "false"),
     ("pipeline", "skip_stages", "SKIP_STAGES", ""),
     ("pipeline", "tolerate_failures", "TOLERATE_FAILURES", ""),
+    ("pipeline", "dataset", "DATASET", ""),
+    ("pipeline", "allow_degraded_pxeboot", "ALLOW_DEGRADED_PXEBOOT", "true"),
+    ("pipeline", "pxeboot_min_nodes", "PXEBOOT_MIN_NODES", ""),
 )
 GLOBAL_SETTINGS: Tuple[Tuple[str, str, str], ...] = (
     ("email", "recipients", "EMAIL_RECIPIENTS"), ("email", "sender", "EMAIL_SENDER"),
@@ -145,13 +150,21 @@ def _pick(config_value: Optional[str], env_value: Optional[str], default: str) -
 
 def _check(name: str, value: str) -> str:
     """Validate a value that rules or scripts depend on, return it."""
-    if name in ("ENABLE_SETUP", "ENABLE_DISCOVERY", "TEST_MODE", "DRY_RUN", "VERBOSE") \
-            and value not in ENABLED:
+    if name in ("ENABLE_SETUP", "ENABLE_DISCOVERY", "TEST_MODE", "DRY_RUN", "VERBOSE",
+                "ALLOW_DEGRADED_PXEBOOT") and value not in ENABLED:
         raise ConfigError(f"{name} must be true or false, got {value!r}")
     if name == "PIPELINE_MODE" and value not in PIPELINE_MODES:
         raise ConfigError(f"PIPELINE_MODE must be one of {', '.join(PIPELINE_MODES)}, got {value!r}")
     if name == "UTILS_MODE" and value not in UTILS_MODES:
         raise ConfigError(f"UTILS_MODE must be one of {', '.join(UTILS_MODES)}, got {value!r}")
+    if name == "DATASET" and value and not DATASET_NAME.match(value):
+        raise ConfigError(f"DATASET must be a plain folder name (letters, digits, _ . -), got {value!r}")
+    if name == "PXEBOOT_MIN_NODES":
+        for item in [x for x in re.split(r"[ ,]+", value.strip()) if x]:
+            if not PXEBOOT_MIN_ITEM.match(item):
+                raise ConfigError(f"PXEBOOT_MIN_NODES entry {item!r} must be "
+                                  "<functional group name or prefix>=<number>, for example "
+                                  "service_kube_node=1")
     if name == "SMTP_PORT" and not (value.isdigit() and 0 < int(value) < 65536):
         raise ConfigError(f"SMTP_PORT must be a port number, got {value!r}")
     if "\n" in value or "\r" in value or "\x00" in value:
@@ -211,8 +224,10 @@ def cluster_variables(cfg: Mapping, cluster: str, env: Mapping[str, str],
         if value:
             out[f"{prefix}_{name}"] = (value, source)
     for section, key, name, default in CLUSTER_SETTINGS:
-        value, source = _pick(_section(scope, section).get(key), env.get(f"{prefix}_{name}"),
-                              default)
+        configured = _section(scope, section).get(key)
+        if isinstance(configured, Mapping):
+            configured = ",".join(f"{k}={v}" for k, v in configured.items())
+        value, source = _pick(configured, env.get(f"{prefix}_{name}"), default)
         if value or name in ("SKIP_STAGES", "TOLERATE_FAILURES"):
             out[name] = (_check(name, value), source)
     for domain in DOMAIN_TAG_KEYS:
