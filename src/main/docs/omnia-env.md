@@ -18,8 +18,91 @@ read its exported values.
 | `OMNIA_PROJECT_NAME` | Project name — maps to input/output subdirectories | `project_default` |
 | `SYSTEM_HOSTNAME` | Short hostname of the OIM host (NOT FQDN) | `oim` |
 | `SYSTEM_DOMAIN_NAME` | Domain name of the OIM host | `omnia.cluster` |
+| `SYSTEM_ADMIN_NIC_IPV6` | Admin NIC IPv6 address of the OIM host. Optional; empty or absent means IPv4-only. See [Dual-Stack (IPv6) Identity](#dual-stack-ipv6-identity). | empty |
 | `OMNIA_VENV_PATH` | Path to the shared Python virtual environment | `/opt/omnia/venv` |
 | `CATALOG_FILE_PATH` | Active catalog JSON used by Repo Manager and catalog-mode image builds | `${OMNIA_DATA_PATH}/catalog/catalog_rhel.json` |
+
+## Derived Variable
+
+| Variable | Description |
+|----------|-------------|
+| `SYSTEM_OIM_HOSTNAME` | Canonical OIM name, `<SYSTEM_HOSTNAME>.<SYSTEM_DOMAIN_NAME>` (for example `oim.omnia.cluster`). Derived by `omnia.sh` and `omnia-cli`; do not set it in `omnia.env`. |
+
+## Dual-Stack (IPv6) Identity
+
+Omnia identifies the OIM by one hostname, one IPv4 address and, optionally, one
+IPv6 address. These values are declared once in `omnia.env`, validated by setup
+and exported to every domain run through `omnia.sh` and `omnia-cli`:
+
+| Exported variable | Source |
+|-------------------|--------|
+| `SYSTEM_OIM_HOSTNAME` | Derived from `SYSTEM_HOSTNAME` and `SYSTEM_DOMAIN_NAME` |
+| `SYSTEM_ADMIN_NIC_IPV4` | `omnia.env` |
+| `SYSTEM_ADMIN_NIC_IPV6` | `omnia.env`; empty when not declared |
+
+The contract carries no credentials.
+
+### The IPv6 value
+
+`SYSTEM_ADMIN_NIC_IPV6` is optional. Leave it empty or remove it to stay
+IPv4-only; with no IPv6 value, setup and every domain behave as in the IPv4-only
+release, apart from the OIM name now being used in service URLs.
+
+When it is set, setup validates it before any domain runs:
+
+- **Syntax**: it must be a valid IPv6 address.
+- **Class**: only global unicast and unique-local addresses are accepted.
+  Link-local, loopback, multicast, unspecified, IPv4-mapped and reserved
+  addresses are rejected.
+- **Canonical form**: the value is compared in its compressed, lowercase form,
+  so `fd00:0:0:0:0:0:0:0150` and `fd00::150` are the same address.
+- **Same interface**: the address must be assigned to the same interface as
+  `SYSTEM_ADMIN_NIC_IPV4`. An address on another interface is rejected.
+- **No overlap with the container network**: the /64 subnet of the address must
+  not overlap `fd00:88::/64`, the IPv6 subnet that setup adds to the default
+  Podman network. Choose a different admin prefix if it does.
+
+Omnia does not assign the address to the interface. Add it to the admin NIC
+before running setup.
+
+### The OIM name
+
+`SYSTEM_OIM_HOSTNAME` must be a valid DNS name: labels of letters, digits and
+hyphens (RFC 1123), at most 253 characters in total. An underscore in
+`SYSTEM_DOMAIN_NAME`, for example `omnia_test`, is rejected. Service URLs,
+certificates and DNS records use this name instead of the IPv4 address.
+
+### Precedence
+
+A domain's own explicit endpoint setting overrides the value from `omnia.env`.
+For example, `pulp_server_hostname` or `pulp_server_ipv6` in
+`repo_manager_endpoint_config.yml` take precedence for Repo Manager only; other
+domains still receive the OIM name and addresses from `omnia.env`.
+
+### Enable dual-stack on an existing installation
+
+1. Assign the IPv6 address to the admin interface.
+2. Add it to the installed file and rerun setup:
+
+   ```bash
+   vi /etc/omnia/omnia.env      # set SYSTEM_ADMIN_NIC_IPV6=fd00::150
+   ./omnia.sh -s
+   ```
+
+3. Answer `y` to the Podman IPv6 prompt (see [omnia-setup.md](omnia-setup.md#dual-stack-ipv6-setup)).
+4. Rerun the domains that publish container ports so they are recreated with
+   IPv6, for example `./omnia.sh --run repo_manager` and
+   `./omnia.sh --run image_build_manager`.
+
+### Disable dual-stack
+
+Remove the value (or leave it empty) in `/etc/omnia/omnia.env` and rerun
+`./omnia.sh -s`. Subsequent domain runs receive an empty IPv6 value.
+
+Setup does **not** remove the IPv6 subnet from the Podman network, because it
+cannot tell whether Omnia or you added it. Until you remove the subnet, the
+containers that publish on all host addresses stay reachable over IPv6. See
+[Remove the IPv6 value](omnia-setup.md#remove-the-ipv6-value).
 
 ## Component Override Variables
 
@@ -81,6 +164,13 @@ SYSTEM_HOSTNAME=oim
 
 # Domain name of the OIM host.
 SYSTEM_DOMAIN_NAME=omnia.cluster
+
+# Admin NIC IPv6 address of the OIM host (optional — leave empty for IPv4-only).
+# When set, enables dual-stack: IPv6 validation, /etc/hosts AAAA entry, and
+# Podman IPv6 subnet (fd00:88::/64). Accepted classes: global unicast and
+# unique-local (fc00::/7). Link-local, loopback, multicast, and IPv4-mapped
+# addresses are rejected.
+# SYSTEM_ADMIN_NIC_IPV6=
 
 # Path to the shared Omnia Python virtual environment.
 # Created by: ./omnia.sh --setup-venv
@@ -195,6 +285,8 @@ file, not only `CATALOG_FILE_PATH`.
 ## Validation
 
 `omnia.sh --setup-venv` validates that required variables (e.g., `SYSTEM_ADMIN_NIC_IPV4`) are set in the environment after sourcing. If validation fails, the script exits with an error indicating which variables are missing.
+
+When `SYSTEM_ADMIN_NIC_IPV6` is set, setup also validates its class, canonical form and interface, the derived OIM name and the managed `/etc/hosts` entry (see [Dual-Stack (IPv6) Identity](#dual-stack-ipv6-identity)). All errors are reported together with an error count, and setup stops before any domain runs.
 
 ## Multi-Project Deployments
 
