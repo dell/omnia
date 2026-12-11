@@ -171,7 +171,7 @@ def build_report(info: Mapping[str, str], jobs: Sequence[Job], logs: Mapping[str
     """Return the HTML report.
 
     Args:
-        info: cluster, mode, domains, repo, branch, commit, pipeline_url, pipeline_id, user,
+        info: cluster, dataset, mode, domains, warnings, repo, branch, commit, pipeline_url, pipeline_id, user,
             generated (text).
         jobs: dicts with name, status, id, url, duration, started_at, finished_at, runner,
             allow_failure.
@@ -183,14 +183,16 @@ def build_report(info: Mapping[str, str], jobs: Sequence[Job], logs: Mapping[str
     """
     ordered = _ordered(jobs, order)
     verdict = verdict_of([(j["name"], j["status"], j.get("url", "")) for j in ordered])
-    counts = {"pass": 0, "fail": 0, "skip": 0, "run": 0}
+    counts = {"pass": 0, "fail": 0, "skip": 0, "run": 0, "warn": 0}
     for job in ordered:
         counts[_label(job["status"])[1]] += 1
     vclass = {"PASSED": "pass", "FAILED": "fail"}.get(verdict, "")
     repo = info.get("repo", "").removesuffix(".git")
     rows = [("Cluster", html.escape(info.get("cluster", "-"))),
+            ("Dataset", html.escape(info.get("dataset") or "-")),
             ("Mode", html.escape(info.get("mode", "-"))),
             ("Domains", html.escape(info.get("domains", "-"))),
+            *([("Warnings", html.escape(info["warnings"]))] if info.get("warnings") else []),
             ("Repository", link(repo, repo or "-")),
             ("Branch", html.escape(info.get("branch", "-"))),
             ("Commit", html.escape(info.get("commit") or "not checked out")),
@@ -199,7 +201,9 @@ def build_report(info: Mapping[str, str], jobs: Sequence[Job], logs: Mapping[str
             ("Started", html.escape(info.get("trigger_time", "-") or "-"))]
     info_html = "".join(f"<div><b>{k}</b>{v}</div>" for k, v in rows)
     cards = [("total", len(ordered), "Stages"), ("pass", counts["pass"], "Passed"),
-             ("fail", counts["fail"], "Failed"), ("", counts["skip"], "Not run"),
+             ("fail", counts["fail"], "Failed"),
+             *([("warn", counts["warn"], "Warnings")] if counts["warn"] else []),
+             ("", counts["skip"], "Not run"),
              ("time", format_duration(pipeline_span(ordered)), "Duration")]
     cards_html = "".join(f'<div class="card {c}"><div class="n">{n}</div><div class="l">{label}</div>'
                          "</div>" for c, n, label in cards)

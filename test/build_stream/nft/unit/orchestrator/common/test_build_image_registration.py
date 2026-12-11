@@ -45,6 +45,7 @@ from core.jobs.value_objects import ClientId, JobId, JobState, StageName, StageS
 from core.localrepo.entities import PlaybookResult
 from orchestrator.common.result_poller import (
     CATALOG_METADATA_INVALID,
+    BUILD_STATUS_MISSING,
     CATALOG_METADATA_MISSING,
     IMAGE_GROUP_REGISTRATION_FAILED,
     ResultPoller,
@@ -53,6 +54,15 @@ from orchestrator.common.result_poller import (
 pytestmark = pytest.mark.unit
 
 GROUP_ID = "test-cluster-v1"
+BUILD_STATUS = (
+    "overall_status: success\n"
+    "functional_group_images:\n"
+    "  - x86_64:\n"
+    "      - functional_group: slurm_node_x86_64\n"
+    "        kernel: k\n"
+    "        initrd: i\n"
+    "        image: im\n"
+)
 METADATA = {
     "image_group_id": "test-cluster",
     "composite_image_group_id": GROUP_ID,
@@ -60,6 +70,17 @@ METADATA = {
     "roles": ["slurm_node_x86_64"],
     "role_images": {"slurm_node_x86_64": "slurm_node_x86_64.img"},
 }
+
+
+@pytest.fixture(autouse=True)
+def _build_status_file(tmp_path, monkeypatch):
+    """Provide the composite-id build_status.yml every successful catalog build has."""
+    target = tmp_path / "output" / "project_default" / GROUP_ID
+    target.mkdir(parents=True)
+    (target / "build_status.yml").write_text(BUILD_STATUS, encoding="utf-8")
+    monkeypatch.setenv("IMAGE_BUILD_MANAGER_DATA_PATH", str(tmp_path))
+    monkeypatch.delenv("OMNIA_PROJECT_NAME", raising=False)
+    return target / "build_status.yml"
 
 
 # --- Test doubles -----------------------------------------------------------
@@ -431,3 +452,165 @@ def test_failed_build_image_result_is_unchanged():
     assert case.stage.stage_state == StageState.FAILED
     assert case.stage.error_code == "PLAYBOOK_FAILED"
     assert case.job.job_state == JobState.FAILED
+
+
+# --- OCI image name from the composite-id build_status.yml ----------------------
+
+EXTERNAL_OCI = (
+    "        oci:\n"
+    "          registry_mode: external\n"
+    "          reference: registry.example.com:5000/example/slurm:1\n"
+    "          external_reference: harbor.example.com/example/slurm:1\n"
+    "          retained: true\n"
+)
+
+
+def _status(oci=""):
+    return BUILD_STATUS + oci
+
+
+@patch("orchestrator.common.result_poller._discover_s3_image_paths", side_effect=_discovered)
+def test_oci_image_name_is_read_next_to_the_s3_name(mock_discover, _build_status_file):
+    """The Image holds the S3 name unchanged and the external reference as oci_image_name."""
+    _build_status_file.write_text(_status(EXTERNAL_OCI), encoding="utf-8")
+    case = _Case()
+    case.deliver_success()
+
+    assert case.stage.stage_state == StageState.COMPLETED
+    image = case.image_repo.images[0]
+    assert image.oci_image_name == "harbor.example.com/example/slurm:1"
+    assert image.image_name == f"s3://boot-images/slurm_node_x86_64/{GROUP_ID}/"
+
+
+@patch("orchestrator.common.result_poller._discover_s3_image_paths", side_effect=_discovered)
+def test_missing_oci_section_warns_and_keeps_the_group_built(mock_discover):
+    """No oci section: BUILT, null name, no error (AC-016)."""
+    case = _Case()
+    case.deliver_success()
+
+    assert case.stage.stage_state == StageState.COMPLETED
+    assert case.image_repo.images[0].oci_image_name is None
+    assert case.ig_repo.find_by_job_id(case.job_id).status == ImageGroupStatus.BUILT
+
+
+@patch("orchestrator.common.result_poller._discover_s3_image_paths", side_effect=_discovered)
+def test_group_without_an_entry_keeps_a_null_name(mock_discover, _build_status_file):
+    """A role missing from build_status.yml, such as the synthetic control-plane role, stays null."""
+    _build_status_file.write_text("overall_status: success\nfunctional_group_images: []\n", encoding="utf-8")
+    case = _Case()
+    case.deliver_success()
+
+    assert case.stage.stage_state == StageState.COMPLETED
+    assert case.image_repo.images[0].oci_image_name is None
+
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-DOCKER-001.4, CG-DOCKER-001.2
+# ****
+@patch("orchestrator.common.result_poller._discover_s3_image_paths", side_effect=_discovered)
+def test_reused_group_keeps_the_oci_name_its_publish_recorded(mock_discover, _build_status_file):
+    """A dictionary-hit role whose publish wrote an oci section keeps that external reference."""
+    _build_status_file.write_text(_status(EXTERNAL_OCI), encoding="utf-8")
+    case = _Case()
+    case.poller._on_result_received(PlaybookResult(
+        job_id=str(case.job_id),
+        stage_name="build-image",
+        request_id=str(uuid.uuid4()),
+        status="success",
+        exit_code=0,
+        duration_seconds=60,
+        dictionary_hits=[{"functional_group": "slurm_node_x86_64", "image_group_id": "older-group-v1"}],
+    ))
+
+    assert case.stage.stage_state == StageState.COMPLETED
+    assert case.image_repo.images[0].oci_image_name == "harbor.example.com/example/slurm:1"
+
+
+@patch("orchestrator.common.result_poller._discover_s3_image_paths", side_effect=_discovered)
+def test_reused_group_without_oci_section_stores_null(mock_discover, _build_status_file):
+    """A reused role with no oci section in this run's file (nothing pushed) stays null."""
+    _build_status_file.write_text(_status(), encoding="utf-8")
+    case = _Case()
+    case.poller._on_result_received(PlaybookResult(
+        job_id=str(case.job_id),
+        stage_name="build-image",
+        request_id=str(uuid.uuid4()),
+        status="success",
+        exit_code=0,
+        duration_seconds=60,
+        dictionary_hits=[{"functional_group": "slurm_node_x86_64", "image_group_id": "older-group-v1"}],
+    ))
+
+    assert case.stage.stage_state == StageState.COMPLETED
+    assert case.image_repo.images[0].oci_image_name is None
+
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-CONFIG-001.5
+# ****
+@patch("orchestrator.common.result_poller._discover_s3_image_paths", side_effect=_discovered)
+def test_synthetic_control_plane_role_reused_keeps_a_null_name(mock_discover, _build_status_file):
+    """A synthetic control-plane role with no entry in this run's file stays null."""
+    synthetic = "service_kube_control_plane_first_x86_64"
+    _build_status_file.write_text(_status(EXTERNAL_OCI), encoding="utf-8")
+    metadata = {**METADATA, "roles": [*METADATA["roles"], synthetic],
+                "role_images": {**METADATA["role_images"], synthetic: f"{synthetic}.img"}}
+    case = _Case(content=json.dumps(metadata).encode("utf-8"))
+    case.poller._on_result_received(PlaybookResult(
+        job_id=str(case.job_id),
+        stage_name="build-image",
+        request_id=str(uuid.uuid4()),
+        status="success",
+        exit_code=0,
+        duration_seconds=60,
+        dictionary_hits=[{"functional_group": synthetic, "image_group_id": "older-group-v1"}],
+    ))
+
+    assert case.stage.stage_state == StageState.COMPLETED
+    names = {image.role: image.oci_image_name for image in case.image_repo.images}
+    assert names == {"slurm_node_x86_64": "harbor.example.com/example/slurm:1", synthetic: None}
+
+
+def test_missing_build_status_fails_stage_and_job(_build_status_file):
+    """AC-015: a catalog run without its composite-id file fails with BUILD_STATUS_MISSING."""
+    _build_status_file.unlink()
+    case = _Case()
+    case.deliver_success()
+
+    case.assert_hard_failure(BUILD_STATUS_MISSING)
+    assert "not found" in case.stage.error_summary
+
+
+@pytest.mark.parametrize("text", ["overall_status: failed\n", "a: [unclosed\n", "[1, 2]\n"])
+def test_invalid_or_non_success_build_status_fails_stage_and_job(text, _build_status_file):
+    _build_status_file.write_text(text, encoding="utf-8")
+    case = _Case()
+    case.deliver_success()
+
+    case.assert_hard_failure(BUILD_STATUS_MISSING)
+
+
+def test_symlinked_build_status_is_not_followed(_build_status_file, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside") / "elsewhere.yml"
+    outside.write_text(_status(EXTERNAL_OCI), encoding="utf-8")
+    _build_status_file.unlink()
+    _build_status_file.symlink_to(outside)
+    case = _Case()
+    case.deliver_success()
+
+    case.assert_hard_failure(BUILD_STATUS_MISSING)
+
+
+@patch("orchestrator.common.result_poller._discover_s3_image_paths", side_effect=_discovered)
+def test_config_mode_run_skips_the_read(mock_discover, _build_status_file):
+    """AC-015: a run without catalog identity has no composite-id file and is not read."""
+    _build_status_file.unlink()
+    config_mode = {"image_group_id": "config-run", "roles": ["slurm_node_x86_64"],
+                   "role_images": {"slurm_node_x86_64": "slurm_node_x86_64.img"}}
+    case = _Case(content=json.dumps(config_mode).encode("utf-8"))
+    case.deliver_success()
+
+    assert case.stage.stage_state == StageState.COMPLETED
+    assert case.image_repo.images[0].oci_image_name is None
