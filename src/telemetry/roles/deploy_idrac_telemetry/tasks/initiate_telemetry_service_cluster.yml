@@ -17,8 +17,10 @@
 # Initiate Telemetry Service Cluster
 # =============================================================================
 # Synchronizes BMC inventory from bmc_group_data.csv with MySQL database
-# in the iDRAC telemetry StatefulSet. Validates BMC reachability, filters
-# by firmware version, and enables telemetry collection on supported iDRACs.
+# in the iDRAC telemetry StatefulSet. Selects one address per BMC (IPv6 first,
+# IPv4 fallback), validates BMC reachability, filters by firmware version,
+# enables telemetry collection on supported iDRACs, and then removes entries
+# that are no longer in the inventory.
 #
 # Prerequisites:
 #   - iDRAC telemetry StatefulSet deployed
@@ -39,6 +41,11 @@
     deleted_idrac_ips: []
     failed_delete_count: 0
     failed_delete_ips: []
+
+# Rebuilds bmc_ips_dict with one address per BMC (IPv6 first, IPv4 fallback)
+# when bmc_group_data.csv carries BMC_IPV6 values; IPv4-only files are unchanged.
+- name: Select BMC address family (IPv6 first, IPv4 fallback)
+  ansible.builtin.include_tasks: select_bmc_address_family.yml
 
 - name: Fetch iDRAC BMC IPs for each pod
   fetch_idrac_ips:
@@ -146,9 +153,6 @@
     msg: >-
       Worker node for BMC validation: {{ worker_node | default('none') }},
       All worker nodes: {{ worker_node_list | default([]) }}
-
-- name: Remove deleted nodes from telemetry (nodes not in bmc_group_data.csv)
-  ansible.builtin.include_tasks: remove_deleted_nodes.yml
 
 - name: Test SSH connectivity to worker node
   ansible.builtin.command: >
@@ -298,6 +302,11 @@
   ansible.builtin.debug:
     msg: "iDRACs failed to add to MySQL database: {{ add_idrac_to_db.failed_ips | default('No failed IPs') }}"
   when: add_idrac_to_db is defined
+
+# Runs after validation and insertion so that a BMC whose address family
+# changed keeps its existing database entry until the new address is active.
+- name: Remove deleted nodes from telemetry (nodes not in bmc_group_data.csv)
+  ansible.builtin.include_tasks: remove_deleted_nodes.yml
 
 - name: Trigger rolling restart of iDRAC telemetry StatefulSet
   when:

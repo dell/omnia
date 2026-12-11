@@ -21,36 +21,29 @@
   ansible.builtin.set_fact:
     bmc_group_data_filename: "{{ hostvars['localhost']['bmc_group_data_path'] | trim }}"
 
-# These native list expressions and Jinja conditions must remain on one line;
-# folded continuations change their types or evaluation in Ansible templates.
-# yamllint disable rule:line-length
-- name: Load BMC inventory from bmc_group_data.csv
-  ansible.builtin.set_fact:
-    bmc_group_data_lines: "{{ lookup('file', bmc_group_data_filename).split('\n') }}"
+# The CSV is parsed by header: BMC_IPV4 (or the legacy BMC_IP), GROUP_NAME and
+# PARENT are required; the optional BMC_IPV6 column carries the iDRAC IPv6
+# address. This first pass selects IPv4 for every BMC that has it; the
+# IPv6-first selection runs later in select_bmc_address_family.yml, once the
+# cluster can be probed. The pod layout depends only on PARENT values, so it is
+# the same whichever address family is selected.
+- name: Parse BMC inventory from bmc_group_data.csv
+  parse_bmc_group_data:
+    csv_path: "{{ bmc_group_data_filename }}"
+  register: bmc_group_data_parsed
+  delegate_to: localhost
 
-- name: Parse BMC group data CSV and create parent-to-IP mapping
+- name: Set BMC inventory facts
   ansible.builtin.set_fact:
-    bmc_ips_dict: >-
-      {%- set result = {'MGMT_node': []} -%}
-      {%- for line in bmc_group_data_lines[1:] if line.strip() and not line.lstrip().startswith('#') -%}
-        {%- set parts = line.split(',') -%}
-        {%- if parts | length >= 3 and parts[0].strip() and parts[0].strip() != 'BMC_IP' -%}
-          {%- set bmc_ip = parts[0].strip() -%}
-          {%- set parent = parts[2].strip() -%}
-          {%- if parent -%}
-            {%- set parent_ips = result.get(parent, []) + [bmc_ip] -%}
-            {%- set _ = result.update({parent: parent_ips}) -%}
-          {%- else -%}
-            {%- set _ = result['MGMT_node'].append(bmc_ip) -%}
-          {%- endif -%}
-        {%- endif -%}
-      {%- endfor -%}
-      {{ result }}
+    bmc_ips_dict: "{{ bmc_group_data_parsed.bmc_ips_dict }}"
+    bmc_ipv6_candidates: "{{ bmc_group_data_parsed.ipv6_candidates }}"
+    bmc_address_invalid: "{{ bmc_group_data_parsed.invalid_entries }}"
+    idrac_address_selection: "{{ bmc_group_data_parsed.address_selection }}"
+
 - name: Derive iDRAC parent groups and replica count
   ansible.builtin.set_fact:
-    idrac_parent_tags: "{{ bmc_ips_dict.keys() | reject('equalto', 'MGMT_node') | sort | list }}"
-    idrac_replica_count: "{{ (bmc_ips_dict.keys() | reject('equalto', 'MGMT_node') | list | length) + 1 }}"
-# yamllint enable rule:line-length
+    idrac_parent_tags: "{{ bmc_group_data_parsed.parent_tags | list }}"
+    idrac_replica_count: "{{ (bmc_group_data_parsed.parent_tags | length) + 1 }}"
 
 - name: Create service cluster metadata for iDRAC pods
   ansible.builtin.set_fact:

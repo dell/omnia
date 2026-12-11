@@ -23,7 +23,7 @@ print_usage() {
 
 SLURM_REPO_URL=""
 SLURM_REPO_NAME=""
-LDMS_VERSION="4.5.3"
+LDMS_VERSION="4.5.4"
 # Parse command-line option for LDMS version
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -61,7 +61,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 if [[ ! "$LDMS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Error: invalid LDMS version '$LDMS_VERSION' (expected X.Y.Z, e.g. 4.5.3)" >&2
+    echo "Error: invalid LDMS version '$LDMS_VERSION' (expected X.Y.Z, e.g. 4.5.4)" >&2
     exit 1
 fi
 echo "Using LDMS_VERSION=$LDMS_VERSION"
@@ -83,9 +83,22 @@ echo "Target directory: $TARGET_DIR"
 
 # === Step 1: Clone OVIS repo if not already present ===
 # Each version gets its own checkout so a different -v never reuses an old tree.
-REPO_URL="https://github.com/ovis-hpc/ovis.git"
+REPO_URL="https://github.com/ovis-hpc/ldms.git"
 DEST_DIR="$HOME/ovis-code"
 OVIS_DIR="ovis-$LDMS_VERSION"
+
+# Only these LDMS releases are accepted. Each tag is pinned to its commit so a
+# moved or re-tagged release is never built. 4.5.4 fixes ldmsd failing to
+# listen on hosts and pods booted with IPv6 disabled (ZAP_ERR_RESOURCE).
+declare -A KNOWN_COMMITS=(
+    ["4.5.3"]="196d2ceff628ccd122da99875a4448dfa9fb74dc"
+    ["4.5.4"]="02d03be1509a913f596abc0270d423ef4a8c46b5"
+)
+EXPECTED_COMMIT="${KNOWN_COMMITS[$LDMS_VERSION]:-}"
+if [[ -z "$EXPECTED_COMMIT" ]]; then
+    echo "Error: LDMS version '$LDMS_VERSION' is not supported. Supported versions: ${!KNOWN_COMMITS[*]}." >&2
+    exit 1
+fi
 
 mkdir -p "$DEST_DIR"
 cd "$DEST_DIR"
@@ -93,7 +106,6 @@ cd "$DEST_DIR"
 if [ ! -d "$OVIS_DIR" ]; then
     echo "Cloning OVIS repository (version $LDMS_VERSION)..."
     git clone --branch "v$LDMS_VERSION" --depth 1 "$REPO_URL" "$OVIS_DIR"
-    EXPECTED_COMMIT="196d2ceff628ccd122da99875a4448dfa9fb74dc"
     ACTUAL_COMMIT="$(git -C "$OVIS_DIR" rev-parse HEAD 2>/dev/null || true)"
     if [[ "$ACTUAL_COMMIT" != "$EXPECTED_COMMIT" ]]; then
         echo "Error: Tag v$LDMS_VERSION does not point to expected commit $EXPECTED_COMMIT (got $ACTUAL_COMMIT)." >&2
@@ -102,12 +114,12 @@ if [ ! -d "$OVIS_DIR" ]; then
     fi
 else
     CHECKED_OUT_COMMIT="$(git -C "$OVIS_DIR" rev-parse HEAD 2>/dev/null || true)"
-    if [[ "$CHECKED_OUT_COMMIT" != "196d2ceff628ccd122da99875a4448dfa9fb74dc" ]]; then
-        echo "Error: $DEST_DIR/$OVIS_DIR is at '${CHECKED_OUT_COMMIT:-unknown}', expected 196d2ceff628ccd122da99875a4448dfa9fb74dc (v4.5.3)." >&2
-        echo "Remove it or check out 196d2ceff628ccd122da99875a4448dfa9fb74dc, then re-run." >&2
+    if [[ "$CHECKED_OUT_COMMIT" != "$EXPECTED_COMMIT" ]]; then
+        echo "Error: $DEST_DIR/$OVIS_DIR is at '${CHECKED_OUT_COMMIT:-unknown}', expected $EXPECTED_COMMIT (v$LDMS_VERSION)." >&2
+        echo "Remove it or check out $EXPECTED_COMMIT, then re-run." >&2
         exit 1
     fi
-    echo "Repository already exists at $DEST_DIR/$OVIS_DIR (196d2ceff628ccd122da99875a4448dfa9fb74dc, v4.5.3). Skipping clone."
+    echo "Repository already exists at $DEST_DIR/$OVIS_DIR ($EXPECTED_COMMIT, v$LDMS_VERSION). Skipping clone."
 fi
 
 # === Step 2: Export LDMS_REPO path ===

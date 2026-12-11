@@ -151,6 +151,7 @@
         ansible_port: "{{ item.value.ansible_port | default(omit) }}"
         ansible_ssh_private_key_file: >-
           {{ item.value.ansible_ssh_private_key_file | default(omit) }}
+        admin_ipv6: "{{ item.value.admin_ipv6 | default(omit) }}"
       loop: "{{ (_ldms_slurm_all_hosts | default({})) | dict2items }}"
       loop_control:
         label: "{{ item.key }}"
@@ -405,6 +406,15 @@
         )
       }}
 
+# ---- Select the admin address family (IPv6 first, IPv4 fallback) ----
+# Records ldms_cluster_ipv6_capable, and for Slurm nodes that have an admin
+# IPv6 address chooses the literal address the aggregator uses. A node with no
+# usable address is removed from the deployment set above and reported below.
+# Without admin IPv6 addresses the addresses are unchanged.
+
+- name: Select the admin address family for each Slurm node
+  ansible.builtin.include_tasks: select_node_address_family.yml
+
 # ---- Record skipped nodes with a reason ----
 # Precheck findings are kept as-is; every other candidate that is not in the
 # sampler deployment set is recorded with the reason found here.
@@ -416,7 +426,11 @@
       {%- for host in _ldms_deploy_candidate_hosts
             if host not in _ldms_precheck_skipped_hosts
             and host not in _ldms_deploy_reachable_hosts -%}
-      {%- if host in _ldms_deploy_control_unreachable_hosts -%}
+      {%- if host in (_ldms_address_unusable_hosts | default([])) -%}
+      {%- set unusable = (_ldms_address_unusable_details | default([])) | selectattr('node', 'equalto', host) | first -%}
+      {%- set reason = unusable.reason -%}
+      {%- set detail = unusable.detail -%}
+      {%- elif host in _ldms_deploy_control_unreachable_hosts -%}
       {%- set reason = 'ssh_unreachable' -%}
       {%- set detail = 'SSH connection failed during LDMS deployment' -%}
       {%- elif _ldms_deploy_skip | bool and host in _ldms_control_candidates -%}

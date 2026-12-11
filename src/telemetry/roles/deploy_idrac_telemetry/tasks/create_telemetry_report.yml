@@ -36,6 +36,8 @@
     idrac_unreachable: "{{ idrac_unreachable | default([]) }}"
     deleted_idrac_count: "{{ deleted_idrac_count | default(0) }}"
     deleted_idrac_ips: "{{ deleted_idrac_ips | default([]) }}"
+    idrac_address_selection: "{{ idrac_address_selection | default([]) }}"
+    bmc_address_invalid: "{{ bmc_address_invalid | default([]) }}"
     telemetry_config: "{{ hostvars['localhost']['telemetry_config'] | default({}) }}"
     _report_output_dir: >-
       {{ output_project_dir | default('/opt/omnia/telemetry/output/' + (project_name | default('project_default'))) }}

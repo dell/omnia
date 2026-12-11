@@ -70,6 +70,46 @@ ldms_sinfo_command:
 ldms_sinfo_attempts: 3
 ldms_sinfo_retry_delay: 10
 
+# Admin IPv6 address selection (select_node_address_family.yml)
+# A Slurm node with an admin IPv6 address (inventory attribute admin_ipv6) is
+# collected over IPv6 only when the service cluster has IPv6 pod networking and
+# a short-lived probe pod opens a TCP connection to [admin_ipv6]:22 from the pod
+# network. sshd is probed because the LDMS sampler is not listening yet when the
+# aggregator host map is rendered. No credentials are sent. Otherwise the admin
+# IPv4 address is used, exactly as before.
+ldms_ipv6_probe_image: >-
+  {%- set _curl = (telemetry_registry.images.support | default({})).curl | default('docker.io/curlimages/curl:8.22.0') -%}
+  {%- if telemetry_registry.host | default('') -%}
+  {{ telemetry_registry.host }}/{{ _curl | regex_replace('^[^/]*\.[^/]*/', '') }}
+  {%- else -%}
+  {{ _curl }}
+  {%- endif -%}
+ldms_ipv6_probe_pod_name: "ldms-ipv6-probe"
+ldms_ipv6_probe_port: 22
+ldms_ipv6_probe_parallel: 32
+ldms_ipv6_probe_connect_timeout: 5
+ldms_ipv6_probe_max_time: 6
+ldms_ipv6_probe_poll_delay: 5
+ldms_ipv6_probe_startup_seconds: 180
+ldms_ipv6_probe_overrides: >-
+  {"spec": {"automountServiceAccountToken": false,
+  "securityContext": {"runAsNonRoot": true, "runAsUser": 65534, "runAsGroup": 65534,
+  "seccompProfile": {"type": "RuntimeDefault"}},
+  "containers": [{"name": "{{ ldms_ipv6_probe_pod_name }}",
+  "resources": {"requests": {"cpu": "50m", "memory": "32Mi"}, "limits": {"cpu": "500m", "memory": "128Mi"}},
+  "securityContext": {"allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]}}}]}}
+# Addresses are passed as positional arguments; each is a validated, canonical
+# IPv6 literal (hex digits and colons only). curl reports time_connect as 0 when
+# the TCP connection failed, so any non-zero digit means the connection opened.
+ldms_ipv6_probe_script: >-
+  n=0;
+  for a in "$@"; do
+  ( t=$(curl -6 -s -o /dev/null --connect-timeout {{ ldms_ipv6_probe_connect_timeout }}
+  -m {{ ldms_ipv6_probe_max_time }} -w '%{time_connect}' "telnet://[$a]:{{ ldms_ipv6_probe_port }}" 2>/dev/null);
+  if [ -n "$(printf %s "$t" | tr -d '0.')" ]; then echo "PROBE $a open"; else echo "PROBE $a closed"; fi ) &
+  n=$((n+1)); if [ "$n" -ge {{ ldms_ipv6_probe_parallel }} ]; then wait; n=0; fi;
+  done; wait
+
 # LDMS backup path for PXE change detection
 backup_pxe_mapping_ldms_path: "{{ telemetry_data_path | default('/opt/omnia/telemetry') }}/backup_pxe_mapping_ldms.csv"
 
@@ -274,6 +314,21 @@ ldms_deploy_nodes_skipped_msg: |
   {% endif %}
   Fix the node(s) above and re-run telemetry.yml to add them to LDMS.
   ════════════════════════════════════════════════════════════════════════
+
+ldms_cluster_not_ipv6_msg: >-
+  Slurm node(s) have an admin IPv6 address, but no service cluster node has an IPv6 pod CIDR.
+  The LDMS aggregator cannot reach them over IPv6, so their admin IPv4 address is used.
+ldms_ipv6_probe_failed_msg: >-
+  The IPv6 reachability probe pod '{{ ldms_ipv6_probe_pod_name }}' did not complete
+  in namespace '{{ telemetry_namespace }}' (image: {{ ldms_ipv6_probe_image }}).
+  The admin IPv4 address is used for every Slurm node in this run. Check that the probe image is
+  available in the registry and 'kubectl get events -n {{ telemetry_namespace }}'.
+ldms_address_family_msg: |
+  LDMS admin address family for Slurm nodes with an IPv6 address:
+  {% for item in _ldms_node_address_selection %}
+    - {{ item.node }}: {{ item.selected if item.selected else 'none' }}
+      ({{ item.family if item.family else 'skipped' }}{{ ', ' ~ item.reason if item.reason else '' }})
+  {% endfor %}
 
 ldms_sampler_nodes_failed_msg: |
   ════════════════════════════════════════════════════════════════════════

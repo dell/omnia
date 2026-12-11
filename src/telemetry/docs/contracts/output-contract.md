@@ -82,6 +82,7 @@ deploy_warnings: []
 | `bridges.<name>` | string | `"deployed"`, `"failed"`, or `"skipped"` |
 | `deploy_skipped_nodes.ldms` | list | One entry per skipped Slurm node and reason: `node`, `ip`, `reason`, `detail`. The authoritative list of skipped LDMS nodes, with one entry per node |
 | `deploy_warnings` | list | Human-readable non-fatal deployment warnings (empty when there are none) |
+| `ldms_node_addresses` | list | Present only when a Slurm node has an admin IPv6 address. One entry per such node: `node`, `ipv4`, `ipv6`, `selected`, `family` (`ipv6`, `ipv4` or empty when skipped) and `reason` (`cluster_not_ipv6`, `ipv6_unreachable_from_pods`, `ipv6_invalid`, `bindv6only_ipv4_rejected`; empty when IPv6 is used) |
 
 ### Deployment reachability warnings
 
@@ -113,6 +114,9 @@ deploy_warnings:
 | `sinfo_unavailable` | deploy | `sinfo` failed, so compute nodes could not be verified |
 | `sampler_config_failed` | deploy | Sampler configuration failed on the node |
 | `munge_key_unavailable` | deploy | Control node reachable but its munge key is not readable |
+| `ipv6_unreachable_from_pods` | deploy | The node has an admin IPv6 address but no usable IPv4 address, and IPv6 is not reachable from the pod network (or the cluster has no IPv6 pod CIDR) |
+| `bindv6only_ipv4_rejected` | deploy | `net.ipv6.bindv6only=1` on the node rejects IPv4 and its IPv6 address is not reachable from the pods |
+| `invalid_address` | deploy | The node has no usable global IPv6 address and no IPv4 address |
 | `ldms_skipped` | deploy | LDMS skipped as a whole (see below) |
 
 A skipped LDMS node is a non-fatal deployment warning. LDMS is deployed on the
