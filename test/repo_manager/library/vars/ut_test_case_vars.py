@@ -834,6 +834,26 @@ UT_TEST_CASE_IDS = {
         },
     ),
     **_class_cases(
+        "test_precheck_certificate.py",
+        "TestPrecheckStageContract",
+        {
+            420: "test_precheck_play_runs_before_credentials_and_deploy",
+            421: "test_check_resolves_the_endpoint_then_reads_the_certificate",
+            422: "test_check_is_included_from_the_role_with_the_tag_condition",
+            423: "test_check_runs_before_the_rest_of_the_precheck_tasks",
+            424: "test_tag_condition_selects_only_deploying_runs",
+        },
+    ),
+    **_class_cases(
+        "test_precheck_certificate.py",
+        "TestPrecheckStageBehaviour",
+        {
+            425: "test_prepare_stops_in_the_precheck_stage_before_anything_changes",
+            426: "test_precheck_without_a_certificate_does_not_stop",
+            427: "test_a_complete_certificate_does_not_stop",
+        },
+    ),
+    **_class_cases(
         "test_endpoint_hostname_contract.py",
         "TestCertificateStopRule",
         {
