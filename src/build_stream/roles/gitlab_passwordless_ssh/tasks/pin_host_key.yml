@@ -54,17 +54,56 @@
         stdin: "{{ _gitlab_host_keyscan.stdout }}"
       register: _gitlab_host_fingerprints
       changed_when: false
-      when: gitlab_host_key_fingerprint | default('') | length > 0
 
-    - name: Verify the GitLab host key fingerprint
-      ansible.builtin.assert:
-        that:
-          - gitlab_host_key_fingerprint in _gitlab_host_fingerprints.stdout
-        fail_msg: "{{ gitlab_host_key_mismatch_msg }}"
-        quiet: true
-      when: gitlab_host_key_fingerprint | default('') | length > 0
+    # Without a pinned fingerprint the first contact is trusted; show what was
+    # trusted so the operator can confirm it and pin it for later runs.
+    - name: Warn that the GitLab host key is trusted on first contact
+      ansible.builtin.debug:
+        msg: "{{ gitlab_host_key_unpinned_msg }}"
+      when: gitlab_host_key_fingerprint | default('') | length == 0
 
-    - name: Add the GitLab host key to known_hosts
+    - name: Verify the GitLab host key fingerprint and filter keys
+      when: gitlab_host_key_fingerprint | default('') | length > 0
+      block:
+        - name: Verify the pinned fingerprint is present
+          ansible.builtin.assert:
+            that:
+              - gitlab_host_key_fingerprint in _gitlab_host_fingerprints.stdout
+            fail_msg: "{{ gitlab_host_key_mismatch_msg }}"
+            quiet: true
+
+        - name: Extract only the key line matching the pinned fingerprint
+          ansible.builtin.shell:
+            cmd: |
+              set -o pipefail
+              while IFS= read -r line; do
+                if [ -n "$line" ] && [[ ! "$line" =~ ^# ]]; then
+                  fp=$(echo "$line" | ssh-keygen -l -f - 2>/dev/null | awk '{print $2}');
+                  if [ "$fp" = "{{ gitlab_host_key_fingerprint }}" ]; then
+                    echo "$line";
+                    break;
+                  fi;
+                fi;
+              done <<< "{{ _gitlab_host_keyscan.stdout }}"
+            executable: /bin/bash
+          register: _matching_key_line
+          changed_when: false
+
+        - name: Verify a matching key was found
+          ansible.builtin.assert:
+            that:
+              - _matching_key_line.stdout | length > 0
+            fail_msg: "{{ gitlab_host_key_mismatch_msg }}"
+            quiet: true
+
+        - name: Add only the matching GitLab host key to known_hosts
+          ansible.builtin.known_hosts:
+            path: "{{ gitlab_known_hosts_file }}"
+            name: "{{ gitlab_host }}"
+            key: "{{ _matching_key_line.stdout | trim }}"
+            state: present
+
+    - name: Add all scanned GitLab host keys to known_hosts (unpinned mode)
       ansible.builtin.known_hosts:
         path: "{{ gitlab_known_hosts_file }}"
         name: "{{ gitlab_host }}"
@@ -73,3 +112,4 @@
       loop: >-
         {{ _gitlab_host_keyscan.stdout_lines | map('trim')
         | reject('equalto', '') | reject('match', '^#') | list }}
+      when: gitlab_host_key_fingerprint | default('') | length == 0

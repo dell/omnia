@@ -31,6 +31,7 @@ STATUS_LABELS = {
     "failed": ("FAILED", "fail"),
     "canceled": ("CANCELED", "skip"),
     "skipped": ("NOT RUN", "skip"),
+    "warning": ("WARNING", "warn"),
     "running": ("RUNNING", "run"),
     "manual": ("MANUAL", "skip"),
     "created": ("NOT RUN", "skip"),
@@ -87,7 +88,7 @@ margin-bottom:20px;overflow:hidden}
 border-radius:12px;padding:14px 16px;box-shadow:var(--shadow)}
 .card .n{font-size:28px;font-weight:700}.card .l{color:var(--muted);font-size:12px;
 text-transform:uppercase;letter-spacing:.6px}
-.card.pass{border-top-color:var(--pass)}.card.fail{border-top-color:var(--fail)}
+.card.pass{border-top-color:var(--pass)}.card.fail{border-top-color:var(--fail)}.card.warn{border-top-color:var(--warn)}
 .card.total{border-top-color:var(--brand)}.card.time{border-top-color:var(--run)}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 18px;
 border-bottom:1px solid var(--border)}
@@ -108,7 +109,7 @@ details.stage>summary:hover{background:var(--bg)}
 .name{font-weight:600;flex:1;word-break:break-all}
 .dur{color:var(--muted);font-size:12px;min-width:70px;text-align:right}
 .badge{font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;color:#fff;background:var(--skip)}
-.badge.pass{background:var(--pass)}.badge.fail{background:var(--fail)}.badge.run{background:var(--run)}
+.badge.pass{background:var(--pass)}.badge.fail{background:var(--fail)}.badge.run{background:var(--run)}.badge.warn{background:var(--warn)}
 .body{padding:4px 18px 18px}
 .meta{display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--muted);font-size:12px;margin:6px 0 10px}
 .reason{border-left:4px solid var(--fail);background:var(--err-bg);padding:10px 14px;margin:8px 0 12px;

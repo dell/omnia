@@ -118,7 +118,8 @@ def build_message(*, sender: str, recipients: Sequence[str], info: Dict[str, str
     """Build the summary email.
 
     Args:
-        info: cluster, mode, domains, repo, branch, commit, pipeline_url, job_url, trigger_time.
+        info: cluster, dataset, mode, domains, warnings, repo, branch, commit, pipeline_url, job_url,
+            trigger_time.
         jobs: (job name, status, job url) of every job that left a status.
         order: the job names in pipeline order (rows of the table).
         attachments: (file name, content) of the test reports.
@@ -138,8 +139,10 @@ def build_message(*, sender: str, recipients: Sequence[str], info: Dict[str, str
     commit_url = f"{base}/commit/{commit}" if base and commit else ""
     pipeline_url = info.get("pipeline_url", "")
     cluster = info.get("cluster", "")
-    rows = [("Cluster", esc(cluster or "-")), ("Mode", esc(info.get("mode", "-"))),
+    rows = [("Cluster", esc(cluster or "-")), ("Dataset", esc(info.get("dataset") or "-")),
+            ("Mode", esc(info.get("mode", "-"))),
             ("Domains", esc(info.get("domains", "-"))),
+            *([("Warnings", esc(info["warnings"]))] if info.get("warnings") else []),
             ("Repository", anchor(base, base or repo or "-")),
             ("Branch", anchor(branch_url, branch or "-")),
             ("Commit", anchor(commit_url, commit[:12]) if commit else "not checked out"),
@@ -186,6 +189,8 @@ def build_message(*, sender: str, recipients: Sequence[str], info: Dict[str, str
         "</td></tr></table></body></html>")
     text = "\n".join([
         f"Omnia FVT Pipeline [{cluster}] {info.get('mode', '')}: {verdict}", "",
+        f"Dataset:    {info.get('dataset') or '-'}",
+        *([f"Warnings:   {info['warnings']}"] if info.get("warnings") else []),
         f"Repository: {base or repo or '-'}", f"Branch:     {branch or '-'}  {branch_url}".rstrip(),
         f"Commit:     {commit[:12] or 'not checked out'}  {commit_url}".rstrip(),
         f"Pipeline:   {pipeline_url}", "",

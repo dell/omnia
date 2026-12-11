@@ -45,3 +45,11 @@
   register: ca_trust_update
   changed_when: false
   failed_when: false
+
+- name: Remove the OIM copy of the hosted GitLab CA
+  ansible.builtin.file:
+    path: "{{ gitlab_oim_ca_cert_path }}"
+    state: absent
+  delegate_to: localhost
+  connection: local
+  failed_when: false

@@ -220,9 +220,9 @@
       when: validated_images is not defined
 
     # Step 7: Global orphan cleanup — remove SMD entries for nodes no longer
-    # in the PXE mapping. This prevents resolve_identities and
-    # prune_metadata_groups from failing when all physical servers are replaced.
-    - name: Build current PXE mapping service tags and MACs
+    # in the PXE mapping, guarded by category (AC-021). Nodes belonging to
+    # absent categories are preserved so composable mappings do not purge nodes.
+    - name: Build current PXE mapping service tags, MACs, and active categories
       ansible.builtin.set_fact:
         _pxe_service_tags: >-
           {{ hostvars['localhost']['read_mapping_file']['dict'].values()
@@ -232,6 +232,16 @@
               | map(attribute='ADMIN_MAC') | select('string') | list)
              + (hostvars['localhost']['read_mapping_file']['dict'].values()
                 | map(attribute='BMC_MAC') | select('string') | list) }}
+        # Category classification must match _classify_functional_group_category() in reconciler.py
+        _pxe_active_categories: >-
+          {{ (hostvars['localhost']['read_mapping_file']['dict'].values()
+              | map(attribute='FUNCTIONAL_GROUP_NAME') | select('string') | list)
+             | map('regex_replace', '^fg_.*', 'flexible')
+             | map('regex_replace', '^service_kube_.*', 'kubernetes')
+             | map('regex_replace', '^slurm_.*', 'slurm')
+             | map('regex_replace', '^login_.*', 'login')
+             | map('regex_replace', '^os_.*', 'os_only')
+             | unique | list }}
 
     - name: Clean up orphaned SMD entries from previous deployments
       openchami_reconcile:
@@ -241,6 +251,7 @@
         ca_cert: "{{ hostvars['localhost']['openchami_ca_cert_path'] }}"
         current_service_tags: "{{ _pxe_service_tags }}"
         current_macs: "{{ _pxe_all_macs }}"
+        active_categories: "{{ _pxe_active_categories }}"
       register: _orphan_cleanup_result
       no_log: true
 
