@@ -137,6 +137,68 @@ def _inventory_kube_vip(inventory_data):
     return first_host_name, children
 
 
+def _control_plane_candidates(children):
+    """Return control-plane addresses: the primary group first, then the rest.
+
+    Multi-subnet clusters reach the API through a node-local HAProxy, so the
+    kube_vip_group address is blank (or the group is absent). Any control plane can stand in for the
+    VIP because its admin.conf targets that local HAProxy.
+    """
+    candidates = []
+    if not isinstance(children, dict):
+        return candidates
+    # Two passes so a node listed in both groups keeps primary priority.
+    for want_primary in (True, False):
+        for group_name, group_data in children.items():
+            if not (isinstance(group_name, str)
+                    and group_name.startswith("service_kube_control_plane_")):
+                continue
+            if group_name.startswith("service_kube_control_plane_first_") != want_primary:
+                continue
+            hosts = group_data.get("hosts", {}) if isinstance(group_data, dict) else {}
+            if not isinstance(hosts, dict):
+                continue
+            for host_name, host_vars in hosts.items():
+                address = (host_vars.get("ansible_host", host_name)
+                           if isinstance(host_vars, dict) else host_name)
+                if isinstance(address, str) and address and address not in candidates:
+                    candidates.append(address)
+    return candidates
+
+
+def _resolve_kube_vip(inventory_data, logger):
+    """Return the kube_vip_group address, else the first reachable control plane.
+
+    When no control plane answers on SSH, the first candidate is returned so
+    the caller reports it as unreachable.
+    """
+    kube_vip, children = _inventory_kube_vip(inventory_data)
+    if kube_vip:
+        return kube_vip, children
+    candidates = _control_plane_candidates(children)
+    for candidate in candidates:
+        safe_candidate = _canonical_ipv4(candidate)
+        if not safe_candidate:
+            continue
+        try:
+            if _check_ssh_reachability(safe_candidate).returncode == 0:
+                logger.info(
+                    "No kube_vip_group address in cluster_inventory; using reachable "
+                    "control plane '%s' as kube_vip", safe_candidate,
+                )
+                return safe_candidate, children
+        except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError) as error:
+            logger.warning("SSH probe of control plane '%s' failed: %s",
+                           safe_candidate, error)
+    if candidates:
+        logger.warning(
+            "No kube_vip_group address in cluster_inventory and no control plane in %s "
+            "answered on SSH", candidates,
+        )
+        return candidates[0], children
+    return "", children
+
+
 def _check_ssh_reachability(host):
     """Run a fixed SSH no-op against a canonical IPv4 destination."""
     return subprocess.run(
@@ -284,9 +346,10 @@ def validate_telemetry_config(
                 with open(cluster_inv_full_path, "r", encoding="utf-8") as inv_file:
                     cluster_inv_data = yaml.safe_load(inv_file)
                 # Extract kube_vip from cluster_inventory structure:
-                # all.children.kube_vip_group.hosts.<hostname>.ansible_host or <hostname>
+                # all.children.kube_vip_group.hosts.<hostname>.ansible_host or <hostname>,
+                # else the first SSH-reachable service_kube_control_plane_* host
                 # Check for service cluster nodes (service_kube_control_plane)
-                kube_vip, children = _inventory_kube_vip(cluster_inv_data)
+                kube_vip, children = _resolve_kube_vip(cluster_inv_data, logger)
                 if children:
                     if kube_vip:
                         logger.info(f"Extracted kube_vip '{kube_vip}' from cluster_inventory")
@@ -1323,8 +1386,8 @@ def validate_telemetry_packages(
                                 encoding="utf-8",
                             ) as inv_file:
                                 cluster_inv_data = yaml.safe_load(inv_file)
-                            kube_vip, _children = _inventory_kube_vip(
-                                cluster_inv_data,
+                            kube_vip, _children = _resolve_kube_vip(
+                                cluster_inv_data, logger,
                             )
                             if kube_vip:
                                 logger.info(

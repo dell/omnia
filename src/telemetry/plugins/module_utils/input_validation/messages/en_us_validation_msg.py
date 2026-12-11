@@ -135,12 +135,14 @@ def get_footer() -> str:
 KUBE_VIP_INVALID_IPV4_MSG = (
     "kube_vip extracted from cluster_inventory must be a valid IPv4 address "
     "with each octet in the range 0-255 (e.g., '10.0.0.1'). "
-    "Check the kube_vip_group.hosts entry in your cluster_inventory file."
+    "Check the kube_vip_group.hosts entry (or, without kube_vip_group, the "
+    "service_kube_control_plane_* hosts) in your cluster_inventory file."
 )
 KUBE_VIP_SSH_UNREACHABLE_MSG = (
     "kube_vip (from cluster_inventory) is not reachable via SSH. "
     "Ensure the Kubernetes control plane VIP is online and SSH access is configured "
-    "from this host before running telemetry operations."
+    "from this host before running telemetry operations. Without kube_vip_group, "
+    "no service_kube_control_plane_* host answered on SSH."
 )
 
 # telemetry_packages.yml validation messages
@@ -184,7 +186,8 @@ K8S_CLUSTER_MOUNT_KUBE_VIP_NOT_FOUND_MSG = (
     "Cannot validate k8s_cluster_mount path existence: kube_vip "
     "could not be extracted from cluster_inventory. "
     "Ensure cluster_inventory in telemetry_config.yml points to a valid inventory file "
-    "with kube_vip_group.hosts defined containing the Kubernetes control plane VIP."
+    "with kube_vip_group.hosts defined containing the Kubernetes control plane VIP, "
+    "or with service_kube_control_plane_* hosts for clusters without a VIP."
 )
 K8S_CLUSTER_MOUNT_SSH_CHECK_FAILED_MSG = (
     "Failed to verify k8s_cluster_mount path on kube_vip via SSH. "
