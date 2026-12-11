@@ -393,6 +393,33 @@ class TestReport:
 
         self.results.append(result)
 
+    def record_teardown_failure(
+        self, test_name: str, error: str, tc_id: Optional[str] = None
+    ):
+        """Mark a test FAILED because its fixture teardown raised.
+
+        pytest reports a teardown error after the test body already passed, so the
+        test has a PASSED result by then. That result is turned into FAILED with
+        the teardown error attached. Without an earlier result, a new FAILED
+        result is added.
+        """
+        message = f"Teardown error:\n{error}"
+        for result in reversed(self.results):
+            if result.get("test_name") != test_name:
+                continue
+            result["status"] = "FAILED"
+            previous = result.get("error")
+            result["error"] = f"{previous}\n\n{message}" if previous else message
+            return
+        self.add_result(
+            {
+                "test_name": test_name,
+                "tc_id": tc_id or "",
+                "status": "FAILED",
+                "error": message,
+            }
+        )
+
     # ── Save & Persist ───────────────────────────────────────────────
 
     def save(self) -> str:
@@ -538,9 +565,25 @@ class TestReport:
         if existing_mod_idx is not None:
             mod = run["modules"][existing_mod_idx]
             # A retried run replaces the earlier result of the same test instead of repeating it.
+            # The replaced attempts stay on the new result as ``previous_attempts``
+            # so a test that failed and then passed is still visible as retried.
             fresh = {(r.get("test_name"), r.get("tc_id")) for r in self.results}
-            mod["results"] = [r for r in mod["results"]
-                              if (r.get("test_name"), r.get("tc_id")) not in fresh]
+            replaced: Dict[Any, List[Dict[str, Any]]] = defaultdict(list)
+            kept = []
+            for old in mod["results"]:
+                key = (old.get("test_name"), old.get("tc_id"))
+                if key in fresh:
+                    replaced[key].extend(old.get("previous_attempts") or [])
+                    replaced[key].append(
+                        {"status": old.get("status"), "timestamp": old.get("timestamp")}
+                    )
+                else:
+                    kept.append(old)
+            for new in self.results:
+                history = replaced.get((new.get("test_name"), new.get("tc_id")))
+                if history:
+                    new["previous_attempts"] = history
+            mod["results"] = kept
             mod["results"].extend(self.results)
             mod["playbook_logs"] = self.playbook_logs
             mod["command_type"] = self.command_type
@@ -705,9 +748,11 @@ def set_current_report(report: TestReport):
 # ── Playbook Failure Capture ─────────────────────────────────────────────────
 
 _FAILURE_KW = [
-    "failed=", "unreachable=", "fatal:", "failed: [",
-    "CRITICAL", "PLAY RECAP",
+    "fatal:", "failed: [", "CRITICAL", "PLAY RECAP",
 ]
+# failed=0 and unreachable=0 appear in every healthy PLAY RECAP, so only a
+# non-zero count marks a line as failure context.
+_RECAP_FAILURE_RE = re.compile(r"(?:failed|unreachable)=[1-9]\d*", re.IGNORECASE)
 
 
 def record_playbook_failure(
@@ -734,18 +779,20 @@ def record_playbook_failure(
         log_file:     Path to playbook log file with execution output.
         command_type:  Command that failed (``deploy``, ``test``, etc.).
     """
-    # Check if this module already has results in the report
+    # Record the failure even when the module already has test results: a
+    # playbook can fail after some tests passed. Only skip when this very
+    # failure was recorded before, so calling this twice adds nothing.
+    result_name = f"playbook_{command_type}_{module_name}"
     existing = _load_report(report_path, report_name)
     for _srv in existing.get("servers", {}).values():
         for run in _srv.get("runs", []):
             if run.get("run_id") != run_id:
                 continue
             for mod in run.get("modules", []):
-                if (
-                    mod.get("module") == module_name
-                    and mod.get("results")
-                ):
-                    return  # Tests already recorded, skip
+                if mod.get("module") != module_name:
+                    continue
+                if any(r.get("test_name") == result_name for r in mod.get("results", [])):
+                    return  # This playbook failure is already in the report
 
     report = TestReport(
         module_name=module_name,
@@ -774,7 +821,7 @@ def record_playbook_failure(
             # Extract lines around failure indicators for context
             context_lines: List[str] = []
             for i, log_line in enumerate(lines):
-                if any(
+                if _RECAP_FAILURE_RE.search(log_line) or any(
                     kw.lower() in log_line.lower()
                     for kw in _FAILURE_KW
                 ):
@@ -809,7 +856,7 @@ def record_playbook_failure(
             )
 
     report.add_result(
-        test_name=f"playbook_{command_type}_{module_name}",
+        test_name=result_name,
         passed=False,
         duration=0.0,
         details=failure_details

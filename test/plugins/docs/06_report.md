@@ -8,11 +8,11 @@ An enterprise-grade test report generator that produces **JSON** and **HTML**
 report files. The HTML report includes:
 
 - Dark/light theme toggle with localStorage persistence
-- Overall PASSED/FAILED status banner
+- Overall status banner: `PASSED`, `FAILED`, or `NO TESTS RUN` when nothing executed (for example every test skipped)
 - Summary cards (Total, Passed, Failed, Skipped, Pass Rate, Duration)
 - CSS conic-gradient donut chart
 - Suite breakdown table with progress bars
-- Detailed test results with search/filter/collapse by run_id
+- Detailed test results with a combined status filter and search box, and collapse by run_id (see [Filtering the HTML report](#filtering-the-html-report))
 - Sensitive data redaction (IPs, passwords, secrets, paths)
 - Pipeline-aware report naming (pipelineId_reportName for CI, reportName for CLI)
 - Multiple test run segregation by run_id (collapsible sections)
@@ -140,6 +140,26 @@ report.add_result(
 | `details` | `str` | No | Multi-line output from the test (shown in expandable section). | `"PASS: All images found"` |
 | `error` | `str` | No | Error message (shown in red box in the report). | `"AssertionError: ..."` |
 
+### What is recorded for each pytest phase
+
+A domain `conftest.py` records one result per test through `pytest_runtest_makereport`:
+
+| Phase and outcome | Recorded as |
+|-------------------|-------------|
+| `call` passed, failed or skipped | `PASSED`, `FAILED` or `SKIPPED` |
+| `setup` skipped (marker, fixture skip) | `SKIPPED` with the skip reason |
+| `setup` failed or errored (for example a fixture raises) | `FAILED` with the error. A setup error is never silently dropped. |
+| `teardown` failed after the test body ran | The test's result becomes `FAILED` and the teardown error is appended to its error text, using `report.record_teardown_failure(test_name, error)`. With no earlier result, a new `FAILED` result is added. |
+| `xfail` (expected failure) | `SKIPPED` with the details line `expected failure (xfail): <reason>` |
+
+### Retries keep their history
+
+When a test is saved again in the same run (same `run_id`, module, test name and `tc_id`),
+the new result replaces the old one. The replaced attempts are kept on the new result
+as `previous_attempts` (`status` and `timestamp` of each) and the HTML shows a
+`retried, earlier: FAILED` tag next to the test name, so a flaky test that failed once
+and then passed is not shown as a clean pass.
+
 ### Skip classification
 
 When a test is skipped (`status="SKIPPED"`), the report automatically classifies
@@ -153,6 +173,31 @@ the skip reason into one of three categories:
 
 The classification appears as a colored badge next to the SKIP status in the
 HTML report.
+
+---
+
+## Filtering the HTML report
+
+The Pass, Fail and Skip buttons, the summary cards and the search box all feed one
+filter (`applyFilters()`), so they combine:
+
+- A row is shown only when it matches the chosen status **and** the search text.
+- Runs and suites with no matching row are hidden, so choosing **Fail** lists only the
+  suites that have failures.
+- Runs and suites that have a match are expanded, and open log rows are closed.
+- Each filtered suite header shows `showing N of M`, and a line above the list shows
+  `Showing X of Y tests`. A filter with no match shows a short message instead of an empty page.
+- **All** with an empty search box restores the full report.
+
+### Reading failures
+
+- A long error keeps its first 600 characters and its end, with the omitted size
+  between them, because pytest prints the assertion at the end of the text.
+- `PASS:`, `FAIL:` and `SKIP:` in the output are coloured only as whole words, so
+  `BYPASS:` is left alone.
+- Playbook output counts as failed when the recap shows a non-zero `failed=` or
+  `unreachable=` count (`failed=2`, `unreachable=1`), or a `fatal:` or `failed: [` line.
+  `failed=0` and `unreachable=0` are normal and are not failures.
 
 ---
 
@@ -267,7 +312,7 @@ record_playbook_failure(
 
 ### Behavior
 
-- Checks if this module already has test results — skips if so
+- Skips only when this same failure (`playbook_<command_type>_<module>`) is already in the report for the run, so calling it twice adds nothing. A module that already has test results still gets the playbook failure recorded, because a playbook can fail after some tests passed.
 - Creates a `TestReport` with the given parameters
 - Reads the log file (if provided) and extracts failure context
 - Adds a single FAILED result with playbook failure details
@@ -311,7 +356,14 @@ def pytest_runtest_makereport(item, call):
     outcome = yield
     result = outcome.get_result()
 
-    if result.when == "call":
+    if result.when == "teardown":
+        # A fixture teardown error arrives after the test body already passed.
+        if result.failed and get_current_report():
+            get_current_report().record_teardown_failure(item.name, str(result.longrepr))
+        return
+
+    # Record the call, a skipped setup, and a failed setup (a passed setup is silent).
+    if result.when == "call" or (result.when == "setup" and not result.passed):
         tc_id = get_last_tc_id()
         # Determine status
         if result.passed:
