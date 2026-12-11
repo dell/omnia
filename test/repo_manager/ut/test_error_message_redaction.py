@@ -168,6 +168,68 @@ def test_vault_view_returns_data_when_no_log_set(tmp_path, monkeypatch):
     assert result.value.code["data"] == {"pulp_password": SECRET}
 
 
+@pytest.mark.parametrize("name, valid", [
+    ("input", True),
+    ("project_1.v2", True),
+    ("..", False),
+    (".", False),
+    ("", False),
+    (None, False),
+    ("../outside", False),
+    ("a/b", False),
+    (".hidden", False),
+    ("a b", False),
+])
+def test_is_valid_project_name(name, valid):
+    """Only a single safe path segment is accepted as a project name."""
+    assert validate_input.is_valid_project_name(name) is valid
+
+
+@pytest.mark.parametrize("project_name, tag_name", [
+    ("../outside", None),
+    ("a/b", None),
+    ("..", None),
+    ("ok", "../x"),
+    ("ok", "a/b"),
+])
+def test_createlogger_rejects_unsafe_names(tmp_path, project_name, tag_name):
+    """createlogger refuses traversal in project_name or tag_name before touching disk."""
+    with pytest.raises(ValueError):
+        validate_input.createlogger(project_name, str(tmp_path), tag_name)
+    assert not list(tmp_path.iterdir())
+
+
+def test_createlogger_rejects_symlink_escape(tmp_path):
+    """A symlinked project directory that leaves the log directory is rejected."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    try:
+        (log_dir / "proj").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are not available")
+    with pytest.raises(ValueError, match="escapes the log directory"):
+        validate_input.createlogger("proj", str(log_dir))
+    assert not list(outside.iterdir())
+
+
+def test_createlogger_uses_log_dir_for_valid_name(tmp_path, monkeypatch):
+    """A valid project name keeps the log file inside the log directory."""
+    seen = []
+    monkeypatch.setattr(validate_input, "secure_log_file", seen.append)
+    root = logging.getLogger()
+    handler = logging.NullHandler()
+    root.addHandler(handler)
+    try:
+        logger = validate_input.createlogger("proj", str(tmp_path))
+    finally:
+        root.removeHandler(handler)
+    assert logger.name == "proj"
+    assert (tmp_path / "proj").is_dir()
+    assert seen and seen[0].startswith(str((tmp_path / "proj").resolve()))
+
+
 def test_csv_own_messages_are_unchanged(tmp_path):
     """Messages raised by the validator itself keep their existing text."""
     csv_file = tmp_path / "map.csv"
