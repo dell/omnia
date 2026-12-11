@@ -899,4 +899,14 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "BSM_NFT_008",
         "title": "Verify zero GitLab credentials or CA material in logs, report or console",
     },
+
+    # --- Execute: BuildStream GitLab parity and resilience (ER-MAIN-003 FR-10.2, AC-023) ---
+    "gitlab_hosted_external_parity": {
+        "id": "BSM_FVT_EXECUTE_V120",
+        "title": "Verify hosted and external GitLab validate stage parity",
+    },
+    "gitlab_token_expiry_resilience": {
+        "id": "BSM_FVT_EXECUTE_V121",
+        "title": "Verify validate stage result resilience on external GitLab token expiry",
+    },
 }

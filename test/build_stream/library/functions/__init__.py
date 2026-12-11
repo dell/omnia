@@ -181,6 +181,17 @@ from library.functions.gitlab_runner_validate_func import (
     verify_custom_ca_trust,
 )
 
+# --- Execute: BuildStream GitLab parity and resilience (ER-MAIN-003) ---
+from library.functions.gitlab_parity_func import (
+    check_gitlab_hosted_external_parity,
+    check_gitlab_token_expiry_resilience,
+    compare_stage_and_imagegroup_status,
+    compare_validate_logs_response,
+    compare_validate_summaries,
+    evaluate_gitlab_parity,
+    evaluate_token_expiry_resilience,
+)
+
 # --- Prepare (build_stream.yml --tags prepare) ---
 from library.functions.prepare_func import (
     check_prepare_containers,
@@ -461,6 +472,14 @@ __all__ = [
     "check_gitlab_runner_token_redaction",
     "redact_gitlab_credentials",
     "verify_custom_ca_trust",
+    # Execute: BuildStream GitLab parity and resilience (ER-MAIN-003)
+    "check_gitlab_hosted_external_parity",
+    "check_gitlab_token_expiry_resilience",
+    "compare_stage_and_imagegroup_status",
+    "compare_validate_logs_response",
+    "compare_validate_summaries",
+    "evaluate_gitlab_parity",
+    "evaluate_token_expiry_resilience",
     # Execute: build/deploy (automatic + manual), cadence, image cleanup
     "failure_fields",
     "installation_settings",
