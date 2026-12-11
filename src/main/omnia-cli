@@ -256,7 +256,8 @@ elif addr.is_loopback:    print('REJECTED:loopback')
 elif addr.is_multicast:   print('REJECTED:multicast')
 elif addr.is_unspecified: print('REJECTED:unspecified')
 elif addr.ipv4_mapped:    print('REJECTED:IPv4-mapped')
-elif addr.is_reserved:    print('REJECTED:reserved')
+elif not (addr in ipaddress.ip_network('2000::/3') or addr in ipaddress.ip_network('fc00::/7')):
+    print('REJECTED:outside the global unicast (2000::/3) and unique-local (fc00::/7) ranges')
 else:                     print('OK:' + str(addr))
 " "$SYSTEM_ADMIN_NIC_IPV6" 2>/dev/null)
         local _ipv6_status="${_ipv6_result%%:*}"
