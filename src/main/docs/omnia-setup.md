@@ -33,7 +33,7 @@ The `omnia.sh` script handles initial setup and environment configuration for Om
 ## What `--setup-venv` Does
 
 1. **Configures env system-wide** — Copies `omnia.env` on the first run; later runs preserve the authoritative `/etc/omnia/omnia.env` unless `--force-env` is supplied
-2. **Validates environment** — Checks required env vars are set (e.g., `SYSTEM_ADMIN_NIC_IPV4`)
+2. **Validates environment** — Checks required env vars are set (e.g., `SYSTEM_ADMIN_NIC_IPV4`), derives and validates the OIM name, and, when `SYSTEM_ADMIN_NIC_IPV6` is set, validates it and the `/etc/hosts` entry. All errors are counted and reported together; nothing is changed until validation passes (see [Dual-Stack (IPv6) Setup](#dual-stack-ipv6-setup))
 3. **Creates base directories** — Creates `$OMNIA_DATA_PATH` and its `.data` directory
 4. **Finds Python 3.11+** — Searches for python3.12, python3.11, or python3
 5. **Creates or updates venv** — Sets up virtual environment at `$OMNIA_VENV_PATH`
@@ -81,6 +81,136 @@ generated `${OMNIA_DATA_PATH:-/opt/omnia}/activate-omnia.sh` helper.
 ./omnia.sh --cleanup               # Remove environment + CLI integration; preserve runtime data
 ./omnia.sh --cleanup --all         # Guarded full reset
 ```
+
+## Dual-Stack (IPv6) Setup
+
+Setup applies the OIM identity declared in [omnia.env](omnia-env.md#dual-stack-ipv6-identity).
+It validates everything first, then changes the host, so a validation error
+leaves `/etc/hosts` and the Podman network untouched.
+
+### What setup validates
+
+| Check | Applies to | Failure |
+|-------|------------|---------|
+| Hostname matches the actual host | `SYSTEM_HOSTNAME` | Blocks setup |
+| Domain matches the actual domain | `SYSTEM_DOMAIN_NAME` | Warning |
+| OIM name is a valid DNS name (RFC 1123, up to 253 characters) | `SYSTEM_OIM_HOSTNAME` | Blocks setup |
+| IPv6 syntax, class and canonical form | `SYSTEM_ADMIN_NIC_IPV6`, when set | Blocks setup |
+| IPv6 on the same interface as the admin IPv4 | `SYSTEM_ADMIN_NIC_IPV6`, when set | Blocks setup |
+| Admin IPv6 /64 does not overlap `fd00:88::/64` | `SYSTEM_ADMIN_NIC_IPV6`, when set | Blocks setup |
+| No conflicting operator line for the OIM name in `/etc/hosts` | `/etc/hosts` | Blocks setup |
+
+`omnia-cli` repeats the IPv6 class and interface checks on every run, so an
+installed file edited after setup stops with the same error.
+
+### The managed `/etc/hosts` entry
+
+Setup maintains one Omnia-managed line per declared address so the OIM resolves
+its own name over IPv4 and, when declared, IPv6:
+
+```
+172.16.107.254  oim.omnia.cluster oim  # Omnia OIM dual-stack hostname
+fd00::150       oim.omnia.cluster oim  # Omnia OIM dual-stack hostname
+```
+
+- The comment marks Omnia's lines. Setup adds and removes only marked lines and
+  never rewrites a line you wrote.
+- Rerunning setup does not duplicate the lines. Removing the IPv6 value removes
+  the IPv6 line.
+- An existing unmarked line that already maps the OIM name to a declared address
+  is kept, and setup adds a managed line only for an address that no such line covers.
+- An unmarked line that maps the OIM name to an address that is not declared, or
+  two unmarked lines that disagree, stop setup. Setup names each line and does
+  not modify `/etc/hosts`.
+- The managed entry serves clients on the OIM only. Nodes resolve the name
+  through the cluster DNS.
+
+### The Podman IPv6 network
+
+Containers that publish ports (Pulp, MinIO and its console, the registry,
+OpenLDAP, Build Stream) receive IPv6 through the default Podman network. When
+`SYSTEM_ADMIN_NIC_IPV6` is set and the network has no IPv6 subnet, setup asks:
+
+```
+Enable IPv6 on the default Podman network? [y/N]:
+```
+
+The prompt first warns that:
+
+- enabling IPv6 on the container network enables global IPv6 forwarding
+  (`net.ipv6.conf.all.forwarding=1`) on the OIM host;
+- Router Advertisement acceptance on the OIM interfaces changes, which can drop
+  an IPv6 default route learned from a Router Advertisement;
+- Omnia does not verify routes or firewall rules, so check them yourself
+  (`ip -6 route show default`, and your site rules for IPv6 between interfaces);
+- existing containers must be redeployed before they receive IPv6.
+
+| Situation | What setup does |
+|-----------|-----------------|
+| You answer `y` on a terminal | Adds the fixed subnet `fd00:88::/64` next to the IPv4 subnet and keeps the existing IPv4 networking. If `/etc/containers/networks/podman.json` does not exist, setup creates it with both subnets. |
+| You answer `n` | Leaves the network unchanged and continues. The summary says IPv6 is declared but the Podman network was not changed, and that containers will not be reachable over IPv6 until you confirm. |
+| Standard input is closed or not a terminal | Counts as a skip, never as consent. The network is unchanged and setup continues with the same summary line. |
+| The network already has an IPv6 subnet | Accepted as it is, whoever added it. No prompt, and the subnet is not modified, replaced or removed. |
+
+The subnet is fixed. It has no `omnia.env` key and no override: it is internal to
+the OIM host, never appears in DNS, certificates or node configuration, and is
+the same on every OIM. Setup never starts a Router Advertisement service and
+never claims that forwarding is unchanged.
+
+After you confirm, redeploy the containers so they receive IPv6. Setup does not
+recreate them:
+
+```bash
+./omnia.sh --run repo_manager
+./omnia.sh --run image_build_manager
+```
+
+If you skipped or declined the prompt but still export the IPv6 value, the Pulp,
+MinIO and registry deployments fail with a message telling you to rerun setup
+and confirm the prompt.
+
+### Remove the IPv6 value
+
+Remove `SYSTEM_ADMIN_NIC_IPV6` from `/etc/omnia/omnia.env` and rerun
+`./omnia.sh -s`. Domain runs then receive an empty IPv6 value and the IPv6 line
+leaves the managed `/etc/hosts` entry.
+
+Setup **does not remove** the IPv6 subnet from the Podman network, because it
+cannot tell whether Omnia or you added it. It reports the subnet and describes the
+state as *IPv4 identity with residual IPv6 exposure*, not IPv4-only: MinIO
+(9000, 9001), the registry (5000), OpenLDAP (389, 636), Pulp and Build Stream
+stay reachable over IPv6 on the OIM addresses until the subnet is gone. Repo
+Manager drops the IPv6 port of Pulp on its next deploy; the other services keep
+publishing on all host addresses.
+
+To remove the exposure:
+
+1. Stop the affected containers.
+2. Re-create the default Podman network with the IPv4 subnet only, or edit
+   `/etc/containers/networks/podman.json` and restart the containers.
+   `podman network update` changes DNS settings only and does not remove a subnet.
+3. Redeploy the domains.
+4. Verify that no published port answers over IPv6.
+
+The state is IPv4-only only after that check.
+
+### Setup summary
+
+A successful run prints the canonical name, both addresses and the Podman state:
+
+```
+Environment validated:
+  Hostname:    oim (actual: oim)
+  Domain:      omnia.cluster
+  FQDN:        oim.omnia.cluster
+  Admin IPv4:  172.16.107.254 (verified on interface)
+  Admin IPv6:  fd00::150 (verified on interface)
+  Podman IPv6: enabled (fd00:88::/64)
+```
+
+When the network was not changed, the `Podman IPv6:` line states that IPv6 is
+declared but the Podman network was not changed (declined, or a non-interactive
+run).
 
 ## What `--check-deps` Does
 
@@ -229,6 +359,78 @@ vi /etc/omnia/omnia.env
 # or
 export SYSTEM_ADMIN_NIC_IPV4=172.16.107.254
 ```
+
+### Invalid IPv6 Address
+
+```
+ERROR: SYSTEM_ADMIN_NIC_IPV6 (fe80::1) is a link-local address — only global unicast and unique-local addresses are accepted
+```
+
+The value is malformed, or of a rejected class (link-local, loopback, multicast,
+unspecified, IPv4-mapped or reserved).
+
+**Solution**: Use a global unicast or unique-local address, or remove the value
+to stay IPv4-only:
+```bash
+vi /etc/omnia/omnia.env
+./omnia.sh -s
+```
+
+### IPv6 Not on the Admin Interface
+
+```
+ERROR: SYSTEM_ADMIN_NIC_IPV6 (fd00::150) is not assigned to interface 'eno1'
+  The IPv6 address must be on the same NIC as SYSTEM_ADMIN_NIC_IPV4 (172.16.107.254)
+```
+
+Other messages in this family: `is set but no global IPv6 addresses found on any
+interface` and `is not assigned to any local interface`.
+
+**Solution**: Assign the address to the interface that carries
+`SYSTEM_ADMIN_NIC_IPV4` (the message lists the IPv6 addresses found there), or
+correct the value. `omnia-cli` reports the same condition as `is not assigned to
+interface eno1 (the interface of SYSTEM_ADMIN_NIC_IPV4)`.
+
+### Subnet Collision With the Podman Network
+
+```
+ERROR: Subnet collision — SYSTEM_ADMIN_NIC_IPV6 (fd00:88::150) is in subnet fd00:88::/64 which overlaps Podman reserved subnet fd00:88::/64
+```
+
+**Solution**: Choose an admin IPv6 address whose /64 does not overlap
+`fd00:88::/64`. Setup changed nothing.
+
+### Invalid OIM Name
+
+```
+ERROR: canonical hostname 'oim.omnia_test' contains invalid DNS label 'omnia_test' — labels must contain only letters, digits and hyphens (RFC 1123)
+```
+
+**Solution**: Fix `SYSTEM_HOSTNAME` or `SYSTEM_DOMAIN_NAME` in
+`/etc/omnia/omnia.env`. The OIM name is derived from them.
+
+### Conflicting `/etc/hosts` Entry
+
+```
+ERROR: /etc/hosts contains operator-managed entries for oim.omnia.cluster that conflict with the declared addresses
+```
+
+**Solution**: Correct or remove the lines that setup names, so the OIM name maps
+only to the declared IPv4 and IPv6 addresses, then rerun setup. Setup does not
+modify `/etc/hosts` when it reports a conflict.
+
+### Pulp, MinIO or the Registry Reports No IPv6 Subnet
+
+```
+The default Podman network does not have an IPv6 subnet.
+```
+
+**Solution**: Rerun `./omnia.sh -s` and answer `y` to the Podman IPv6 prompt
+(a non-interactive run never enables IPv6), then redeploy the domain. If the
+message instead says the network has `ipv6_enabled` set but no IPv6 subnet, add
+an IPv6 subnet (for example `fd00:88::/64`) to
+`/etc/containers/networks/podman.json`, or remove the flag-only configuration,
+restart the containers and rerun setup.
 
 ### Ansible Not Found After Setup
 
