@@ -268,6 +268,29 @@ def check_kubernetes_system_pods(host) -> Dict[str, Any]:
             "control_plane" in row["EXPECTED_FUNCTIONAL_GROUP"] for row in rows
         )
         ha_enabled = bool(config.get("enable_k8s_ha", False))
+        # In multi-subnet (haproxy) mode, MetalLB speakers run only on nodes that
+        # carry the omnia.dell.com/bgp-speaker label. Count those nodes from the
+        # live cluster so the check does not fail when the designated speaker count
+        # is less than the total node count.
+        if haproxy_mode:
+            nodes_payload = remote_json(
+                host, control, PXEBOOT_COMMANDS["kubernetes_nodes"]
+            )
+            node_items = (
+                nodes_payload.get("items", [])
+                if isinstance(nodes_payload, dict)
+                else []
+            )
+            speaker_count = sum(
+                1
+                for n in node_items
+                if n.get("metadata", {})
+                .get("labels", {})
+                .get("omnia.dell.com/bgp-speaker")
+                == "true"
+            )
+        else:
+            speaker_count = len(rows)
         checks: list[tuple[str, str, int | None]] = [
             ("kube-system", "etcd-", control_count),
             ("kube-system", "kube-apiserver-", control_count),
@@ -288,17 +311,15 @@ def check_kubernetes_system_pods(host) -> Dict[str, Any]:
             )
             for prefix in KUBERNETES_CNI_POD_PREFIXES.get(cni, ())
         )
-        checks.extend(
-            [
-                ("metallb-system", "controller-", None),
-                ("metallb-system", "speaker-", len(rows)),
-                (
-                    "default",
-                    "nfs-client-nfs-subdir-external-provisioner-",
-                    None,
-                ),
-            ]
-        )
+        metallb_checks: list[tuple[str, str, int | None]] = [
+            ("metallb-system", "controller-", None),
+            ("metallb-system", "speaker-", speaker_count),
+            ("default", "nfs-client-nfs-subdir-external-provisioner-", None),
+        ]
+        if haproxy_mode:
+            # frr-k8s-daemon runs only on designated speaker nodes in multi-subnet mode
+            metallb_checks.insert(2, ("metallb-system", "frr-k8s-daemon-", speaker_count))
+        checks.extend(metallb_checks)
         if bool(config.get("enable_powerscale_csi", False)):
             checks.extend(
                 (

@@ -43,6 +43,11 @@ CONTROL_PLANE_PREFIX = "service_kube_control_plane"
 WORKER_PREFIX = "service_kube_node"
 BFD_INTERVAL_MS = 300
 BFD_DETECT_MULTIPLIER = 3
+BGP_HOLD_TIME = "90s"
+BGP_KEEPALIVE_TIME = "30s"
+# Marks the BGPPeers Omnia owns, so the sync timer removes only those that are no longer rendered.
+MANAGED_BY_LABEL = "app.kubernetes.io/managed-by"
+MANAGED_BY = "omnia"
 MAX_ASN = 4294967294
 
 
@@ -179,8 +184,8 @@ def resolve_speakers(
     Speakers come only from ``k8s_bgp.speakers``; an entry matches a Kubernetes
     node by ``ADMIN_IP`` or ``HOSTNAME``. Every subnet holding Kubernetes worker
     nodes needs at least one speaker, or its switch gets no route and the run
-    stops; a subnet with only control-plane nodes needs none. One speaker works
-    without redundancy and only warns; two or more are fine.
+    stops; a subnet with only control-plane nodes needs none. One speaker is
+    supported but degraded and only warns; two or more are fine.
     """
     if not requested:
         raise ValueError("Multi-subnet mode requires k8s_bgp.speakers in network_spec.yml: list at least one "
@@ -197,8 +202,8 @@ def resolve_speakers(
         raise ValueError(f"Subnet(s) {', '.join(empty)} hold Kubernetes worker nodes but no BGP speaker: add at "
                          f"least one ({RECOMMENDED_SPEAKERS_PER_SUBNET} recommended) to k8s_bgp.speakers.")
     warnings = [
-        f"Subnet {network} has 1 BGP speaker; {RECOMMENDED_SPEAKERS_PER_SUBNET} are recommended, "
-        "so it has no BGP speaker redundancy."
+        f"Subnet {network} has 1 BGP speaker: supported, but degraded. If that node fails, the subnet's "
+        f"router loses the service routes from this rack; {RECOMMENDED_SPEAKERS_PER_SUBNET} speakers are recommended."
         for network in sorted(chosen)
         if len(chosen[network]) < RECOMMENDED_SPEAKERS_PER_SUBNET
     ]
@@ -341,16 +346,17 @@ def render_bgp_resources(pool: str, peers: list[Mapping[str, Any]]) -> str:
          "spec": {"receiveInterval": BFD_INTERVAL_MS, "transmitInterval": BFD_INTERVAL_MS,
                   "detectMultiplier": BFD_DETECT_MULTIPLIER, "echoMode": False, "passiveMode": False}},
         {"apiVersion": "metallb.io/v1beta1", "kind": "IPAddressPool", "metadata": meta(POOL_NAME),
-         "spec": {"addresses": [pool]}},
+         "spec": {"addresses": [pool], "avoidBuggyIPs": True}},
         {"apiVersion": "metallb.io/v1beta1", "kind": "BGPAdvertisement", "metadata": meta(ADVERTISEMENT_NAME),
          "spec": {"ipAddressPools": [POOL_NAME], "aggregationLength": 32,
                   "nodeSelectors": [{"matchLabels": {SPEAKER_LABEL: "true"}}]}},
     ]
     for peer in peers:
         documents.append({
-            "apiVersion": "metallb.io/v1beta2", "kind": "BGPPeer", "metadata": meta(peer["name"]),
+            "apiVersion": "metallb.io/v1beta2", "kind": "BGPPeer",
+            "metadata": {**meta(peer["name"]), "labels": {MANAGED_BY_LABEL: MANAGED_BY}},
             "spec": {"myASN": peer["my_asn"], "peerASN": peer["peer_asn"], "peerAddress": peer["address"],
-                     "bfdProfile": BFD_PROFILE,
+                     "holdTime": BGP_HOLD_TIME, "keepaliveTime": BGP_KEEPALIVE_TIME, "bfdProfile": BFD_PROFILE,
                      "nodeSelectors": [{"matchLabels": {SUBNET_LABEL: peer["label"], SPEAKER_LABEL: "true"}}]}})
     documents.extend(_protection_policy())
     return yaml.safe_dump_all(documents, sort_keys=False, default_flow_style=False)

@@ -43,7 +43,7 @@ checks the block before any node changes:
 | `peers[]` is given (per-rack switch ASNs are not supported in this release) | Error |
 | `speakers` is empty, names a node that is not a Kubernetes node, or a subnet with worker nodes has no speaker | Error |
 | A subnet with only control-plane nodes has no speaker | Accepted; its `BGPPeer` opens no session |
-| A Kubernetes subnet has one speaker | Warning (no redundancy); the run continues |
+| A Kubernetes subnet has one speaker | Warning (supported but degraded); the run continues |
 | `peer_asn` equals `my_asn` (iBGP) | Warning |
 | `pod_external_ip_range` overlaps a node subnet | Warning |
 

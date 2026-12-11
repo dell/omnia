@@ -107,7 +107,7 @@ class _Probe(ChainableUndefined):
         return 0
 
 
-def _render_first_cp(**extra):
+def _render_first_cp(template=FIRST_CP, source=None, **extra):
     env = Environment(
         undefined=_Probe,
         keep_trailing_newline=True,
@@ -135,7 +135,7 @@ def _render_first_cp(**extra):
             "combine": lambda a, *b, **k: a,
         }
     )
-    source = FIRST_CP.read_text(encoding="utf-8")
+    source = source if source is not None else template.read_text(encoding="utf-8")
     context = {
         "k8s_client_mount_path": "/mnt/k8s",
         "kube_vip": "192.0.2.50",
@@ -229,8 +229,8 @@ def test_listed_speakers_are_accepted_by_ip_or_hostname():
         "10.40.3.0/24": ["10.40.3.122", "10.40.3.124"],
     }
     assert warnings == [
-        "Subnet 10.40.1.0/24 has 1 BGP speaker; 2 are recommended, "
-        "so it has no BGP speaker redundancy."
+        "Subnet 10.40.1.0/24 has 1 BGP speaker: supported, but degraded. If that node fails, the subnet's "
+        "router loses the service routes from this rack; 2 speakers are recommended."
     ]
 
 
@@ -301,7 +301,7 @@ def test_per_rack_peer_asn_is_rejected_as_input_but_kept_in_the_design(monkeypat
 
 
 def test_label_plan_covers_every_kubernetes_node_only():
-    """ORCH_UT_441: every Kubernetes node gets its subnet label; only speakers are marked."""
+    """ORCH_UT_441 (TC-UT-005): every Kubernetes node gets its subnet label; only speakers are marked."""
     speakers, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
     plan = bgp.node_label_plan(ROWS, DECLARED, speakers)
     assert len(plan) == 8 and "10.40.1.200" not in {p["node"] for p in plan}
@@ -311,7 +311,7 @@ def test_label_plan_covers_every_kubernetes_node_only():
 
 
 def test_bgp_resources_match_the_er():
-    """ORCH_UT_442: pool, /32 advertisement, BFD, one peer per subnet, label protection."""
+    """ORCH_UT_442 (TC-UT-004): pool, /32 advertisement, BFD, one peer per subnet, timers, label protection."""
     docs = list(
         yaml.safe_load_all(
             bgp.render_bgp_resources("10.50.10.0/25", bgp.resolve_peers(DECLARED, ACTIVE, BGP))
@@ -335,10 +335,8 @@ def test_bgp_resources_match_the_er():
         "echoMode": False,
         "passiveMode": False,
     }
-    assert (
-        docs[1]["spec"]["addresses"] == ["10.50.10.0/25"]
-        and docs[1]["metadata"]["name"] == "first-pool"
-    )
+    assert docs[1]["metadata"]["name"] == "first-pool"
+    assert docs[1]["spec"] == {"addresses": ["10.50.10.0/25"], "avoidBuggyIPs": True}
     assert docs[2]["spec"]["aggregationLength"] == 32 and docs[2]["spec"]["ipAddressPools"] == [
         "first-pool"
     ]
@@ -349,6 +347,10 @@ def test_bgp_resources_match_the_er():
         65000,
         "tor-bfd",
     )
+    assert (peer["holdTime"], peer["keepaliveTime"]) == ("90s", "30s")
+    assert all(d["metadata"]["labels"] == {"app.kubernetes.io/managed-by": "omnia"}
+               for d in docs if d["kind"] == "BGPPeer")
+    assert all("labels" not in d["metadata"] for d in docs if d["kind"] != "BGPPeer")
     assert peer["nodeSelectors"] == [
         {
             "matchLabels": {
