@@ -44,10 +44,13 @@ def _validate_domains(config_data, errors, logger=None):
     """
     domains = config_data.get("domains", [])
     
-    if domains is not None and len(domains) == 0:
+    if domains is None or (isinstance(domains, list) and len(domains) == 0):
         errors.append(msg.DOMAINS_LIST_EMPTY_MSG)
         if logger:
             logger.error(msg.DOMAINS_LIST_EMPTY_MSG)
+        return
+
+    if not isinstance(domains, list):
         return
     
     for domain in domains:

@@ -143,6 +143,50 @@ class TestRequestRetry:
         assert client.session.request.call_count == 1
 
 
+class TestHttpTimeouts:
+    """Every console call is bounded so an unresponsive OME cannot hang the module."""
+
+    def test_authenticate_passes_a_timeout(self):
+        client = make_client()
+        client.session.post.return_value = Reply(201, headers={"X-Auth-Token": "tok"})
+        client.authenticate()
+        assert client.session.post.call_args.kwargs["timeout"] == client.HTTP_TIMEOUT
+
+    def test_logout_passes_a_timeout(self):
+        client = make_client()
+        client.auth_token = "tok"
+        client.logout()
+        assert client.session.delete.call_args.kwargs["timeout"] == client.HTTP_TIMEOUT
+
+    def test_request_with_retry_passes_a_default_timeout(self):
+        client = make_client()
+        client.session.request.return_value = Reply(200)
+        client._request_with_retry("GET", "u")
+        assert client.session.request.call_args.kwargs["timeout"] == client.HTTP_TIMEOUT
+
+    def test_request_with_retry_keeps_an_explicit_timeout(self):
+        client = make_client()
+        client.session.request.return_value = Reply(200)
+        client._request_with_retry("GET", "u", timeout=5)
+        assert client.session.request.call_args.kwargs["timeout"] == 5
+
+    def test_inventory_lookups_pass_a_timeout(self):
+        client = make_client()
+        client.session.get.return_value = Reply(200, {"value": []})
+        client.get_device_inventory(1, "serverNetworkInterfaces")
+        client.get_device_management_info(1)
+        for call in client.session.get.call_args_list:
+            assert call.kwargs["timeout"] == client.HTTP_TIMEOUT
+
+    def test_an_unresponsive_console_fails_instead_of_hanging(self):
+        client = make_client()
+        client.session.request.side_effect = requests.exceptions.ReadTimeout()
+        with mock.patch.object(inventory.time, "sleep"):
+            with pytest.raises(requests.exceptions.Timeout):
+                client._request_with_retry("GET", "u")
+        assert client.session.request.call_count == client.MAX_RETRIES
+
+
 class TestPagination:
     def test_all_pages_are_collected(self):
         client = make_client(page_size=2)
