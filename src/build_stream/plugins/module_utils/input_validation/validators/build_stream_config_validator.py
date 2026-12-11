@@ -15,12 +15,15 @@
 L2 (business logic) validator for build_stream_config.yml.
 
 Validates cross-field constraints that cannot be expressed in JSON Schema:
-  - If enable_build_stream is true, build_stream_host_ip and gitlab_mode are required
+  - If enable_build_stream is true, build_stream_host and gitlab_mode are required
+  - The removed field build_stream_host_ip fails validation (ER-BSM-006 FR-7.1)
+  - build_stream_host and gitlab_host follow the one host rule: hostname, IPv4 or
+    IPv6 (ER-BSM-006 FR-2.1, FR-7.2; see host_rule.py)
   - gitlab_mode hosted requires gitlab_host; external requires
     gitlab_external_url and gitlab_project_namespace (ER-BSM-003)
   - gitlab_ca_cert_path, when set, must be an existing PEM CA bundle
   - Port numbers must be valid
-  - Host IP addresses must be non-empty strings
+  - The same-host warning compares resolved addresses, not strings
   - log_tail_lines_default and log_ci_preview_lines must not exceed log_tail_lines_max
   - redaction additions (ER-BSM-003 FR-3.3): key names and pattern ids are well formed,
     pattern ids are unique and not reserved, and every pattern passes the safety check
@@ -48,6 +51,9 @@ def validate(config_data, logger=None) -> List[str]:
     from ansible.module_utils.input_validation.messages import (  # pylint: disable=E0401,C0415
         build_stream_messages as msg,
     )
+    from ansible.module_utils.input_validation.validators import (  # pylint: disable=E0401,C0415
+        host_rule,
+    )
 
     errors = []
     enable = config_data.get("enable_build_stream", False)
@@ -57,10 +63,17 @@ def validate(config_data, logger=None) -> List[str]:
             logger.info(msg.build_stream_disabled_msg())
         return errors
 
-    # When enabled, host IP is mandatory
-    host_ip = config_data.get("build_stream_host_ip", "")
-    if not host_ip or not str(host_ip).strip():
-        errors.append(msg.missing_host_ip_msg())
+    host = config_data.get("build_stream_host", "")
+    if _is_set(config_data, host_rule.REMOVED_HOST_FIELD):
+        errors.append(host_rule.removed_host_field_message(
+            config_data.get(host_rule.REMOVED_HOST_FIELD), host))
+    host_kind = None
+    if not _is_set(config_data, "build_stream_host"):
+        errors.append(msg.missing_host_msg())
+    else:
+        host_kind, host_error = host_rule.check_host("build_stream_host", host)
+        if host_error:
+            errors.append(host_error)
 
     # Validate BSM port
     port = config_data.get("build_stream_port", 8010)
@@ -76,8 +89,15 @@ def validate(config_data, logger=None) -> List[str]:
     if gitlab_mode not in GITLAB_MODES:
         errors.append(msg.invalid_gitlab_mode_msg())
     elif gitlab_mode == "hosted":
+        gitlab_kind = None
         if not gitlab_host or not str(gitlab_host).strip():
             errors.append(msg.missing_gitlab_host_msg())
+        else:
+            gitlab_kind, gitlab_error = host_rule.check_host("gitlab_host", gitlab_host)
+            if gitlab_error:
+                errors.append(gitlab_error)
+        if host_kind and gitlab_kind and host_rule.same_host(str(host), str(gitlab_host)):
+            _warn(logger, msg.same_host_warning_msg())
         if _is_set(config_data, "gitlab_external_url") or _is_set(
             config_data, "gitlab_project_namespace"
         ):
@@ -108,13 +128,6 @@ def validate(config_data, logger=None) -> List[str]:
         errors.append(msg.log_ci_preview_exceeds_max_msg(preview, tail_max))
 
     errors.extend(_validate_redaction(config_data, msg))
-
-    # Warn if BSM and GitLab on same host
-    if gitlab_mode == "hosted" and host_ip and gitlab_host and str(host_ip).strip() == str(gitlab_host).strip():
-        warning = msg.same_host_warning_msg()
-        if logger:
-            logger.warning(warning)
-
     return errors
 
 

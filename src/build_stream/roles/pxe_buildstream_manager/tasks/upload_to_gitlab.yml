@@ -38,7 +38,6 @@
           - gitlab_host is string
           - gitlab_host | length > 0
           - not _gitlab_host_has_jinja
-          - gitlab_host is regex('^[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$')
           - gitlab_https_port is defined
           - gitlab_https_port | int > 0
           - gitlab_https_port | int <= 65535
@@ -48,6 +47,13 @@
           - not _gitlab_branch_has_jinja
         fail_msg: "{{ gitlab_config_invalid_format_msg }}"
         quiet: true
+      delegate_to: localhost
+      run_once: true
+
+    - name: Apply the host rule to gitlab_host (ER-BSM-006 FR-2.1)
+      validate_host_value:
+        field: gitlab_host
+        value: "{{ gitlab_host }}"
       delegate_to: localhost
       run_once: true
 

@@ -52,11 +52,13 @@
 # -------------------------------------------------------------------
 
 # -------------------------------------------------------------------
-# 2) Display build_stream_host_ip being used
+# 2) Display the API host and bind set (resolved once by build_stream_api_plan)
 # -------------------------------------------------------------------
-- name: Display host IP being used
+- name: Display the API host and bind addresses
   ansible.builtin.debug:
-    msg: "Using host IP: {{ build_stream_host_ip }} and port: {{ build_stream_port }} for Build stream API server"
+    msg: >-
+      build_stream_host {{ build_stream_host }}: the API listens on
+      {{ build_stream_api_bind_addresses | join(', ') }} port {{ build_stream_port }}
     verbosity: 1
 
 # -------------------------------------------------------------------
@@ -97,9 +99,15 @@
   when: image_pull_result is succeeded
 
 # -------------------------------------------------------------------
-# 5) Generate SSL certificates (idempotent)
+# 5) API certificate (ER-BSM-006 FR-1.2)
+#    prepare_build_stream.yml (build_stream_api_plan) already verified an
+#    installed certificate with openssl -checkhost/-checkip and stopped the
+#    run, before any change, when it lacks an identity. Here a certificate is
+#    generated only when neither the certificate nor the key is installed
+#    (fresh install, or after the operator removed both); an installed
+#    certificate is never regenerated. No backup copy is kept.
 # -------------------------------------------------------------------
-- name: Check if Build Stream SSL certificates exist
+- name: Check if Build Stream SSL certificate and key exist
   ansible.builtin.stat:
     path: "{{ item }}"
   register: cert_files_check
@@ -108,112 +116,85 @@
     - "{{ build_stream_ssl_key }}"
   no_log: true
 
-- name: Check certificate expiration and validity
-  ansible.builtin.shell: |
-    set -o pipefail
-    # Check if certificate is valid and not expired
-    openssl x509 -checkend {{ build_stream_ssl_renew_before_seconds | quote }} -noout -in {{ build_stream_ssl_cert | quote }}
-  register: cert_validity
-  changed_when: false
-  failed_when: false
-  when: cert_files_check.results | selectattr('stat.exists') | list | length == 2
-  no_log: true
-
-- name: Verify key-certificate pairing
-  ansible.builtin.shell: |
-    set -o pipefail
-    cert_modulus=$(openssl x509 -noout -modulus -in {{ build_stream_ssl_cert | quote }} | openssl md5)
-    key_modulus=$(openssl rsa -noout -modulus -in {{ build_stream_ssl_key | quote }} | openssl md5)
-    [ "$cert_modulus" = "$key_modulus" ]
-  register: cert_key_match
-  changed_when: false
-  failed_when: false
-  when: cert_files_check.results | selectattr('stat.exists') | list | length == 2
-  no_log: true
-
-- name: Check certificate SAN entries
-  ansible.builtin.command: |
-    openssl x509 -noout -ext subjectAltName -in {{ build_stream_ssl_cert | quote }}
-  register: cert_san
-  changed_when: false
-  failed_when: false
-  when: cert_files_check.results | selectattr('stat.exists') | list | length == 2
-  no_log: true
-
-# A certificate from an earlier release is CA:TRUE (it could sign other
-# certificates) and has no serverAuth usage; it is regenerated once.
-- name: Check certificate usage flags
-  ansible.builtin.command: |
-    openssl x509 -noout -ext basicConstraints,extendedKeyUsage -in {{ build_stream_ssl_cert | quote }}
-  register: cert_usage
-  changed_when: false
-  failed_when: false
-  when: cert_files_check.results | selectattr('stat.exists') | list | length == 2
-  no_log: true
-
-- name: Debug certificate validation results
-  ansible.builtin.debug:
-    msg:
-      - "Files exist: {{ cert_files_check.results | selectattr('stat.exists') | list | length }}"
-      - "Cert validity RC: {{ cert_validity.rc | default('undefined') }}"
-      - "Key match RC: {{ cert_key_match.rc | default('undefined') }}"
-      - "SAN check RC: {{ cert_san.rc | default('undefined') }}"
-      - "Hostname in SAN: {{ cert_san.stdout is search('DNS:' + ansible_hostname) if cert_san.stdout is defined else 'undefined' }}"
-      - "Server-only usage: {{ build_stream_ssl_usage_ok if cert_usage.stdout is defined else 'undefined' }}"
-    verbosity: 2
-
-- name: Determine if certificate regeneration is needed
+- name: Decide whether to generate the API certificate
   ansible.builtin.set_fact:
-    cert_regeneration_needed: >-
-      {{
-        (cert_files_check.results | selectattr('stat.exists') | list | length != 2) or
-        (cert_files_check.results | selectattr('stat.exists') | list | length == 2 and (
-          (cert_validity is defined and cert_validity.rc != 0) or
-          (cert_key_match is defined and cert_key_match.rc != 0) or
-          (cert_san is defined and cert_san.rc != 0) or
-          (cert_san is defined and cert_san.stdout is defined and not (cert_san.stdout is search('DNS:' + ansible_hostname))) or
-          (cert_usage is defined and cert_usage.stdout is defined and not build_stream_ssl_usage_ok)
-        ))
-      }}
-  no_log: true
+    cert_generation_needed: "{{ cert_files_check.results | selectattr('stat.exists') | list | length == 0 }}"
 
-- name: Display certificate validation result
-  ansible.builtin.debug:
-    msg: "SSL certificate regeneration needed: {{ cert_regeneration_needed }}"
-    verbosity: 2
+- name: Stop when the certificate state changed after the plan
+  ansible.builtin.fail:
+    msg: "{{ build_stream_cert_changed_msg }}"
+  when:
+    - not (cert_generation_needed | bool)
+    - (cert_files_check.results | selectattr('stat.exists') | list | length) != 2
 
-- name: Ensure SSL certificate directory exists
-  ansible.builtin.file:
-    path: "{{ build_stream_ssl_dir }}"
-    state: directory
-    mode: "{{ build_stream_dir_mode }}"
-  no_log: true
+- name: Generate the API certificate with every required identity
+  when: cert_generation_needed | bool
+  block:
+    # Self-signed server leaf: clients pin this certificate (BSM_API_CERT), and
+    # CA:FALSE stops its key from issuing certificates those clients would trust.
+    - name: Generate self-signed API certificate (fresh install or after cleanup)
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -x509
+          - -newkey
+          - rsa:4096
+          - -nodes
+          - -sha256
+          - -days
+          - "{{ build_stream_ssl_days }}"
+          - -keyout
+          - "{{ build_stream_ssl_key }}"
+          - -out
+          - "{{ build_stream_ssl_cert }}"
+          - -subj
+          - "/C=US/ST=State/L=City/O=Omnia/CN={{ build_stream_ssl_subject }}"
+          - -addext
+          - "subjectAltName={{ build_stream_ssl_san }}"
+          - -addext
+          - "basicConstraints=critical,CA:FALSE"
+          - -addext
+          - "keyUsage=critical,digitalSignature,keyEncipherment"
+          - -addext
+          - "extendedKeyUsage=serverAuth"
+      changed_when: true
+      no_log: true
 
-# Self-signed server leaf: clients pin this certificate (BSM_API_CERT), and
-# CA:FALSE stops its key from issuing certificates those clients would trust.
-- name: Generate self-signed SSL certificate (only if needed)
-  ansible.builtin.command: |
-    openssl req -x509 -newkey rsa:4096 -nodes -sha256 -days {{ build_stream_ssl_days | quote }}
-    -keyout {{ build_stream_ssl_key | quote }}
-    -out {{ build_stream_ssl_cert | quote }}
-    -subj "/C=US/ST=State/L=City/O=Omnia/CN={{ ansible_hostname }}"
-    -addext "subjectAltName=DNS:{{ ansible_hostname }},DNS:localhost,IP:{{ ansible_default_ipv4.address }},IP:127.0.0.1,IP:{{ build_stream_host_ip }}"
-    -addext "basicConstraints=critical,CA:FALSE"
-    -addext "keyUsage=critical,digitalSignature,keyEncipherment"
-    -addext "extendedKeyUsage=serverAuth"
-  changed_when: true
-  when: cert_regeneration_needed | bool
-  no_log: true
+    - name: Restrict the API certificate and key to root
+      ansible.builtin.file:
+        path: "{{ item }}"
+        mode: "{{ build_stream_ssl_file_mode }}"
+      loop:
+        - "{{ build_stream_ssl_cert }}"
+        - "{{ build_stream_ssl_key }}"
+      no_log: true
 
-- name: Set permissions on SSL certificates (only when newly generated)
-  ansible.builtin.file:
-    path: "{{ item }}"
-    mode: "{{ build_stream_ssl_file_mode }}"
-  loop:
-    - "{{ build_stream_ssl_cert }}"
-    - "{{ build_stream_ssl_key }}"
-  when: cert_regeneration_needed | bool
-  no_log: true
+    - name: Read the fingerprint of the new API certificate
+      ansible.builtin.command:
+        argv: [openssl, x509, -noout, -fingerprint, -sha256, -in, "{{ build_stream_ssl_cert }}"]
+      register: new_cert_fingerprint
+      changed_when: false
+
+    - name: Report the new API certificate and its holders
+      ansible.builtin.debug:
+        msg:
+          - "Generated the Build Stream API certificate: {{ new_cert_fingerprint.stdout | regex_replace('^[^=]*=', 'SHA-256 ') }}"
+          - "Subject: {{ build_stream_ssl_subject }}; identities: {{ build_stream_ssl_san }}"
+          - "{{ build_stream_cert_holders_msg }}"
+  rescue:
+    - name: Remove a partial certificate or key after a failed generation
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ build_stream_ssl_cert }}"
+        - "{{ build_stream_ssl_key }}"
+      no_log: true
+
+    - name: Stop after a failed certificate generation
+      ansible.builtin.fail:
+        msg: "{{ build_stream_cert_generation_failed_msg }}"
 
 - name: Set execute permission on JWT key generation script
   ansible.builtin.file:
@@ -388,6 +369,8 @@
             state: started
             enabled: true
 
+        # A port rule without a family applies to IPv4 and IPv6 alike
+        # (ER-BSM-006 Req-SEC-C-1, firewall parity).
         - name: Open build_stream port in firewall
           ansible.posix.firewalld:
             port: "{{ build_stream_firewall_port }}"
@@ -395,23 +378,17 @@
             state: enabled
             immediate: true
 
-# --------------------------------------------------------------------
-# 7) Validate health API endpoint https://{{ admin_ip }}:{{ build_stream_port }}/health"
-# -------------------------------------------------------------------
-    - name: Verify API endpoint health
-      ansible.builtin.uri:
-        url: "{{ build_stream_health_endpoint }}"
-        method: GET
-        return_content: true
-        status_code: "{{ health_check_status_code }}"
-        validate_certs: true
-        ca_path: "{{ build_stream_ssl_cert }}"
-      register: health_check
-      retries: "{{ health_check_retries }}"
-      delay: "{{ health_check_delay }}"
-      until: (health_check is defined) and ('status' in health_check) and (health_check.status == health_check_status_code)
-
   rescue:
     - name: Build_stream container deployment failed
       ansible.builtin.fail:
         msg: "{{ build_stream_container_failure_msg }}"
+
+# --------------------------------------------------------------------
+# 7) Health on every bound address (ER-BSM-006 FR-1.1). The certificate
+#    carries each bound address, so TLS is verified against the address.
+# -------------------------------------------------------------------
+- name: Verify API health on each bound address
+  ansible.builtin.include_tasks: verify_api_health.yml
+  loop: "{{ build_stream_api_bind_addresses }}"
+  loop_control:
+    loop_var: bound_address

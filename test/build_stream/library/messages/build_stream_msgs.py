@@ -261,7 +261,7 @@ TEST_ASSERT_MSGS: Dict[str, str] = {
         "HOW TO FIX:\n"
         "  1. Check container running: podman ps --filter name=omnia_build_stream\n"
         "  2. Check container logs: podman logs omnia_build_stream\n"
-        "  3. Verify build_stream_host_ip and build_stream_port in build_stream_config.yml"
+        "  3. Verify build_stream_host and build_stream_port in build_stream_config.yml"
     ),
     "postgres_tables_missing": (
         "Tables missing in {db}: {missing}\n"

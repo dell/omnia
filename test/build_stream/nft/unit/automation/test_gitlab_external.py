@@ -33,7 +33,7 @@ CONFIG = {
     "gitlab_external_url": "https://gitlab.example.test",
     "gitlab_project_namespace": "infra",
     "gitlab_ca_cert_path": "/etc/pki/tls/certs/gitlab-ca.pem",
-    "build_stream_host_ip": "10.0.0.1",
+    "build_stream_host": "10.0.0.1",
     "build_stream_port": 8010,
 }
 PROJECT = "/projects/infra%2Fomnia-catalog"

@@ -26,7 +26,11 @@ ContainerName={{ build_stream_container_name }}
 HostName={{ build_stream_container_name }}
 Image={{ build_stream_image_ref }}
 Network=omnia_build_stream.network
-PublishPort={{ build_stream_host_ip }}:{{ build_stream_port }}:{{ build_stream_port }}
+# One published port per bound address (ER-BSM-006 FR-1.1): every address that
+# build_stream_host names plus the OIM IPv6; undeclared addresses get none.
+{% for bind_address in build_stream_api_bind_addresses %}
+PublishPort={{ ('[' ~ bind_address ~ ']') if ':' in bind_address else bind_address }}:{{ build_stream_port }}:{{ build_stream_port }}
+{% endfor %}
 
 # Run unprivileged; must match BS_UID/BS_GID in the Containerfile
 User={{ build_stream_container_uid }}
@@ -36,6 +40,7 @@ DropCapability=ALL
 
 # Environment variables
 Environment=HOST={{ build_stream_container_listen_host }}
+Environment=HOSTS={{ build_stream_container_listen_hosts }}
 Environment=PORT={{ build_stream_port }}
 
 # Build Stream SSL certificates (for HTTPS server)

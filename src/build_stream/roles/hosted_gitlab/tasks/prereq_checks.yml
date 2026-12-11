@@ -41,9 +41,18 @@
       - gitlab_host is string
       - gitlab_host | length > 0
       - not _gitlab_host_has_jinja
-      - gitlab_host is regex('^[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$')
     fail_msg: "{{ gitlab_host_invalid_format_msg }}"
     quiet: true
+  run_once: true
+
+# ER-BSM-006 FR-2.1: the shared host rule, and the value must be reachable from
+# the OIM before any change (TCP connect to the SSH port Ansible uses).
+- name: Apply the host rule to gitlab_host and check it is reachable (ER-BSM-006 FR-2.1)
+  validate_host_value:
+    field: gitlab_host
+    value: "{{ gitlab_host }}"
+    reachable_port: "{{ gitlab_reachability_port }}"
+  delegate_to: localhost
   run_once: true
 
 - name: Ensure gitlab_host is provided in build_stream_config.yml
@@ -88,7 +97,7 @@
 - name: Ensure build stream host IP is provided
   ansible.builtin.fail:
     msg: "{{ gitlab_bs_host_ip_fail_msg }}"
-  when: (build_stream_host_ip | default('', true) | trim | length) == 0
+  when: (build_stream_host | default('', true) | trim | length) == 0
 
 - name: Pin the GitLab host key before the first SSH connection
   ansible.builtin.include_role:

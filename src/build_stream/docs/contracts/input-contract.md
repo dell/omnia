@@ -21,7 +21,7 @@ must be supplied before running `build_stream.yml`.
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `enable_build_stream` | bool | **Mandatory** | `false` | Master switch — when `false` the entire domain is skipped. |
-| `build_stream_host_ip` | string (IP) | **Mandatory** | `""` | Public or admin IP of the OIM server hosting the BSM API. |
+| `build_stream_host` | string (hostname, IPv4 or IPv6) | **Mandatory** | `""` | Host of the BSM API: a hostname, IPv4 address or unbracketed IPv6 address assigned on the OIM (admin or public). A hostname must resolve on the OIM to OIM addresses. The API listens on every address it names plus the OIM IPv6 (`SYSTEM_ADMIN_NIC_IPV6`) when declared. Replaces `build_stream_host_ip`, which is removed: a file that still sets it fails validation (ER-BSM-006 FR-7.1, FR-7.2). |
 | `build_stream_port` | int (1-65535) | **Mandatory** | `8010` | TCP port the BSM FastAPI server listens on. |
 
 ### 1.2  GitLab Settings
@@ -29,7 +29,7 @@ must be supplied before running `build_stream.yml`.
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `gitlab_mode` | enum | **Mandatory** | `""` (must be set) | `hosted` (Omnia deploys GitLab CE and a runner on `gitlab_host`) \| `external` (Omnia configures a customer-managed GitLab CE/EE 17.x-19.x; no install, no runner deployment). Existing deployments must add `gitlab_mode: "hosted"`. |
-| `gitlab_host` | string (IP) | **Mandatory** when `hosted` | `""` | IP of the target host where GitLab CE will be deployed. Must be reachable from OIM. Ignored (warning) when `external`. |
+| `gitlab_host` | string (hostname, IPv4 or IPv6) | **Mandatory** when `hosted` | `""` | Hostname, IPv4 address or unbracketed IPv6 address of the target host where GitLab CE will be deployed. Must be reachable from OIM. Ignored (warning) when `external`. |
 | `gitlab_external_url` | string (HTTPS URL) | **Mandatory** when `external` | `""` | Base URL of the customer-managed GitLab, e.g. `https://gitlab.example.com`. |
 | `gitlab_project_namespace` | string | **Mandatory** when `external` | `""` | Group path for the project, e.g. `infra/omnia-builds`. The token user needs Owner or Maintainer on it. |
 | `gitlab_ca_cert_path` | string (path) | Optional | `""` | PEM CA bundle for Omnia's own HTTPS calls to the external GitLab (root-owned, mode 0644 or stricter). Empty uses the system trust store. Configure the same CA on your runner yourself. |

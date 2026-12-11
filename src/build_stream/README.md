@@ -208,7 +208,7 @@ or export them directly in your shell before running.
 
 Per-domain configuration. Key sections:
 - **`enable_build_stream`** — Enable/disable the domain (`true`/`false`)
-- **`build_stream_host_ip`** — API server host IP
+- **`build_stream_host`** — API host: hostname, IPv4 or IPv6 assigned on the OIM (replaces the removed `build_stream_host_ip`)
 - **`build_stream_port`** — API server port (default: `8010`)
 - **`gitlab_host`** — Target host for GitLab deployment
 - **`gitlab_project_name`** — GitLab project name (default: `omnia-catalog`)

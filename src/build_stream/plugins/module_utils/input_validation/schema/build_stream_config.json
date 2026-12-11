@@ -9,9 +9,13 @@
             "type": "boolean",
             "description": "Enable or disable the BuildStream CI/CD pipeline"
         },
+        "build_stream_host": {
+            "type": "string",
+            "description": "BuildStream API host: a hostname, IPv4 address or IPv6 address (unbracketed) assigned on the OIM"
+        },
         "build_stream_host_ip": {
             "type": "string",
-            "description": "BuildStream API server host IPv4 address"
+            "description": "Removed (ER-BSM-006 FR-7.1): any value fails validation; use build_stream_host"
         },
         "build_stream_port": {
             "type": "integer",
@@ -26,7 +30,7 @@
         },
         "gitlab_host": {
             "type": "string",
-            "description": "Target host IPv4 address for GitLab deployment (hosted mode)"
+            "description": "GitLab host for hosted mode: a hostname, IPv4 address or IPv6 address (unbracketed)"
         },
         "gitlab_external_url": {
             "type": "string",
@@ -257,14 +261,15 @@
             },
             "then": {
                 "required": [
-                    "build_stream_host_ip",
+                    "build_stream_host",
                     "build_stream_port",
                     "gitlab_mode"
                 ],
                 "properties": {
-                    "build_stream_host_ip": {
+                    "build_stream_host": {
                         "minLength": 1,
-                        "pattern": "^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
+                        "maxLength": 253,
+                        "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9.:-]*[A-Za-z0-9])?$"
                     }
                 }
             }
@@ -282,7 +287,8 @@
                 "properties": {
                     "gitlab_host": {
                         "minLength": 1,
-                        "pattern": "^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
+                        "maxLength": 253,
+                        "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9.:-]*[A-Za-z0-9])?$"
                     }
                 }
             }

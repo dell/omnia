@@ -38,7 +38,7 @@ EXTERNAL_CONFIG = {
     "gitlab_external_url": "https://gitlab.example.test/",
     "gitlab_project_namespace": "infra",
     "gitlab_ca_cert_path": "/etc/pki/tls/certs/gitlab-ca.pem",
-    "build_stream_host_ip": "10.0.0.1",
+    "build_stream_host": "10.0.0.1",
     "build_stream_port": 8010,
 }
 HOSTED_CONFIG = {"gitlab_mode": "hosted", "gitlab_host": "10.0.0.2"}
@@ -308,9 +308,9 @@ class TestDatasetGenerator:  # pylint: disable=too-few-public-methods
 
     @pytest.mark.parametrize("document,fields", [
         ({"gitlab_mode": "external"},
-         ("build_stream_host_ip", "gitlab_external_url", "gitlab_project_namespace")),
-        ({"gitlab_mode": "hosted"}, ("build_stream_host_ip", "gitlab_host")),
-        ({}, ("build_stream_host_ip", "gitlab_host")),
+         ("build_stream_host", "gitlab_external_url", "gitlab_project_namespace")),
+        ({"gitlab_mode": "hosted"}, ("build_stream_host", "gitlab_host")),
+        ({}, ("build_stream_host", "gitlab_host")),
     ])
     def test_review_fields(self, document, fields):
         """GIVEN the document mode THEN the review fields follow it."""
