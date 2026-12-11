@@ -169,6 +169,41 @@
       ansible.builtin.set_fact:
         dns_enabled: "{{ _orch_config_ms.dns_enabled | default(true) | bool }}"
 
+- name: Load admin IPv6 settings from network_spec
+  when: admin_ipv6 is not defined
+  block:
+    - name: Read network_spec for IPv6 settings
+      ansible.builtin.include_vars:
+        file: "{{ input_project_dir }}/network_spec.yml"
+        name: _net_spec_ms
+
+    - name: Set admin IPv6 facts from network_spec
+      ansible.builtin.set_fact:
+        admin_ipv6: >-
+          {{ (_net_spec_ms.Networks
+              | selectattr('admin_network', 'defined')
+              | map(attribute='admin_network')
+              | first
+              | default({})).primary_oim_admin_ipv6 | default('') }}
+        admin_ipv6_subnet: >-
+          {{ (_net_spec_ms.Networks
+              | selectattr('admin_network', 'defined')
+              | map(attribute='admin_network')
+              | first
+              | default({})).ipv6_subnet | default('') }}
+        admin_ipv6_netmask_bits: >-
+          {{ (_net_spec_ms.Networks
+              | selectattr('admin_network', 'defined')
+              | map(attribute='admin_network')
+              | first
+              | default({})).ipv6_netmask_bits | default('64') }}
+        admin_addr_mode: >-
+          {{ (_net_spec_ms.Networks
+              | selectattr('admin_network', 'defined')
+              | map(attribute='admin_network')
+              | first
+              | default({})).admin_addr_mode | default('ipv4-only') }}
+
 - name: Select deployed service Kubernetes configuration
   ansible.builtin.set_fact:
     metadata_service_k8s_cluster: >-

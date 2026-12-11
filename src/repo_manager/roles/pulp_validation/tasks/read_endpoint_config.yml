@@ -19,8 +19,14 @@
 # Pulp endpoint variables for use by other playbooks.
 #
 # Variables Set:
-#   - pulp_server_ip: Pulp server IP address (from config or admin NIC env var)
+#   - pulp_server_ipv4 / pulp_server_ip: Pulp IPv4 bind address (config pulp_server_ipv4, the
+#     deprecated alias pulp_server_ip, or the admin NIC env var)
 #   - pulp_server_port: Pulp server port
+#   - pulp_server_hostname: Mandatory endpoint hostname (explicit config value, otherwise
+#     the OIM canonical name SYSTEM_OIM_HOSTNAME); the run fails when none is available
+#   - pulp_server_ipv6: Optional IPv6 address for native IPv6 Podman binding
+#   - pulp_endpoint_authority: The endpoint hostname (used in every URL in every stack
+#     mode; the IPv4 address is never a URL authority)
 #   - pulp_protocol: Always https (internal compatibility fact)
 #   - admin_nic_ip: Alias for pulp_server_ip (backward compatibility)
 #   - oim_admin_ip: Alias for pulp_server_ip (OIM SSH connection)
@@ -65,15 +71,24 @@
          lookup('ansible.builtin.env', 'SYSTEM_ADMIN_NIC_IPV4')
          | default('', true), true) }}
 
+- name: Resolve system hostname and IPv6 fallbacks from environment
+  ansible.builtin.set_fact:
+    _env_oim_hostname: >-
+      {{ lookup('ansible.builtin.env', 'SYSTEM_OIM_HOSTNAME') | default('', true) }}
+    _env_admin_ipv6: >-
+      {{ lookup('ansible.builtin.env', 'SYSTEM_ADMIN_NIC_IPV6') | default('', true) }}
+
 - name: Validate endpoint configuration contract
   ansible.builtin.assert:
     that:
       - endpoint_config is mapping
       - >-
         (endpoint_config.keys() |
-         difference(['pulp_server_ip', 'pulp_server_port']) |
+         difference(['pulp_server_ip', 'pulp_server_ipv4', 'pulp_server_port', 'pulp_server_hostname', 'pulp_server_ipv6']) |
          length) == 0
       - >-
+        (endpoint_config.pulp_server_ipv4 is defined and
+         endpoint_config.pulp_server_ipv4 | length > 0) or
         (endpoint_config.pulp_server_ip is defined and
          endpoint_config.pulp_server_ip | length > 0) or
         (admin_nic_ip is defined and admin_nic_ip | length > 0)
@@ -85,22 +100,64 @@
       {{ pulp_validation_validate_endpoint_configuration_contract_msg }}
     quiet: true
 
+- name: Reject conflicting pulp_server_ip and pulp_server_ipv4 values
+  ansible.builtin.assert:
+    that:
+      - >-
+        endpoint_config.pulp_server_ip | default('') | length == 0 or
+        endpoint_config.pulp_server_ipv4 | default('') | length == 0 or
+        endpoint_config.pulp_server_ip == endpoint_config.pulp_server_ipv4
+    fail_msg: >-
+      {{ pulp_validation_ipv4_alias_conflict_msg }}
+    quiet: true
+
+- name: Warn that pulp_server_ip is deprecated
+  ansible.builtin.debug:
+    msg: "{{ pulp_validation_ipv4_deprecated_msg }}"
+  when:
+    - endpoint_config.pulp_server_ip | default('') | length > 0
+    - endpoint_config.pulp_server_ipv4 | default('') | length == 0
+
 - name: Set Pulp endpoint variables from config or environment
   ansible.builtin.set_fact:
     pulp_server_ip: >-
-      {{ endpoint_config.pulp_server_ip
-         if endpoint_config.pulp_server_ip is defined and
-            endpoint_config.pulp_server_ip | length > 0
-         else admin_nic_ip }}
+      {{ endpoint_config.pulp_server_ipv4
+         if endpoint_config.pulp_server_ipv4 | default('') | length > 0
+         else (endpoint_config.pulp_server_ip
+               if endpoint_config.pulp_server_ip | default('') | length > 0
+               else admin_nic_ip) }}
     pulp_server_port: "{{ endpoint_config.pulp_server_port | int }}"
+    pulp_server_hostname: >-
+      {{ endpoint_config.pulp_server_hostname | default('') if
+         endpoint_config.pulp_server_hostname is defined and
+         endpoint_config.pulp_server_hostname | default('') | length > 0
+         else _env_oim_hostname }}
+    pulp_server_ipv6: >-
+      {{ endpoint_config.pulp_server_ipv6 | default('') if
+         endpoint_config.pulp_server_ipv6 is defined and
+         endpoint_config.pulp_server_ipv6 | default('') | length > 0
+         else _env_admin_ipv6 }}
     pulp_protocol: "https"
+    cacheable: true
+
+- name: Require a Pulp endpoint hostname
+  ansible.builtin.assert:
+    that:
+      - pulp_server_hostname | default('') | length > 0
+    fail_msg: >-
+      {{ pulp_validation_hostname_required_msg }}
+    quiet: true
+
+- name: Set Pulp endpoint authority for URL construction
+  ansible.builtin.set_fact:
+    pulp_endpoint_authority: "{{ pulp_server_hostname }}"
     cacheable: true
 
 - name: Set derived Pulp HTTPS endpoint URLs
   ansible.builtin.set_fact:
-    pulp_base_url: "https://{{ pulp_server_ip }}:{{ pulp_server_port }}"
+    pulp_base_url: "https://{{ pulp_endpoint_authority }}:{{ pulp_server_port }}"
     pulp_status_url: >-
-      https://{{ pulp_server_ip }}:{{ pulp_server_port }}/pulp/api/v3/status/
+      https://{{ pulp_endpoint_authority }}:{{ pulp_server_port }}/pulp/api/v3/status/
     cacheable: true
 
 - name: Validate Pulp endpoint IP belongs to this host
@@ -112,8 +169,31 @@
     quiet: true
   when: ansible_all_ipv4_addresses is defined
 
+- name: Validate Pulp endpoint IPv6 and hostname resolution on the OIM
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ role_path }}/files/validate_endpoint.py"
+      - --hostname
+      - "{{ pulp_server_hostname }}"
+      - --ipv4
+      - "{{ pulp_server_ip }}"
+      - --ipv6
+      - "{{ pulp_server_ipv6 | default('') }}"
+      - --local-ipv6
+      - "{{ ansible_all_ipv6_addresses | to_json if ansible_all_ipv6_addresses is defined else 'null' }}"
+  register: _pulp_endpoint_validation
+  changed_when: false
+  failed_when: false
+
+- name: Fail on invalid Pulp endpoint IPv6 or unresolved hostname
+  ansible.builtin.fail:
+    msg: "{{ _pulp_endpoint_validation.stdout | default(_pulp_endpoint_validation.stderr) }}"
+  when: _pulp_endpoint_validation.rc != 0
+
 - name: Set backward compatibility variables
   ansible.builtin.set_fact:
+    pulp_server_ipv4: "{{ pulp_server_ip }}"
     admin_nic_ip: "{{ pulp_server_ip }}"
     oim_admin_ip: "{{ pulp_server_ip }}"
     cacheable: true
@@ -122,6 +202,9 @@
   ansible.builtin.debug:
     msg:
       - "Pulp Server IP: {{ pulp_server_ip }}"
+      - "Pulp Server IPv6: {{ pulp_server_ipv6 | default('(not set)') }}"
+      - "Pulp Server Hostname: {{ pulp_server_hostname | default('(not set)') }}"
+      - "Pulp Endpoint Authority: {{ pulp_endpoint_authority }}"
       - "Pulp Server Port: {{ pulp_server_port }}"
       - "Pulp Protocol: HTTPS (required)"
     verbosity: 1

@@ -777,6 +777,85 @@ UT_TEST_CASE_IDS = {
             360: "test_warning_os_version_produces_warning_not_error",
         },
     ),
+    # ── Hostname-only endpoint contract (ER-REPO-001) ───────────────────────
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestValidateEndpoint",
+        {
+            361: "test_hostname_resolving_to_declared_ipv4_passes",
+            362: "test_hostname_not_resolving_to_declared_address_fails_naming_all_values",
+            363: "test_ipv6_not_resolved_by_hostname_fails",
+            364: "test_rejected_ipv6_classes_name_field_and_accepted_classes",
+            365: "test_invalid_ipv6_is_rejected",
+            366: "test_ipv6_not_assigned_to_host_is_rejected",
+            367: "test_local_ipv6_check_skipped_when_facts_unavailable",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestStatusModule",
+        {
+            368: "test_urls_use_hostname_not_ipv4_or_ipv6",
+            369: "test_endpoint_fields_published",
+            370: "test_ipv6_empty_when_absent",
+            371: "test_authority_param_removed",
+            397: "test_empty_hostname_fails_instead_of_using_ipv4",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestPlaybookContracts",
+        {
+            372: "test_ipv4_ownership_check_is_unconditional",
+            373: "test_hostname_is_mandatory_and_authority",
+            374: "test_no_ipv4_authority_fallback_in_tls_or_resolution",
+            375: "test_incomplete_certificate_is_regenerated",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestEndpointSchema",
+        {
+            376: "test_rejected_ipv6_classes",
+            377: "test_accepted_ipv6_classes",
+            378: "test_hostname_syntax_is_enforced_without_optional_format_plugins",
+            379: "test_unknown_keys_rejected_and_ipv4_names_accepted",
+            380: "test_ipv4_alias_conflict_and_deprecation_are_wired",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestUrlAndFirewallContracts",
+        {
+            381: "test_unbracketed_ipv6_url_is_rejected_with_actionable_message",
+            382: "test_bracketed_ipv6_url_and_hostnames_are_accepted",
+            383: "test_registry_authority_keeps_brackets",
+            384: "test_firewall_check_uses_service_and_fails_closed",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestCertificateTransitionPlan",
+        {
+            386: "test_plan_is_printed_before_any_change",
+            387: "test_plan_lists_holders_backup_and_new_identities",
+            388: "test_backup_precedes_regeneration_and_keeps_key_private",
+            389: "test_failed_regeneration_restores_the_backup_and_stops",
+            390: "test_report_says_the_transition_needs_every_holder_refreshed",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
+        "TestCertificateTransitionBehaviour",
+        {
+            391: "test_missing_hostname_prints_plan_backs_up_and_regenerates",
+            392: "test_failed_regeneration_restores_the_previous_files",
+            393: "test_missing_key_writes_no_backup_and_reports_it",
+            394: "test_failure_without_a_backup_does_not_claim_a_restore",
+            395: "test_unreadable_certificate_prints_unknown_fingerprint",
+            396: "test_only_the_newest_backups_are_kept",
+        },
+    ),
 }
 
 

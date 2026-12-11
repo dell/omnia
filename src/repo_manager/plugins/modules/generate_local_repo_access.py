@@ -71,9 +71,24 @@ description:
     - Marks status failed when catalog-required RPM distributions are missing
 options:
     pulp_server_ip:
-        description: Pulp server IP address
+        description: Pulp server IPv4 address (bind address; never used as a repository URL authority)
         required: true
         type: str
+    pulp_server_hostname:
+        description: >-
+            Pulp endpoint hostname. Every generated repository URL uses this
+            hostname in every stack mode and the module fails when it is
+            empty; there is no IP-based URL form. It is published as
+            repo_manager.hostname.
+        required: true
+        type: str
+    pulp_server_ipv6:
+        description: >-
+            Optional Pulp IPv6 address. Published as repo_manager.ipv6 (empty
+            when absent) and never used as a URL authority.
+        required: false
+        type: str
+        default: ''
     pulp_server_port:
         description: Pulp server port
         required: true
@@ -127,6 +142,8 @@ EXAMPLES = r'''
 - name: Generate repo_status.yml
   generate_local_repo_access:
     pulp_server_ip: 192.168.1.100
+    pulp_server_hostname: omniacp.omnia.test
+    pulp_server_ipv6: fd00::150
     pulp_server_port: 2225
     pulp_cli_executable: "{{ pulp_cli_executable }}"
     cluster_os_type: rhel
@@ -177,6 +194,11 @@ except ImportError:
 DEFAULT_DNF_REPOSITORY_PRIORITY = 99
 AGGREGATED_REPOSITORY_NAME = AGGREGATED_REPO_SUFFIX
 LEGACY_AGGREGATED_REPOSITORY_NAME = 'repo_manager-additional'
+MISSING_HOSTNAME_MSG = (
+    "No Pulp endpoint hostname is available. Set pulp_server_hostname in "
+    "repo_manager_endpoint_config.yml or define SYSTEM_OIM_HOSTNAME, then rerun. "
+    "Repository URLs are always hostname-based and never use the IPv4 address."
+)
 
 
 def _validated_priority(value, config_path):
@@ -306,8 +328,14 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
     def __init__(self, module):
         self.module = module
         self.pulp_server_ip = module.params['pulp_server_ip']
+        self.pulp_server_hostname = module.params.get('pulp_server_hostname', '') or ''
+        self.pulp_server_ipv6 = module.params.get('pulp_server_ipv6', '') or ''
         self.pulp_server_port = module.params['pulp_server_port']
         self.pulp_protocol = 'https'
+        # URLs are hostname-based in every stack mode (ER-REPO-001 FR-2.1).
+        if not self.pulp_server_hostname:
+            module.fail_json(msg=MISSING_HOSTNAME_MSG)
+        self.pulp_endpoint_authority = self.pulp_server_hostname
         self.cluster_os_type = module.params['cluster_os_type']
         self.cluster_os_version = module.params['cluster_os_version']
         self.architectures = module.params['architectures']
@@ -329,7 +357,10 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
         }]
         self.execution_results = module.params.get('execution_results') or []
 
-        self.base_url = f"{self.pulp_protocol}://{self.pulp_server_ip}:{self.pulp_server_port}"
+        self.base_url = (
+            f"{self.pulp_protocol}://{self.pulp_endpoint_authority}"
+            f":{self.pulp_server_port}"
+        )
         self.rpm_distributions = []
         self.file_distributions = []
         self.python_distributions = []
@@ -787,6 +818,8 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
             'overall_status_by_version': status_by_version,
             'repo_manager': {
                 'port': self.pulp_server_port,
+                'hostname': self.pulp_server_hostname,
+                'ipv6': self.pulp_server_ipv6,
                 'certificates': {
                     'server_crt': os.path.join(
                         self.certs_dir, 'pulp_webserver.crt'
@@ -930,6 +963,8 @@ def main():
     module = AnsibleModule(
         argument_spec={
             'pulp_server_ip': {'type': 'str', 'required': True},
+            'pulp_server_hostname': {'type': 'str', 'required': True},
+            'pulp_server_ipv6': {'type': 'str', 'default': ''},
             'pulp_server_port': {'type': 'int', 'required': True},
             'cluster_os_type': {'type': 'str', 'required': True},
             'cluster_os_version': {'type': 'str', 'required': True},

@@ -38,6 +38,95 @@
   delay: 10
   until: _pulp_api_health.status | default(-1) == 200
 
+- name: Verify Pulp IPv4 endpoint reachability
+  ansible.builtin.uri:
+    url: "https://{{ pulp_server_ip }}:{{ pulp_server_port }}/pulp/api/v3/status/"
+    validate_certs: true
+    ca_path: "{{ pulp_server_crt }}"
+    timeout: 30
+    status_code: 200
+  register: _pulp_ipv4_health
+  retries: 3
+  delay: 5
+  until: _pulp_ipv4_health.status | default(-1) == 200
+  failed_when: false
+
+- name: Fail if Pulp IPv4 endpoint is not reachable
+  ansible.builtin.fail:
+    msg: >-
+      Pulp IPv4 endpoint https://{{ pulp_server_ip }}:{{ pulp_server_port }}
+      is not reachable (status {{ _pulp_ipv4_health.status | default('unknown') }}).
+  when: _pulp_ipv4_health.status | default(-1) != 200
+
+- name: Check whether firewalld is running
+  ansible.builtin.command:
+    argv: [firewall-cmd, --state]
+  register: _pulp_firewalld_state
+  changed_when: false
+  failed_when: false
+  when: pulp_server_ipv6 | default('') | length > 0
+
+- name: Verify the Pulp firewall service is enabled for both families
+  ansible.builtin.command:
+    argv: [firewall-cmd, --query-service=omnia-pulp]
+  register: _pulp_firewall_service
+  changed_when: false
+  failed_when: false
+  when:
+    - pulp_server_ipv6 | default('') | length > 0
+    - _pulp_firewalld_state.rc | default(1) == 0
+
+- name: Read the Pulp firewall service definition
+  ansible.builtin.command:
+    argv: [firewall-cmd, --info-service=omnia-pulp]
+  register: _pulp_firewall_service_info
+  changed_when: false
+  failed_when: false
+  when:
+    - pulp_server_ipv6 | default('') | length > 0
+    - _pulp_firewalld_state.rc | default(1) == 0
+
+- name: Fail if the firewall does not permit the Pulp port over IPv6
+  ansible.builtin.fail:
+    msg: >-
+      firewalld does not permit Pulp port {{ pulp_server_port }}/tcp over IPv6
+      address {{ pulp_server_ipv6 }}. The firewalld service must be running and
+      the omnia-pulp service must be enabled in the active zone and must not be
+      restricted to an IPv4 destination. Rerun setup or repo_manager deploy so
+      the omnia-pulp firewall service is installed and enabled for both families.
+  when:
+    - pulp_server_ipv6 | default('') | length > 0
+    - >-
+      (_pulp_firewalld_state.rc | default(1)) != 0 or
+      (_pulp_firewall_service.rc | default(1)) != 0 or
+      (((_pulp_firewall_service_info.stdout | default('')) is search('destination:[ ]*ipv4:')) and
+       not ((_pulp_firewall_service_info.stdout | default('')) is search('ipv6:')))
+
+- name: Verify Pulp IPv6 endpoint reachability
+  ansible.builtin.uri:
+    url: "https://[{{ pulp_server_ipv6 }}]:{{ pulp_server_port }}/pulp/api/v3/status/"
+    validate_certs: true
+    ca_path: "{{ pulp_server_crt }}"
+    timeout: 30
+    status_code: 200
+  register: _pulp_ipv6_health
+  retries: 3
+  delay: 5
+  until: _pulp_ipv6_health.status | default(-1) == 200
+  failed_when: false
+  when: pulp_server_ipv6 | default('') | length > 0
+
+- name: Fail if Pulp IPv6 endpoint is not reachable
+  ansible.builtin.fail:
+    msg: >-
+      Pulp IPv6 endpoint https://[{{ pulp_server_ipv6 }}]:{{ pulp_server_port }}
+      is not reachable (status {{ _pulp_ipv6_health.status | default('unknown') }}).
+      Verify that the Podman default network has an IPv6 subnet and that
+      the container is bound to the declared IPv6 address.
+  when:
+    - pulp_server_ipv6 | default('') | length > 0
+    - _pulp_ipv6_health.status | default(-1) != 200
+
 - name: Validate Pulp internal service health
   ansible.builtin.assert:
     that:

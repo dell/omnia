@@ -68,3 +68,95 @@
         - "systemctl restart chronyd"
         - "chronyc sources"
         - "chronyc -a makestep"
+{% if admin_ipv6 | default('') | length > 0 %}
+
+- name: configure-admin-ipv6
+  description: "Assign admin IPv6 address from SMD and configure IPv6 preference"
+  file:
+    encoding: plain
+    content: |
+      #cloud-config
+      merge_how:
+        - name: list
+          settings: [append]
+        - name: dict
+          settings: [no_replace, recurse_list]
+
+      write_files:
+        - path: /usr/local/bin/configure-admin-ipv6.sh
+          permissions: '0755'
+          content: |
+            #!/bin/bash
+            set -euo pipefail
+
+            OIM_IP="{{ cluster_boot_ip }}"
+            OIM_HOST="{{ cluster_name }}.{{ cluster_domain }}"
+            OIM_PORT="8443"
+            IPV6_PREFIX_LEN="{{ admin_ipv6_netmask_bits | default('64') }}"
+
+            # Discover admin NIC via default route to OIM
+            ADMIN_NIC=$(ip route | grep "^default via ${OIM_IP}" | awk '{print $5}' | head -1)
+            if [ -z "$ADMIN_NIC" ]; then
+                echo "ERROR: Cannot find admin NIC (no default route via ${OIM_IP})"
+                exit 1
+            fi
+            echo "INFO: Admin NIC: ${ADMIN_NIC}"
+
+            # Get this node's admin MAC
+            MY_MAC=$(cat "/sys/class/net/${ADMIN_NIC}/address")
+            if [ -z "$MY_MAC" ]; then
+                echo "ERROR: Could not read MAC from ${ADMIN_NIC}"
+                exit 1
+            fi
+            echo "INFO: MAC: ${MY_MAC}"
+
+            # Query SMD for this node's IPv6 address
+            RESPONSE=$(curl -sf --max-time 30 --retry 5 --retry-delay 5 \
+                --resolve "${OIM_HOST}:${OIM_PORT}:${OIM_IP}" \
+                -k "https://${OIM_HOST}:${OIM_PORT}/hsm/v2/Inventory/EthernetInterfaces?MACAddress=${MY_MAC}" 2>&1) || {
+                echo "ERROR: Failed to query SMD: ${RESPONSE}"
+                exit 1
+            }
+
+            # Extract admin_ipv6 address — use python3 ipaddress for proper
+            # subnet comparison instead of a fragile text prefix match.
+            IPV6_PREFIX="{{ admin_ipv6_subnet | default('') }}/${IPV6_PREFIX_LEN}"
+            ALL_IPS=$(echo "$RESPONSE" | jq -r '.[0].IPAddresses[].IPAddress' 2>/dev/null)
+            MY_IPV6=""
+            for CANDIDATE in $ALL_IPS; do
+                if python3 -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); n=ipaddress.ip_network(sys.argv[2],strict=False); sys.exit(0 if a in n else 1)" "$CANDIDATE" "$IPV6_PREFIX" 2>/dev/null; then
+                    MY_IPV6="$CANDIDATE"
+                    break
+                fi
+            done
+
+            # Find the NetworkManager connection for the admin NIC
+            NM_CON=$(nmcli -t -f NAME,DEVICE con show --active | grep ":${ADMIN_NIC}$" | cut -d: -f1)
+            if [ -z "$NM_CON" ]; then
+                echo "ERROR: No active NM connection found for ${ADMIN_NIC}"
+                exit 1
+            fi
+            echo "INFO: NM connection '${NM_CON}' on ${ADMIN_NIC}"
+
+            if [ -z "$MY_IPV6" ]; then
+                # No static IPv6 assigned — set link-local only (no SLAAC).
+                echo "INFO: No admin_ipv6 in SMD for MAC ${MY_MAC}. Setting link-local only."
+                nmcli con mod "$NM_CON" ipv6.method link-local
+                nmcli con up "$NM_CON"
+                exit 0
+            fi
+            echo "INFO: Found IPv6 address ${MY_IPV6} from SMD"
+
+            # Apply IPv6 address; disable SLAAC and privacy extensions.
+            nmcli con mod "$NM_CON" \
+                ipv6.method manual \
+                ipv6.addresses "${MY_IPV6}/${IPV6_PREFIX_LEN}" \
+                ipv6.ip6-privacy 0 \
+                ipv6.addr-gen-mode eui64
+            nmcli con up "$NM_CON"
+
+            echo "SUCCESS: Assigned ${MY_IPV6}/${IPV6_PREFIX_LEN} to ${ADMIN_NIC} via '${NM_CON}'"
+
+      runcmd:
+        - /usr/local/bin/configure-admin-ipv6.sh
+{% endif %}

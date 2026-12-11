@@ -38,7 +38,8 @@ pulp_network_fs_selinux_booleans:
   nfs4: virt_use_nfs
 pulp_container_https_port: "{{ pulp_deployment_defaults.https.container_port }}"
 pulp_publish_port: "{{ pulp_server_ip }}:{{ pulp_server_port }}:{{ pulp_container_https_port }}"
-pulp_base_url: "https://{{ pulp_server_ip }}:{{ pulp_server_port }}"
+pulp_publish_port_ipv6: "[{{ pulp_server_ipv6 }}]:{{ pulp_server_port }}:{{ pulp_container_https_port }}"
+pulp_base_url: "https://{{ pulp_endpoint_authority }}:{{ pulp_server_port }}"
 pulp_status_url: "{{ pulp_base_url }}/pulp/api/v3/status/"
 pulp_registry_url: "{{ pulp_base_url }}/v2/"
 
@@ -160,10 +161,14 @@ cert_validity_days: >-
   {{ pulp_deployment_defaults.https.certificate_validity_days }}
 cert_renewal_threshold_seconds: >-
   {{ pulp_deployment_defaults.https.certificate_renewal_threshold_seconds }}
-cert_subject_alt_names:
-  - "IP:{{ pulp_server_ip }}"
-  - "DNS:pulp"
-  - "DNS:localhost"
+cert_subject_alt_names: >-
+  {{ ['IP:' + pulp_server_ip, 'DNS:pulp', 'DNS:localhost']
+     + (['DNS:' + pulp_server_hostname]
+        if pulp_server_hostname | default('') | length > 0
+        else [])
+     + (['IP:' + pulp_server_ipv6]
+        if pulp_server_ipv6 | default('') | length > 0
+        else []) }}
 
 pulp_deployed_msg: "The {{ pulp_container_name }} container has been successfully deployed."
 
@@ -294,3 +299,7 @@ deploy_pulp_verify_pulp_container_is_running_msg: |
   2. Check systemd status: systemctl status {{ pulp_container_name }}
   3. Verify storage is accessible
   4. Run cleanup and redeploy if needed
+
+# Dated certificate and key backups kept next to the live files; older ones are removed
+# after each regeneration. The key backups are mode 0600 and owned by root.
+pulp_cert_backup_retention: 3

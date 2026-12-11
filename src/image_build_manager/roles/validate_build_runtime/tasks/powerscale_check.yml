@@ -28,6 +28,45 @@
     fail_msg: "{{ powerscale_validation_fail_msg }}"
   when: s3_configurations.provider | lower == 'powerscale'
 
+# FR-1.2: Reject unbracketed IPv6 literals in endpoint_url.
+# Valid: https://[fd00::200]:9021  Invalid: https://fd00::200:9021
+- name: Reject unbracketed IPv6 literal in endpoint_url
+  ansible.builtin.fail:
+    msg: "{{ powerscale_unbracketed_ipv6_fail_msg }}"
+  when:
+    - s3_configurations.provider | lower == 'powerscale'
+    - s3_configurations.endpoint_url is defined
+    - s3_configurations.endpoint_url | regex_search('://[0-9a-fA-F]*:[0-9a-fA-F]*:') is not none
+    - s3_configurations.endpoint_url | regex_search('://\[') is none
+
+# FR-3.1: Validate boot_endpoint_url is IPv4 or hostname, never an IPv6 literal
+- name: Validate boot_endpoint_url is not an IPv6 literal
+  ansible.builtin.fail:
+    msg: "{{ boot_endpoint_ipv6_fail_msg }}"
+  when:
+    - s3_configurations.boot_endpoint_url is defined
+    - s3_configurations.boot_endpoint_url | default('') | length > 0
+    - >-
+      (s3_configurations.boot_endpoint_url | regex_search('://\[') is not none) or
+      (s3_configurations.boot_endpoint_url | regex_search('://[0-9a-fA-F]*:[0-9a-fA-F]*:') is not none)
+
+# FR-3.1: boot_endpoint_url is used only for an external S3 whose endpoint_url is an IPv6
+# literal. Anywhere else a configured value is ignored; tell the operator and pause.
+- name: Warn that boot_endpoint_url is ignored
+  ansible.builtin.debug:
+    msg: "{{ boot_endpoint_ignored_warn_msg }}"
+  when: &boot_endpoint_ignored
+    - s3_configurations.boot_endpoint_url is defined
+    - s3_configurations.boot_endpoint_url | default('') | length > 0
+    - >-
+      (s3_configurations.provider | lower) != 'powerscale' or
+      (s3_configurations.endpoint_url | default('') | regex_search('://\[') is none)
+
+- name: Pause so the operator can read the warning
+  ansible.builtin.pause:
+    seconds: 10
+  when: *boot_endpoint_ignored
+
 - name: Test PowerScale endpoint reachability
   ansible.builtin.uri:
     url: "{{ s3_configurations.endpoint_url }}"

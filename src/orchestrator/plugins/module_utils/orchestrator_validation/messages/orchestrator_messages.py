@@ -637,6 +637,93 @@ def pxe_mapping_ib_ipv6_outside_prefix_msg(
     )
 
 
+def pxe_mapping_admin_ipv6_outside_prefix_msg(
+    value: str, row: int, prefix: str
+) -> str:
+    """Return an ADMIN_IPV6 address outside the approved prefix message."""
+    return (
+        f"orchestrator_config: ADMIN_IPV6 '{value}' at mapping row {row} "
+        f"is not within the approved admin IPv6 prefix {prefix}."
+    )
+
+
+def pxe_mapping_admin_ipv6_equals_oim_msg(
+    value: str, row: int, oim_ipv6: str
+) -> str:
+    """Return an ADMIN_IPV6 that collides with the OIM admin IPv6."""
+    return (
+        f"orchestrator_config: ADMIN_IPV6 '{value}' at mapping row {row} "
+        f"equals the OIM admin IPv6 '{oim_ipv6}'; node addresses must "
+        "differ from the OIM address."
+    )
+
+
+def pxe_mapping_admin_ipv6_in_ipv4_only_msg(row: int) -> str:
+    """Return an ADMIN_IPV6 set when admin_addr_mode is ipv4-only."""
+    return (
+        f"orchestrator_config: Mapping row {row} has ADMIN_IPV6 set "
+        "but admin_addr_mode is 'ipv4-only'; ADMIN_IPV6 requires "
+        "'dual-stack'."
+    )
+
+
+def pxe_mapping_admin_ipv6_not_global_or_ula_msg(
+    value: str, row: int
+) -> str:
+    """Return an ADMIN_IPV6 that is not global unicast or unique-local."""
+    return (
+        f"orchestrator_config: ADMIN_IPV6 '{value}' at mapping row {row} "
+        "is not a global unicast or unique-local IPv6 address."
+    )
+
+
+def pxe_mapping_admin_ipv6_required_msg(
+    hostname: str, row: int
+) -> str:
+    """Return an error for empty ADMIN_IPV6 when ipv6_node_policy is require-all."""
+    return (
+        f"orchestrator_config: ADMIN_IPV6 is empty for node '{hostname}' "
+        f"at mapping row {row}; ipv6_node_policy is 'require-all' and "
+        "every node must have an IPv6 address."
+    )
+
+
+def pxe_mapping_bmc_ipv6_not_global_or_ula_msg(
+    value: str, row: int
+) -> str:
+    """Return a BMC_IPV6 that is not global unicast or unique-local."""
+    return (
+        f"orchestrator_config: BMC_IPV6 '{value}' at mapping row {row} "
+        "is not a global unicast or unique-local IPv6 address."
+    )
+
+
+def network_spec_ipv6_fields_in_ipv4_only_msg(field: str) -> str:
+    """Return an error for IPv6 fields present in ipv4-only mode."""
+    return (
+        f"network_spec: '{field}' is set but admin_addr_mode is 'ipv4-only'; "
+        "IPv6 fields require admin_addr_mode 'dual-stack'."
+    )
+
+
+def network_spec_ipv6_field_required_dual_stack_msg(field: str) -> str:
+    """Return an error for missing IPv6 fields in dual-stack mode."""
+    return (
+        f"network_spec: '{field}' is required when admin_addr_mode is "
+        "'dual-stack'."
+    )
+
+
+def network_spec_oim_ipv6_outside_prefix_msg(
+    oim_ipv6: str, prefix: str
+) -> str:
+    """Return an error for OIM IPv6 not inside the admin IPv6 prefix."""
+    return (
+        f"network_spec: primary_oim_admin_ipv6 '{oim_ipv6}' is not within "
+        f"the admin IPv6 prefix {prefix}."
+    )
+
+
 def subnet_overlap_msg(label: str) -> str:
     """Return the overlapping subnet error message."""
     return f"network_spec: {label} overlaps another configured admin subnet."

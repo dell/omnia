@@ -55,6 +55,32 @@
     admin_nic_ip: "{{ network_data.admin_network.primary_oim_admin_ip }}"
     admin_nic: "{{ network_data.admin_network.oim_nic_name }}"
     admin_netmask_bits: "{{ network_data.admin_network.netmask_bits }}"
+    admin_ipv6: "{{ network_data.admin_network.primary_oim_admin_ipv6 | default('') }}"
+    admin_ipv6_subnet: "{{ network_data.admin_network.ipv6_subnet | default('') }}"
+    admin_ipv6_netmask_bits: "{{ network_data.admin_network.ipv6_netmask_bits | default('64') }}"
+    admin_addr_mode: "{{ network_data.admin_network.admin_addr_mode | default('ipv4-only') }}"
+
+- name: Assign IPv6 address to OIM admin interface
+  when: admin_ipv6 | default('') | length > 0
+  block:
+    - name: Check current IPv6 on admin NIC
+      ansible.builtin.command: >-
+        nmcli -g ipv6.addresses connection show {{ admin_nic | quote }}
+      register: current_ipv6
+      changed_when: false
+
+    - name: Configure IPv6 on admin NIC
+      when: admin_ipv6 not in (current_ipv6.stdout | default(''))
+      ansible.builtin.command: >-
+        nmcli connection modify {{ admin_nic | quote }}
+        ipv6.method manual
+        ipv6.addresses "{{ admin_ipv6 }}/{{ admin_ipv6_netmask_bits }}"
+      changed_when: true
+
+    - name: Apply IPv6 changes to admin NIC
+      when: admin_ipv6 not in (current_ipv6.stdout | default(''))
+      ansible.builtin.command: nmcli device reapply {{ admin_nic | quote }}
+      changed_when: true
 
 - name: Create openchami directory
   ansible.builtin.file:

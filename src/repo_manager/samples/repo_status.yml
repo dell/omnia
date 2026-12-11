@@ -51,6 +51,8 @@ overall_status_by_version:
 
 repo_manager:
   port: 2225
+  hostname: "omniacp.omnia.test"
+  ipv6: "fd00::150"
   certificates:
     server_crt: "/opt/omnia/repo_manager/pulp_config/settings/certs/pulp_webserver.crt"
     certs_dir: "/opt/omnia/repo_manager/pulp_config/settings/certs"
