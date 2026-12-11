@@ -1,0 +1,466 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""MetalLB BGP for multi-subnet clusters, and the flat layer-2 path staying unchanged."""
+
+import copy
+import glob
+import ipaddress
+import json
+import re
+import sys
+from pathlib import Path
+
+import jsonschema
+import pytest
+import yaml
+from jinja2 import ChainableUndefined, Environment, FileSystemLoader, meta
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+ORCHESTRATOR_ROOT = REPO_ROOT / "src" / "orchestrator"
+sys.path.insert(0, str(ORCHESTRATOR_ROOT / "plugins"))
+
+from module_utils import metallb_bgp as bgp  # noqa: E402  # pylint: disable=wrong-import-position
+
+TEMPLATES = ORCHESTRATOR_ROOT / "roles" / "provision_common" / "templates"
+FIRST_CP = TEMPLATES / "metadata_svc" / "ms-group-service_kube_control_plane_first_x86_64.yaml.j2"
+CP = "service_kube_control_plane_rhel_10_2_x86_64"
+WK = "service_kube_node_rhel_10_2_x86_64"
+ADMIN = {
+    "subnet": "10.40.1.0",
+    "netmask_bits": "24",
+    "router": "10.40.1.1",
+    "additional_subnets": [
+        {"subnet": "10.40.2.0", "netmask_bits": "24", "router": "10.40.2.1"},
+        {"subnet": "10.40.3.0", "netmask_bits": "24", "router": "10.40.3.1"},
+    ],
+}
+ROWS = [
+    {"FUNCTIONAL_GROUP_NAME": CP, "ADMIN_IP": "10.40.1.112", "HOSTNAME": "r1-cp"},
+    {"FUNCTIONAL_GROUP_NAME": CP, "ADMIN_IP": "10.40.2.113", "HOSTNAME": "r2-cp"},
+    {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.114", "HOSTNAME": "r2-w1"},
+    {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.115", "HOSTNAME": "r2-w2"},
+    {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.117", "HOSTNAME": "r2-w3"},
+    {"FUNCTIONAL_GROUP_NAME": CP, "ADMIN_IP": "10.40.3.121", "HOSTNAME": "r3-cp"},
+    {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.3.122", "HOSTNAME": "r3-w1"},
+    {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.3.124", "HOSTNAME": "r3-w2"},
+    {
+        "FUNCTIONAL_GROUP_NAME": "slurm_node_rhel_10_2_x86_64",
+        "ADMIN_IP": "10.40.1.200",
+        "HOSTNAME": "slurm",
+    },
+]
+BGP = {"my_asn": 64513, "peer_asn": 65000}
+SPEAKERS = ["10.40.1.112", "10.40.2.114", "r2-w2", "10.40.3.122", "10.40.3.124"]
+DECLARED = bgp.declared_subnets(ADMIN)
+ACTIVE = {
+    bgp.node_subnet(r["ADMIN_IP"], DECLARED)
+    for r in ROWS
+    if r["FUNCTIONAL_GROUP_NAME"] != "slurm_node_rhel_10_2_x86_64"
+}
+
+
+class _Any(str):
+    """Stand-in for any Ansible variable the template render does not set."""
+
+    def __new__(cls):
+        return super().__new__(cls, "<v>")
+
+    def __getattr__(self, name):
+        return _Any()
+
+    def __getitem__(self, key):
+        return _Any()
+
+    def __call__(self, *args, **kwargs):
+        return _Any()
+
+    def __iter__(self):
+        return iter(())
+
+    def __bool__(self):
+        return False
+
+
+class _Probe(ChainableUndefined):
+    def __str__(self):
+        return f"<{self._undefined_name}>"
+
+    def __iter__(self):
+        return iter(())
+
+    def __bool__(self):
+        return False
+
+    def __len__(self):
+        return 0
+
+
+def _render_first_cp(**extra):
+    env = Environment(
+        undefined=_Probe,
+        keep_trailing_newline=True,
+        trim_blocks=True,
+        loader=FileSystemLoader(
+            [str(TEMPLATES), str(TEMPLATES / "metadata_svc"), str(TEMPLATES.parent)]
+        ),
+    )
+    env.globals.update(hostvars=_Any(), lookup=lambda kind, name, *a, **k: f"<lookup:{name}>")
+    env.filters.update(
+        {
+            "bool": lambda v: str(v).lower() in ("true", "1", "yes"),
+            "regex_replace": lambda v, p, r="", **k: re.sub(p, r, str(v)),
+            "to_json": lambda v, **k: json.dumps(v),
+            "to_nice_json": lambda v, **k: json.dumps(v),
+            "to_yaml": lambda v, **k: str(v),
+            "to_nice_yaml": lambda v, **k: str(v),
+            "b64encode": str,
+            "quote": str,
+            "regex_search": lambda v, p, **k: (re.search(p, str(v)) or [""])[0],
+            "basename": lambda v: str(v).rsplit("/", maxsplit=1)[-1],
+            "ipaddr": lambda v, *a: v,
+            "mandatory": lambda v, *a: v,
+            "dict2items": lambda d: [{"key": k, "value": v} for k, v in dict(d).items()],
+            "combine": lambda a, *b, **k: a,
+        }
+    )
+    source = FIRST_CP.read_text(encoding="utf-8")
+    context = {
+        "k8s_client_mount_path": "/mnt/k8s",
+        "kube_vip": "192.0.2.50",
+        "pod_external_ip_range": "192.0.2.60-192.0.2.99",
+        "metallb_package": "metallb-native-v0.16.2",
+        **extra,
+    }
+    for name in meta.find_undeclared_variables(env.parse(source)):
+        if name not in context and name not in env.globals:
+            context[name] = _Any()
+    return env.from_string(source).render(**context)
+
+
+def test_multi_subnet_first_control_plane_installs_frr_k8s_and_bgp_resources():
+    """ORCH_UT_435: multi-subnet installs FRR-K8s and the BGP resources, with no layer-2 objects."""
+    out = _render_first_cp(
+        k8s_api_endpoint_mode="haproxy",
+        k8s_apiserver_lb_port=16443,
+        metallb_frr_package="metallb-frr-k8s-v0.16.2",
+    )
+    assert "kubectl create -f /mnt/k8s/metallb/metallb-frr-k8s-v0.16.2.yml" in out
+    assert "kubectl apply -f /mnt/k8s/metallb/bgp-resources.yaml" in out
+    assert (
+        "metallb-native-v0.16.2.yml" not in out
+        and "l2advertisement" not in out
+        and "ipaddress_pool.yaml" not in out
+    )
+    assert "nohup setsid /usr/local/bin/k8s-label-nodes.sh" in out
+    assert out.count("systemctl enable --now omnia-metallb-bgp-sync.timer") == 2
+    cloud_config = yaml.safe_load(yaml.safe_load(out)[0]["file"]["content"])
+    files = {f["path"]: f["content"] for f in cloud_config["write_files"]}
+    assert "ExecStart=/usr/local/bin/k8s-metallb-bgp-sync.sh" in files[
+        "/etc/systemd/system/omnia-metallb-bgp-sync.service"
+    ]
+    assert "OnUnitActiveSec=5min" in files["/etc/systemd/system/omnia-metallb-bgp-sync.timer"]
+    assert "k8s-metallb-bgp-sync.sh.j2" in files["/usr/local/bin/k8s-metallb-bgp-sync.sh"]
+
+
+def test_sync_reapplies_bgp_resources_and_labels_nodes_in_one_pass():
+    """ORCH_UT_450: nodes and racks added later get their BGP peer and labels from the timer."""
+    source = (TEMPLATES / "k8s-scripts" / "k8s-metallb-bgp-sync.sh.j2").read_text(encoding="utf-8")
+    sync = Environment(autoescape=False).from_string(source).render(  # nosec B701
+        k8s_client_mount_path="/mnt/k8s"
+    )
+    assert sync.startswith("#!/bin/bash\n") and "set -euo pipefail" in sync
+    assert "kubectl get crd bgppeers.metallb.io" in sync
+    assert 'RESOURCES="/mnt/k8s/metallb/bgp-resources.yaml"' in sync
+    assert 'kubectl apply -f "$RESOURCES"' in sync
+    assert "LABEL_WAIT_SECONDS=0 /usr/local/bin/k8s-label-nodes.sh" in sync
+
+
+def test_peers_follow_the_subnet_routers_with_a_shared_asn():
+    """ORCH_UT_436: one peer per Kubernetes-active subnet, address = router, shared peer ASN."""
+    peers = bgp.resolve_peers(DECLARED, ACTIVE, BGP)
+    assert [(p["address"], p["peer_asn"], p["my_asn"], p["label"]) for p in peers] == [
+        ("10.40.1.1", 65000, 64513, "10.40.1.0-24"),
+        ("10.40.2.1", 65000, 64513, "10.40.2.0-24"),
+        ("10.40.3.1", 65000, 64513, "10.40.3.0-24"),
+    ]
+    assert peers[0]["name"] == "tor-10-40-1-0-24"
+
+
+def test_peer_asn_override_and_input_errors():
+    """ORCH_UT_437: a peers[] override wins; missing values name what to fix."""
+    overridden = bgp.resolve_peers(
+        DECLARED, ACTIVE, {**BGP, "peers": [{"subnet": "10.40.3.0", "peer_asn": 65003}]}
+    )
+    assert [p["peer_asn"] for p in overridden] == [65000, 65000, 65003]
+    with pytest.raises(ValueError, match="my_asn"):
+        bgp.resolve_peers(DECLARED, ACTIVE, {"peer_asn": 65000})
+    with pytest.raises(ValueError, match="no peer ASN"):
+        bgp.resolve_peers(DECLARED, ACTIVE, {"my_asn": 64513})
+    with pytest.raises(ValueError, match="integer"):
+        bgp.resolve_peers(DECLARED, ACTIVE, {"my_asn": "x", "peer_asn": 1})
+    no_router = copy.deepcopy(ADMIN)
+    no_router["additional_subnets"][0]["router"] = ""
+    with pytest.raises(ValueError, match="no router"):
+        bgp.resolve_peers(bgp.declared_subnets(no_router), ACTIVE, BGP)
+    wrong = copy.deepcopy(ADMIN)
+    wrong["additional_subnets"][0]["router"] = "10.40.9.1"
+    with pytest.raises(ValueError, match="not inside"):
+        bgp.resolve_peers(bgp.declared_subnets(wrong), ACTIVE, BGP)
+
+
+def test_listed_speakers_are_accepted_by_ip_or_hostname():
+    """ORCH_UT_438: two speakers per rack pass; one speaker in rack 1 only warns."""
+    chosen, warnings = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
+    assert {str(n): ips for n, ips in chosen.items()} == {
+        "10.40.1.0/24": ["10.40.1.112"],
+        "10.40.2.0/24": ["10.40.2.114", "10.40.2.115"],
+        "10.40.3.0/24": ["10.40.3.122", "10.40.3.124"],
+    }
+    assert warnings == [
+        "Subnet 10.40.1.0/24 has 1 BGP speaker; 2 are recommended, "
+        "so it has no BGP speaker redundancy."
+    ]
+
+
+@pytest.mark.parametrize("requested", [None, []])
+def test_speakers_must_come_from_the_input(requested):
+    """ORCH_UT_439: no speaker list stops the run; Omnia does not pick speakers itself."""
+    with pytest.raises(ValueError, match="requires k8s_bgp.speakers"):
+        bgp.resolve_speakers(ROWS, DECLARED, requested)
+
+
+def test_a_worker_rack_without_a_speaker_stops_the_run_and_more_than_two_is_accepted():
+    """ORCH_UT_440: zero speakers in a worker rack fails naming it; three in a rack pass."""
+    with pytest.raises(ValueError, match=r"10\.40\.3\.0/24 hold Kubernetes worker nodes but no BGP speaker"):
+        bgp.resolve_speakers(ROWS, DECLARED, ["10.40.2.114", "10.40.2.115"])
+    chosen, _ = bgp.resolve_speakers(ROWS, DECLARED, ["10.40.2.114", "10.40.2.115", "10.40.3.122"])
+    assert ipaddress.ip_network("10.40.1.0/24") not in chosen, "a control-plane-only rack needs no speaker"
+    chosen, warnings = bgp.resolve_speakers(
+        ROWS, DECLARED, [*SPEAKERS, "10.40.1.112", "10.40.2.117"]
+    )
+    assert len(chosen[ipaddress.ip_network("10.40.2.0/24")]) == 3
+    assert [w for w in warnings if "10.40.2.0/24" in w] == []
+
+
+@pytest.mark.parametrize(
+    ("requested", "message"),
+    [
+        ([*SPEAKERS, "10.9.9.9"], "not a Kubernetes node"),
+        ([*SPEAKERS, "10.40.1.200"], "not a Kubernetes node"),
+    ],
+)
+def test_speaker_input_errors_are_still_rejected(requested, message):
+    """ORCH_UT_446: unknown entries and non-Kubernetes nodes stop the run."""
+    with pytest.raises(ValueError, match=message):
+        bgp.resolve_speakers(ROWS, DECLARED, requested)
+
+
+def test_peer_overrides_must_name_a_declared_subnet_once():
+    """ORCH_UT_448: undeclared or duplicate peers[] subnets fail; unused overrides and iBGP warn."""
+    with pytest.raises(ValueError, match="10.9.9.0.*not a declared admin subnet"):
+        bgp.resolve_peers(DECLARED, ACTIVE, {**BGP, "peers": [{"subnet": "10.9.9.0", "peer_asn": 1}]})
+    duplicate = [{"subnet": "10.40.2.0", "peer_asn": 65001}, {"subnet": "10.40.2.0", "peer_asn": 65002}]
+    with pytest.raises(ValueError, match="10.40.2.0 more than once"):
+        bgp.resolve_peers(DECLARED, ACTIVE, {**BGP, "peers": duplicate})
+    two_racks = {ipaddress.ip_network("10.40.2.0/24"), ipaddress.ip_network("10.40.3.0/24")}
+    ibgp = {"my_asn": 65000, "peer_asn": 65000, "peers": [{"subnet": "10.40.1.0", "peer_asn": 65001}]}
+    warnings = bgp.peer_warnings(two_racks, bgp.resolve_peers(DECLARED, two_racks, ibgp), ibgp)
+    assert len(warnings) == 3 and "10.40.1.0 has no Kubernetes node" in warnings[0]
+    assert all("iBGP" in w for w in warnings[1:])
+
+
+def test_input_validation_reports_bgp_errors_before_any_change():
+    """ORCH_UT_449: a missing or bad k8s_bgp block is an input error; good input only warns."""
+    errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, None)
+    assert len(errors) == 1 and "needs a k8s_bgp block" in errors[0]
+    errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, {"peer_asn": 65000, "speakers": SPEAKERS})
+    assert len(errors) == 1 and "my_asn" in errors[0]
+    errors, warnings = bgp.validate_bgp_input(ADMIN, ROWS, {**BGP, "speakers": SPEAKERS})
+    assert errors == [] and len(warnings) == 1
+
+
+def test_per_rack_peer_asn_is_rejected_as_input_but_kept_in_the_design(monkeypatch):
+    """ORCH_UT_451: peers[] is refused in this release; enabling it again needs no other change."""
+    racks = {**BGP, "speakers": SPEAKERS, "peers": [{"subnet": "10.40.3.0", "peer_asn": 65003}]}
+    errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, racks)
+    assert len(errors) == 1 and "k8s_bgp.peers" in errors[0] and "not supported" in errors[0]
+    monkeypatch.setattr(bgp, "PEER_OVERRIDES_ENABLED", True)
+    assert bgp.validate_bgp_input(ADMIN, ROWS, racks)[0] == []
+
+
+def test_label_plan_covers_every_kubernetes_node_only():
+    """ORCH_UT_441: every Kubernetes node gets its subnet label; only speakers are marked."""
+    speakers, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
+    plan = bgp.node_label_plan(ROWS, DECLARED, speakers)
+    assert len(plan) == 8 and "10.40.1.200" not in {p["node"] for p in plan}
+    text = bgp.render_label_plan(plan)
+    assert "10.40.2.113 10.40.2.0-24 false\n" in text and "10.40.2.114 10.40.2.0-24 true\n" in text
+    assert text.count(" true\n") == 5 and "10.40.2.113 10.40.2.0-24 false\n" in text
+
+
+def test_bgp_resources_match_the_er():
+    """ORCH_UT_442: pool, /32 advertisement, BFD, one peer per subnet, label protection."""
+    docs = list(
+        yaml.safe_load_all(
+            bgp.render_bgp_resources("10.50.10.0/25", bgp.resolve_peers(DECLARED, ACTIVE, BGP))
+        )
+    )
+    kinds = [d["kind"] for d in docs]
+    assert kinds == [
+        "BFDProfile",
+        "IPAddressPool",
+        "BGPAdvertisement",
+        "BGPPeer",
+        "BGPPeer",
+        "BGPPeer",
+        "ValidatingAdmissionPolicy",
+        "ValidatingAdmissionPolicyBinding",
+    ]
+    assert docs[0]["spec"] == {
+        "receiveInterval": 300,
+        "transmitInterval": 300,
+        "detectMultiplier": 3,
+        "echoMode": False,
+        "passiveMode": False,
+    }
+    assert (
+        docs[1]["spec"]["addresses"] == ["10.50.10.0/25"]
+        and docs[1]["metadata"]["name"] == "first-pool"
+    )
+    assert docs[2]["spec"]["aggregationLength"] == 32 and docs[2]["spec"]["ipAddressPools"] == [
+        "first-pool"
+    ]
+    peer = docs[4]["spec"]
+    assert (peer["peerAddress"], peer["myASN"], peer["peerASN"], peer["bfdProfile"]) == (
+        "10.40.2.1",
+        64513,
+        65000,
+        "tor-bfd",
+    )
+    assert peer["nodeSelectors"] == [
+        {
+            "matchLabels": {
+                "omnia.dell.com/subnet": "10.40.2.0-24",
+                "omnia.dell.com/bgp-speaker": "true",
+            }
+        }
+    ]
+    assert docs[6]["spec"]["validations"][0]["expression"].startswith(
+        "!request.userInfo.username.startsWith('system:node:')"
+    )
+    assert docs[7]["spec"]["validationActions"] == ["Deny"]
+
+
+UPSTREAM = """
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: speaker, namespace: metallb-system}
+spec:
+  template:
+    spec:
+      nodeSelector: {kubernetes.io/os: linux}
+      volumes: [{name: metrics, emptyDir: {}}]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: frr-k8s-daemon, namespace: metallb-system}
+spec:
+  template:
+    spec:
+      volumes:
+      - {name: frr-sockets, emptyDir: {}}
+      - {name: frr-startup, configMap: {name: frr-startup}}
+      - {name: reloader, emptyDir: {}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: controller, namespace: metallb-system}
+spec: {template: {spec: {containers: []}}}
+"""
+
+
+def test_frr_manifest_runs_only_on_speakers_with_memory_volumes():
+    """ORCH_UT_443: DaemonSets select speakers, FRR volumes are tmpfs, rendering is idempotent."""
+    out = bgp.patch_frr_manifest(UPSTREAM)
+    docs = {d["metadata"]["name"]: d for d in yaml.safe_load_all(out)}
+    speaker = docs["speaker"]["spec"]["template"]["spec"]
+    assert speaker["nodeSelector"] == {
+        "kubernetes.io/os": "linux",
+        "omnia.dell.com/bgp-speaker": "true",
+    }
+    frr = docs["frr-k8s-daemon"]["spec"]["template"]["spec"]
+    assert frr["nodeSelector"] == {"omnia.dell.com/bgp-speaker": "true"}
+    assert [v["emptyDir"] for v in frr["volumes"] if "emptyDir" in v] == [{"medium": "Memory"}] * 2
+    assert (
+        "configMap" in frr["volumes"][1]
+        and "nodeSelector" not in docs["controller"]["spec"]["template"]["spec"]
+    )
+    assert bgp.patch_frr_manifest(out) == out
+    with pytest.raises(ValueError, match="frr-k8s-daemon"):
+        bgp.patch_frr_manifest(UPSTREAM.split("---")[1].replace("frr-k8s-daemon", "other"))
+
+
+SAMPLES = sorted(
+    glob.glob(str(REPO_ROOT / "src" / "main" / "samples" / "**" / "*.json"), recursive=True)
+)
+
+
+def test_every_sample_catalog_carries_the_frr_manifest_beside_the_native_one():
+    """ORCH_UT_444: the native manifest stays; the FRR-K8s manifest is in the same group."""
+    checked = 0
+    for path in SAMPLES:
+        text = Path(path).read_text(encoding="utf-8")
+        if "metallb_native_v0_16_2" not in text:
+            continue
+        catalog = json.loads(text)["catalog"]
+        frr = catalog["packages"]["metallb_frr_k8s_v0_16_2"]
+        native = catalog["packages"]["metallb_native_v0_16_2"]
+        assert frr["packagetype"] == "manifest" and frr["name"] == "metallb-frr-k8s-v0.16.2"
+        assert frr["sources"][0]["url"] == native["sources"][0]["url"].replace(
+            "metallb-native.yaml", "metallb-frr-k8s.yaml"
+        )
+        assert frr["sources"][0]["url"].startswith(
+            "https://raw.githubusercontent.com/metallb/metallb/v0.16.2/"
+        )
+        group = catalog["groups"]["service_kube_control_plane_group"]["components"]
+        assert "metallb_native_v0_16_2" in group and "metallb_frr_k8s_v0_16_2" in group
+        checked += 1
+    assert checked == 15
+
+
+def test_network_spec_schema_accepts_the_bgp_block_and_rejects_bad_ones():
+    """ORCH_UT_445: the shipped sample stays valid; the BGP block is typed."""
+    schema = json.loads(
+        (
+            ORCHESTRATOR_ROOT
+            / "plugins/module_utils/orchestrator_validation/schema/network_spec.json"
+        ).read_text()
+    )
+    validator = jsonschema.Draft7Validator(schema)
+    spec = yaml.safe_load((ORCHESTRATOR_ROOT / "input" / "network_spec.yml").read_text())
+    validator.validate(spec)
+    for good in (
+        BGP,
+        {**BGP, "speakers": ["10.0.0.1"], "peers": [{"subnet": "10.40.3.0", "peer_asn": 65001}]},
+    ):
+        validator.validate({**spec, "k8s_bgp": good})
+    for bad in (
+        {"peer_asn": 65000},
+        {"my_asn": 0},
+        {"my_asn": 1, "extra": 1},
+        {"my_asn": 1, "speakers": ["a", "a"]},
+        {"my_asn": 1, "peers": [{"subnet": "10.40.3.0/24", "peer_asn": 1}]},
+    ):
+        assert not validator.is_valid({**spec, "k8s_bgp": bad})
