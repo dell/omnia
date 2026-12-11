@@ -112,6 +112,13 @@ All Kubernetes tasks (kubectl, helm) execute on the `kube_vip` host via SSH
 delegation. The domain requires a functioning Kubernetes cluster with Helm
 support.
 
+On clusters without a floating VIP (for example multi-subnet clusters, whose
+API endpoint is a node-local HAProxy), the orchestrator inventory carries a
+blank `kube_vip_group` address. Telemetry then uses the first SSH-reachable
+control plane, `service_kube_control_plane_first_*` first, as the `kube_vip`
+host. Each control plane's `admin.conf` targets its local HAProxy, so `kubectl`
+there reaches any live API server.
+
 ## Input Validation
 
 The domain implements two-level input validation:

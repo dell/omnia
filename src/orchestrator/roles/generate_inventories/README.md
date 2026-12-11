@@ -7,8 +7,10 @@ node registration.
 
 - Loads the generated functional-group configuration and classification rules.
 - Reads mapping rows after their permanent SMD XNAMEs have been resolved.
-- Adds Kubernetes virtual-IP data only when the mapped cluster and valid HA
-  configuration require it.
+- Adds a `kube_vip_group` entry whenever the mapped cluster has Kubernetes
+  groups. Its `ansible_host` is the cluster virtual IP, or blank (`""`) when no
+  floating VIP exists (multi-subnet clusters use a node-local HAProxy API
+  endpoint), so consumers pick a `service_kube_control_plane_*` host.
 - Renders `orchestrator_inventory.yml` and `bmc_group_data.csv`.
 - Copies the generated artifacts to the project output directory on localhost.
 

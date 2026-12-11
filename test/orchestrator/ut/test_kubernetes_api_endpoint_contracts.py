@@ -23,6 +23,7 @@ from library.functions import kubernetes_endpoint_pxeboot_func as endpoint
 from library.functions import kubernetes_pxeboot_func as cluster
 from library.functions import kubernetes_recovery_pxeboot_func as recovery
 from library.vars.pxeboot_vars import (
+    KUBERNETES_HAPROXY_CONFIG_SEPARATOR,
     KUBERNETES_LOCAL_ENDPOINT_URL,
     PXEBOOT_COMMANDS,
 )
@@ -231,3 +232,157 @@ def test_system_pod_check_expects_haproxy_pods_instead_of_kube_vip(monkeypatch):
     assert "kube-system/kube-vip" in flat
     assert "haproxy-apiserver" not in flat
 
+
+# Central HAProxy configuration and per-node sync (V904, V905). The probe text
+# below has the shape the live cluster returns.
+CENTRAL_MD5 = "da438705c2428144840fbab68c7e3d4c"
+OTHER_MD5 = "0123456789abcdef0123456789abcdef"
+CENTRAL_CONFIG = """defaults
+  mode tcp
+  timeout client 3h
+  timeout server 3h
+
+frontend apiserver
+  bind 127.0.0.1:16443
+  default_backend apiservers
+
+backend apiservers
+  default-server inter 3s fall 3 rise 2 check check-ssl verify none
+  server cp-1 192.0.2.10:6443
+"""
+HEALTHY_SYNC = (
+    f"config_md5={CENTRAL_MD5}\nhaproxy=running\nreloader=running\n"
+    f"reloader_last=watching /etc/haproxy/haproxy.cfg (md5 {CENTRAL_MD5})\n"
+)
+
+
+def _central_output(config=CENTRAL_CONFIG, valid="ok", md5=CENTRAL_MD5):
+    return (
+        f"config_dir=/srv/k8s_mount/haproxy\nconfig_md5={md5}\nconfig_valid={valid}\n"
+        f"{KUBERNETES_HAPROXY_CONFIG_SEPARATOR}\n"
+        f"{config}"
+    )
+
+
+def _wire_haproxy(monkeypatch, rows, central=None, sync=None):
+    """Answer the central probe on the control plane and the sync probe per node."""
+    context = {"network_spec": NETWORK_SPEC}
+    monkeypatch.setattr(endpoint, "_context", lambda host: (context, rows, rows[0], {}))
+    central_command = PXEBOOT_COMMANDS["kubernetes_haproxy_central_config"]
+
+    def _remote(_host, row, command):
+        if command == central_command:
+            stdout = central if central is not None else _central_output()
+        else:
+            stdout = (sync or {}).get(row["HOSTNAME"], HEALTHY_SYNC)
+        return SimpleNamespace(rc=0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(endpoint, "remote_command", _remote)
+
+
+def test_haproxy_config_parser_ignores_timeout_server():
+    """ORCH_UT_486: Only `server <name> <ip>:<port>` lines are backends, not `timeout server`."""
+    config = helpers.parse_haproxy_config(CENTRAL_CONFIG)
+    assert config["binds"] == ["127.0.0.1:16443"]
+    assert config["backends"] == [("cp-1", "192.0.2.10", 6443)]
+    values, text = helpers.split_haproxy_config_probe(_central_output())
+    assert values["config_md5"] == CENTRAL_MD5 and values["config_valid"] == "ok"
+    assert text.startswith("defaults")
+    with pytest.raises(ValueError):
+        helpers.split_haproxy_config_probe("config_md5=x\n")
+
+
+def test_haproxy_central_config_passes_for_mapped_control_planes(monkeypatch):
+    """ORCH_UT_487: Backends equal to the mapped control planes on 6443 pass the check."""
+    _wire_haproxy(monkeypatch, MULTI_SUBNET_ROWS)
+    result = endpoint.check_kubernetes_haproxy_central_config(None)
+    assert result["success"] and not result["skipped"], result["error"]
+    assert "cp-1 192.0.2.10:6443" in json.dumps(result["details"]["fields"])
+
+
+@pytest.mark.parametrize(
+    "config, valid, expected",
+    [
+        (CENTRAL_CONFIG.replace("  server cp-1 192.0.2.10:6443\n", ""), "ok",
+         "control planes missing from backends: 192.0.2.10"),
+        (CENTRAL_CONFIG + "  server old-cp 192.0.2.99:6443\n", "ok",
+         "not mapped control planes: 192.0.2.99"),
+        (CENTRAL_CONFIG + "  server cp-1-again 192.0.2.10:6443\n", "ok",
+         "duplicate backends: 192.0.2.10"),
+        (CENTRAL_CONFIG.replace("192.0.2.10:6443", "192.0.2.10:6444"), "ok",
+         "not on port 6443: 192.0.2.10:6444"),
+        (CENTRAL_CONFIG.replace("bind 127.0.0.1:16443", "bind 0.0.0.0:16443"), "ok",
+         "listener is ['0.0.0.0:16443']"),
+        (CENTRAL_CONFIG, "failed", "haproxy -c rejected"),
+    ],
+)
+def test_haproxy_central_config_reports_each_problem(monkeypatch, config, valid, expected):
+    """ORCH_UT_488: Missing, extra, duplicate, wrong-port, exposed and invalid configs fail."""
+    _wire_haproxy(monkeypatch, MULTI_SUBNET_ROWS, central=_central_output(config, valid))
+    result = endpoint.check_kubernetes_haproxy_central_config(None)
+    assert not result["success"]
+    assert expected in result["error"]
+
+
+def test_haproxy_config_sync_passes_when_every_node_serves_the_central_file(monkeypatch):
+    """ORCH_UT_489: Every node on the central checksum with both containers running passes."""
+    _wire_haproxy(monkeypatch, MULTI_SUBNET_ROWS)
+    result = endpoint.check_kubernetes_haproxy_config_sync(None)
+    assert result["success"] and not result["skipped"], result["error"]
+
+
+@pytest.mark.parametrize(
+    "probe, expected",
+    [
+        (HEALTHY_SYNC.replace(f"config_md5={CENTRAL_MD5}", f"config_md5={OTHER_MD5}"),
+         f"node reads checksum {OTHER_MD5}"),
+        (HEALTHY_SYNC.replace("haproxy=running", "haproxy=missing"),
+         "haproxy container is not running"),
+        (HEALTHY_SYNC.replace("reloader=running", "reloader=missing"),
+         "config-reloader container is not running"),
+        (HEALTHY_SYNC.replace(
+            f"reloader_last=watching /etc/haproxy/haproxy.cfg (md5 {CENTRAL_MD5})",
+            f"reloader_last=invalid config md5 {CENTRAL_MD5}, keeping the running configuration"),
+         "config-reloader reports: invalid config"),
+        (HEALTHY_SYNC.replace(f"(md5 {CENTRAL_MD5})", f"(md5 {OTHER_MD5})"),
+         f"config-reloader is on checksum {OTHER_MD5}"),
+        (HEALTHY_SYNC.replace(
+            f"reloader_last=watching /etc/haproxy/haproxy.cfg (md5 {CENTRAL_MD5})",
+            "reloader_last="),
+         "has not reported a configuration checksum"),
+    ],
+)
+def test_haproxy_config_sync_names_the_node_and_problem(monkeypatch, probe, expected):
+    """ORCH_UT_490: A drifted, stopped or rejecting node fails the sync check by name."""
+    _wire_haproxy(monkeypatch, MULTI_SUBNET_ROWS, sync={"worker-2": probe})
+    result = endpoint.check_kubernetes_haproxy_config_sync(None)
+    assert not result["success"]
+    assert "worker-2" in result["error"] and "worker-1" not in result["error"]
+    assert expected in json.dumps(result["details"]["fields"])
+
+
+def test_haproxy_checks_skip_in_flat_mode(monkeypatch):
+    """ORCH_UT_491: Flat clusters skip both HAProxy checks without probing any node."""
+    _wire_haproxy(monkeypatch, FLAT_ROWS)
+
+    def _no_probe(*_args):
+        raise AssertionError("a flat cluster must not be probed")
+
+    monkeypatch.setattr(endpoint, "remote_command", _no_probe)
+    for check in (
+        endpoint.check_kubernetes_haproxy_central_config,
+        endpoint.check_kubernetes_haproxy_config_sync,
+    ):
+        result = check(None)
+        assert result["success"] and result["skipped"]
+        assert "share one admin subnet" in json.dumps(result["details"])
+
+
+def test_haproxy_checks_skip_without_kubernetes_nodes(monkeypatch):
+    """ORCH_UT_492: A mapping with no Kubernetes node skips both HAProxy checks."""
+    monkeypatch.setattr(endpoint, "_context", lambda host: ({}, [], None, None))
+    for check in (
+        endpoint.check_kubernetes_haproxy_central_config,
+        endpoint.check_kubernetes_haproxy_config_sync,
+    ):
+        assert check(None)["skipped"]

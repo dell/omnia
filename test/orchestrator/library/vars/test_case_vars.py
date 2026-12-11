@@ -527,6 +527,16 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify cluster and worker clients use the node-local API endpoint",
         "component": "Kubernetes API endpoint clients",
     },
+    "kubernetes_haproxy_central_config": {
+        "id": "ORCH_FVT_PXEBOOT_V904",
+        "title": "Verify the central HAProxy configuration lists the mapped control planes",
+        "component": "Kubernetes central HAProxy configuration",
+    },
+    "kubernetes_haproxy_config_sync": {
+        "id": "ORCH_FVT_PXEBOOT_V905",
+        "title": "Verify every node serves the central HAProxy configuration",
+        "component": "Kubernetes HAProxy configuration sync",
+    },
     "kubernetes_workload": {
         "id": "ORCH_FVT_PXEBOOT_V011",
         "title": "Verify Kubernetes workload scheduling",
