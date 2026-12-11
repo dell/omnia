@@ -905,4 +905,35 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "BSM_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy build_stream (complete playbook, no tags)",
     },
+    "nft_oci_redaction": {
+        "id": "BSM_NFT_OCI_001",
+        "title": "NFT-009: No regctl command line in the build logs carries an unredacted "
+                 "credential",
+    },
+    "nft_oci_action_lines": {
+        "id": "BSM_NFT_OCI_002",
+        "title": "NFT-009: Each OCI push or package line names its tags and digest",
+    },
+    # --- Execute: OCI image name (ER-BSM-004, suite oci_metadata) ---
+    "oci_registered_names": {
+        "id": "BSM_FVT_EXECUTE_V119",
+        "title": "TC-FVT-005: Each image stores the OCI name its build_status.yml names, "
+                 "next to the S3 name",
+    },
+    "oci_api_names": {
+        "id": "BSM_FVT_EXECUTE_V120",
+        "title": "TC-FVT-005: GET /api/v1/images returns image_name and oci_image_name "
+                 "matching the table",
+    },
+    "oci_reader_contract": {
+        "id": "BSM_FVT_EXECUTE_V121",
+        "title": "TC-FVT-005: The reader selects the local reference, rejects missing, "
+                 "invalid and non-success files, and drops over-length names",
+    },
+    "oci_migration_round_trip": {
+        "id": "BSM_FVT_EXECUTE_V122",
+        "title": "TC-FVT-006: Migration 012 adds a nullable oci_image_name, keeps rows, "
+                 "and downgrades cleanly",
+    },
+
 }

@@ -236,6 +236,15 @@ TEST_CASES = {
         "id": "IMGBM_FVT_VALIDATE_V004",
         "title": "Verify repo_ssl_verify is wired into build templates",
     },
+    # ── Validate — external registry (TC-FVT-007) ─────────────────────
+    "oci_target_config": {
+        "id": "IMGBM_FVT_VALIDATE_V025",
+        "title": "Validate target external_oci_registry configuration",
+    },
+    "oci_registry_variants": {
+        "id": "IMGBM_FVT_VALIDATE_V026",
+        "title": "Validate external_oci_registry and cleanup-flag variants",
+    },
     # ── Validate — external repo_manager contract (Phase 1: remote OIM) ────
     "deploy_external_repo_manager_e2e": {
         "id": "IMGBM_FVT_VALIDATE_E005",
@@ -420,8 +429,99 @@ TEST_CASES = {
         "id": "IMGBM_NFT_006",
         "title": "NFT: /root/.s3cfg is 0600 root:root",
     },
+    "oci_credential_canary": {
+        "id": "IMGBM_NFT_007",
+        "title": "NFT: external registry credential absent from all probe output",
+    },
+    "oci_temp_config_lifecycle": {
+        "id": "IMGBM_NFT_008",
+        "title": "NFT: session regctl configuration is 0600 root-owned and removed",
+    },
+    "oci_input_safety": {
+        "id": "IMGBM_NFT_009",
+        "title": "NFT: unsafe registry host or namespace rejected before any command",
+    },
+    # ── Build — OCI boot-ready contract (IMGBM_FVT_BUILD_V020-022) ──────────
+    "oci_boot_ready_complete": {
+        "id": "IMGBM_FVT_BUILD_V020",
+        "title": "Verify a Thrillhouse OCI image is accepted by the boot-ready check",
+    },
+    "oci_boot_ready_incomplete": {
+        "id": "IMGBM_FVT_BUILD_V021",
+        "title": "Verify incomplete OCI images are rejected naming the missing path",
+    },
+    "oci_layers_preserved": {
+        "id": "IMGBM_FVT_BUILD_V022",
+        "title": "Verify OCI layers are preserved and stored once in the registry",
+    },
+    # ── Build — external registry TLS and credentials (IMGBM_FVT_BUILD_V023-028) ──
+    "oci_tls_default_verify": {
+        "id": "IMGBM_FVT_BUILD_V023",
+        "title": "Verify an untrusted external registry certificate is rejected by default",
+    },
+    "oci_tls_custom_ca": {
+        "id": "IMGBM_FVT_BUILD_V024",
+        "title": "Verify a custom CA is used by the precheck and the session push configuration",
+    },
+    "oci_tls_disabled_warns": {
+        "id": "IMGBM_FVT_BUILD_V025",
+        "title": "Verify tls_verify false is an explicit opt-out with a logged warning",
+    },
+    "oci_robot_account_exact": {
+        "id": "IMGBM_FVT_BUILD_V026",
+        "title": "Verify a robot account name with $ and + is used exactly",
+    },
+    "oci_wrong_secret_auth_error": {
+        "id": "IMGBM_FVT_BUILD_V027",
+        "title": "Verify a rejected secret fails with the auth error class and no leak",
+    },
+    "oci_session_config_removed": {
+        "id": "IMGBM_FVT_BUILD_V028",
+        "title": "Verify the session regctl configuration is removed after the run",
+    },
+    "oci_harbor_project_ca": {
+        "id": "IMGBM_FVT_BUILD_V029",
+        "title": "Verify the Harbor project API accepts the configured CA",
+    },
+    "oci_provenance_annotations": {
+        "id": "IMGBM_FVT_BUILD_V030",
+        "title": "Verify the nine provenance annotations, with created from the image config time",
+    },
+    "oci_provenance_repeat": {
+        "id": "IMGBM_FVT_BUILD_V031",
+        "title": "Verify repeated publication keeps the digest and created value",
+    },
+    "oci_provenance_tags": {
+        "id": "IMGBM_FVT_BUILD_V032",
+        "title": "Verify the OS-version, catalog-digest, and release tags share one digest",
+    },
+    "oci_provenance_harbor_push": {
+        "id": "IMGBM_FVT_BUILD_V033",
+        "title": "Verify an external push keeps tag digests and created, and repeats stably",
+    },
     "deploy_full_playbook": {
         "id": "IMGBM_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy image_build_manager (complete playbook, no tags)",
+    },
+    "nft_budget_timings": {
+        "id": "IMGBM_NFT_010",
+        "title": "NFT-004: Packaging, precheck and deletion within their time budgets",
+    },
+    "nft_error_classification": {
+        "id": "IMGBM_NFT_011",
+        "title": "NFT-008: Each registry fault yields one error class with its remediation",
+    },
+    "nft_registry_recovery": {
+        "id": "IMGBM_NFT_012",
+        "title": "NFT-007: A registry outage is recovered by a retry that reproduces the digest",
+    },
+    "nft_outage_retry_defect": {
+        "id": "IMGBM_NFT_013",
+        "title": "NFT-007: A connection refused during an outage is retried as transient",
+    },
+    "nft_large_push": {
+        "id": "IMGBM_NFT_014",
+        "title": "NFT-005: A 10 GiB image pushes within timeout_seconds; a short timeout is "
+                 "retried then reported",
     },
 }
