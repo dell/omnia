@@ -117,11 +117,15 @@ fd00::150       oim.omnia.cluster oim  # Omnia OIM dual-stack hostname
   never rewrites a line you wrote.
 - Rerunning setup does not duplicate the lines. Removing the IPv6 value removes
   the IPv6 line.
-- An existing unmarked line that already maps the OIM name to a declared address
-  is kept, and setup adds a managed line only for an address that no such line covers.
-- An unmarked line that maps the OIM name to an address that is not declared, or
-  two unmarked lines that disagree, stop setup. Setup names each line and does
-  not modify `/etc/hosts`.
+- An existing unmarked line is kept when its address is one of the declared
+  addresses (IPv6 is compared in canonical form, so `FD00::150` equals `fd00::150`)
+  and the OIM name is the first name on the line. A missing or extra short-hostname
+  alias is fine. Setup adds a managed line only for a declared address that no such
+  line covers.
+- An unmarked line that maps the OIM name to an address that is not declared, a
+  declared address that lists the OIM name only as a later alias of another name
+  (for example `172.16.107.254 gateway oim.omnia.cluster`), or two unmarked lines
+  that disagree, stop setup. Setup names each line and does not modify `/etc/hosts`.
 - The managed entry serves clients on the OIM only. Nodes resolve the name
   through the cluster DNS.
 

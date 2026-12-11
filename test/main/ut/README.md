@@ -38,6 +38,24 @@ The functional counterpart is `MAIN_FVT_CLI_V035`, documented in
 Main validation framework and verifies discovery of the RHEL 10.0 and 10.2
 catalog directories.
 
+## OIM `/etc/hosts` check (`test_omnia_hosts_check.py`)
+
+The 14 cases run `oim_hosts_check` from `omnia.sh` against temporary hosts files
+(ER-MAIN-002 FR-2.2):
+
+- an unmarked line matches when its address equals a declared address and the OIM
+  name is its first name; a missing or extra short alias, other letter case and a
+  different IPv6 spelling (`FD00::150`) are all matches and are kept;
+- an address that is not declared, the OIM name only as a later alias
+  (`10.41.12.150 gateway oim.example`) and two lines that disagree stop setup, and the
+  report names each line;
+- Omnia-marked lines, lines for other names and names that appear only in a trailing
+  comment are ignored, and a missing hosts file is not a conflict.
+
+```bash
+python3 -m unittest ut.test_omnia_hosts_check
+```
+
 ## Podman IPv6 setup (`test_omnia_podman_ipv6.py`)
 
 The 14 cases cover the Podman IPv6 handling of `omnia.sh` setup (ER-MAIN-002 FR-2.3
