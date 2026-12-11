@@ -1161,35 +1161,34 @@ def check_slurm_drain_queue_recovery(host) -> Dict[str, Any]:
         # Phase 4: resume node and verify
         resume_ok = False
         resume_state = "not checked"
-        if control is not None and compute is not None:
-            if job_id:
-                remote_command(
-                    host, control,
-                    PXEBOOT_COMMANDS["slurm_cancel_job"] % job_id,
-                )
-                job_id = ""
-            resume = remote_command(
+        if job_id:
+            remote_command(
                 host, control,
-                PXEBOOT_COMMANDS["slurm_resume_node"] % node_name,
+                PXEBOOT_COMMANDS["slurm_cancel_job"] % job_id,
             )
-            if resume.rc == 0:
-                poll_start = time.monotonic()
-                poll_deadline = poll_start + 30
-                while time.monotonic() < poll_deadline:
-                    check = remote_command(
-                        host, control,
-                        PXEBOOT_COMMANDS["slurm_drain_state"] % node_name,
-                    )
-                    resume_state = check.stdout.strip().lower() if check.rc == 0 else "error"
-                    if resume_state in {"idle", "idle*"}:
-                        resume_ok = True
-                        break
-                    time.sleep(2)
-            else:
-                resume_state = re.sub(
-                    r"\s+", " ",
-                    (resume.stderr or resume.stdout or f"rc={resume.rc}").strip(),
-                )[:100]
+            job_id = ""
+        resume = remote_command(
+            host, control,
+            PXEBOOT_COMMANDS["slurm_resume_node"] % node_name,
+        )
+        if resume.rc == 0:
+            poll_start = time.monotonic()
+            poll_deadline = poll_start + 30
+            while time.monotonic() < poll_deadline:
+                check = remote_command(
+                    host, control,
+                    PXEBOOT_COMMANDS["slurm_drain_state"] % node_name,
+                )
+                resume_state = check.stdout.strip().lower() if check.rc == 0 else "error"
+                if resume_state in {"idle", "idle*"}:
+                    resume_ok = True
+                    break
+                time.sleep(2)
+        else:
+            resume_state = re.sub(
+                r"\s+", " ",
+                (resume.stderr or resume.stdout or f"rc={resume.rc}").strip(),
+            )[:100]
 
         ok = drain_cmd_ok and drain_verified and pending and resume_ok
 
