@@ -92,13 +92,12 @@
         owner: root
         group: root
         mode: "{{ bs_network_quadlet_file_mode }}"
-      register: network_quadlet_out
       notify: Restart postgres container
 
     - name: Reload systemd so the generated network unit exists
       ansible.builtin.systemd_service:
         daemon_reload: true
-      when: network_quadlet_out.changed # noqa: no-handler
+      changed_when: false
 
     - name: Check if the dedicated Podman network exists
       ansible.builtin.command: podman network exists {{ bs_network_name | quote }}
@@ -154,10 +153,18 @@
         group: root
         mode: "{{ postgres_quadlet_file_mode }}"
       no_log: true
-      register: quadlet_out
       notify:
         - Reload systemd daemon
         - Restart postgres container
+
+    # The generator drops omnia_postgres.service whenever it runs before the
+    # omnia_build_stream.network unit the container requires, and a reload tied
+    # to a changed Quadlet file never repairs that on a later run. Reload
+    # unconditionally so the unit exists before it is started.
+    - name: Reload systemd so the generated postgres unit exists
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      changed_when: false
 
     - name: Enable and start postgres service
       ansible.builtin.systemd_service:

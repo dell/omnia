@@ -73,6 +73,18 @@ gitlab_hosted_prereq_packages:
   - podman
   - podman-docker
 
+# podman-docker only supplies the /usr/bin/docker shim; nothing in this role
+# calls it (the host tasks run podman directly and the runner reaches Podman
+# through the socket mounted at docker_socket_path). It also conflicts with a
+# real Docker package, so it is skipped when the GitLab host already provides
+# the docker command, which keeps that host installable without removing the
+# Docker the customer put there.
+gitlab_docker_shim_packages:
+  - podman-docker
+gitlab_conflicting_docker_packages:
+  - docker-ce
+  - moby-engine
+
 # GitLab system user
 gitlab_system_user_name: "git"
 gitlab_system_user_shell: "/bin/sh"
@@ -304,6 +316,14 @@ gitlab_bs_host_ip_fail_msg: >
 
 gitlab_root_password_fail_msg: >
   GitLab root password not found. Run credential utility to populate gitlab_root_password.
+
+# GitLab's own default for minimum_password_length.
+gitlab_root_password_min_length: 8
+gitlab_root_password_short_msg: >
+  The stored gitlab_root_password is shorter than the {{ gitlab_root_password_min_length }}
+  characters GitLab requires for the root user, so GitLab would refuse it while the
+  deployment is already in progress. Run the BuildStream credential utility and set a
+  gitlab_root_password of at least {{ gitlab_root_password_min_length }} characters.
 
 gitlab_selinux_fail_msg: >
   SELinux is currently enabled. GitLab installation requires SELinux to be disabled.

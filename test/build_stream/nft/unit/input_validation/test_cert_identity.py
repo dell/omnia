@@ -92,12 +92,13 @@ class TestCertificateState:
         runner = FakeOpenssl([])
         state = cert.certificate_state(CERT, KEY, DNS, IPS, runner=runner, exists=_exists())
         assert state["state"] == cert.STATE_ABSENT and runner.calls == []
+        assert state["warnings"] == []
 
     def test_ok_when_every_identity_is_present(self, cert):
         """GIVEN a certificate with every identity THEN it is kept unchanged."""
         runner = FakeOpenssl(DNS + IPS)
         state = cert.certificate_state(CERT, KEY, DNS, IPS, runner=runner, exists=_exists(CERT, KEY))
-        assert state == {"state": cert.STATE_OK, "missing": [], "reasons": [], "fingerprint": FINGERPRINT}
+        assert state == {"state": cert.STATE_OK, "missing": [], "reasons": [], "warnings": [], "fingerprint": FINGERPRINT}
 
     def test_identities_are_checked_with_openssl_checkhost_and_checkip(self, cert):
         """FR-1.2: names use -checkhost, addresses (IPv6 too) use -checkip; no SAN text search."""

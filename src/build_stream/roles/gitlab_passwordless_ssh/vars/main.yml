@@ -89,10 +89,27 @@ gitlab_key_bootstrap_no_password_msg: >-
   The key {{ ssh_key_path }} is not authorized on {{ gitlab_host }} and gitlab_ssh_password is
   empty. Run the BuildStream credential utility to populate gitlab_ssh_password, or authorize
   the key yourself: ssh-copy-id -i {{ ssh_key_path }}.pub root@{{ gitlab_host }}
+# sshpass reports why the login failed through its exit code, so the cause is
+# named instead of listing every possibility: 5 is a rejected password, 6 and 7
+# are host key problems, and the rest are local sshpass/ssh errors.
+gitlab_key_install_rc_hints:
+  5: >-
+    The GitLab host rejected the password. Either gitlab_ssh_password does not match the
+    password of {{ gitlab_ansible_user | default('root') }} on {{ gitlab_host }}, or that
+    user may not log in with a password (for example PermitRootLogin prohibit-password in
+    the sshd configuration of the GitLab host). Set the right password with the BuildStream
+    credential utility, or authorize {{ ssh_key_path }}.pub on the GitLab host by hand.
+  6: >-
+    The host key of {{ gitlab_host }} is not in {{ gitlab_known_hosts_file }}. Pin it first.
+  7: >-
+    The host key of {{ gitlab_host }} changed and does not match {{ gitlab_known_hosts_file }}.
+    Confirm the host is the expected one before removing the old entry.
 gitlab_key_install_fail_msg: >-
   Could not authorize {{ ssh_key_path }} on {{ gitlab_host }} with the GitLab SSH password
-  (ssh-copy-id rc={{ _gitlab_key_install.rc | default('unknown') }}). Check gitlab_ssh_password
-  and that password login is enabled for {{ gitlab_ansible_user | default('root') }} on the
-  GitLab host. The output of the command is hidden because it handles the password: run
+  (ssh-copy-id rc={{ _gitlab_key_install.rc | default('unknown') }}).
+  {{ gitlab_key_install_rc_hints[_gitlab_key_install.rc] | default('Check gitlab_ssh_password
+  and that password login is enabled for ' ~ (gitlab_ansible_user | default('root')) ~ ' on
+  the GitLab host.') }}
+  The output of the command is hidden because it handles the password: run
   ssh-copy-id -i {{ ssh_key_path }}.pub {{ gitlab_ansible_user | default('root') }}@{{ gitlab_host }}
   by hand to see it.

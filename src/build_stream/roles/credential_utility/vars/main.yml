@@ -54,7 +54,21 @@ bs_cred_config:
 bs_mandatory_warning_msg: "WARNING: The following are mandatory build stream credentials and cannot be left empty."
 bs_conditional_warning_msg: "WARNING: Conditional build stream credentials will be prompted based on your configuration."
 bs_password_fail_msg: "Failed. Password is required for mandatory credential."
-bs_password_length_fail_msg: "Failed. build_stream_auth_password must be at least 8 characters long (GitLab masked variable requirement)."
+# Minimum password lengths enforced while prompting, with the reason shown to
+# the operator. GitLab refuses a root password shorter than its own
+# minimum_password_length, so it is rejected at entry instead of part way
+# through the GitLab deployment, where the failure is hidden by no_log.
+bs_password_min_lengths:
+  build_stream_auth_password:
+    length: 8
+    reason: GitLab masked variable requirement
+  gitlab_root_password:
+    length: 8
+    reason: minimum password length GitLab enforces for the root user
+bs_password_length_fail_msg: >-
+  Failed. {{ cred_field.password }} must be at least
+  {{ bs_password_min_lengths[cred_field.password].length }} characters long
+  ({{ bs_password_min_lengths[cred_field.password].reason }}).
 bs_password_match_fail_msg: "Failed. Passwords do not match. Please try again."
 bs_credential_encrypt_fail_msg: "Failed to encrypt build stream credential file."
 bs_password_hash_fail_msg: "Failed to generate Argon2 password hash for build stream registrar."

@@ -76,6 +76,15 @@
       - hostvars['localhost']['gitlab_root_password'] | length > 0
     fail_msg: "{{ gitlab_root_password_fail_msg }}"
 
+# GitLab applies minimum_password_length when the root password is set, long
+# after the host has been changed, and that task hides its output with no_log.
+# A stored password that GitLab will refuse is rejected here instead.
+- name: Ensure the gitlab root password is long enough for GitLab
+  ansible.builtin.assert:
+    that:
+      - hostvars['localhost']['gitlab_root_password'] | length >= gitlab_root_password_min_length
+    fail_msg: "{{ gitlab_root_password_short_msg }}"
+
 - name: Ensure build stream is enabled
   ansible.builtin.assert:
     that:

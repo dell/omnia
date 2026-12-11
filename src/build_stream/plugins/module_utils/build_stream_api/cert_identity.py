@@ -139,7 +139,7 @@ def certificate_state(  # pylint: disable=too-many-arguments
     """
     cert_exists, key_exists = exists(cert_path), exists(key_path)
     if not cert_exists and not key_exists:
-        return {"state": STATE_ABSENT, "missing": [], "reasons": [], "fingerprint": ""}
+        return {"state": STATE_ABSENT, "missing": [], "reasons": [], "warnings": [], "fingerprint": ""}
     reasons: List[str] = []
     warnings: List[str] = []
     missing: List[str] = []
