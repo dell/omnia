@@ -16,7 +16,10 @@
 
 import importlib.util
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -309,3 +312,65 @@ def test_precheck_also_validates_the_oim_hostname():
     tasks = yaml.safe_load(path.read_text(encoding="utf-8"))
     check = next(task for task in tasks if task.get("name") == "Cross-validate system environment")
     assert check["validate_system_environment"]["validate_oim_hostname"] is True
+
+
+PODMAN_STATES = {
+    "no-subnet-no-flag": ({"ipv6_enabled": False, "subnets": [{"subnet": "10.88.0.0/16"}]},
+                          "does not have an IPv6 subnet"),
+    "flag-only": ({"ipv6_enabled": True, "subnets": [{"subnet": "10.88.0.0/16"}]},
+                  "ipv6_enabled set but no IPv6 subnet"),
+    "subnet-present": ({"ipv6_enabled": True, "subnets": [{"subnet": "10.88.0.0/16"},
+                                                          {"subnet": "fd00:88::/64"}]}, None),
+    "subnet-without-flag": ({"ipv6_enabled": False, "subnets": [{"subnet": "10.88.0.0/16"},
+                                                                {"subnet": "fd00:99::/64"}]}, None),
+}
+PODMAN_PRECHECKS = {
+    "deploy_minio": (MINIO_TASKS, {"admin_nic_ipv6": "fd00::150",
+                                   "s3_configurations": {"provider": "minio"}}),
+    "deploy_registry": (REGISTRY_TASKS, {"admin_nic_ipv6": "fd00::150"}),
+}
+
+
+def _run_podman_precheck(tmp_path, role, network):
+    """Run the real Podman IPv6 precheck block against a stubbed podman network."""
+    tasks_file, extra_vars = PODMAN_PRECHECKS[role]
+    tasks = yaml.safe_load(tasks_file.read_text(encoding="utf-8"))
+    block = next(task for task in tasks
+                 if task.get("name") == "Validate Podman default network has IPv6 subnet")
+    stub = tmp_path / "podman"
+    stub.write_text('#!/bin/sh\ncat "$PODMAN_STUB_JSON"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    (tmp_path / "network.json").write_text(json.dumps([network]), encoding="utf-8")
+    (tmp_path / "extra.json").write_text(json.dumps(extra_vars), encoding="utf-8")
+    play = [{"hosts": "localhost", "gather_facts": False,
+             "vars_files": [str(SRC / "roles" / role / "vars" / "main.yml")], "tasks": [block]}]
+    (tmp_path / "play.yml").write_text(yaml.safe_dump(play), encoding="utf-8")
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}",
+               PODMAN_STUB_JSON=str(tmp_path / "network.json"), ANSIBLE_STDOUT_CALLBACK="json",
+               ANSIBLE_LOCALHOST_WARNING="False", ANSIBLE_NOCOLOR="1")
+    result = subprocess.run(
+        [shutil.which("ansible-playbook"), "-i", "localhost,", "-c", "local",
+         "-e", f"@{tmp_path / 'extra.json'}", str(tmp_path / "play.yml")],
+        capture_output=True, text=True, check=False, cwd=tmp_path, env=env)
+    outcome = next(entry["hosts"]["localhost"]
+                   for play_result in json.loads(result.stdout)["plays"]
+                   for entry in play_result["tasks"]
+                   if entry["task"]["name"] == "Fail if Podman network lacks IPv6 subnet")
+    return outcome.get("failed", False), " ".join(outcome.get("msg", "").split())
+
+
+@pytest.mark.skipif(shutil.which("ansible-playbook") is None, reason="ansible-playbook required")
+@pytest.mark.parametrize("role", sorted(PODMAN_PRECHECKS))
+@pytest.mark.parametrize("state", sorted(PODMAN_STATES))
+def test_podman_ipv6_precheck_distinguishes_a_flag_only_network(tmp_path, role, state):
+    """A missing subnet fails; a flag-only network is told to repair the network first."""
+    network, expected = PODMAN_STATES[state]
+    failed, message = _run_podman_precheck(tmp_path, role, network)
+    if expected is None:
+        assert not failed
+        return
+    assert failed
+    assert expected in message
+    if state == "flag-only":
+        assert "podman.json" in message and "Repair the network first" in message
+        assert "remove the flag-only IPv6 configuration" in message

@@ -52,6 +52,13 @@ registry_podman_ipv6_missing_fail_msg: >-
   The dual-stack registry requires an IPv6-enabled container network.
   Run setup (omnia.sh -s) to enable the dual-stack container network
   before deploying image_build_manager with IPv6.
+registry_podman_ipv6_flag_only_fail_msg: >-
+  The default Podman network has ipv6_enabled set but no IPv6 subnet.
+  The dual-stack registry requires an IPv6 subnet on the container network.
+  Repair the network first: add an IPv6 subnet (for example fd00:88::/64)
+  to the default Podman network in /etc/containers/networks/podman.json, or
+  remove the flag-only IPv6 configuration, then rerun setup (omnia.sh -s)
+  and deploy image_build_manager again.
 registry_ipv4_unreachable_fail_msg: >-
   Registry IPv4 endpoint http://{{ admin_nic_ip }}:{{ registry_port }} is not
   reachable (status {{ registry_health_ipv4.status | default('unknown') }}).

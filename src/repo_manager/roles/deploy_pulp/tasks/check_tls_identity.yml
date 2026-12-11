@@ -1,0 +1,166 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+- name: Inspect existing Pulp TLS files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ pulp_server_crt }}"
+    - "{{ pulp_server_key }}"
+  register: _pulp_tls_files
+
+- name: Check existing certificate expiry
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -checkend
+      - "{{ cert_renewal_threshold_seconds | string }}"
+      - -noout
+      - -in
+      - "{{ pulp_server_crt }}"
+  register: _pulp_cert_expiry
+  changed_when: false
+  failed_when: false
+  when: _pulp_tls_files.results[0].stat.exists
+
+- name: Check existing certificate IP identity
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -checkip
+      - "{{ pulp_server_ip }}"
+      - -noout
+      - -in
+      - "{{ pulp_server_crt }}"
+  register: _pulp_cert_identity
+  changed_when: false
+  failed_when: false
+  when: _pulp_tls_files.results[0].stat.exists
+
+- name: Check existing certificate hostname identity
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -checkhost
+      - "{{ pulp_server_hostname }}"
+      - -noout
+      - -in
+      - "{{ pulp_server_crt }}"
+  register: _pulp_cert_hostname_identity
+  changed_when: false
+  failed_when: false
+  when:
+    - _pulp_tls_files.results[0].stat.exists
+    - pulp_server_hostname | default('') | length > 0
+
+- name: Check existing certificate IPv6 identity
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -checkip
+      - "{{ pulp_server_ipv6 }}"
+      - -noout
+      - -in
+      - "{{ pulp_server_crt }}"
+  register: _pulp_cert_ipv6_identity
+  changed_when: false
+  failed_when: false
+  when:
+    - _pulp_tls_files.results[0].stat.exists
+    - pulp_server_ipv6 | default('') | length > 0
+
+- name: Check existing certificate trust purposes
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -purpose
+      - -noout
+      - -in
+      - "{{ pulp_server_crt }}"
+  register: _pulp_cert_purposes
+  changed_when: false
+  failed_when: false
+  when: _pulp_tls_files.results[0].stat.exists
+
+- name: Read existing certificate public key
+  ansible.builtin.command:
+    argv: [openssl, x509, -pubkey, -noout, -in, "{{ pulp_server_crt }}"]
+  register: _pulp_cert_public_key
+  changed_when: false
+  failed_when: false
+  when: _pulp_tls_files.results[0].stat.exists
+  no_log: true
+
+- name: Read existing private key public key
+  ansible.builtin.command:
+    argv: [openssl, pkey, -pubout, -in, "{{ pulp_server_key }}"]
+  register: _pulp_private_public_key
+  changed_when: false
+  failed_when: false
+  when: _pulp_tls_files.results[1].stat.exists
+  no_log: true
+
+- name: Determine whether the existing certificate is structurally valid
+  ansible.builtin.set_fact:
+    _pulp_certificate_base_valid: >-
+      {{ _pulp_tls_files.results[0].stat.exists and
+         _pulp_tls_files.results[1].stat.exists and
+         (_pulp_cert_expiry.rc | default(1)) == 0 and
+         (_pulp_cert_purposes.rc | default(1)) == 0 and
+         'SSL server CA : Yes' in (_pulp_cert_purposes.stdout | default('')) and
+         (_pulp_cert_public_key.rc | default(1)) == 0 and
+         (_pulp_private_public_key.rc | default(1)) == 0 and
+         (_pulp_cert_public_key.stdout | default('')) ==
+         (_pulp_private_public_key.stdout | default('')) }}
+
+- name: Build list of missing certificate identities
+  ansible.builtin.set_fact:
+    _pulp_cert_missing_identities: >-
+      {{ ((['DNS:' + pulp_server_hostname]
+           if pulp_server_hostname | default('') | length > 0 and
+              (_pulp_cert_hostname_identity.rc | default(1)) != 0
+           else [])
+         + (['IP:' + pulp_server_ip]
+            if (_pulp_cert_identity.rc | default(1)) != 0
+            else [])
+         + (['IP:' + pulp_server_ipv6]
+            if pulp_server_ipv6 | default('') | length > 0 and
+               (_pulp_cert_ipv6_identity.rc | default(1)) != 0
+            else [])) }}
+
+- name: Determine whether the existing certificate can be kept
+  ansible.builtin.set_fact:
+    _pulp_certificate_valid: >-
+      {{ _pulp_certificate_base_valid | bool and
+         _pulp_cert_missing_identities | length == 0 }}
+
+- name: Read the current certificate SHA-256 fingerprint
+  ansible.builtin.command:
+    argv: [openssl, x509, -fingerprint, -sha256, -noout, -in, "{{ pulp_server_crt }}"]
+  register: _pulp_old_cert_fingerprint
+  changed_when: false
+  failed_when: false
+  when: _pulp_tls_files.results[0].stat.exists
+
+- name: Stop when an installed certificate lacks a required identity
+  ansible.builtin.fail:
+    msg: "{{ deploy_pulp_certificate_identity_stop_msg }}"
+  when:
+    - _pulp_certificate_base_valid | bool
+    - _pulp_cert_missing_identities | length > 0

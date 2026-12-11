@@ -20,6 +20,7 @@
 #   2. Check if the Pulp container exists and its status
 #   3. Verify Pulp image availability
 #   4. Check required directories
+#   5. Check the installed Pulp TLS certificate identities (read-only)
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -126,6 +127,15 @@
       - >-
         Repo Manager does not create filesystems or manage storage mounts.
       - "NFS and block storage must be mounted and writable before deployment."
+
+# -----------------------------------------------------------------------------
+# PULP TLS CERTIFICATE IDENTITY CHECK
+# -----------------------------------------------------------------------------
+# Read-only. An installed certificate that lacks a required identity stops the run here,
+# before the firewall, SELinux, directories or container are changed.
+
+- name: Check the installed Pulp TLS certificate identities
+  ansible.builtin.include_tasks: check_tls_identity.yml
 
 # -----------------------------------------------------------------------------
 # CONTAINER STATUS CHECK

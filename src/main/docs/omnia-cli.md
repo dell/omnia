@@ -225,6 +225,28 @@ committed.
 | build_stream | `build_stream_config.yml` with enable flag, BSM address, and GitLab host | GitLab sizing and project settings have defaults | Run `omnia.sh --prepare-base` first for repo_manager, MinIO, and Registry prerequisites; the full `build_stream` run generates its credentials |
 | utils | No single domain-wide mandatory file; choose a workflow | `collect_pxe.yml` for collect, `install_os_config.yml` for install, optional `backup_oim_logs_config.yml` and `slurm_config_util_config.yml` | Slurm utilities reference producer-owned Orchestrator/OpenCHAMI artifacts through paths in their Utils config; the full selected flow generates required install_os credentials |
 
+## OIM Identity
+
+On every run `omnia-cli` loads `/etc/omnia/omnia.env` and exports the OIM
+identity to the domain it runs: `SYSTEM_OIM_HOSTNAME` (derived from
+`SYSTEM_HOSTNAME` and `SYSTEM_DOMAIN_NAME`), `SYSTEM_ADMIN_NIC_IPV4` and
+`SYSTEM_ADMIN_NIC_IPV6` (empty when not declared). Values you set in the calling
+shell take precedence over the installed file.
+
+When `SYSTEM_ADMIN_NIC_IPV6` is set, `omnia-cli` validates it again before it runs
+anything: the value must be a global unicast or unique-local address and must be
+assigned to the same interface as `SYSTEM_ADMIN_NIC_IPV4`. If the installed file
+was edited after setup to an address that fails, the command stops with the same
+error as setup, for example:
+
+```
+ERROR: SYSTEM_ADMIN_NIC_IPV6 (fd00::150) is not assigned to interface eno1 (the interface of SYSTEM_ADMIN_NIC_IPV4)
+  Fix: assign fd00::150 to eno1, or change SYSTEM_ADMIN_NIC_IPV6 to an address on eno1
+```
+
+Fix the value in `/etc/omnia/omnia.env` or remove it to run IPv4-only. See
+[omnia-env.md](omnia-env.md#dual-stack-ipv6-identity) for the full rules.
+
 ## Output Directory Resolution
 
 The CLI resolves input, output, and runtime-log directories below

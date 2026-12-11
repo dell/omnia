@@ -175,6 +175,20 @@ pulp_deployed_msg: "The {{ pulp_container_name }} container has been successfull
 # =============================================================================
 # FAILURE AND ASSERTION MESSAGES
 # =============================================================================
+deploy_pulp_podman_ipv6_missing_msg: >-
+  The default Podman network does not have an IPv6 subnet.
+  Dual-stack Pulp requires an IPv6-enabled container network.
+  Run setup (omnia.sh -s) to enable the dual-stack container network
+  before deploying repo_manager with IPv6.
+
+deploy_pulp_podman_ipv6_flag_only_msg: >-
+  The default Podman network has ipv6_enabled set but no IPv6 subnet.
+  Dual-stack Pulp requires an IPv6 subnet on the container network.
+  Repair the network first: add an IPv6 subnet (for example fd00:88::/64)
+  to the default Podman network in /etc/containers/networks/podman.json, or
+  remove the flag-only IPv6 configuration, then rerun setup (omnia.sh -s)
+  and deploy repo_manager again.
+
 deploy_pulp_validate_pulp_administrator_credentials_msg: >-
   Pulp username and password are required in the encrypted Repo Manager
   credential file.
@@ -300,6 +314,35 @@ deploy_pulp_verify_pulp_container_is_running_msg: |
   3. Verify storage is accessible
   4. Run cleanup and redeploy if needed
 
-# Dated certificate and key backups kept next to the live files; older ones are removed
-# after each regeneration. The key backups are mode 0600 and owned by root.
-pulp_cert_backup_retention: 3
+# Shown when an installed certificate lacks a required identity. The run stops before any
+# change and never regenerates the certificate to add an identity.
+deploy_pulp_certificate_identity_stop_msg: |-
+  Pulp stopped before any change: the installed Pulp TLS certificate lacks a required identity.
+
+  Certificate:         {{ pulp_server_crt }}
+  Missing identities:  {{ _pulp_cert_missing_identities | join(', ') }}
+  Current SHA-256:     {{ _pulp_old_cert_fingerprint.stdout | default('', true) | regex_replace('^.*Fingerprint=', '') | trim | default('unknown', true) }}
+  Endpoint inputs:     hostname {{ pulp_server_hostname }} (pulp_server_hostname or SYSTEM_OIM_HOSTNAME)
+                       IPv4 {{ pulp_server_ip }}
+                       IPv6 {{ pulp_server_ipv6 | default('', true) | default('none', true) }}
+
+  No certificate was generated, no backup was written and repo_status.yml is unchanged.
+
+  Components that trust the current certificate:
+    - Orchestrator provisioned nodes (trust anchor)
+    - image_build_manager built images and the aarch64 build host
+    - the Build Stream runner and any registry client
+
+  To continue:
+    1. Run repo_manager cleanup:
+         ./omnia.sh --run repo_manager --tags cleanup
+       Cleanup removes the Pulp deployment and its data, including the certificate and key
+       ({{ pulp_server_crt }} and {{ pulp_server_key }}).
+       Copy them first if you want to keep them.
+    2. Rerun repo_manager:
+         ./omnia.sh --run repo_manager
+       It deploys Pulp again, generates a certificate with the full identity set and reports
+       its fingerprint.
+
+  If you changed an endpoint input (pulp_server_hostname, pulp_server_ipv6 or the OIM hostname
+  or IPv6 in omnia.env) by mistake, restore the previous value instead; no cleanup is needed.
