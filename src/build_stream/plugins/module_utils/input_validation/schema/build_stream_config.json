@@ -40,6 +40,11 @@
             "type": "string",
             "description": "Path to a custom CA PEM bundle for HTTPS calls to the external GitLab"
         },
+        "gitlab_host_key_fingerprint": {
+            "type": "string",
+            "pattern": "^$|^SHA256:[A-Za-z0-9+/]{43}$",
+            "description": "SHA256 fingerprint of the hosted GitLab SSH host key; when set, the scanned key must match it"
+        },
         "gitlab_project_name": {
             "type": "string",
             "minLength": 1,

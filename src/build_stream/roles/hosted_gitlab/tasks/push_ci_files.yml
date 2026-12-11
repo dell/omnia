@@ -33,7 +33,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: catalog_file_check
   no_log: true
 
@@ -44,7 +46,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: cadence_catalog_file_check
   no_log: true
 
@@ -55,7 +59,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: ci_file_check
   no_log: true
 
@@ -125,7 +131,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: omnia_env_check
   no_log: true
 
@@ -156,7 +164,9 @@
           content: "{{ hosted_omnia_env_content.content }}"
           commit_message: "Add omnia.env — environment configuration for domain-segregated pipeline"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
     - name: Update omnia.env in repository
@@ -173,7 +183,9 @@
           content: "{{ hosted_omnia_env_content.content }}"
           commit_message: "Update omnia.env — environment configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
 - name: Create catalog JSON when missing
@@ -203,7 +215,10 @@
           content: "{{ hosted_catalog_json_content.content }}"
           commit_message: "Add catalog_rhel.json"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
+      no_log: true
 
 - name: Create cadence catalog JSON when missing
   when: cadence_catalog_file_check.status == 404
@@ -232,7 +247,10 @@
           content: "{{ hosted_cadence_catalog_json_content.content }}"
           commit_message: "Add cadence_catalog_rhel.json"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
+      no_log: true
 
 - name: Create or update .gitlab-ci.yml
   block:
@@ -261,7 +279,9 @@
           content: "{{ hosted_ci_file_content.content }}"
           commit_message: "Add Omnia CI/CD pipeline configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
     - name: Update .gitlab-ci.yml in repository
@@ -278,7 +298,9 @@
           content: "{{ hosted_ci_file_content.content }}"
           commit_message: "Update Omnia CI/CD pipeline configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
 - name: Check if .gitlab-ci-build.yml exists in repository
@@ -288,7 +310,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: ci_build_file_check
   no_log: true
 
@@ -319,7 +343,9 @@
           content: "{{ hosted_ci_build_file_content.content }}"
           commit_message: "Add Build Pipeline configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
     - name: Update .gitlab-ci-build.yml in repository
@@ -336,7 +362,9 @@
           content: "{{ hosted_ci_build_file_content.content }}"
           commit_message: "Update Build Pipeline configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
 - name: Check if .gitlab-ci-cadence.yml exists in repository
@@ -346,7 +374,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: ci_cadence_file_check
   no_log: true
 
@@ -377,7 +407,9 @@
           content: "{{ hosted_ci_cadence_file_content.content }}"
           commit_message: "Add Cadence Pipeline configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
     - name: Update .gitlab-ci-cadence.yml in repository
@@ -394,7 +426,9 @@
           content: "{{ hosted_ci_cadence_file_content.content }}"
           commit_message: "Update Cadence Pipeline configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
 - name: Check if .gitlab-ci-deploy.yml exists in repository
@@ -404,7 +438,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: ci_deploy_file_check
   no_log: true
 
@@ -435,7 +471,9 @@
           content: "{{ hosted_ci_deploy_file_content.content }}"
           commit_message: "Add Deploy Pipeline configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
     - name: Update .gitlab-ci-deploy.yml in repository
@@ -452,7 +490,9 @@
           content: "{{ hosted_ci_deploy_file_content.content }}"
           commit_message: "Update Deploy Pipeline configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
 - name: Check if .gitlab-ci-deploy-child-template.yml exists in repository
@@ -462,7 +502,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: ci_deploy_child_template_check
   no_log: true
 
@@ -493,7 +535,9 @@
           content: "{{ hosted_ci_deploy_child_template_content.content }}"
           commit_message: "Add Deploy Child Pipeline template"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
     - name: Update .gitlab-ci-deploy-child-template.yml in repository
@@ -510,7 +554,9 @@
           content: "{{ hosted_ci_deploy_child_template_content.content }}"
           commit_message: "Update Deploy Child Pipeline template"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
 - name: Check if .gitlab-ci-cleanup.yml exists in repository
@@ -520,7 +566,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: ci_cleanup_file_check
   no_log: true
 
@@ -551,7 +599,9 @@
           content: "{{ hosted_ci_cleanup_file_content.content }}"
           commit_message: "Add Cleanup Pipeline configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
     - name: Update .gitlab-ci-cleanup.yml in repository
@@ -568,7 +618,9 @@
           content: "{{ hosted_ci_cleanup_file_content.content }}"
           commit_message: "Update Cleanup Pipeline configuration"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
 - name: Check if .gitlab-ci-cleanup-child-template.yml exists in repository
@@ -578,7 +630,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: ci_cleanup_child_template_check
   no_log: true
 
@@ -609,7 +663,9 @@
           content: "{{ hosted_ci_cleanup_child_template_content.content }}"
           commit_message: "Add Cleanup Child Pipeline template"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
     - name: Update .gitlab-ci-cleanup-child-template.yml in repository
@@ -626,7 +682,9 @@
           content: "{{ hosted_ci_cleanup_child_template_content.content }}"
           commit_message: "Update Cleanup Child Pipeline template"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
       no_log: true
 
 - name: Push example catalog files to GitLab repository

@@ -134,7 +134,14 @@ build_stream_ssl_dir: "{{ omnia_path }}/build_stream/ssl"
 build_stream_ssl_cert: "{{ build_stream_ssl_dir }}/bs_cert.pem"
 build_stream_ssl_key: "{{ build_stream_ssl_dir }}/bs_key.pem"
 build_stream_ssl_days: 365
+# Regenerate the certificate when it expires within 30 days.
+build_stream_ssl_renew_before_seconds: 2592000
 build_stream_ssl_file_mode: "0600"
+# The certificate must be a TLS server leaf, not a CA.
+build_stream_ssl_usage_ok: >-
+  {{ cert_usage.rc | default(1) == 0
+     and 'CA:FALSE' in cert_usage.stdout | default('')
+     and 'TLS Web Server Authentication' in cert_usage.stdout | default('') }}
 
 # JWT key configuration
 build_stream_jwt_keys_script: "{{ omnia_path }}/build_stream/scripts/generate_jwt_keys.sh"

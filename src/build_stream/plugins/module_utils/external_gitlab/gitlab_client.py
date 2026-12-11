@@ -89,6 +89,8 @@ class GitLabClient:
                 headers=headers,
                 ca_path=self._ca_path,
                 validate_certs=True,
+                # A redirect would resend PRIVATE-TOKEN to the new location.
+                follow_redirects="none",
                 timeout=self._timeout,
             )
             status, raw = resp.getcode(), resp.read()
