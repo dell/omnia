@@ -20,7 +20,6 @@ check each implement the rule; this suite runs the same address table through ev
 that they cannot drift apart.
 """
 
-import ast
 import contextlib
 import importlib.util
 import io
@@ -73,15 +72,15 @@ def omnia_cli_result(value):
 
 def ibm_accepts(value):
     """Return whether Image Build Manager's _ipv6_class_error accepts the address."""
-    tree = ast.parse(IBM_MODULE.read_text(encoding="utf-8"))
-    wanted = {"_ACCEPTED_IPV6_NETWORKS", "_ipv6_class_error"}
-    nodes = [node for node in tree.body
-             if (isinstance(node, ast.FunctionDef) and node.name in wanted)
-             or (isinstance(node, ast.Assign)
-                 and any(getattr(target, "id", "") in wanted for target in node.targets))]
-    namespace = {"ipaddress": ipaddress}
-    exec(compile(ast.Module(nodes, []), str(IBM_MODULE), "exec"), namespace)  # pylint: disable=exec-used
-    return namespace["_ipv6_class_error"](value) == ""
+    # pylint: disable=import-outside-toplevel
+    from ansible import module_utils
+    extra = str(SRC / "image_build_manager" / "plugins" / "module_utils")
+    if extra not in module_utils.__path__:
+        module_utils.__path__.append(extra)
+    spec = importlib.util.spec_from_file_location("validate_system_environment_ut", IBM_MODULE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module._ipv6_class_error(value) == ""  # pylint: disable=protected-access
 
 
 def repo_accepts(value):
