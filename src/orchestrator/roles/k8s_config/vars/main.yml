@@ -43,14 +43,21 @@ worker_components:
   - 'kubernetes'
   - 'kubelet'
   - 'pod-logs'
-worker_ips: "{{ worker_ip_list | unique }}"
+k8s_domain_suffix: "{{ ('.' + hostvars['localhost']['domain_name']) if (hostvars['localhost']['domain_name'] | default('')) else '' }}"
+worker_ips: "{{ worker_ip_list | default([]) | unique }}"
+worker_names: "{{ worker_name_list | default([]) | unique }}"
+worker_fqdns: "{{ worker_names | map('regex_replace', '$', k8s_domain_suffix) | list }}"
+worker_targets: "{{ (worker_names + worker_fqdns + worker_ips) | unique }}"
 cp_components:
   - 'etcd'
   - 'kubernetes'
   - 'kubelet'
   - 'pod-logs'
 k8s_pip_packages: []
-cp_ips: "{{ (cp_first_ip_list + cp_ip_list) | unique }}"
+cp_ips: "{{ (cp_first_ip_list | default([]) + cp_ip_list | default([])) | unique }}"
+cp_names: "{{ (cp_first_name_list | default([]) + cp_name_list | default([])) | unique }}"
+cp_fqdns: "{{ cp_names | map('regex_replace', '$', k8s_domain_suffix) | list }}"
+cp_targets: "{{ (cp_names + cp_fqdns + cp_ips) | unique }}"
 folder_mode: "0755"
 
 # CSI variables

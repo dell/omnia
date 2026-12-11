@@ -1036,10 +1036,35 @@ def ha_field_required_msg(field_name: str, expected: str) -> str:
 
 
 def ha_vip_invalid_msg(value: str) -> str:
-    """Return an invalid HA virtual IPv4 address error message."""
+    """Return an invalid HA virtual IP or endpoint error message."""
     return (
         "omnia_config.yml service_k8s_cluster: virtual_ip_address "
-        f"'{value}' is not a valid IPv4 address."
+        f"'{value}' is not a valid endpoint (must be a valid hostname, "
+        "IPv4 address, or IPv6 address)."
+    )
+
+
+def ha_endpoint_invalid_msg(endpoint: str) -> str:
+    """Return an invalid HA cluster API endpoint error message."""
+    return (
+        "omnia_config.yml service_k8s_cluster: endpoint "
+        f"'{endpoint}' is not a valid hostname, IPv4 address, or IPv6 address."
+    )
+
+
+def ha_endpoint_unreachable_msg(endpoint: str) -> str:
+    """Return an unreachable HA cluster API endpoint error message."""
+    return (
+        f"omnia_config.yml service_k8s_cluster: endpoint '{endpoint}' is unreachable."
+    )
+
+
+def omnia_k8s_dual_stack_cni_unsupported_msg(cluster_name: str, cni: str) -> str:
+    """Return an unsupported CNI for dual-stack Kubernetes error message."""
+    prefix = f"omnia_config.yml service_k8s_cluster[{cluster_name}]" if cluster_name else "omnia_config.yml service_k8s_cluster"
+    return (
+        f"{prefix}: dual-stack Kubernetes is not supported with CNI '{cni}'. "
+        "Use 'calico'."
     )
 
 
