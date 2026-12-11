@@ -39,6 +39,7 @@ MARKERS: List[str] = [
 SUITES: Dict[str, List[str]] = {
     "setup": [
         "environment", "directories", "virtual_environment", "lifecycle",
+        "podman_ipv6",
     ],
     "init": ["domain_init", "lifecycle"],
     "cli": ["commands", "prepare_base", "tags"],

@@ -78,7 +78,7 @@ def check_hostname(hostname, ipv4, ipv6):
             f"Pulp hostname '{hostname}' does not resolve on this host to the "
             f"declared addresses. Resolved: {', '.join(sorted(resolved)) or 'nothing'}. "
             f"Expected: {', '.join(sorted(expected))}. "
-            "Fix /etc/hosts or DNS (ER-MAIN-002 FR-2.2), then rerun."
+            "Fix /etc/hosts or DNS, then rerun."
         )
 
 

@@ -140,8 +140,9 @@ remain unavailable until `prepare` redeploys and reconfigures Pulp.
 - `pulp_server_ipv6 ... is not assigned to this host` or `... link-local,
   loopback, multicast ...`: use a global unicast or unique-local address
   assigned to the admin NIC, or remove the value.
-- `firewalld does not permit Pulp port ... over IPv6`: enable the `omnia-pulp`
-  firewalld service in the active zone for both families.
+- `firewalld does not permit Pulp port ... over IPv6 address ...`: start
+  firewalld and enable the `omnia-pulp` service in the active zone for both
+  families. A stopped firewalld also fails this check.
 
 **Certificate regenerated**: when the installed Pulp certificate lacks the
 hostname or the declared IPv6 address (including a certificate installed by an

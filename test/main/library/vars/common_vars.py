@@ -248,6 +248,19 @@ CMDS: Dict[str, str] = {
         "cd {clone_path} && bash {omnia_sh}"
         " --setup-venv --deps-only 2>&1"
     ),
+    # Setup with controlled standard input (ER-MAIN-002 FR-2.3 prompt)
+    "omnia_sh_setup_stdin_closed": (
+        "cd {clone_path} && bash {omnia_sh}"
+        " --setup-venv --deps-only </dev/null 2>&1"
+    ),
+    "omnia_sh_setup_stdin_piped": (
+        "cd {clone_path} && printf '%s\\n' {answer} | bash {omnia_sh}"
+        " --setup-venv --deps-only 2>&1"
+    ),
+    "omnia_sh_setup_tty": (
+        "cd {clone_path} && printf '%s\\n' {answer} | script -qec"
+        " \"bash {omnia_sh} --setup-venv --deps-only\" /dev/null 2>&1"
+    ),
     "omnia_sh_setup_full": (
         "cd {clone_path} && bash {omnia_sh}"
         " --setup-venv 2>&1"

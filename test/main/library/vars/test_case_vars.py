@@ -429,4 +429,69 @@ TEST_CASES = {
         "id": "MAIN_NFT_010",
         "title": 'NFT: domain-init.sh permissions',
     },
+    # -- Podman IPv6 (ER-MAIN-002 FR-2.3, FR-3.1, FR-3.2) --
+    "podman_subnet_added": {
+        "id": "MAIN_FVT_PODMAN_V001",
+        "title": 'Verify IPv6 subnet is added after operator confirmation',
+    },
+    "podman_declined": {
+        "id": "MAIN_FVT_PODMAN_V002",
+        "title": 'Verify a declined prompt leaves the Podman network unchanged',
+    },
+    "podman_non_interactive": {
+        "id": "MAIN_FVT_PODMAN_V003",
+        "title": 'Verify closed or piped stdin skips the Podman IPv6 prompt',
+    },
+    "podman_prompt_warnings": {
+        "id": "MAIN_FVT_PODMAN_V004",
+        "title": 'Verify the prompt warns about forwarding, RA and redeploy',
+    },
+    "podman_already_enabled": {
+        "id": "MAIN_FVT_PODMAN_V005",
+        "title": 'Verify an existing IPv6 subnet needs no prompt',
+    },
+    "podman_fixed_subnet": {
+        "id": "MAIN_FVT_PODMAN_V006",
+        "title": 'Verify the fixed subnet has no omnia.env override',
+    },
+    "podman_overlap": {
+        "id": "MAIN_FVT_PODMAN_V007",
+        "title": 'Verify an overlapping admin prefix fails naming both prefixes',
+    },
+    "podman_subnet_retained": {
+        "id": "MAIN_FVT_PODMAN_V008",
+        "title": 'Verify removing the IPv6 value retains the Podman subnet',
+    },
+    "podman_no_ra": {
+        "id": "MAIN_FVT_PODMAN_V009",
+        "title": 'Verify setup starts no Router Advertisement service',
+    },
+    "podman_port_over_ipv6": {
+        "id": "MAIN_FVT_PODMAN_V010",
+        "title": 'Verify a published port answers over IPv6 from forwarding 0',
+    },
+    "podman_ipv4_only": {
+        "id": "MAIN_FVT_PODMAN_V011",
+        "title": 'Verify IPv4-only setup is unchanged',
+    },
+    "podman_empty_value": {
+        "id": "MAIN_FVT_PODMAN_V012",
+        "title": 'Verify an empty IPv6 value is treated as absent',
+    },
+    "podman_enable_dual_stack": {
+        "id": "MAIN_FVT_PODMAN_V013",
+        "title": 'Verify enabling dual-stack on an existing installation',
+    },
+    "podman_disable_dual_stack": {
+        "id": "MAIN_FVT_PODMAN_V014",
+        "title": 'Verify disabling dual-stack keeps the Podman subnet',
+    },
+    "podman_file_absent": {
+        "id": "MAIN_FVT_PODMAN_V015",
+        "title": 'Verify setup creates podman.json when it is absent',
+    },
+    "podman_foreign_subnet": {
+        "id": "MAIN_FVT_PODMAN_V016",
+        "title": 'Verify an existing foreign IPv6 subnet is accepted as is',
+    },
 }
