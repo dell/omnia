@@ -14,6 +14,10 @@
 
 """Immutable contracts for PXE boot and post-boot cluster verification."""
 
+# pylint: disable=too-many-lines
+# This is a data contract file of fixed node commands and constants; the line
+# count reflects the number of verified behaviours, not code complexity.
+
 import re
 
 ORCHESTRATOR_STATUS = "orchestrator_status.yml"
@@ -158,6 +162,18 @@ KUBERNETES_KUBELET_KUBECONFIG = "/etc/kubernetes/kubelet.conf"
 KUBERNETES_HAPROXY_POD_PREFIX = "haproxy-apiserver-"
 KUBERNETES_CONTROL_PLANE_ENDPOINT_PATTERN = re.compile(r"controlPlaneEndpoint:\s*(\S+)")
 KUBERNETES_KUBECONFIG_SERVER_PATTERN = re.compile(r"server:\s*(\S+)")
+# Central HAProxy configuration on the shared NFS export. Every node mounts the
+# directory that the static pod manifest names as its hostPath volume.
+KUBERNETES_API_SERVER_PORT = 6443
+KUBERNETES_HAPROXY_CONFIG_SEPARATOR = "---HAPROXY-CONFIG---"
+# Only "server <name> <ipv4>:<port>" lines are backends; "timeout server 3h" is not.
+# NOTE: IPv4 only. ER-ORCH-012 backends are IPv4 admin IPs; bracketed IPv6 backends
+# would be skipped silently, so extend this pattern if dual-stack backends are added.
+KUBERNETES_HAPROXY_BACKEND_PATTERN = re.compile(
+    r"^\s*server\s+(\S+)\s+(\d{1,3}(?:\.\d{1,3}){3}):(\d+)\b"
+)
+KUBERNETES_HAPROXY_BIND_PATTERN = re.compile(r"^\s*bind\s+(\S+)")
+KUBERNETES_HAPROXY_RELOADER_MD5_PATTERN = re.compile(r"md5 ([0-9a-f]{32})")
 
 SLURM_CONTROL_PREFIX = "slurm_control_node_"
 SLURM_COMPUTE_PREFIX = "slurm_node_"
@@ -375,6 +391,37 @@ PXEBOOT_COMMANDS: dict[str, str] = {
             f"{KUBERNETES_LOCAL_ENDPOINT_URL}/readyz 2>/dev/null)",
             "echo kubelet_server=$(grep -E '^[[:space:]]+server:' "
             f"{KUBERNETES_KUBELET_KUBECONFIG} | head -1 | tr -d ' ' | cut -d: -f2-)",
+        ]
+    ),
+    # Central HAProxy configuration, read on the primary control plane: the
+    # hostPath directory from the static pod manifest, its checksum, the result
+    # of `haproxy -c` inside the running container, then the file itself.
+    "kubernetes_haproxy_central_config": "; ".join(
+        [
+            f"D=$(awk '/hostPath:/{{f=1}} f&&/^ *path:/{{print $2; exit}}' "
+            f"{KUBERNETES_HAPROXY_MANIFEST})",
+            "echo config_dir=$D",
+            "echo config_md5=$(md5sum < \"$D/haproxy.cfg\" | cut -d' ' -f1)",
+            "C=$(crictl ps --name '^haproxy$' -q | head -1)",
+            "if [ -n \"$C\" ] && crictl exec \"$C\" haproxy -c -f /etc/haproxy/haproxy.cfg "
+            ">/dev/null 2>&1; then echo config_valid=ok; else echo config_valid=failed; fi",
+            f"echo {KUBERNETES_HAPROXY_CONFIG_SEPARATOR}",
+            "cat \"$D/haproxy.cfg\"",
+        ]
+    ),
+    # Per-node view of the same configuration: its checksum, whether both
+    # static pod containers run, and the last status line of the reloader.
+    "kubernetes_haproxy_node_sync": "; ".join(
+        [
+            f"D=$(awk '/hostPath:/{{f=1}} f&&/^ *path:/{{print $2; exit}}' "
+            f"{KUBERNETES_HAPROXY_MANIFEST})",
+            "echo config_md5=$(md5sum < \"$D/haproxy.cfg\" | cut -d' ' -f1)",
+            "echo haproxy=$(crictl ps --name '^haproxy$' -q | grep -q . "
+            "&& echo running || echo missing)",
+            "R=$(crictl ps --name '^config-reloader$' -q | head -1)",
+            "echo reloader=$([ -n \"$R\" ] && echo running || echo missing)",
+            "echo reloader_last=$([ -n \"$R\" ] && crictl logs --tail 50 \"$R\" 2>&1 "
+            "| grep -E 'watching|reloaded|invalid|failed' | tail -1)",
         ]
     ),
     "kubernetes_storage_classes": (

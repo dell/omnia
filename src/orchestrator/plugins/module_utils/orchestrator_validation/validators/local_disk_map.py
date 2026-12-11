@@ -111,6 +111,69 @@ def resolve_map_dir(storage_data: dict[str, Any]) -> str:
     return os.path.join(mount["mount_point"], MAP_SUBDIRECTORY)
 
 
+def _compute_etcd_mounts(
+    entry: dict[str, Any],
+) -> tuple[str, str, int, list[dict[str, Any]]]:
+    """Calculate etcd primary and extra mount percentages and configurations."""
+    etcd_mount = entry.get("mount_point") or "/var/lib/etcd"
+    etcd_fs = entry.get("fs_type", "xfs")
+    raw_extra = entry.get("extra_mounts", [])
+    if not isinstance(raw_extra, list) or not raw_extra:
+        return etcd_mount, etcd_fs, 100, []
+
+    total_mounts = len(raw_extra) + 1
+    explicit_count = sum(
+        1 for em in raw_extra if isinstance(em, dict) and em.get("percentage") is not None
+    )
+    computed_extra: list[dict[str, Any]] = []
+
+    if explicit_count == 0:
+        equal_pct = 100 // total_mounts
+        etcd_pct = 100 - (equal_pct * len(raw_extra))
+        for idx, em in enumerate(raw_extra, start=1):
+            computed_extra.append({
+                "name": em.get("name") or f"extra_lv{idx}",
+                "mount_point": em.get("mount_point"),
+                "percentage": equal_pct,
+                "fs_type": em.get("fs_type") or etcd_fs,
+                "mount_options": em.get("mount_options") or "defaults,nofail",
+            })
+    else:
+        # If any entry omitted percentage, distribute remainder among them instead of 0
+        omitted_count = sum(
+            1 for em in raw_extra if isinstance(em, dict) and em.get("percentage") is None
+        )
+        sum_explicit = sum(
+            int(em.get("percentage", 0))
+            for em in raw_extra
+            if isinstance(em, dict) and em.get("percentage") is not None
+        )
+        if omitted_count > 0:
+            remaining_for_omitted = max(omitted_count, 100 - sum_explicit - 10)
+            split_omitted = remaining_for_omitted // omitted_count
+        else:
+            split_omitted = 0
+
+        for idx, em in enumerate(raw_extra, start=1):
+            pct = em.get("percentage")
+            if pct is None:
+                assigned_pct = split_omitted
+            else:
+                assigned_pct = int(pct)
+            computed_extra.append({
+                "name": em.get("name") or f"extra_lv{idx}",
+                "mount_point": em.get("mount_point"),
+                "percentage": assigned_pct,
+                "fs_type": em.get("fs_type") or etcd_fs,
+                "mount_options": em.get("mount_options") or "defaults,nofail",
+            })
+
+        total_extra_assigned = sum(e["percentage"] for e in computed_extra)
+        etcd_pct = max(1, 100 - total_extra_assigned)
+
+    return etcd_mount, etcd_fs, etcd_pct, computed_extra
+
+
 def build_map_rows(
     local_storage: list[dict[str, Any]],
     node_groups: dict[str, str],
@@ -203,7 +266,7 @@ def build_map_rows(
                 row_disk_identity = disk_identity
                 row_disk_type = disk_type
 
-            rows.append({
+            row_dict = {
                 "node": node,
                 "entry": name,
                 "purpose": purpose,
@@ -211,7 +274,15 @@ def build_map_rows(
                 "disk_identity": row_disk_identity,
                 "disk_type": row_disk_type,
                 "model": model,
-            })
+            }
+            if purpose == "etcd":
+                etcd_mount, etcd_fs, etcd_pct, extra_mounts = _compute_etcd_mounts(entry)
+                row_dict["etcd_mount_point"] = etcd_mount
+                row_dict["etcd_fs_type"] = etcd_fs
+                row_dict["etcd_percentage"] = etcd_pct
+                row_dict["extra_mounts"] = extra_mounts
+
+            rows.append(row_dict)
 
     return rows
 

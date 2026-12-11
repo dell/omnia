@@ -23,7 +23,7 @@ Primary configuration file for the telemetry stack.
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
-| `cluster_inventory` | string | Yes | Path to the unified Ansible inventory file containing kube_vip_group |
+| `cluster_inventory` | string | Yes | Path to the unified Ansible inventory file containing kube_vip_group. When its `ansible_host` is blank or the group is absent (clusters without a floating VIP, such as multi-subnet clusters), Telemetry uses the first SSH-reachable `service_kube_control_plane_*` host, trying `service_kube_control_plane_first_*` first |
 | `telemetry_sources.<source>.metrics_enabled` | bool | No | Enable/disable metrics for a telemetry source |
 | `telemetry_sources.<source>.logs_enabled` | bool | No | Enable/disable logs for a telemetry source |
 | `telemetry_sources.<source>.collection_targets` | list | No | Sink targets per source (e.g., `[kafka, victoria_metrics]`) |

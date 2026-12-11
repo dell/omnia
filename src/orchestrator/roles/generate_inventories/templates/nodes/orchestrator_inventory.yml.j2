@@ -4,11 +4,15 @@
 ---
 all:
   children:
-{% if inventory_kube_vip %}
+{# kube_vip_group is always written for Kubernetes clusters so consumers see
+   one layout. ansible_host is blank when there is no floating VIP
+   (multi-subnet, node-local HAProxy API endpoint); consumers then pick a
+   reachable service_kube_control_plane_* host. #}
+{% if inventory_kube_vip_group | default(inventory_kube_vip | length > 0) | bool %}
     kube_vip_group:
       hosts:
         kube-vip:
-          ansible_host: {{ inventory_kube_vip }}
+          ansible_host: "{{ inventory_kube_vip }}"
           ansible_user: root
 {% endif %}
 {% for group_name in mapping_nodes_var | map(attribute='value.FUNCTIONAL_GROUP_NAME') | unique | sort %}
