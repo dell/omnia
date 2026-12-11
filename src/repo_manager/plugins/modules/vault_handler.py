@@ -48,7 +48,7 @@ options:
       required: true
       type: str
     mode:
-      description: Operation mode
+      description: Operation mode. The view mode returns decrypted content and requires no_log true on the task.
       required: true
       type: str
       choices: ['encrypt', 'decrypt', 'view', 'write']
@@ -84,6 +84,10 @@ msg:
   description: Status message
   type: str
   returned: always
+data:
+  description: Decrypted vault content. The task must set no_log true.
+  type: dict
+  returned: when mode is view
 """
 
 
@@ -168,6 +172,10 @@ def main():
     file_is_encrypted = is_encrypted(file_path)
 
     if mode == "view":
+        if not module.no_log:
+            module.fail_json(
+                msg="mode 'view' returns decrypted content; set no_log: true on the task"
+            )
         data = load_vault_yaml(file_path, vault_key)
         module.exit_json(changed=False, data=data)
 

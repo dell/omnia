@@ -44,9 +44,10 @@ class Failed(Exception):
 class FakeModule:
     """Minimal AnsibleModule stand-in."""
 
-    def __init__(self, params=None):
+    def __init__(self, params=None, no_log=True):
         self.params = params or {}
         self.check_mode = False
+        self.no_log = no_log
 
     @staticmethod
     def fail_json(**kwargs):
@@ -134,6 +135,37 @@ def test_vault_write_unexpected_failure_still_fails_cleanly(tmp_path, monkeypatc
     """Any other exception still ends in fail_json without its text."""
     message = _run_vault_write(tmp_path, monkeypatch, RuntimeError(SECRET))
     assert message == "Failed to read existing credential file: unexpected error"
+
+
+def _setup_vault_view(tmp_path, monkeypatch, no_log):
+    credential_file = tmp_path / "creds.yml"
+    credential_file.write_text("x: y\n", encoding="utf-8")
+    vault_key = tmp_path / ".key"
+    vault_key.write_text("k", encoding="utf-8")
+    params = {"file_path": str(credential_file), "vault_key": str(vault_key),
+              "mode": "view", "data": None}
+    monkeypatch.setattr(vault_handler, "AnsibleModule",
+                        lambda **_: FakeModule(params, no_log=no_log))
+    monkeypatch.setattr(vault_handler, "is_encrypted", lambda _path: True)
+    monkeypatch.setattr(vault_handler, "load_vault_yaml",
+                        lambda *_args: {"pulp_password": SECRET})
+
+
+def test_vault_view_requires_no_log(tmp_path, monkeypatch):
+    """view mode refuses to return decrypted content when the task lacks no_log."""
+    _setup_vault_view(tmp_path, monkeypatch, no_log=False)
+    with pytest.raises(Failed) as failure:
+        vault_handler.main()
+    assert "no_log" in str(failure.value)
+    assert SECRET not in str(failure.value)
+
+
+def test_vault_view_returns_data_when_no_log_set(tmp_path, monkeypatch):
+    """view mode still returns the decrypted data when the task sets no_log."""
+    _setup_vault_view(tmp_path, monkeypatch, no_log=True)
+    with pytest.raises(SystemExit) as result:
+        vault_handler.main()
+    assert result.value.code["data"] == {"pulp_password": SECRET}
 
 
 def test_csv_own_messages_are_unchanged(tmp_path):
