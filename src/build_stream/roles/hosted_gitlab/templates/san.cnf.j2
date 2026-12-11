@@ -10,3 +10,14 @@ CN = {{ gitlab_host }}
 
 [req_ext]
 subjectAltName = DNS:{{ gitlab_host }}{% if gitlab_host | regex_search('^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$') %},IP:{{ gitlab_host }}{% endif %}{% for dns in gitlab_additional_dns_sans %},DNS:{{ dns }}{% endfor %}{% for ip in gitlab_additional_ip_sans %},IP:{{ ip }}{% endfor %}
+
+# Applied when the CA signs the server certificate: a TLS server leaf that
+# cannot act as a CA.
+[server_ext]
+subjectAltName = DNS:{{ gitlab_host }}{% if gitlab_host | regex_search('^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$') %},IP:{{ gitlab_host }}{% endif %}{% for dns in gitlab_additional_dns_sans %},DNS:{{ dns }}{% endfor %}{% for ip in gitlab_additional_ip_sans %},IP:{{ ip }}{% endfor %}
+
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer

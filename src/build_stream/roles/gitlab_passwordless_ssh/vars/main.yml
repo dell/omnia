@@ -21,6 +21,12 @@ gitlab_known_hosts_file: "{{ lookup('env', 'HOME') }}/.ssh/known_hosts"
 gitlab_host_key_mismatch_msg: >
   The SSH host key of {{ gitlab_host }} does not match gitlab_host_key_fingerprint.
   Do not continue: verify the GitLab host identity out of band.
+gitlab_host_key_unpinned_msg:
+  - "WARNING: gitlab_host_key_fingerprint is not set, so the SSH host key of {{ gitlab_host }} was trusted on first contact."
+  - "Compare these fingerprints with 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' run on the GitLab host console:"
+  - "{{ _gitlab_host_fingerprints.stdout_lines | default([]) }}"
+  - "If they match, set gitlab_host_key_fingerprint (for example SHA256:...) in build_stream_config.yml to pin it."
+  - "If they do not match, stop and remove {{ gitlab_host }} from {{ gitlab_known_hosts_file }}."
 
 # Port validation error message
 gitlab_https_port_in_use_msg: >
