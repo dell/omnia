@@ -33,9 +33,19 @@
 # Default: false
 enable_build_stream: true
 
-# Mandatory: BuildStream API server host IP
-# Accepted values: public IP address or admin IP of the OIM server
-build_stream_host_ip: ""
+# Mandatory: BuildStream API host (replaces build_stream_host_ip, which is
+# removed: a file that still sets build_stream_host_ip fails validation)
+# Accepted values: a hostname, an IPv4 address or an IPv6 address (without
+#   brackets) that is assigned on the OIM server, for example its admin IP or
+#   a public IP. A hostname must resolve on the OIM to addresses of the OIM.
+# Notes:
+#   - The API listens on every address this value names and, when
+#     SYSTEM_ADMIN_NIC_IPV6 is declared in omnia.env, on the OIM IPv6 address.
+#   - The API certificate carries the OIM name and addresses from omnia.env,
+#     this hostname and every bound address. An installed certificate that
+#     lacks one of them is not regenerated: the run stops and asks you to
+#     remove the certificate and key and rerun.
+build_stream_host: ""
 
 # Mandatory: BuildStream API server port
 # Accepted values: valid port number (1-65535) which is free
@@ -58,7 +68,8 @@ gitlab_mode: ""
 
 # Target host for GitLab deployment / cleanup
 # Required when gitlab_mode is hosted; ignored (with a warning) when external
-# Accepted values: IP address of the server where GitLab will be installed
+# Accepted values: hostname, IPv4 address or IPv6 address (without brackets)
+#   of the server where GitLab will be installed
 # Notes:
 #   - Must be accessible from the OIM server
 gitlab_host: ""

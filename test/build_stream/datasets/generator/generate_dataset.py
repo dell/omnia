@@ -265,12 +265,12 @@ def _prepare(args: argparse.Namespace) -> dict[str, Any]:
 def _review_fields(document: dict[str, Any]) -> tuple[str, ...]:
     """Return the fields an operator must set for the selected gitlab_mode."""
     if document.get("gitlab_mode") == "external":
-        return ("build_stream_host_ip", "gitlab_external_url", "gitlab_project_namespace")
-    return ("build_stream_host_ip", "gitlab_host")
+        return ("build_stream_host", "gitlab_external_url", "gitlab_project_namespace")
+    return ("build_stream_host", "gitlab_host")
 
 
 def _guidance(document: dict[str, Any]) -> list[str]:
-    notes = ["REVIEW BEFORE USE: build_stream_host_ip must identify the execution OIM."]
+    notes = ["REVIEW BEFORE USE: build_stream_host must name the execution OIM (hostname, IPv4 or IPv6 assigned on it)."]
     if document.get("gitlab_mode") == "external":
         notes.append("REVIEW BEFORE USE: gitlab_external_url and gitlab_project_namespace must "
                      "identify the customer-managed GitLab and its group; set "

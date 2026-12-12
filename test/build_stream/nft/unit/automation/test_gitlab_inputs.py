@@ -84,10 +84,13 @@ class TestModeInputProbes:
     def _ok(mode, config, expected=""):
         return all(ok for _, _, ok in gi.mode_input_probes(mode, config, expected))
 
-    def test_hosted_needs_ipv4_host(self):
-        """GIVEN hosted THEN gitlab_host must be an IPv4 address."""
+    def test_hosted_host_follows_the_host_rule(self):
+        """GIVEN hosted THEN gitlab_host may be a hostname, IPv4 or IPv6 (ER-BSM-006 FR-2.1)."""
         assert self._ok("hosted", HOSTED)
-        assert not self._ok("hosted", {"gitlab_host": "name"})
+        assert self._ok("hosted", {"gitlab_host": "gitlab.omnia.test"})
+        assert self._ok("hosted", {"gitlab_host": "fd00::60"})
+        assert not self._ok("hosted", {"gitlab_host": "[fd00::60]"})
+        assert not self._ok("hosted", {"gitlab_host": "fe80::1"})
         assert not self._ok("hosted", {})
 
     def test_hosted_reports_ignored_external_inputs(self):

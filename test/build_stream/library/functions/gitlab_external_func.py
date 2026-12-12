@@ -371,7 +371,8 @@ def _value_probes(host: Any, connection: Dict[str, Any],
     """Probes for the non-secret variable values and the CA path."""
     config = connection["config"]
     api_host, api_port = (config.get(BSM_CONFIG_KEYS[key]) for key in ("api_host", "api_port"))
-    expected_url = f"https://{api_host}:{api_port}" if api_host and api_port else ""
+    authority = f"[{api_host}]" if ":" in str(api_host or "") else api_host
+    expected_url = f"https://{authority}:{api_port}" if api_host and api_port else ""
     url_value = (variables.get("BSM_API_URL") or {}).get("value")
     cert = run_cmd(host, "cat_file", path=f"{data_path(host)}/{BSM_TLS_CERT}")
     cert_value = str((variables.get("BSM_API_CERT") or {}).get("value") or "")

@@ -52,6 +52,7 @@ def fixture_validator(monkeypatch):
     check = _load_module(
         "bsm_redaction_check", VALIDATION_DIR / "validators" / "redaction_pattern_check.py"
     )
+    host_rule = _load_module("bsm_host_rule_redaction", VALIDATION_DIR / "validators" / "host_rule.py")
     packages = {
         "ansible.module_utils.input_validation": types.ModuleType("input_validation"),
         "ansible.module_utils.input_validation.messages": types.ModuleType("messages"),
@@ -59,6 +60,7 @@ def fixture_validator(monkeypatch):
     }
     packages["ansible.module_utils.input_validation.messages"].build_stream_messages = messages
     packages["ansible.module_utils.input_validation.validators"].redaction_pattern_check = check
+    packages["ansible.module_utils.input_validation.validators"].host_rule = host_rule
     for name, module in packages.items():
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setitem(
@@ -75,7 +77,7 @@ def _config(redaction=None, **extra) -> dict:
     """Return an enabled, otherwise valid configuration with an optional redaction section."""
     config = {
         "enable_build_stream": True,
-        "build_stream_host_ip": "10.0.0.1",
+        "build_stream_host": "10.0.0.1",
         "build_stream_port": 8010,
         "gitlab_mode": "hosted",
         "gitlab_host": "10.0.0.2",

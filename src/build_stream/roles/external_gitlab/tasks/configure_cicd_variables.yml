@@ -17,16 +17,29 @@
     src: "{{ external_gitlab_bs_cert_path }}"
   register: _egl_bs_cert
 
+- name: Work out the BSM API host for the CI/CD variables
+  ansible.builtin.set_fact:
+    _egl_bsm_api_host: "{{ ('[' ~ build_stream_host ~ ']') if ':' in build_stream_host else build_stream_host }}"
+  no_log: true
+
+- name: Work out the BSM API URL for the CI/CD variables
+  ansible.builtin.set_fact:
+    _egl_bsm_api_url: "https://{{ _egl_bsm_api_host }}:{{ build_stream_port | default(8010) }}"
+  no_log: true
+
 - name: Build the CI/CD variable set
   ansible.builtin.set_fact:
     _egl_variables:
       - {key: GITLAB_API_TOKEN, value: "{{ _egl_ci_token }}", masked: true, protected: true}
-      - {key: BSM_API_URL, value: "https://{{ build_stream_host_ip }}:{{ build_stream_port | default(8010) }}", masked: false, protected: false}
+      - {key: BSM_API_URL, value: "{{ _egl_bsm_api_url }}", masked: false, protected: false}
       - {key: BSM_API_USERNAME, value: "{{ build_stream_auth_username }}", masked: false, protected: true}
       - {key: BSM_API_PASSWORD, value: "{{ build_stream_auth_password }}", masked: true, protected: true}
       - {key: BSM_API_CERT, value: "{{ _egl_bs_cert.content | b64decode }}", masked: false, protected: false}
       - {key: BSM_LOG_TAIL_LINES, value: "{{ log_ci_preview_lines | default(log_tail_lines_default | default(50)) }}", masked: false, protected: false}
   no_log: true
+
+- name: Refresh the runner's API certificate before the URL is published (ER-BSM-006 FR-1.2)
+  ansible.builtin.include_tasks: publish_bsm_api_url.yml
 
 - name: Check which CI/CD variables already exist
   ansible.builtin.uri:

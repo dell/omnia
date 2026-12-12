@@ -45,9 +45,15 @@
           ansible.builtin.assert:
             that:
               - not _gitlab_host_has_jinja
-              - "(gitlab_host | default('')) is regex('^$|^[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$')"
             fail_msg: "{{ gitlab_host_invalid_format_msg }}"
             quiet: true
+          when: gitlab_host is defined
+
+        - name: Apply the host rule to gitlab_host (ER-BSM-006 FR-2.1)
+          validate_host_value:
+            field: gitlab_host
+            value: "{{ gitlab_host | default('') }}"
+            allow_empty: true
           when: gitlab_host is defined
 
       rescue:

@@ -147,6 +147,19 @@ def test_network_quadlet_reloaded_before_start():
     assert block[reload_]["ansible.builtin.systemd_service"]["daemon_reload"] is True
 
 
+def test_postgres_quadlet_reloaded_before_start():
+    tasks = yaml.safe_load(
+        (SRC / "roles" / "postgres" / "tasks" / "deploy_postgres.yml").read_text()
+    )
+    block = next(t for t in tasks if "block" in t and "Deploy postgres" in t["name"])["block"]
+    names = [t["name"] for t in block]
+    create = names.index("Create Quadlet service file")
+    reload_ = names.index("Reload systemd so the generated postgres unit exists")
+    start = names.index("Enable and start postgres service")
+    assert create < reload_ < start
+    assert block[reload_]["ansible.builtin.systemd_service"]["daemon_reload"] is True
+
+
 def test_permissions_task_has_no_recursive_file_module():
     text = (SRC / "roles" / "deploy_bsm" / "tasks" / "set_container_permissions.yml").read_text()
     tasks = yaml.safe_load(text)

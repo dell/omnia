@@ -54,11 +54,11 @@ def build_stream_disabled_msg() -> str:
     return "enable_build_stream is set to false. Skipping validation."
 
 
-def missing_host_ip_msg() -> str:
-    """Returns message when build_stream_host_ip is missing."""
+def missing_host_msg() -> str:
+    """Returns message when build_stream_host is missing."""
     return (
-        "build_stream_host_ip is required when enable_build_stream is true. "
-        "Provide the IP address of the OIM server."
+        "build_stream_host is required when enable_build_stream is true. "
+        "Provide a hostname, IPv4 address or IPv6 address assigned on the OIM server."
     )
 
 
@@ -74,7 +74,7 @@ def missing_gitlab_host_msg() -> str:
     """Returns message when gitlab_host is missing."""
     return (
         "gitlab_host is required when enable_build_stream is true. "
-        "Provide the IP address of the GitLab server."
+        "Provide the hostname, IPv4 address or IPv6 address of the GitLab server."
     )
 
 
@@ -155,9 +155,9 @@ def invalid_gitlab_port_msg(port) -> str:
 
 
 def same_host_warning_msg() -> str:
-    """Returns warning when BSM and GitLab share the same host."""
+    """Returns warning when BSM and GitLab resolve to the same host."""
     return (
-        "WARNING: build_stream_host_ip and gitlab_host are the same. "
+        "WARNING: build_stream_host and gitlab_host resolve to the same address. "
         "GitLab and BSM should run on separate hosts for production."
     )
 

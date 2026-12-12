@@ -86,5 +86,5 @@ mandatory:
   - orchestrator.network_spec.Networks[admin_network].netmask_bits
   - orchestrator.network_spec.Networks[admin_network].primary_oim_admin_ip
   - orchestrator.network_spec.Networks[admin_network].dynamic_range
-  - build_stream.build_stream_config.build_stream_host_ip
+  - build_stream.build_stream_config.build_stream_host
   - build_stream.build_stream_config.gitlab_host

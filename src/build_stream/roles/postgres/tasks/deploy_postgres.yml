@@ -86,22 +86,57 @@
         content: |
           [Network]
           NetworkName={{ bs_network_name }}
+          {% if bs_network_ipv6 | bool %}
+          IPv6=true
+          {% endif %}
         owner: root
         group: root
         mode: "{{ bs_network_quadlet_file_mode }}"
-      register: network_quadlet_out
       notify: Restart postgres container
 
     - name: Reload systemd so the generated network unit exists
       ansible.builtin.systemd_service:
         daemon_reload: true
-      when: network_quadlet_out.changed # noqa: no-handler
+      changed_when: false
 
     - name: Check if the dedicated Podman network exists
       ansible.builtin.command: podman network exists {{ bs_network_name | quote }}
       register: bs_network_exists
       changed_when: false
       failed_when: bs_network_exists.rc not in [0, 1]
+
+    # ER-BSM-006 FR-1.1: an IPv6 host address is published into the API
+    # container only when the network has an IPv6 subnet. Podman does not
+    # change an existing network, so a family change recreates it; the
+    # containers on it are recreated by this role and deploy_bsm.
+    - name: Read the IPv6 setting of the existing network
+      ansible.builtin.command: podman network inspect {{ bs_network_name | quote }}
+      register: bs_network_inspect
+      changed_when: false
+      when: bs_network_exists.rc == 0
+
+    - name: Recreate the network when its IPv6 setting changed
+      when:
+        - bs_network_exists.rc == 0
+        - (bs_network_inspect.stdout | from_json | first).ipv6_enabled | default(false) | bool != bs_network_ipv6 | bool
+      block:
+        - name: Stop the containers attached to the network
+          ansible.builtin.systemd_service:
+            name: "{{ item }}"
+            state: stopped
+          loop:
+            - omnia_build_stream.service
+            - "{{ postgres_container_name }}.service"
+          failed_when: false
+
+        - name: Remove the network so it is recreated with the new IPv6 setting
+          ansible.builtin.command: podman network rm {{ bs_network_name | quote }}
+          changed_when: true
+
+        - name: Record that the network must be created again
+          ansible.builtin.set_fact:
+            bs_network_exists:
+              rc: 1
 
     # The Quadlet network unit is a oneshot that stays "active" after its
     # network is removed, so restart it whenever the network itself is missing.
@@ -118,10 +153,18 @@
         group: root
         mode: "{{ postgres_quadlet_file_mode }}"
       no_log: true
-      register: quadlet_out
       notify:
         - Reload systemd daemon
         - Restart postgres container
+
+    # The generator drops omnia_postgres.service whenever it runs before the
+    # omnia_build_stream.network unit the container requires, and a reload tied
+    # to a changed Quadlet file never repairs that on a later run. Reload
+    # unconditionally so the unit exists before it is started.
+    - name: Reload systemd so the generated postgres unit exists
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      changed_when: false
 
     - name: Enable and start postgres service
       ansible.builtin.systemd_service:

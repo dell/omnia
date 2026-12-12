@@ -41,6 +41,7 @@ UPLOAD_USE_CASE = BS / "app" / "orchestrator" / "upload" / "use_cases" / "upload
 
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}\b")
 HOST_IP = "192.0.2.10"
+HOST_IPV6 = "fd00::150"
 
 
 def _text(path):
@@ -114,7 +115,9 @@ def _render(template, ctx):
 def build_stream_quadlet(bsm_vars):
     ctx = dict(bsm_vars)
     ctx.update(
-        selinux_option=":z", build_stream_host_ip=HOST_IP, build_stream_port=8010,
+        selinux_option=":z", build_stream_host=HOST_IP, build_stream_port=8010,
+        build_stream_api_bind_addresses=[HOST_IP, HOST_IPV6],
+        build_stream_container_listen_hosts="0.0.0.0,::",
         postgres_user="admin", postgres_password="pw", project_name="p1",
         omnia_path="/srv/omnia", admin_nic_ip=HOST_IP,
     )
@@ -206,9 +209,46 @@ def test_quadlets_use_dedicated_network_and_pinned_image(fixture_name, request):
 
 
 def test_only_the_api_port_is_published_on_the_host_ip(build_stream_quadlet, postgres_quadlet):
-    """The API port is bound to the host IP; Postgres is not published at all."""
-    assert f"PublishPort={HOST_IP}:8010:8010" in build_stream_quadlet
+    """The API port is bound to each declared address; Postgres is not published at all."""
+    published = re.findall(r"^PublishPort=(\S+)$", build_stream_quadlet, re.M)
+    assert published == [f"{HOST_IP}:8010:8010", f"[{HOST_IPV6}]:8010:8010"]
     assert "PublishPort" not in postgres_quadlet
+
+
+def test_api_publishes_no_wildcard_address(build_stream_quadlet):
+    """TC-UT-001 (ER-BSM-006 FR-1.1): an undeclared interface gets no published port."""
+    for entry in re.findall(r"^PublishPort=(\S+)$", build_stream_quadlet, re.M):
+        assert not entry.startswith(("0.0.0.0:", "[::]:", "8010:")), entry
+
+
+def test_api_container_listens_on_both_families(build_stream_quadlet, bsm_vars):
+    """The launcher gets IPv4 and IPv6 listen sockets; HOST stays for older images."""
+    assert "Environment=HOSTS=0.0.0.0,::" in build_stream_quadlet
+    assert "Environment=HOST=0.0.0.0" in build_stream_quadlet
+    template = bsm_vars["build_stream_container_listen_hosts"]
+    assert "'0.0.0.0,::'" in template and "build_stream_api_network_ipv6" in template
+
+
+def test_containerfile_starts_the_multi_bind_launcher():
+    """HLD D1: the image runs bsm_serve.py, which binds every address in HOSTS."""
+    text = _text(CONTAINER / "Containerfile")
+    assert "COPY bsm_serve.py /usr/local/lib/omnia/bsm_serve.py" in text
+    entrypoint = re.search(r"^ENTRYPOINT (.+)$", text, re.M).group(1)
+    assert "/usr/local/lib/omnia/bsm_serve.py" in entrypoint
+    assert "--host" not in entrypoint
+
+
+def test_api_network_gets_ipv6_when_an_ipv6_address_is_bound(postgres_vars):
+    """FR-1.1: the shared network has an IPv6 subnet when the API binds IPv6."""
+    path = POSTGRES / "tasks" / "deploy_postgres.yml"
+    network = _task(path, "Create dedicated Podman network Quadlet")
+    content = network["ansible.builtin.copy"]["content"]
+    assert "{% if bs_network_ipv6 | bool %}" in content and "IPv6=true" in content
+    assert "build_stream_api_network_ipv6" in postgres_vars["bs_network_ipv6"]
+    recreate = _task(path, "Recreate the network when its IPv6 setting changed")
+    assert any("ipv6_enabled" in cond for cond in recreate["when"])
+    remove = _task(path, "Remove the network so it is recreated")
+    assert "podman network rm" in remove["ansible.builtin.command"]
 
 
 def test_api_container_identity_and_database_host(build_stream_quadlet, bsm_vars):
