@@ -170,10 +170,22 @@ def parse_yum_repo_configuration(repo_content: str) -> List[Dict[str, Any]]:
     return repos
 
 
+def is_customer_repository(repo: Dict[str, Any]) -> bool:
+    """Return True if repository is an external or customer repository.
+
+    Internal OIM offline repository mirrors (managed by repo_manager under
+    /pulp/content/ or offline_repo) are excluded from external GPG enforcement.
+    """
+    baseurl = str(repo.get("baseurl", "")).lower()
+    if "/pulp/content/" in baseurl or "offline_repo" in baseurl:
+        return False
+    return True
+
+
 def verify_repository_signature_enforcement(
     repo_configs: Sequence[Dict[str, Any]],
 ) -> Tuple[bool, List[str], List[str]]:
-    """Verify that all enabled repositories enforce GPG signature verification.
+    """Verify that all enabled customer repositories enforce GPG signature verification.
 
     Args:
         repo_configs: List of repo configuration dicts from parse_yum_repo_configuration.
@@ -186,6 +198,8 @@ def verify_repository_signature_enforcement(
 
     for repo in repo_configs:
         if not repo.get("enabled", True):
+            continue
+        if not is_customer_repository(repo):
             continue
         repo_id = repo.get("id", "unknown")
         if not repo.get("gpgcheck", False):
