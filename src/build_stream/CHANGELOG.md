@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- omnia_build_stream and postgres, whose quadlet `Image=` already uses the
+  pinned reference, are now also pulled by tag and digest
+  (`name:tag@sha256:...`), so the pinned image is present before the service
+  starts. The GitLab runner, its helper image and the default CI job image are
+  pulled the same way, and the runner quadlet `Image=` carries the tag and
+  digest. The local tag is then pointed at the pinned image, so tag-based
+  references keep working. An image without a digest keeps the previous tag
+  pull.
 - Playbook timeout now kills the whole process group and bounds the log reader join, so orphaned ansible/ssh children cannot stall the watcher queue.
 - Stage logs are written at write time with Tier 1 redaction and published with mode 0644 (and the parent directory SELinux label) so the BSM container can read them. They are redacted of secrets but still contain operational data such as IPs and hostnames.
 - Playbook output is captured through a pipe (stdout+stderr merged), not `ANSIBLE_LOG_PATH`. Redacted lines are echoed to the unit stdout so `journalctl -u playbook-watcher` continues to show playbook output.
