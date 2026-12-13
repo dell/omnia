@@ -17,8 +17,8 @@ all:
 {% for item in mapping_nodes_var | sort(attribute='value.XNAME') %}
 {% if item.value.FUNCTIONAL_GROUP_NAME == group_name %}
         {{ item.value.HOSTNAME }}:
-          ansible_host: {{ item.value.ADMIN_IP }}
-          bmc_ip: {{ item.value.BMC_IP }}
+          ansible_host: {{ item.value.ADMIN_IPV4 }}
+          bmc_ip: {{ item.value.BMC_IPV4 }}
           service_tag: {{ item.value.SERVICE_TAG }}
           group_name: {{ item.value.GROUP_NAME }}
 {% endif %}

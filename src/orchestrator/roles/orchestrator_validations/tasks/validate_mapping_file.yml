@@ -66,6 +66,11 @@
         key: "{{ mapping_file_key }}"
       register: read_mapping_file
       no_log: true
+
+    - name: Use canonical PXE mapping column names
+      ansible.builtin.set_fact:
+        read_mapping_file: "{{ read_mapping_file | normalize_pxe_mapping }}"
+      no_log: true
   rescue:
     - name: Fail with CSV parsing error
       ansible.builtin.fail:

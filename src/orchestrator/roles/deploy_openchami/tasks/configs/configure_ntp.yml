@@ -42,13 +42,13 @@
 
 - name: Build list of additional subnets allowed by chrony
   ansible.builtin.set_fact:
-    _ntp_additional_cidrs: "{{ _ntp_additional_cidrs | default([]) + [item.subnet + '/' + item.netmask_bits] }}"
+    _ntp_additional_cidrs: "{{ _ntp_additional_cidrs | default([]) + [item.ipv4_subnet + '/' + item.ipv4_netmask_bits] }}"
   loop: "{{ network_data.admin_network.additional_subnets | default([]) }}"
 
 - name: Build complete list of subnets allowed by chrony
   ansible.builtin.set_fact:
     _ntp_allow_cidrs:
-      - "{{ network_data.admin_network.subnet }}/{{ network_data.admin_network.netmask_bits }}"
+      - "{{ network_data.admin_network.ipv4_subnet }}/{{ network_data.admin_network.ipv4_netmask_bits }}"
       - "{{ _ntp_additional_cidrs | default([]) }}"
 
 - name: Flatten chrony allowed subnets

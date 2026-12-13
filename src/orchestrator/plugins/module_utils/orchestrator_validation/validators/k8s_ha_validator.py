@@ -31,6 +31,7 @@ from typing import Any
 
 from ..messages import orchestrator_messages as msg
 from .network_spec_validator import record_error
+from ..network_spec_fields import normalize_networks
 from .omnia_config_validator import (
     AddressRange,
     load_project_yaml,
@@ -40,15 +41,25 @@ from .omnia_config_validator import (
 )
 
 
+def _normalized_network_spec(input_project_dir: str) -> Any:
+    """Load network_spec.yml with canonical and deprecated admin_network names filled."""
+    data = load_project_yaml(input_project_dir, "network_spec.yml")
+    if isinstance(data, dict) and isinstance(data.get("Networks"), list):
+        try:
+            data = {**data, "Networks": normalize_networks(data["Networks"], keep_deprecated=True)}
+        except ValueError:
+            pass  # the network_spec validator reports the conflicting names
+    return data
+
+
 def _network_from_entry(entry: Any) -> ipaddress.IPv4Network | None:
     """Return an IPv4 network declared by an admin-network entry."""
     if not isinstance(entry, dict):
         return None
     try:
-        network = ipaddress.ip_network(
-            f"{entry.get('subnet', '')}/{entry.get('netmask_bits', '')}",
-            strict=False,
-        )
+        subnet = entry.get("ipv4_subnet") or entry.get("subnet", "")
+        netmask = entry.get("ipv4_netmask_bits") or entry.get("netmask_bits", "")
+        network = ipaddress.ip_network(f"{subnet}/{netmask}", strict=False)
     except (TypeError, ValueError):
         return None
     return network if isinstance(network, ipaddress.IPv4Network) else None
@@ -62,7 +73,7 @@ def _network_context(
     dict[str, set[str]],
 ]:
     """Load all admin subnets, DHCP pools, and fixed OIM addresses."""
-    data = load_project_yaml(input_project_dir, "network_spec.yml")
+    data = _normalized_network_spec(input_project_dir)
     admin_networks: list[ipaddress.IPv4Network] = []
     dhcp_ranges: list[AddressRange] = []
     oim_addresses: dict[str, set[str]] = {
@@ -116,8 +127,8 @@ def _mapped_addresses(
 ) -> dict[str, set[str]]:
     """Return all valid node addresses grouped by PXE mapping column."""
     mapped: dict[str, set[str]] = {
-        "ADMIN_IP": set(),
-        "BMC_IP": set(),
+        "ADMIN_IPV4": set(),
+        "BMC_IPV4": set(),
         "IB_IPV4": set(),
     }
     for row in rows:
@@ -145,7 +156,7 @@ def _control_plane_network(
         ):
             continue
         try:
-            address = ipaddress.ip_address(row.get("ADMIN_IP", ""))
+            address = ipaddress.ip_address(row.get("ADMIN_IPV4", ""))
         except (TypeError, ValueError):
             continue
         if isinstance(address, ipaddress.IPv4Address):

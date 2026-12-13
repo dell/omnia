@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import csv
 import json
 import os
 from typing import Any
@@ -28,10 +27,7 @@ from ansible.module_utils.orchestrator_validation.validators.local_disk_map impo
     write_approved_map,
 )
 from ansible.module_utils.orchestrator_validation.validators.pxe_mapping_validator import (
-    BASE_HEADERS,
-    CANONICAL_HEADERS,
-    LEGACY_HEADERS,
-    read_mapping,
+    mapping_dict_rows,
     resolve_mapping_path,
 )
 from ansible.module_utils.orchestrator_validation.validators.storage_config_validator import (
@@ -133,26 +129,13 @@ def _build_node_groups(
     path = resolve_mapping_path(orchestrator_data, input_project_dir)
     if not os.path.isfile(path):
         return {}
-    try:
-        raw_header, header, rows = read_mapping(path)
-    except (csv.Error, OSError, UnicodeError):
-        return {}
-
-    # Normalise header to canonical form
-    if raw_header == list(BASE_HEADERS):
-        header = list(BASE_HEADERS)
-    elif raw_header == list(LEGACY_HEADERS):
-        header = list(CANONICAL_HEADERS)
-        rows = [(n, vals + [""]) for n, vals in rows]
-    elif raw_header != list(CANONICAL_HEADERS):
-        return {}
-    if any(len(row) != len(header) for _, row in rows):
+    rows = mapping_dict_rows(path)
+    if rows is None:
         return {}
 
     node_groups: dict[str, str] = {}
-    for _, row_values in rows:
-        mapped = dict(zip(header, row_values))
-        admin_ip = mapped.get("ADMIN_IP", "").strip()
+    for mapped in rows:
+        admin_ip = mapped.get("ADMIN_IPV4", "").strip()
         fg_name = mapped.get("FUNCTIONAL_GROUP_NAME", "").strip()
         if admin_ip and fg_name:
             node_groups[admin_ip] = fg_name

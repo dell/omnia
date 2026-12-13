@@ -41,7 +41,7 @@ oim_ssh_config_path: "{{ ansible_user_dir | default('/root') }}/.ssh/config"
 # Centralized failure messages
 pxe_mapping_path_fail_msg: "pxe_mapping_file_path is not defined. Check orchestrator_config.yml."
 pxe_mapping_invalid_host_value_fail_msg: >-
-  PXE mapping has a HOSTNAME or ADMIN_IP that is not a
+  PXE mapping has a HOSTNAME or ADMIN_IPV4 that is not a
   valid hostname or IPv4 address. Values are written to the OIM SSH config and /etc/hosts,
   so they must not contain whitespace, newlines or shell metacharacters.
 
@@ -57,6 +57,6 @@ passwordless_ssh_read_csv_rescue_msg: |
   Then re-run the stage.
 
 passwordless_ssh_invalid_rows_rescue_msg: |
-  HOSTNAME or ADMIN_IP values in the PXE mapping could not be checked.
+  HOSTNAME or ADMIN_IPV4 values in the PXE mapping could not be checked.
   What to fix: check the PXE mapping file for missing or malformed values.
   Then re-run the stage.
