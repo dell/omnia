@@ -101,6 +101,12 @@ def normalize_node(node: dict[str, Any]) -> dict[str, Any]:
                 "verification_method",
                 "ssh_cloud_init" if pxeboot_status == "success" else "not_run",
             ),
+            # iDRAC address family used and whether it fell back (ER-ORCH-013 FR-1.5).
+            **{
+                key: pxeboot[key]
+                for key in ("bmc_family", "bmc_fallback")
+                if key in pxeboot
+            },
         },
     }
 

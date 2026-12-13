@@ -17,10 +17,37 @@
     reboot_failed: false
     reboot_status: ""
     reboot_state: not_started
+    # iDRAC address (ER-ORCH-013 FR-1.5): BMC_IPV6 first, BMC_IPV4 otherwise.
+    bmc_target: "{{ bmc_endpoint | default(inventory_hostname, true) }}"
+    bmc_family_used: >-
+      {{ bmc_endpoint_family | default('ipv6' if ':' in inventory_hostname else 'ipv4', true) }}
+    bmc_fallback_used: false
+
+# Family selection without credentials: a TCP connect to the iDRAC IPv6
+# address on 443. Nothing is sent to the iDRAC, so falling back is safe.
+- name: Check that the iDRAC answers on its IPv6 address
+  ansible.builtin.wait_for:
+    host: "{{ bmc_target }}"
+    port: 443
+    timeout: "{{ idrac_pxe_boot_ipv6_connect_timeout }}"
+  register: _bmc_ipv6_connect
+  ignore_errors: true
+  when:
+    - bmc_family_used == 'ipv6'
+    - bmc_fallback_endpoint | default('') | length > 0
+
+- name: Use the iDRAC IPv4 address when IPv6 does not connect
+  ansible.builtin.set_fact:
+    bmc_target: "{{ bmc_fallback_endpoint }}"
+    bmc_family_used: ipv4
+    bmc_fallback_used: true
+  when:
+    - _bmc_ipv6_connect is not skipped
+    - _bmc_ipv6_connect is failed
 
 - name: Get LC status of iDRAC
   ansible.builtin.uri:
-    url: "https://{{ inventory_hostname }}/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus"
+    url: "https://{{ bmc_target | ansible.utils.ipwrap }}/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus"
     user: "{{ hostvars['localhost']['bmc_username'] }}"
     password: "{{ hostvars['localhost']['bmc_password'] }}"
     method: POST
@@ -41,6 +68,52 @@
   delay: 5
   ignore_errors: true
 
+# Safety net: the probe over IPv6 got no HTTP answer at all (status -1). An
+# HTTP status of any kind is an answer and never triggers the fallback.
+# Nothing has changed on the iDRAC yet, so one IPv4 probe is allowed.
+- name: Decide whether the LC probe falls back to IPv4
+  ansible.builtin.set_fact:
+    _bmc_probe_fallback: >-
+      {{ bmc_family_used == 'ipv6'
+         and bmc_fallback_endpoint | default('') | length > 0
+         and (idrac_status.status | default(-1) | int) == -1 }}
+
+- name: Repeat the LC status probe once over the iDRAC IPv4 address
+  when: _bmc_probe_fallback | bool
+  block:
+    - name: Switch to the iDRAC IPv4 address
+      ansible.builtin.set_fact:
+        bmc_target: "{{ bmc_fallback_endpoint }}"
+        bmc_family_used: ipv4
+        bmc_fallback_used: true
+
+    - name: Get LC status of iDRAC over IPv4
+      ansible.builtin.uri:
+        url: "https://{{ bmc_target }}/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus"
+        user: "{{ hostvars['localhost']['bmc_username'] }}"
+        password: "{{ hostvars['localhost']['bmc_password'] }}"
+        method: POST
+        force_basic_auth: true
+        validate_certs: false
+        return_content: true
+        body_format: json
+        body: {}
+        timeout: 60
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+          OData-Version: "4.0"
+        status_code: [200, 201, 202]
+      register: _idrac_status_ipv4
+      until: _idrac_status_ipv4.status in [200, 201, 202]
+      retries: 3
+      delay: 5
+      ignore_errors: true
+
+    - name: Use the IPv4 LC status result
+      ansible.builtin.set_fact:
+        idrac_status: "{{ _idrac_status_ipv4 }}"
+
 - name: IDRAC ops when ready
   when:
     - idrac_status is success
@@ -48,7 +121,7 @@
     - idrac_status.json.LCStatus | lower == "ready"
   module_defaults:
     dellemc.openmanage.redfish_powerstate:
-      baseuri: "{{ inventory_hostname }}"
+      baseuri: "{{ bmc_target }}"
       username: "{{ hostvars['localhost']['bmc_username'] }}"
       password: "{{ hostvars['localhost']['bmc_password'] }}"
       validate_certs: false
@@ -56,7 +129,7 @@
   block:
     - name: Set boot option from pxe
       dellemc.openmanage.idrac_boot:
-        idrac_ip: "{{ inventory_hostname }}"
+        idrac_ip: "{{ bmc_target }}"
         idrac_user: "{{ hostvars['localhost']['bmc_username'] }}"
         idrac_password: "{{ hostvars['localhost']['bmc_password'] }}"
         validate_certs: false
@@ -88,7 +161,7 @@
 - name: Check LC availibility
   ansible.builtin.set_fact:
     reboot_failed: true
-    reboot_status: "{{ lc_check_fail_msg }}"
+    reboot_status: "{{ lc_check_fail_msg }} (iDRAC {{ bmc_family_used }} {{ bmc_target }})"
     reboot_state: >-
       {{ 'idrac_unreachable'
          if idrac_status.status | default(-1) | int == -1
@@ -125,7 +198,9 @@
 - name: Fail if power operation failed
   ansible.builtin.set_fact:
     reboot_failed: true
-    reboot_status: "Power operation failed on {{ inventory_hostname }}. Failed to restart server."
+    reboot_status: >-
+      Power operation failed on {{ hostname_node | default(inventory_hostname) }}
+      ({{ bmc_family_used }} {{ bmc_target }}). Failed to restart server.
     reboot_state: power_operation_failed
   when:
     - not reboot_failed
@@ -138,6 +213,7 @@
     reboot_failed: false
     reboot_state: pxe_initiated
     reboot_status: >-
+      iDRAC: {{ bmc_family_used }}{{ ' (fell back to IPv4)' if bmc_fallback_used | bool else '' }} |
       PXE Boot: {{ 'OK' if pxe_provisioning is success else ('UNREACHABLE' if pxe_provisioning is unreachable else 'FAILED') }} |
       Power: {{ 'Restart OK' if (restart_op is defined and restart_op is changed)
       else ('On OK' if (power_on_op is defined and power_on_op is changed)

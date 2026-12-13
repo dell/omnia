@@ -137,3 +137,43 @@ def used_deprecated_columns(rows: Any) -> list[str]:
     if not sample:
         return []
     return deprecated_columns(sample[0].keys())
+
+
+def bmc_endpoint(row: dict[str, Any]) -> dict[str, str]:
+    """Return the iDRAC address choice of one normalized mapping row (ER-ORCH-013 FR-1.5).
+
+    - ``endpoint``: ``BMC_IPV6`` when set, otherwise ``BMC_IPV4`` (bare address).
+    - ``family``: ``ipv6``, ``ipv4`` or ``""`` when the row has no BMC address.
+    - ``fallback``: ``BMC_IPV4`` when the endpoint is IPv6 and IPv4 is set, else ``""``.
+    - ``host_key``: stable inventory name: ``BMC_IPV4`` when set (unchanged from
+      the IPv4-only release), otherwise ``bmc-<SERVICE_TAG>``; a raw IPv6
+      literal is never used as an inventory host name.
+    """
+    ipv4 = str(row.get("BMC_IPV4", "") or "").strip()
+    ipv6 = str(row.get("BMC_IPV6", "") or "").strip()
+    if ipv6:
+        endpoint, family, fallback = ipv6, "ipv6", ipv4
+    elif ipv4:
+        endpoint, family, fallback = ipv4, "ipv4", ""
+    else:
+        endpoint, family, fallback = "", "", ""
+    tag = str(row.get("SERVICE_TAG", "") or "").strip()
+    host_key = ipv4 or (f"bmc-{tag}" if tag and ipv6 else "")
+    return {"endpoint": endpoint, "family": family, "fallback": fallback, "host_key": host_key}
+
+
+def with_bmc_endpoints(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return copies of ``rows`` with BMC_ENDPOINT, BMC_FAMILY, BMC_FALLBACK and BMC_HOST_KEY."""
+    result = []
+    for row in rows:
+        choice = bmc_endpoint(row)
+        result.append(
+            {
+                **row,
+                "BMC_ENDPOINT": choice["endpoint"],
+                "BMC_FAMILY": choice["family"],
+                "BMC_FALLBACK": choice["fallback"],
+                "BMC_HOST_KEY": choice["host_key"],
+            }
+        )
+    return result

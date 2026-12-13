@@ -50,6 +50,13 @@ def pxe_mapping_deprecated_columns(rows: Any) -> list[str]:
     return pxe_mapping_fields.used_deprecated_columns(rows)
 
 
+def pxe_bmc_endpoints(rows: Any) -> list[dict[str, Any]]:
+    """Add the iDRAC address choice (BMC_IPV6 first, BMC_IPV4 otherwise) to each row."""
+    if not isinstance(rows, list):
+        raise AnsibleFilterError("pxe_bmc_endpoints expects a list of mapping rows")
+    return pxe_mapping_fields.with_bmc_endpoints(rows)
+
+
 class FilterModule:
     """Ansible filter plugin class."""
 
@@ -57,5 +64,6 @@ class FilterModule:
         """Return the filter mapping."""
         return {
             "normalize_pxe_mapping": normalize_pxe_mapping,
+            "pxe_bmc_endpoints": pxe_bmc_endpoints,
             "pxe_mapping_deprecated_columns": pxe_mapping_deprecated_columns,
         }
