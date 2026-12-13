@@ -69,20 +69,33 @@ the feature flags derived by the latest catalog-backed lifecycle phase.
 | `PARENT_SERVICE_TAG` | string | No | Parent service tag used by associated-node workflows; Discovery populates it for Slurm compute nodes when a service worker is available |
 | `HOSTNAME` | string | Yes | Assigned hostname; when `dns_enabled` is `true` (default), must match either nid format (nid followed by digits, e.g., nid1, nid001, nid1000) or be a valid custom hostname (lowercase letters, numbers, hyphens; must start/end with letter or number). See `docs/custom-hostnames.md` for details on custom hostname support. |
 | `ADMIN_MAC` | string | Yes | Unique admin NIC MAC address |
-| `ADMIN_IP` | string | Yes | Admin network IP |
+| `ADMIN_IPV4` | string | Yes | Admin network IPv4 address (deprecated name: `ADMIN_IP`) |
 | `BMC_MAC` | string | Yes | Unique BMC/iDRAC MAC address used for existing-node identity evidence and discovery |
-| `BMC_IP` | string | Yes | Unique BMC/iDRAC IP address |
+| `BMC_IPV4` | string | Yes | Unique BMC/iDRAC IPv4 address (deprecated name: `BMC_IP`) |
 | `IB_NIC_NAME` | string | No | InfiniBand NIC FQDD |
-| `IB_IP` | string | No | InfiniBand IP |
+| `IB_IPV4` | string | No | InfiniBand IPv4 address (deprecated name: `IB_IP`) |
+| `IB_IPV6` | string | No | InfiniBand IPv6 address |
+| `ADMIN_IPV6` | string | Dual-stack only | Node admin IPv6 address. Required on every row when `admin_addr_mode` is `dual-stack`, inside the admin `ipv6_subnet` (or the matching additional subnet's prefix), unique, not the OIM, router, iDRAC or IB address. Must be empty in `ipv4-only`. |
+| `BMC_IPV6` | string | No | iDRAC IPv6 address (global unicast or unique-local, unique). Used first by the PXE boot utility and the Slurm hardware discovery; not stored in SMD. A node with only `BMC_IPV6` is left out of `bmc_group_data.csv`. |
 
-The header must contain these exact 11 uppercase column names in the order
-shown, including `IB_NIC_NAME` and `IB_IP`. Optional values remain present as
-empty CSV cells. `PARENT_SERVICE_TAG`, `IB_NIC_NAME`, and `IB_IP` values are
-optional. `SERVICE_TAG`, `ADMIN_MAC`, `ADMIN_IP`, `BMC_MAC`, and `BMC_IP` must
-be populated and unique. Users do not supply XNAME; Omnia resolves the
-permanent Service Tag-to-XNAME mapping from SMD Hardware Inventory. User-owned
-and Discovery-generated mappings are accepted; Discovery may place a
-`service_kube_node` and its Slurm nodes in the same `GROUP_NAME`.
+Canonical header (ER-ORCH-013 FR-1.2):
+
+```text
+FUNCTIONAL_GROUP_NAME,GROUP_NAME,SERVICE_TAG,PARENT_SERVICE_TAG,HOSTNAME,ADMIN_MAC,ADMIN_IPV4,BMC_MAC,BMC_IPV4,IB_NIC_NAME,IB_IPV4,IB_IPV6,ADMIN_IPV6,BMC_IPV6
+```
+
+Columns are located by name, so their order is not significant. The first nine
+columns are required; `IB_NIC_NAME`, `IB_IPV4`, `IB_IPV6`, `ADMIN_IPV6` and
+`BMC_IPV6` may be left out of the header and are then read as empty. An optional
+trailing `XNAME` column (Discovery) is accepted. The old names `ADMIN_IP`,
+`BMC_IP` and `IB_IP` are accepted for this release with a deprecation warning; a
+header that carries an old and a new name for the same column fails validation.
+`PARENT_SERVICE_TAG` and the IB values are optional. `SERVICE_TAG`, `ADMIN_MAC`,
+`ADMIN_IPV4`, `BMC_MAC` and `BMC_IPV4` must be populated and unique. Users do not
+supply XNAME; Omnia resolves the permanent Service Tag-to-XNAME mapping from SMD
+Hardware Inventory. User-owned and Discovery-generated mappings are accepted;
+Discovery may place a `service_kube_node` and its Slurm nodes in the same
+`GROUP_NAME`.
 
 ---
 
@@ -98,23 +111,33 @@ and Discovery-generated mappings are accepted; Discovery may place a
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `Networks.admin_network.primary_oim_admin_ip` | string | Yes | OIM admin IP |
-| `Networks.admin_network.primary_oim_bmc_ip` | string | Yes | OIM BMC/iDRAC IP added to generated BMC group data for iDRAC telemetry; use an empty value to exclude the OIM |
 | `Networks.admin_network.oim_nic_name` | string | Yes | OIM NIC name |
-| `Networks.admin_network.subnet` | string | Yes | Admin network address |
-| `Networks.admin_network.netmask_bits` | string | Yes | Netmask bits |
-| `Networks.admin_network.dynamic_range` | string | Yes | DHCP dynamic range (e.g., `10.5.0.100-10.5.0.200`) |
-| `Networks.admin_network.router` | string | Yes | Default gateway |
-| `Networks.admin_network.dns` | list | No | DNS forwarders |
-| `Networks.admin_network.ntp_servers` | list | No | NTP server or pool entries |
-| `Networks.admin_network.additional_subnets` | list | No | Subnets served through DHCP relay for multi-RAC or multi-subnet PXE |
-| `Networks.admin_network.additional_subnets[].subnet` | string | Yes, per entry | Additional network address |
-| `Networks.admin_network.additional_subnets[].netmask_bits` | string | Yes, per entry | Additional network CIDR prefix length |
-| `Networks.admin_network.additional_subnets[].router` | string | Yes, per entry | Gateway supplied as DHCP option 3 |
-| `Networks.admin_network.additional_subnets[].dynamic_range` | string | Yes, per entry | DHCP pool contained by the additional subnet |
+| `Networks.admin_network.ipv4_subnet` | string | Yes | Admin network IPv4 address (deprecated: `subnet`) |
+| `Networks.admin_network.ipv4_netmask_bits` | string | Yes | IPv4 CIDR prefix length (deprecated: `netmask_bits`) |
+| `Networks.admin_network.primary_oim_admin_ipv4` | string | Yes | OIM admin IPv4 (deprecated: `primary_oim_admin_ip`) |
+| `Networks.admin_network.primary_oim_bmc_ipv4` | string | Yes | OIM BMC/iDRAC IPv4 added to generated BMC group data for iDRAC telemetry; use an empty value to exclude the OIM (deprecated: `primary_oim_bmc_ip`) |
+| `Networks.admin_network.ipv4_router` | string | Yes | Gateway supplied as DHCP option 3 (deprecated: `router`) |
+| `Networks.admin_network.ipv4_dynamic_range` | string | Yes | DHCP dynamic range, e.g. `10.5.0.100-10.5.0.200` (deprecated: `dynamic_range`) |
+| `Networks.admin_network.admin_addr_mode` | string | No | `ipv4-only` (default) or `dual-stack`; `ipv6-only` is rejected |
+| `Networks.admin_network.ipv6_subnet` | string | Dual-stack | Admin IPv6 prefix, global unicast or unique-local; must not overlap the IB prefix or `fd00:88::/64` |
+| `Networks.admin_network.ipv6_netmask_bits` | string | Dual-stack | IPv6 prefix length, 64 to 120 |
+| `Networks.admin_network.primary_oim_admin_ipv6` | string | Dual-stack | OIM admin IPv6 on `oim_nic_name`, inside `ipv6_subnet`; configured by the operator, verified by Orchestrator |
+| `Networks.admin_network.ipv6_router` | string | No | IPv6 default route for nodes: link-local, or global/unique-local inside `ipv6_subnet`; empty means on-link only |
+| `Networks.admin_network.dns` | list | No | DNS forwarders: IPv4 or IPv6 addresses only (no hostnames) |
+| `Networks.admin_network.ntp_servers` | list | No | NTP `server`/`pool` entries; address is IPv4, IPv6 or a hostname |
+| `Networks.admin_network.additional_subnets` | list | No | Subnets served through DHCP relay for multi-RAC or multi-subnet PXE (the list keeps its name) |
+| `Networks.admin_network.additional_subnets[].ipv4_subnet` | string | Yes, per entry | Additional network address (deprecated: `subnet`) |
+| `Networks.admin_network.additional_subnets[].ipv4_netmask_bits` | string | Yes, per entry | Additional network CIDR prefix length (deprecated: `netmask_bits`) |
+| `Networks.admin_network.additional_subnets[].ipv4_router` | string | Yes, per entry | Gateway supplied as DHCP option 3 (deprecated: `router`) |
+| `Networks.admin_network.additional_subnets[].ipv4_dynamic_range` | string | Yes, per entry | DHCP pool contained by the additional subnet (deprecated: `dynamic_range`) |
+| `Networks.admin_network.additional_subnets[].ipv6_subnet`, `.ipv6_netmask_bits`, `.ipv6_router` | string | Dual-stack, per entry | IPv6 prefix and optional router of the relayed subnet |
 | `Networks.ib_network.subnet` | string | Yes, when configured | InfiniBand network address |
 | `Networks.ib_network.netmask_bits` | string | Yes, when configured | InfiniBand CIDR prefix length |
 | `Networks.ib_network.dns` | list | No | InfiniBand DNS server addresses |
+
+Deprecated admin-network names are accepted for this release with one warning
+per field; giving an old and a new name with different values fails
+validation naming both fields (ER-ORCH-013 FR-10.1).
 
 ---
 

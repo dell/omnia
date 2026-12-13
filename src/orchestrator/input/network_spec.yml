@@ -20,37 +20,172 @@
 # The orchestrator uses the full network spec for PXE boot,
 # DHCP configuration, and host networking setup.
 #
-# admin_network is mandatory and contains:
-# - oim_nic_name: OIM interface connected to the admin network.
-# - subnet: Admin network address.
-# - netmask_bits: Admin network CIDR prefix length.
-# - primary_oim_admin_ip: Configured OIM address on the admin network.
-# - primary_oim_bmc_ip: OIM BMC/iDRAC address added to the generated BMC
-#   group data consumed by iDRAC telemetry. Leave it empty to exclude the OIM.
-# - router: Admin network gateway supplied as DHCP option 3. When no
-#   dedicated router exists, use primary_oim_admin_ip.
-# - dynamic_range: DHCP pool in "start_ip-end_ip" format.
-# - dns: Optional list of external DNS server addresses.
-# - ntp_servers: Optional NTP entries. Each entry requires an address and a
-#   type of either "server" or "pool". Example:
+# -----------------------------------------------------------------------------
+# Naming rule (same as ib_network)
+# -----------------------------------------------------------------------------
+# - Fields that hold only an IPv4 address, prefix or range start with "ipv4_"
+#   (or end in "_ipv4").
+# - Fields that hold only an IPv6 address or prefix start with "ipv6_"
+#   (or end in "_ipv6").
+# - Service lists (dns, ntp_servers) take IPv4 and IPv6 values in the same
+#   list; ntp_servers also takes hostnames. There are no separate IPv6
+#   DNS or NTP fields.
+#
+# Deprecated names (accepted for one release with a warning that names the
+# new field; giving both names with different values fails validation):
+#   subnet               -> ipv4_subnet
+#   netmask_bits         -> ipv4_netmask_bits
+#   primary_oim_admin_ip -> primary_oim_admin_ipv4
+#   primary_oim_bmc_ip   -> primary_oim_bmc_ipv4
+#   router               -> ipv4_router
+#   dynamic_range        -> ipv4_dynamic_range
+#   additional_subnets entries: subnet, netmask_bits, router, dynamic_range
+#                        -> ipv4_subnet, ipv4_netmask_bits, ipv4_router,
+#                           ipv4_dynamic_range
+#
+# -----------------------------------------------------------------------------
+# admin_network (mandatory)
+# -----------------------------------------------------------------------------
+# Address-family mode:
+# - admin_addr_mode: "ipv4-only" (default when absent) or "dual-stack".
+#   "ipv6-only" is not supported for the admin network.
+#   * ipv4-only:  every ipv6_* field below must be absent or empty, and
+#                 ADMIN_IPV6 in pxe_mapping_file.csv must be empty.
+#   * dual-stack: nodes still PXE boot over IPv4; after the OS is up each node
+#                 gets its ADMIN_IPV6 address statically (no DHCPv6, no
+#                 router advertisements from the OIM). Every node row in
+#                 pxe_mapping_file.csv must have ADMIN_IPV6.
+#
+# IPv4 fields (required in every mode):
+# - oim_nic_name: OIM interface connected to the admin network. The same
+#   interface carries primary_oim_admin_ipv4 and, in dual-stack,
+#   primary_oim_admin_ipv6.
+# - ipv4_subnet: Admin network IPv4 address, for example "10.40.7.0".
+# - ipv4_netmask_bits: Admin network IPv4 CIDR prefix length, "1" to "32".
+# - primary_oim_admin_ipv4: Configured OIM IPv4 address on the admin network.
+# - primary_oim_bmc_ipv4: IPv4 address of the OIM's own BMC/iDRAC, added to the
+#   generated BMC group data consumed by iDRAC telemetry. Leave it empty to
+#   exclude the OIM. There is no IPv6 field for the OIM's own iDRAC.
+# - ipv4_router: Admin network gateway supplied to PXE clients as DHCP
+#   option 3. When no dedicated router exists, use primary_oim_admin_ipv4.
+# - ipv4_dynamic_range: DHCPv4 pool in "start_ip-end_ip" format, inside
+#   ipv4_subnet.
+#
+# IPv6 fields (dual-stack only; required unless marked optional):
+# - ipv6_subnet: Admin network IPv6 prefix, for example "fd00:40:7::".
+#   Global unicast (2000::/3) or unique-local (fc00::/7). Must not overlap the
+#   IB IPv6 prefix or the reserved Podman IPv6 prefix fd00:88::/64.
+# - ipv6_netmask_bits: IPv6 prefix length, "64" to "120".
+# - primary_oim_admin_ipv6: OIM IPv6 address on oim_nic_name. Must be inside
+#   ipv6_subnet and must equal SYSTEM_ADMIN_NIC_IPV6 in omnia.env. Like
+#   primary_oim_admin_ipv4, the operator configures it on the OIM before
+#   running Orchestrator (persistently, in NetworkManager); Orchestrator
+#   checks that oim_nic_name holds it and stops with an error if it does not.
+#   Orchestrator does not change the OIM NIC.
+# - ipv6_router: Optional. IPv6 next hop that nodes use as their IPv6 default
+#   route. Global unicast or unique-local inside ipv6_subnet, or link-local
+#   (for example "fe80::1"). Must not equal any node, OIM or IB address.
+#   Leave it empty for an on-link-only admin network: nodes then get no IPv6
+#   default route and reach only IPv6 destinations on the admin segment (the
+#   OIM and other nodes).
+#
+# Service references (optional; one list per service, any address family):
+# - dns: External DNS servers that the OIM DNS service (CoreDNS) forwards
+#   non-cluster names to (also written as nameserver lines on Kubernetes
+#   service nodes). Each entry is an IPv4 address or an IPv6 address (global
+#   unicast or unique-local). Hostnames are rejected: a DNS server cannot be
+#   found by name, and CoreDNS forward and resolv.conf accept addresses only
+#  . Link-local IPv6 is rejected. Each server must answer a DNS query
+#   before any change. Example:
+#     dns: ["10.40.7.1", "fd00:40:7::53"]
+# - ntp_servers: Upstream time sources for the OIM time service (chrony).
+#   Each entry requires an address and a type of either "server" or "pool".
+#   The address is an IPv4 address, an IPv6 address (global unicast or
+#   unique-local) or a hostname; link-local IPv6 is rejected. Each entry must
+#   answer an NTP query (not just ping) before it is written to chrony.
+#   Example:
 #     ntp_servers:
 #       - { address: "172.16.10.80", type: "server" }
-# - additional_subnets: Optional subnets managed through DHCP relay for
-#   multi-RAC or multi-subnet PXE deployments. CoreDHCP selects the matching
-#   pool from the relay address (giaddr). Each entry requires:
-#     - subnet: Network address of the additional subnet.
-#     - netmask_bits: CIDR prefix length.
-#     - router: Gateway supplied as DHCP option 3.
-#     - dynamic_range: DHCP pool in "start_ip-end_ip" format. The complete
-#       range must be inside the additional subnet.
+#       - { address: "fd00:40:7::123", type: "server" }
+#       - { address: "ntp.site.example", type: "pool" }
+#   An IPv6 upstream outside the admin segment needs a route from the OIM.
 #
-# Example additional subnet:
-#   additional_subnets:
-#     - subnet: "10.40.1.0"
-#       netmask_bits: "24"
-#       router: "10.40.1.1"
-#       dynamic_range: "10.40.1.100-10.40.1.200"
+# Additional subnets (optional):
+# - additional_subnets: Subnets managed through DHCP relay for multi-RAC or
+#   multi-subnet PXE deployments. CoreDHCP selects the matching pool from the
+#   relay address (giaddr). PXE, DHCP and boot stay IPv4 through the relay.
+#   Each entry describes one relayed node subnet; in dual-stack the same entry
+#   also carries that subnet's IPv6 prefix, so the IPv4 and IPv6 parts of one
+#   segment stay together (there is no separate IPv6 list).
+#   IPv4 keys (required):
+#     - ipv4_subnet: Network address of the additional subnet.
+#     - ipv4_netmask_bits: CIDR prefix length.
+#     - ipv4_router: Gateway supplied as DHCP option 3.
+#     - ipv4_dynamic_range: DHCP pool in "start_ip-end_ip" format. The
+#       complete range must be inside the additional subnet.
+#   IPv6 keys (dual-stack only):
+#     - ipv6_subnet: IPv6 prefix of the additional subnet. Global unicast or
+#       unique-local; must not overlap the admin ipv6_subnet, another
+#       additional subnet or fd00:88::/64.
+#     - ipv6_netmask_bits: IPv6 prefix length, "64" to "120".
+#     - ipv6_router: Optional IPv6 default route for nodes of this subnet;
+#       inside this ipv6_subnet or link-local.
+#   A node whose ADMIN_IPV4 lies in an additional subnet must have its
+#   ADMIN_IPV6 inside that entry's ipv6_subnet. In dual-stack every
+#   additional subnet that has nodes needs ipv6_subnet.
 #
+# Example additional subnets:
+#   ipv4-only:
+#     additional_subnets:
+#       - ipv4_subnet: "10.40.1.0"
+#         ipv4_netmask_bits: "24"
+#         ipv4_router: "10.40.1.1"
+#         ipv4_dynamic_range: "10.40.1.100-10.40.1.200"
+#   dual-stack:
+#     additional_subnets:
+#       - ipv4_subnet: "10.40.1.0"
+#         ipv4_netmask_bits: "24"
+#         ipv4_router: "10.40.1.1"
+#         ipv4_dynamic_range: "10.40.1.100-10.40.1.200"
+#         ipv6_subnet: "fd00:40:1::"
+#         ipv6_netmask_bits: "64"
+#         ipv6_router: "fe80::1"
+#
+# Example admin_network, ipv4-only (the default; same behavior as the IPv4-only
+# release):
+#   - admin_network:
+#       oim_nic_name: "eno1"
+#       ipv4_subnet: "172.16.107.0"
+#       ipv4_netmask_bits: "24"
+#       primary_oim_admin_ipv4: "172.16.107.254"
+#       primary_oim_bmc_ipv4: ""
+#       ipv4_router: "172.16.107.254"
+#       ipv4_dynamic_range: "172.16.107.201-172.16.107.250"
+#       dns: []
+#       ntp_servers: []
+#       additional_subnets: []
+#
+# Related per-node input (pxe_mapping_file.csv, canonical header):
+#   FUNCTIONAL_GROUP_NAME,GROUP_NAME,SERVICE_TAG,PARENT_SERVICE_TAG,HOSTNAME,
+#   ADMIN_MAC,ADMIN_IPV4,BMC_MAC,BMC_IPV4,IB_NIC_NAME,IB_IPV4,IB_IPV6,
+#   ADMIN_IPV6,BMC_IPV6
+# - ADMIN_IPV6: node admin IPv6, inside ipv6_subnet (or the additional
+#   subnet's ipv6_subnet), unique, not the OIM or an IB address. Required for
+#   every node in dual-stack; must be empty in ipv4-only.
+# - BMC_IPV6: optional iDRAC IPv6 (global unicast or unique-local, unique, not
+#   an admin address). When set, the PXE boot utility and the Slurm hardware
+#   discovery reach the iDRAC over IPv6 first: a TCP connect to port 443
+#   without credentials picks the family; if IPv6 does not connect (or the
+#   first Redfish request gets no HTTP answer) and BMC_IPV4 is set, IPv4 is
+#   used for that node. An HTTP error never switches family, and a boot or
+#   power request is never resent on the other family. Every other BMC
+#   use stays on BMC_IPV4. Not stored in SMD. The OIM needs an IPv6 path to
+#   the BMC network.
+# - Old headers ADMIN_IP and BMC_IP are accepted for one release.
+#
+# -----------------------------------------------------------------------------
+# ib_network (optional; unchanged by ER-ORCH-013)
+# -----------------------------------------------------------------------------
 # ib_network defines the InfiniBand network subnet, CIDR prefix length, and
 # optional DNS server addresses.
 #
@@ -73,15 +208,22 @@
 Networks:
   - admin_network:
       oim_nic_name: "eno1"
-      subnet: "172.16.0.0"
-      netmask_bits: "24"
-      primary_oim_admin_ip: "172.16.107.254"
-      primary_oim_bmc_ip: ""
-      router: "172.16.107.254"
-      dynamic_range: "172.16.107.201-172.16.107.250"
+      ipv4_subnet: "172.16.107.0"
+      ipv4_netmask_bits: "24"
+      primary_oim_admin_ipv4: "172.16.107.254"
+      primary_oim_bmc_ipv4: ""
+      ipv4_router: "172.16.107.254"
+      ipv4_dynamic_range: "172.16.107.201-172.16.107.250"
       dns: []
       ntp_servers: []
       additional_subnets: []
+      # Dual-stack admin network: set admin_addr_mode to "dual-stack" and
+      # fill the IPv6 fields (see the field descriptions above).
+      # admin_addr_mode: "dual-stack"
+      # ipv6_subnet: "fd00:40:7::"
+      # ipv6_netmask_bits: "64"
+      # primary_oim_admin_ipv6: "fd00:40:7::253"
+      # ipv6_router: ""
 
   - ib_network:
       ipv4_subnet: "192.168.0.0"
