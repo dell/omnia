@@ -7,9 +7,6 @@ exclude_paths:
   - .readthedocs.yaml
   - .github/workflows/
   - .github/workflows/ansible-lint.yml
-  # Golden artifacts are compared byte-for-byte with renderer output
-  # (test_ipv4_only_golden.py); they must not be reformatted to satisfy lint.
-  - test/orchestrator/datasets/golden_ipv4_only/expected/
 
 skip_list:
   - var-naming
