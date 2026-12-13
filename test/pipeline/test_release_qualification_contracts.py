@@ -1,6 +1,6 @@
 # ****
 # Secure code generated utilizing Code Guardian.
-# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5
+# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-CONFIG-001.5
 # ****
 
 # Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
@@ -26,6 +26,7 @@ Covers:
 """
 
 from library.functions.release_qualification_func import (
+    MINIMUM_RELEASE_SUITE_MEMBERS,
     GitLabModeRunEvidence,
     SuiteMemberResult,
     evaluate_dual_gitlab_cadence_evidence,
@@ -194,30 +195,20 @@ class TestTCFVT013SingleBuildReleaseSuite:
 
     def test_single_build_release_suite_all_pass_single_build(self):
         """Scenario: Minimum release suite on one build succeeds when all pass on build B."""
-        results = [
-            SuiteMemberResult("orchestrator_fg_composition", "build_B", "passed"),
-            SuiteMemberResult("non_pulp_validation", "build_B", "passed"),
-            SuiteMemberResult("buildstream_hosted_cadence", "build_B", "passed"),
-            SuiteMemberResult("buildstream_external_cadence", "build_B", "passed"),
-            SuiteMemberResult("airgap_non_pulp_nft", "build_B", "passed"),
-        ]
+        results = [SuiteMemberResult(m, "build_B", "passed") for m in MINIMUM_RELEASE_SUITE_MEMBERS]
 
         report = evaluate_single_build_release_qualification(results)
 
         assert report.accepted is True
         assert report.qualifying_build_id == "build_B"
         assert not report.findings
-        assert len(report.members_passed) == 5
+        assert len(report.members_passed) == len(MINIMUM_RELEASE_SUITE_MEMBERS)
 
     def test_single_build_release_suite_split_builds_fails_safely(self):
         """Scenario: Two members passed on build A and rest on build B -> suite is not accepted."""
-        results = [
-            SuiteMemberResult("orchestrator_fg_composition", "build_A", "passed"),
-            SuiteMemberResult("non_pulp_validation", "build_A", "passed"),
-            SuiteMemberResult("buildstream_hosted_cadence", "build_B", "passed"),
-            SuiteMemberResult("buildstream_external_cadence", "build_B", "passed"),
-            SuiteMemberResult("airgap_non_pulp_nft", "build_B", "passed"),
-        ]
+        results = [SuiteMemberResult(m, "build_B", "passed") for m in MINIMUM_RELEASE_SUITE_MEMBERS]
+        results[0] = SuiteMemberResult(MINIMUM_RELEASE_SUITE_MEMBERS[0], "build_A", "passed")
+        results[1] = SuiteMemberResult(MINIMUM_RELEASE_SUITE_MEMBERS[1], "build_A", "passed")
 
         report = evaluate_single_build_release_qualification(results)
 
@@ -227,16 +218,15 @@ class TestTCFVT013SingleBuildReleaseSuite:
         assert any("rolling green" in f for f in report.findings)
 
     def test_single_build_release_suite_missing_members_fails(self):
-        """Suite missing required members fails qualification."""
+        """Suite missing required members (for example the hybrid run) fails qualification."""
         results = [
-            SuiteMemberResult("orchestrator_fg_composition", "build_B", "passed"),
-            SuiteMemberResult("non_pulp_validation", "build_B", "passed"),
+            SuiteMemberResult(m, "build_B", "passed") for m in MINIMUM_RELEASE_SUITE_MEMBERS[:2]
         ]
 
         report = evaluate_single_build_release_qualification(results)
 
         assert report.accepted is False
-        assert "airgap_non_pulp_nft" in report.members_missing
+        assert "fr6_1_hybrid_deployment" in report.members_missing
 
 
 class TestTCNFT012AirgapNonPulpOperation:

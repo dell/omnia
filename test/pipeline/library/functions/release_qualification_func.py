@@ -1,6 +1,6 @@
 # ****
 # Secure code generated utilizing Code Guardian.
-# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5
+# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-CONFIG-001.5
 # ****
 
 # Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
@@ -44,11 +44,15 @@ CADENCE_STAGES: Tuple[str, ...] = (
 )
 
 MINIMUM_RELEASE_SUITE_MEMBERS: Tuple[str, ...] = (
-    "orchestrator_fg_composition",
-    "non_pulp_validation",
-    "buildstream_hosted_cadence",
-    "buildstream_external_cadence",
-    "airgap_non_pulp_nft",
+    "fr3_deployed_node_checks",
+    "fr4_recovery_validation",
+    "fr6_1_pure_deployment",
+    "fr6_1_mixed_deployment",
+    "fr6_1_hybrid_deployment",
+    "fr6_2_reference_fg",
+    "fr7_non_pulp_run",
+    "fr10_hosted_gitlab",
+    "fr10_external_gitlab",
 )
 
 
