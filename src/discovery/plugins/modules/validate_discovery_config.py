@@ -159,11 +159,20 @@ def load_vault_yaml(path: str) -> Tuple[Any, Optional[str], bool]:
     """
     stem = os.path.splitext(os.path.basename(path))[0]
     key_path = os.path.join(os.path.dirname(path), f".{stem}_key")
-    if not os.path.isfile(key_path):
+
+    # Resolve to real paths to prevent symlink-based traversal
+    real_path = os.path.realpath(path)
+    real_key = os.path.realpath(key_path)
+
+    if not os.path.isfile(real_key):
         return None, None, False
+
+    # Guard against argument injection: use '=' form so a key_path
+    # starting with '-' is never parsed as a separate flag.
     try:
         result = subprocess.run(
-            ["ansible-vault", "view", path, "--vault-password-file", key_path],
+            ["ansible-vault", "view",
+             f"--vault-password-file={real_key}", "--", real_path],
             capture_output=True, text=True, check=False, timeout=120,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:

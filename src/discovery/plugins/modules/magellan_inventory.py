@@ -29,7 +29,6 @@ except ImportError:
     HAS_REQUESTS = False
 
 logger = logging.getLogger("magellan_inventory")
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 DOCUMENTATION = r'''
 ---
@@ -71,7 +70,12 @@ options:
         type: str
         default: ""
     verify_ssl:
-        description: Whether to verify SSL certificates
+        description:
+            - Whether to verify SSL certificates for iDRAC connections.
+            - "SECURITY WARNING: The default is false for backward compatibility"
+            - "with self-signed certificates common on iDRAC BMCs."
+            - "This default will change to true in a future release."
+            - "Set verify_ssl: true in production environments."
         required: false
         type: bool
         default: false
@@ -245,9 +249,11 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
     if not bmc_ip:
         raise ValueError("Admin inventory entry is missing BMC_IP")
 
-    auth = (bmc_username, bmc_password)
+    auth = (bmc_username, bmc_password)  # noqa: S105 — credentials from Ansible Vault, never logged
     base_url = f"https://{bmc_ip}"
     session = requests.Session()
+    if not verify_ssl:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
     info = {
         "service_tag": "",
