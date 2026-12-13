@@ -52,24 +52,48 @@ def row(xname, ipv4, ipv6="", group="grp1"):
 
 
 def test_ipv4_only_output_unchanged():
-    lines = render([row("x1", "172.17.1.104"), row("x2", "172.17.0.209", group="grp0")],
-                   {"primary_oim_bmc_ip": "172.17.1.102"})
-    assert lines == ["BMC_IP,GROUP_NAME,PARENT", "172.17.1.102,,", "172.17.1.104,grp1,SVC1", "172.17.0.209,grp0,"]
+    """An IPv4-only mapping renders the original three-column layout."""
+    lines = render(
+        [row("x1", "172.17.1.104"), row("x2", "172.17.0.209", group="grp0")],
+        {"primary_oim_bmc_ip": "172.17.1.102"},
+    )
+    assert lines == [
+        "BMC_IP,GROUP_NAME,PARENT",
+        "172.17.1.102,,",
+        "172.17.1.104,grp1,SVC1",
+        "172.17.0.209,grp0,",
+    ]
 
 
 def test_bmc_ipv6_adds_trailing_column():
-    lines = render([row("x1", "172.17.1.104", "fd00:10:43:1::12"), row("x2", "172.17.0.209", group="grp0")],
-                   {"primary_oim_bmc_ipv4": "172.17.1.102"})
+    """A BMC_IPV6 address adds a trailing BMC_IPV6 column to every row."""
+    lines = render(
+        [row("x1", "172.17.1.104", "fd00:10:43:1::12"),
+         row("x2", "172.17.0.209", group="grp0")],
+        {"primary_oim_bmc_ipv4": "172.17.1.102"},
+    )
     assert lines[0] == "BMC_IP,GROUP_NAME,PARENT,BMC_IPV6"
-    assert lines[1:] == ["172.17.1.102,,,", "172.17.1.104,grp1,SVC1,fd00:10:43:1::12", "172.17.0.209,grp0,,"]
+    assert lines[1:] == [
+        "172.17.1.102,,,",
+        "172.17.1.104,grp1,SVC1,fd00:10:43:1::12",
+        "172.17.0.209,grp0,,",
+    ]
 
 
 def test_node_without_bmc_ipv4_is_left_out():
-    lines = render([row("x1", "172.17.1.104", "fd00:10:43:1::12"), row("x3", "", "fd00:10:43:1::14")], {})
+    """A node with only a BMC_IPV6 address is not written to the file."""
+    lines = render(
+        [row("x1", "172.17.1.104", "fd00:10:43:1::12"),
+         row("x3", "", "fd00:10:43:1::14")],
+        {},
+    )
     assert all(line.split(",")[0] for line in lines[1:])
     assert not any("fd00:10:43:1::14" in line for line in lines)
 
 
 def test_no_oim_row_when_oim_bmc_unset():
+    """The OIM row is omitted when the OIM BMC address is empty."""
     assert render([row("x1", "172.17.1.104")], {"primary_oim_bmc_ipv4": ""}) == [
-        "BMC_IP,GROUP_NAME,PARENT", "172.17.1.104,grp1,SVC1"]
+        "BMC_IP,GROUP_NAME,PARENT",
+        "172.17.1.104,grp1,SVC1",
+    ]
