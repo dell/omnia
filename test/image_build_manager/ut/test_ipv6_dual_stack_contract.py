@@ -16,6 +16,7 @@
 
 import importlib.util
 import json
+import logging
 import os
 import re
 import shutil
@@ -198,6 +199,63 @@ def test_boot_endpoint_schema_rejects_ipv6_literals():
         assert re.match(pattern, value), value
     for value in ("https://[fd00::200]:9021", "http://fd00::200:9000"):
         assert not re.match(pattern, value), value
+
+
+@pytest.fixture(name="schema_errors")
+def _schema_errors():
+    """Return a function that runs the real schema engine on a boot_endpoint_url value."""
+    # pylint: disable=import-outside-toplevel
+    from ansible import module_utils
+    extra = str(SRC / "plugins" / "module_utils")
+    if extra not in module_utils.__path__:
+        module_utils.__path__.append(extra)
+    spec = importlib.util.spec_from_file_location(
+        "validation_engine_ut", SRC / "plugins" / "module_utils" / "input_validation" / "core"
+        / "validation_engine.py")
+    engine = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(engine)
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+
+    def run(value):
+        errors = []
+        document = {"s3_configurations": {"provider": "powerscale",
+                                          "endpoint_url": "https://s3.site.example",
+                                          "boot_endpoint_url": value}}
+        engine.schema(document, schema, "image_build_config.yml", errors, logging.getLogger("ut"))
+        return [error for error in errors if "boot_endpoint_url" in error]
+
+    return run
+
+
+@pytest.mark.parametrize("value", ["https://[fd00::200]:9021", "https://fd00::200:9021",
+                                   "http://[2001:db8::1]:9000"])
+def test_ipv6_boot_endpoint_is_rejected_saying_it_must_be_reachable_over_ipv4(
+        schema_errors, value):
+    """An IPv6 literal boot endpoint fails naming the field, the value and the IPv4 rule."""
+    errors = schema_errors(value)
+    assert len(errors) == 1, errors
+    assert errors[0].startswith("image_build_config.yml.s3_configurations.boot_endpoint_url: ")
+    assert f"'{value}' is an IPv6 literal" in errors[0]
+    assert "must be reachable over IPv4" in errors[0]
+    assert "initrd network is IPv4-only" in errors[0]
+    assert "does not match" not in errors[0]
+
+
+@pytest.mark.parametrize("value", ["ftp://s3.site.example", "s3.site.example:9021", "http://"])
+def test_other_malformed_boot_endpoint_gets_the_accepted_form(schema_errors, value):
+    """A malformed value that is not an IPv6 literal gets the accepted form, not a regex."""
+    errors = schema_errors(value)
+    assert len(errors) == 1, errors
+    assert f"'{value}' is not valid" in errors[0]
+    assert "https://172.16.107.200:9021" in errors[0]
+    assert "IPv6 literal" not in errors[0]
+
+
+@pytest.mark.parametrize("value", ["", "https://172.16.107.200:9021", "https://s3.site.example",
+                                   "http://oim.lab:9000"])
+def test_valid_boot_endpoints_pass_the_schema(schema_errors, value):
+    """Empty, IPv4 and hostname boot endpoints produce no boot_endpoint_url error."""
+    assert schema_errors(value) == []
 
 
 def test_boot_endpoint_validation_covers_bracketed_and_unbracketed_ipv6():

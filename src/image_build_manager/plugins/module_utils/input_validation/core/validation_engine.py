@@ -24,6 +24,18 @@ def _schema_error_path(file_label, validation_error):
     return f"{file_label}.{path}" if path else file_label
 
 
+def _clearer_message(validation_error):
+    """Return a clearer message for a known schema failure, or None to keep the default."""
+    path = tuple(str(part) for part in validation_error.absolute_path)
+    is_boot_endpoint = path == ("s3_configurations", "boot_endpoint_url")
+    if is_boot_endpoint and validation_error.validator == "pattern":
+        from ansible.module_utils.input_validation.messages import (  # pylint: disable=E0401,C0415
+            image_build_messages,
+        )
+        return image_build_messages.s3_boot_endpoint_invalid_msg(validation_error.instance)
+    return None
+
+
 def schema(data, schema_def, file_label, errors, logger):
     """
     Validates data against a JSON schema (L1 Validation).
@@ -63,7 +75,7 @@ def schema(data, schema_def, file_label, errors, logger):
     )
     for validation_error in validation_errors:
         path = _schema_error_path(file_label, validation_error)
-        err = f"{path}: {validation_error.message}"
+        err = f"{path}: {_clearer_message(validation_error) or validation_error.message}"
         errors.append(err)
         logger.error(err)
 

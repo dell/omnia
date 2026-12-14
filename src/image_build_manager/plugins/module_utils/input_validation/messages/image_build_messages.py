@@ -33,6 +33,27 @@ S3_ENDPOINT_NOT_SET_MINIO_MSG = (
     "when provider is 'minio' (auto-managed by deploy_minio role)."
 )
 
+def s3_boot_endpoint_invalid_msg(value):
+    """Explain why a boot_endpoint_url that fails the schema pattern is rejected.
+
+    The schema engine puts the file and field path in front of the text. An IPv6
+    literal gets the reason the Story requires (the initrd network is IPv4-only); any
+    other malformed value gets the accepted form.
+    """
+    text = str(value)
+    if "[" in text or text.count(":") > 2:
+        return (
+            f"'{text}' is an IPv6 literal. The boot endpoint must be reachable over IPv4 "
+            "(a hostname with an A record or an IPv4 address) because the initrd network "
+            "is IPv4-only."
+        )
+    return (
+        f"'{text}' is not valid. Use an http(s) URL whose host is a hostname or an IPv4 "
+        "address that is reachable over IPv4, for example https://172.16.107.200:9021, "
+        "or leave it empty."
+    )
+
+
 # =============================================================================
 # AARCH64 CONFIGURATION MESSAGES
 # =============================================================================
