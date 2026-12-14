@@ -47,7 +47,8 @@
 
 - name: Get LC status of iDRAC
   ansible.builtin.uri:
-    url: "https://{{ bmc_target | ansible.utils.ipwrap }}/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus"
+    url: "https://{{ bmc_target | ansible.utils.ipwrap }}/redfish/v1/Managers/iDRAC.Embedded.1\
+      /Oem/Dell/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus"
     user: "{{ hostvars['localhost']['bmc_username'] }}"
     password: "{{ hostvars['localhost']['bmc_password'] }}"
     method: POST
