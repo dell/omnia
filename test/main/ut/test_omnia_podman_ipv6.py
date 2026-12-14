@@ -14,6 +14,9 @@
 
 """Podman IPv6 prompt, skip states and removal advisory of omnia.sh (ER-MAIN-002 FR-2.3, FR-3.2).
 
+ER test case TC-UT-006 (Podman network manager): subnet detection, the prompt with a closed,
+piped and terminal input, adding the fixed subnet, the flag-only network and the advisory.
+
 The prompt and the subnet detection run for real against a stubbed podman and a temporary
 network file; only the shell text of the advisory and summary is checked as text.
 """

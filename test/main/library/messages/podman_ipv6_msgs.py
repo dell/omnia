@@ -33,6 +33,7 @@ PODMAN_IPV6_LOG_MSGS: Dict[str, str] = {
     "disabled": "Dual-stack disabled; empty IPv6 exported, subnet kept",
     "network_file_absent": "Setup created podman.json with IPv4 and IPv6 subnets",
     "existing_subnet": "Existing foreign IPv6 subnet left as is",
+    "flag_only": "Flag-only network prompted, named the missing subnet and was repaired",
     "skipped": "Skipped: {reason}",
     "sanity_ipv4": "Default Podman network keeps IPv4 subnet {subnet}",
     "sanity_flag": "ipv6_enabled={flag} agrees with the subnets {subnets}",

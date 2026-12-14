@@ -923,11 +923,90 @@ UT_TEST_CASE_IDS = {
     ),
     **_class_cases(
         "test_endpoint_hostname_contract.py",
+        "TestHostnameFallbackFromEnvironment",
+        {
+            445: "test_the_exported_oim_name_wins",
+            446: "test_name_is_built_from_hostname_and_domain_without_the_export",
+            447: "test_a_hostname_without_a_domain_is_not_a_name",
+            448: "test_nothing_set_leaves_the_name_empty",
+            449: "test_the_admin_ipv6_is_read_from_the_environment",
+        },
+    ),
+    **_class_cases(
+        "test_er_repo_001_case_map.py",
+        "ErCaseMapTest",
+        {
+            450: "test_each_class_names_its_cases_in_its_docstring",
+            451: "test_no_other_class_claims_a_case",
+            452: "test_readme_table_lists_every_pair",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
         "TestPodmanIpv6Precheck",
         {
             398: "test_no_subnet_and_no_flag_directs_the_operator_to_setup",
             399: "test_flag_only_network_names_the_missing_subnet_and_the_repair",
             400: "test_an_ipv6_subnet_passes_with_or_without_the_flag",
+        },
+    ),
+    **_class_cases(
+        "test_fvt_endpoint_helpers.py",
+        "PulpEndpointReachableTest",
+        {
+            460: "test_dual_stack_probes_the_hostname_once_per_family_with_verified_tls",
+            461: "test_ipv4_only_probes_one_family",
+            462: "test_an_ipv6_failure_is_named_although_ipv4_answers",
+            463: "test_explicit_hostname_and_ipv6_win_over_the_environment",
+            464: "test_no_hostname_fails_instead_of_using_an_address",
+        },
+    ),
+    **_class_cases(
+        "test_fvt_endpoint_helpers.py",
+        "IPv6RegistryTest",
+        {
+            465: "test_an_ipv6_registry_is_reachable_over_ipv6",
+            466: "test_an_ipv4_registry_is_still_reachable",
+            467: "test_a_closed_port_is_reported_unreachable",
+            468: "test_the_certificate_check_brackets_an_ipv6_address_and_sends_no_server_name",
+            469: "test_the_certificate_check_sends_the_server_name_for_a_hostname",
+            470: "test_an_ipv4_address_sends_no_server_name",
+        },
+    ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "RegistriesBlockTest",
+        {
+            471: "test_dual_stack_block_has_a_hostname_and_a_bracketed_ipv6_registry",
+            472: "test_ipv4_only_block_has_no_ipv6_registry",
+        },
+    ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "PulpUrlGuardTest",
+        {
+            473: "test_a_bracketed_ipv6_url_is_accepted",
+            474: "test_a_url_with_shell_metacharacters_never_reaches_the_shell",
+        },
+    ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "CreateRegistryTest",
+        {
+            475: "test_the_certificate_names_the_hostname_ipv4_and_ipv6",
+            476: "test_an_ipv4_only_certificate_has_no_ipv6_name",
+            477: "test_the_registry_listens_on_its_own_port_with_tls",
+        },
+    ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "LabLifecycleTest",
+        {
+            478: "test_a_failed_creation_still_removes_the_registry_and_restores_the_state",
+            479: "test_a_successful_run_removes_everything_after_the_body",
+            480: "test_a_stale_state_directory_stops_the_run_and_is_left_alone",
+            481: "test_a_stale_registry_stops_the_run_without_removing_it",
+            482: "test_a_failed_copy_removes_only_the_directory_it_just_created",
         },
     ),
 }
