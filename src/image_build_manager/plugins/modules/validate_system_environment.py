@@ -143,11 +143,15 @@ def _canonicalize_ipv6(addr: str) -> str:
         return addr
 
 
+_ACCEPTED_IPV6_NETWORKS = (ipaddress.ip_network("2000::/3"), ipaddress.ip_network("fc00::/7"))
+
+
 def _ipv6_class_error(addr: str) -> str:
     """Return why *addr* is not an accepted admin IPv6 class, or an empty string.
 
-    Accepted classes are global unicast and unique-local (ER-MAIN-002 FR-1.1);
-    link-local, loopback, multicast, unspecified and IPv4-mapped are rejected.
+    Accepted classes are global unicast (2000::/3) and unique-local (fc00::/7), the same
+    allowlist as ER-MAIN-002 FR-1.1; every other range is rejected, including link-local,
+    loopback, multicast, unspecified, IPv4-mapped, site-local and IETF-reserved addresses.
     """
     try:
         parsed = ipaddress.IPv6Address(addr)
@@ -162,7 +166,9 @@ def _ipv6_class_error(addr: str) -> str:
             ("the unspecified address", parsed.is_unspecified)):
         if rejected:
             return label
-    return ""
+    if parsed in _ACCEPTED_IPV6_NETWORKS[0] or parsed in _ACCEPTED_IPV6_NETWORKS[1]:
+        return ""
+    return "outside the global unicast (2000::/3) and unique-local (fc00::/7) ranges"
 
 
 def _get_system_hostname() -> str:
@@ -367,8 +373,8 @@ def _check_ipv6_on_nic(env_ipv6: str) -> dict[str, Any]:
             "passed": False,
             "message": (
                 f"SYSTEM_ADMIN_NIC_IPV6 '{env_ipv6}' is {class_error}. "
-                "Accepted classes: global unicast and unique-local. Rejected: "
-                "link-local, loopback, multicast, unspecified and IPv4-mapped."
+                "Accepted classes: global unicast (2000::/3) and unique-local "
+                "(fc00::/7). Every other range is rejected."
             ),
         }
 
