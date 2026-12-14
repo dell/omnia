@@ -514,6 +514,47 @@ TEST_CASES = {
         "id": "MAIN_FVT_PODMAN_V021",
         "title": 'Verify a declared admin IPv6 is valid and outside the Podman subnet',
     },
+    # -- Dual-stack non-functional (ER-MAIN-002 TC-NFT-004, 006, 007) --
+    "dual_stack_errors_stop_setup": {
+        "id": "MAIN_NFT_012",
+        "title": 'NFT: a validation error stops setup before any change (TC-NFT-004)',
+    },
+    "dual_stack_errors_counted": {
+        "id": "MAIN_NFT_013",
+        "title": 'NFT: several validation errors are counted and reported together (TC-NFT-004)',
+    },
+    "dual_stack_rerun_idempotent": {
+        "id": "MAIN_NFT_014",
+        "title": 'NFT: rerunning setup with unchanged values changes nothing (TC-NFT-004)',
+    },
+    "dual_stack_failed_run_rerunnable": {
+        "id": "MAIN_NFT_015",
+        "title": 'NFT: a failed run is rerun after the fix without manual cleanup (TC-NFT-004)',
+    },
+    "dual_stack_interrupted_run": {
+        "id": "MAIN_NFT_016",
+        "title": 'NFT: an interrupted setup is rerun without manual cleanup (TC-NFT-004)',
+    },
+    "dual_stack_no_secrets": {
+        "id": "MAIN_NFT_017",
+        "title": 'NFT: no credential or secret in the setup output or the environment (TC-NFT-004)',
+    },
+    "dual_stack_summary": {
+        "id": "MAIN_NFT_018",
+        "title": 'NFT: the setup summary reports the identity and the Podman state (TC-NFT-006)',
+    },
+    "dual_stack_upgrade": {
+        "id": "MAIN_NFT_019",
+        "title": 'NFT: setup on an IPv4-only installation adds only the IPv4 entry (TC-NFT-007)',
+    },
+    "dual_stack_rollback": {
+        "id": "MAIN_NFT_020",
+        "title": 'NFT: removing the IPv6 value and rerunning setup rolls back (TC-NFT-007)',
+    },
+    "dual_stack_forward_recovery": {
+        "id": "MAIN_NFT_021",
+        "title": 'NFT: re-adding the IPv6 value after a rollback restores dual-stack (TC-NFT-007)',
+    },
     # -- OIM identity (ER-MAIN-002 FR-1.1, FR-1.2, FR-2.1, FR-2.2, FR-4.1) --
     "identity_valid_address": {
         "id": "MAIN_FVT_IDENTITY_V001",
