@@ -32,12 +32,14 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
+from urllib.parse import urlparse
 
 from omnia_auto import read_remote_env, resolve_domain_data_path
 
 from ..vars.precheck_vars import (
     ENV_IMAGE_BUILD_MANAGER_DATA_PATH,
     ENV_OMNIA_DATA_PATH,
+    ENV_REPO_MANAGER_DATA_PATH,
 )
 from ._prepare_helpers import read_yaml_mapping
 from ._pxeboot_helpers import (
@@ -631,6 +633,125 @@ def _resolve_image_build_config(host) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _resolve_repo_manager_config(host) -> Optional[Dict[str, Any]]:
+    """Read repo_manager_config.yml from input directory or repo_manager input directory."""
+    try:
+        input_dir = resolve_target_input_project_path(host)
+        rmc_path = posixpath.join(input_dir, "repo_manager_config.yml")
+        try:
+            return read_yaml_mapping(host, rmc_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            pass
+
+        # Check repo_manager input directory
+        root = resolve_domain_data_path(
+            host,
+            "repo_manager",
+            ENV_OMNIA_DATA_PATH,
+            domain_data_path_var=ENV_REPO_MANAGER_DATA_PATH,
+        )
+        rm_cfg_path = posixpath.join(
+            root, "input", resolve_target_project_name(host), "repo_manager_config.yml"
+        )
+        try:
+            return read_yaml_mapping(host, rm_cfg_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            pass
+
+        rm_cfg_direct = posixpath.join(root, "input", "repo_manager_config.yml")
+        return read_yaml_mapping(host, rm_cfg_direct)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def extract_slurm_custom_url(
+    rm_config: Optional[Dict[str, Any]], arch: Optional[str] = None
+) -> Optional[str]:
+    """Extract slurm_custom repo URL from repo_manager_config data."""
+    if not isinstance(rm_config, dict):
+        return None
+
+    def _find_url(obj: Any) -> Optional[str]:
+        if isinstance(obj, dict):
+            if "slurm_custom" in obj and isinstance(obj["slurm_custom"], dict):
+                url = obj["slurm_custom"].get("url")
+                if url and isinstance(url, str) and url.strip():
+                    return url.strip()
+            for k, v in obj.items():
+                if arch and k in ("x86_64", "aarch64") and k != arch:
+                    continue
+                found = _find_url(v)
+                if found:
+                    return found
+        return None
+
+    return _find_url(rm_config)
+
+
+def extract_slurm_version_from_url(url: Optional[str]) -> Optional[str]:
+    """Extract Slurm version string from slurm_custom repository URL path."""
+    if not url or not isinstance(url, str):
+        return None
+    url_clean = url.strip()
+    try:
+        path = urlparse(url_clean).path or url_clean
+    except (TypeError, ValueError):
+        path = url_clean
+
+    match = re.search(
+        r"[/_-]slurm[/_-](\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9_.]+)?)\b",
+        path,
+        re.IGNORECASE,
+    )
+    if match:
+        return match.group(1)
+    match = re.search(
+        r"/slurm/(\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9_.]+)?)(?:/|$)",
+        path,
+        re.IGNORECASE,
+    )
+    if match:
+        return match.group(1)
+    return None
+
+
+def fetch_slurm_version_from_custom_url(url: Optional[str], host=None) -> Optional[str]:
+    """Fetch Slurm version by inspecting URL path or probing repository index via curl."""
+    if not url or not isinstance(url, str) or not url.strip():
+        return None
+    url_clean = url.strip()
+
+    version = extract_slurm_version_from_url(url_clean)
+    if version:
+        return version
+
+    content = ""
+    try:
+        import urllib.request  # pylint: disable=import-outside-toplevel
+        req = urllib.request.Request(url_clean, headers={"User-Agent": "omnia-validator"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            content = resp.read().decode("utf-8", errors="ignore")
+    except Exception:  # pylint: disable=broad-exception-caught
+        if host is not None and hasattr(host, "run"):
+            try:
+                cmd = host.run(f"curl -sL --max-time 5 '{url_clean}'")
+                if cmd.rc == 0:
+                    content = cmd.stdout
+            except Exception:  # pylint: disable=broad-exception-caught
+                pass
+
+    if content:
+        match = re.search(
+            r"slurm(?:-slurmd)?-(\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9_.]+)?)\.rpm",
+            content,
+            re.IGNORECASE,
+        )
+        if match:
+            return match.group(1).split("-")[0]
+
+    return None
+
+
 def check_fg_expected_packages(host) -> Dict[str, Any]:
     """TC-FVT-001: Derive expected package list from software definition."""
     summary = "Flexible group expected package list derivation"
@@ -792,28 +913,50 @@ def check_fg_installed_packages(host) -> Dict[str, Any]:
         return runtime_exception(summary, exc)
 
 
-def _check_node_services_and_ci(host, row: Dict[str, str]) -> Tuple[bool, List[Tuple[str, str]]]:
-    """Check services and cloud-init for one node."""
+def _check_node_services_and_ci_stages(
+    host, row: Dict[str, str]
+) -> Tuple[bool, Dict[str, Any], bool, Dict[str, Any], List[Tuple[str, str]]]:
+    """Check services and cloud-init, returning outcomes, stage records, and display fields."""
     hostname = row["HOSTNAME"]
     node_fields: List[Tuple[str, str]] = []
-    failed = False
 
     ci_ok, ci_detail = direct_cloud_init_probe(host, row)
-    if ci_ok:
-        node_fields.append((f"  {hostname} cloud-init", f"✓ {ci_detail}"))
-    else:
-        failed = True
-        node_fields.append((f"  {hostname} cloud-init", f"✗ {ci_detail}"))
+    ci_findings = [] if ci_ok else [f"Cloud-init verification failed: {ci_detail}"]
+    node_fields.append(
+        (f"  {hostname} cloud-init", f"✓ {ci_detail}" if ci_ok else f"✗ {ci_detail}")
+    )
+    ci_stage = {
+        "result": "passed" if ci_ok else "failed",
+        "findings": ci_findings,
+    }
 
+    failed_svcs: List[str] = []
     for svc in ("sshd", "NetworkManager"):
         svc_cmd = remote_command(host, row, f"systemctl is-active '{svc}'")
         if svc_cmd.rc == 0 and svc_cmd.stdout.strip() == "active":
             node_fields.append((f"  {hostname} service {svc}", "✓ active"))
         else:
-            failed = True
+            failed_svcs.append(svc)
             node_fields.append((f"  {hostname} service {svc}", "✗ inactive/failed"))
 
-    return not failed, node_fields
+    svc_ok = len(failed_svcs) == 0
+    svc_findings = (
+        []
+        if svc_ok
+        else [f"Service verification failed: inactive/failed ({', '.join(failed_svcs)})"]
+    )
+    svc_stage = {
+        "result": "passed" if svc_ok else "failed",
+        "findings": svc_findings,
+    }
+
+    return ci_ok, ci_stage, svc_ok, svc_stage, node_fields
+
+
+def _check_node_services_and_ci(host, row: Dict[str, str]) -> Tuple[bool, List[Tuple[str, str]]]:
+    """Check services and cloud-init for one node."""
+    ci_ok, _, svc_ok, _, node_fields = _check_node_services_and_ci_stages(host, row)
+    return ci_ok and svc_ok, node_fields
 
 
 def check_fg_services_and_cloudinit(host) -> Dict[str, Any]:
@@ -994,14 +1137,27 @@ def _check_node_functional(
         or expected_packages.get("slurm_slurmd")
     )
 
-    if expected_ver and not compare_daemon_version(observed_version, expected_ver):
+    if not expected_ver:
+        finding = (
+            f"No expected version defined for daemon '{cmd}' in package specification "
+            "or slurm_custom repository configuration"
+        )
+        return False, f"✗ {finding}", {"result": "unverifiable", "findings": [finding]}
+
+    if not compare_daemon_version(observed_version, expected_ver):
         finding = f"Version mismatch: expected {expected_ver}, observed {observed_version}"
-        return False, f"✗ {finding}", {"result": "failed", "findings": [finding]}
+        return False, f"✗ {finding}", {
+            "result": "failed",
+            "findings": [finding],
+            "observed_version": observed_version,
+            "expected_version": expected_ver,
+        }
 
     return True, f"✓ functional daemon version {observed_version} verified", {
         "result": "passed",
         "findings": [],
         "observed_version": observed_version,
+        "expected_version": expected_ver,
     }
 
 
@@ -1037,6 +1193,7 @@ def check_fg_reference_slurm_node(host) -> Dict[str, Any]:
         package_groups = _resolve_package_groups(host)
         build_status = _resolve_build_status(host)
         image_build_config = _resolve_image_build_config(host)
+        repo_manager_config = _resolve_repo_manager_config(host)
         functional_groups_source = (
             image_build_config.get("functional_groups_source") if image_build_config else None
         )
@@ -1056,28 +1213,68 @@ def check_fg_reference_slurm_node(host) -> Dict[str, Any]:
             fields.append((f"  {hostname} packages", pkg_detail))
 
             # Stage 2 & 3: services and cloud-init
-            svc_ci_ok, svc_ci_fields = _check_node_services_and_ci(host, row)
+            ci_ok, ci_stage, svc_ok, svc_stage, svc_ci_fields = (
+                _check_node_services_and_ci_stages(host, row)
+            )
             fields.extend(svc_ci_fields)
 
             # Stage 4: functional check
             derivation = derive_expected_packages(
                 fg, catalog, package_groups, build_status, functional_groups_source
             )
-            exp_pkgs = (
-                derivation.get("packages", {})
-                if derivation.get("status") == "passed"
-                else {}
-            )
-            func_ok, func_detail, func_stage = _check_node_functional(host, row, exp_pkgs)
+            derivation_status = derivation.get("status")
+
+            if derivation_status == "not_applicable":
+                func_ok = True
+                func_detail = f"- functional check not applicable ({fg})"
+                func_stage = {
+                    "result": "not_applicable",
+                    "findings": [f"Package derivation status is {derivation_status}"],
+                }
+            elif derivation_status == "unverifiable":
+                func_ok = False
+                func_detail = f"✗ functional check unverifiable ({fg})"
+                func_stage = {
+                    "result": "unverifiable",
+                    "findings": [
+                        "Package derivation unverifiable: expected daemon version unknown"
+                    ],
+                }
+            elif derivation_status != "passed":
+                func_ok = False
+                func_detail = f"✗ functional check failed ({fg})"
+                func_stage = {
+                    "result": "failed",
+                    "findings": [
+                        f"Package derivation failed for {fg}: {derivation.get('detail', '')}"
+                    ],
+                }
+            else:
+                exp_pkgs = dict(derivation.get("packages", {}))
+                if not exp_pkgs.get("slurm-slurmd"):
+                    slurm_url = extract_slurm_custom_url(repo_manager_config)
+                    slurm_ver = (
+                        os.getenv("OMNIA_EXPECTED_SLURM_VERSION", "").strip()
+                        or fetch_slurm_version_from_custom_url(slurm_url, host)
+                    )
+                    if slurm_ver:
+                        exp_pkgs["slurm-slurmd"] = slurm_ver
+
+                func_ok, func_detail, func_stage = _check_node_functional(host, row, exp_pkgs)
+
             fields.append((f"  {hostname} functional", func_detail))
 
-            node_ok = pkg_ok and svc_ci_ok and func_ok
+            node_ok = pkg_ok and svc_ok and ci_ok and func_ok
             if not node_ok:
                 node_fails = []
                 if not pkg_ok:
                     node_fails.append(f"packages: {pkg_detail}")
-                if not svc_ci_ok:
-                    node_fails.append("services/cloud-init failed")
+                if not svc_ok:
+                    svc_msg = ", ".join(svc_stage.get("findings", [])) or "services failed"
+                    node_fails.append(f"services failed ({svc_msg})")
+                if not ci_ok:
+                    ci_msg = ", ".join(ci_stage.get("findings", [])) or "cloud-init failed"
+                    node_fails.append(f"cloud-init failed ({ci_msg})")
                 if not func_ok:
                     node_fails.append(f"functional: {func_detail}")
                 failures.append(f"{hostname} ({', '.join(node_fails)})")
@@ -1091,14 +1288,8 @@ def check_fg_reference_slurm_node(host) -> Dict[str, Any]:
                         "result": "passed" if pkg_ok else "failed",
                         "findings": [pkg_detail] if not pkg_ok else [],
                     },
-                    "services": {
-                        "result": "passed" if svc_ci_ok else "failed",
-                        "findings": [] if svc_ci_ok else ["Service verification failed"],
-                    },
-                    "cloud_init": {
-                        "result": "passed" if svc_ci_ok else "failed",
-                        "findings": [] if svc_ci_ok else ["Cloud-init verification failed"],
-                    },
+                    "services": svc_stage,
+                    "cloud_init": ci_stage,
                     "functional": func_stage,
                 },
             )
