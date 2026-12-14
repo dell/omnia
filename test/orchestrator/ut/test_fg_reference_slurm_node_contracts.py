@@ -382,7 +382,7 @@ class TestTCFVT012ReferenceSlurmNodeFunctionalCheck:
         """GIVEN custom repository URL without version in path,
         THEN probing the index extracts the Slurm RPM package version."""
         # 1. URL without slurm in path does not extract version from path or match IP
-        pmix_url = "http://100.96.54.66/omnia/rhel10.2/x86_64/pmix/without_gpu/"
+        pmix_url = "http://192.0.2.66/omnia/rhel10.2/x86_64/pmix/without_gpu/"
         assert extract_slurm_version_from_url(pmix_url) is None
 
         # 2. Mocking HTTP response with index containing slurm-slurmd RPM

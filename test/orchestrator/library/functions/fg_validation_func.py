@@ -727,14 +727,20 @@ def fetch_slurm_version_from_custom_url(url: Optional[str], host=None) -> Option
 
     content = ""
     try:
+        import urllib.parse  # pylint: disable=import-outside-toplevel
         import urllib.request  # pylint: disable=import-outside-toplevel
-        req = urllib.request.Request(url_clean, headers={"User-Agent": "omnia-validator"})
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            content = resp.read().decode("utf-8", errors="ignore")
+
+        parsed = urllib.parse.urlparse(url_clean)
+        if parsed.scheme in ("http", "https"):
+            req = urllib.request.Request(url_clean, headers={"User-Agent": "omnia-validator"})
+            with urllib.request.urlopen(req, timeout=5) as resp:  # nosec: B310
+                content = resp.read().decode("utf-8", errors="ignore")
     except Exception:  # pylint: disable=broad-exception-caught
         if host is not None and hasattr(host, "run"):
             try:
-                cmd = host.run(f"curl -sL --max-time 5 '{url_clean}'")
+                import shlex  # pylint: disable=import-outside-toplevel
+
+                cmd = host.run(f"curl -sL --max-time 5 {shlex.quote(url_clean)}")
                 if cmd.rc == 0:
                     content = cmd.stdout
             except Exception:  # pylint: disable=broad-exception-caught
