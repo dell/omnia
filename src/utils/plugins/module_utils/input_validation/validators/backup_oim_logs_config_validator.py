@@ -51,6 +51,9 @@ def _validate_domains(config_data, errors, logger=None):
         return
 
     if not isinstance(domains, list):
+        errors.append(msg.DOMAINS_NOT_A_LIST_MSG)
+        if logger:
+            logger.error(msg.DOMAINS_NOT_A_LIST_MSG)
         return
     
     for domain in domains:

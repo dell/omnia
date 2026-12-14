@@ -76,6 +76,7 @@ def test_unknown_domain_is_reported(validator):
     ]
 
 
-def test_non_list_domains_does_not_raise(validator):
-    module, _ = validator
-    assert isinstance(module.validate({"domains": 5}), list)
+@pytest.mark.parametrize("domains", ["discovery", 5, {"discovery": True}])
+def test_non_list_domains_are_rejected(validator, domains):
+    module, messages = validator
+    assert module.validate({"domains": domains}) == [messages.DOMAINS_NOT_A_LIST_MSG]
