@@ -34,6 +34,8 @@ CREDENTIAL_KEY = re.compile(r"(^|_)(password|passwd|pwd|secret|token|api_?key|pr
                             re.IGNORECASE)
 VAULT_MARKER = "$ANSIBLE_VAULT"
 DNS_HOSTNAME = re.compile(r"^nid(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2})$")
+# Valid hostname pattern: alphanumeric, hyphens, and periods; no leading/trailing hyphens
+VALID_HOSTNAME = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9\-\.]*[a-zA-Z0-9])?$")
 PXE_HOSTNAME_COLUMN = 4
 
 
@@ -81,10 +83,12 @@ def credential_problems(inputs: Dict[str, Any]) -> List[str]:
 
 
 def dns_problems(inputs: Dict[str, Any]) -> List[str]:
-    """Return the PXE rows whose hostname is not a nid name while dns_enabled is true.
+    """Return the PXE rows whose hostname is not valid while dns_enabled is true.
 
-    The orchestrator (pxe_mapping_validator) requires nid001-nid999 hostnames when
-    dns_enabled is true, which is also the shipped default when the key is left empty.
+    The orchestrator (pxe_mapping_validator) accepts both nid001-nid999 format and
+    custom hostnames (e.g., gpu-worker-01, login-server) when dns_enabled is true.
+    This validates that hostnames follow standard hostname rules (alphanumeric,
+    hyphens, and periods; no leading/trailing hyphens).
     """
     orchestrator = inputs.get("orchestrator") or {}
     flag = (orchestrator.get("orchestrator_config") or {}).get("dns_enabled")
@@ -94,10 +98,10 @@ def dns_problems(inputs: Dict[str, Any]) -> List[str]:
     for key, row in (orchestrator.get("pxe_mapping_file") or {}).items():
         cells = next(csv.reader([str(row)]), [])
         name = cells[PXE_HOSTNAME_COLUMN].strip() if len(cells) > PXE_HOSTNAME_COLUMN else ""
-        if name and not DNS_HOSTNAME.match(name):
-            problems.append(f"orchestrator.pxe_mapping_file.{key}: hostname {name!r} must be "
-                            "nid001-nid999 while orchestrator.orchestrator_config.dns_enabled "
-                            "is true (set it to false, or rename the node)")
+        if name and not VALID_HOSTNAME.match(name):
+            problems.append(f"orchestrator.pxe_mapping_file.{key}: hostname {name!r} is not "
+                            "a valid hostname (must be alphanumeric with hyphens/periods, "
+                            "no leading/trailing hyphens)")
     return problems
 
 
