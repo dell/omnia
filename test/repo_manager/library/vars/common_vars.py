@@ -86,8 +86,11 @@ def _get_pulp_ip() -> str:
     try:
         with open(endpoint_config_path, 'r') as f:
             config = yaml.safe_load(f)
-            if config and config.get('pulp_server_ip'):
-                return config['pulp_server_ip']
+            if config:
+                # pulp_server_ip is the deprecated alias of pulp_server_ipv4 (FR-6.1).
+                for key in ('pulp_server_ipv4', 'pulp_server_ip'):
+                    if config.get(key):
+                        return config[key]
     except (FileNotFoundError, yaml.YAMLError, KeyError):
         pass
 

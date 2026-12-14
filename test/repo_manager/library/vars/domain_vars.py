@@ -47,6 +47,7 @@ FVT_TAGS: List[str] = [
     "catalog_delete",
     "catalog_validate",
     "user_registry",
+    "endpoint",
 ]
 
 # =====================================================================
@@ -83,6 +84,7 @@ SUITES: Dict[str, List[str]] = {
     "catalog_delete": ["delete"],
     "catalog_validate": ["validate"],
     "user_registry": ["validation"],
+    "endpoint": ["contract"],
 }
 
 # Ordered, non-destructive lifecycle used by an untagged ``exec`` or ``test``.
@@ -118,4 +120,6 @@ EXCLUDE_TAGS: List[str] = [
     "catalog_add",
     "catalog_delete",
     "catalog_validate",
+    # Rewrites the installed environment, the inputs and /etc/hosts (restored afterwards).
+    "endpoint",
 ]
