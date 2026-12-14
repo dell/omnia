@@ -373,6 +373,15 @@
             API_ENDPOINT="{{ kube_vip }}:6443"
 {% endif %}
 
+            # Strict IPv4 validation — prevent path traversal via node_ip
+            validate_ip() {
+              local ip="$1"
+              if ! [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+                echo "ERROR: Invalid IPv4 address: '$ip'" >&2
+                exit 1
+              fi
+            }
+
             echo "Generating per-node join configs in RAM ($JOIN_BASE)..."
             mkdir -p "$JOIN_BASE"
             chmod 0700 "$JOIN_BASE"
@@ -389,6 +398,7 @@
 
             # --- Worker join configs (one per worker, unique token each) ---
 {% for node_ip in worker_ip_list %}
+            validate_ip "{{ node_ip }}"
             TOKEN=$(kubeadm token create --ttl "$TTL" 2>/dev/null)
             if [ -z "$TOKEN" ]; then echo "ERROR: token create failed for {{ node_ip }}"; exit 1; fi
             mkdir -p "$JOIN_BASE/{{ node_ip }}"
@@ -421,6 +431,7 @@
             fi
             echo "Certificate key generated."
 {% for node_ip in cp_ip_list %}
+            validate_ip "{{ node_ip }}"
             TOKEN=$(kubeadm token create --ttl "$TTL" 2>/dev/null)
             if [ -z "$TOKEN" ]; then echo "ERROR: token create failed for {{ node_ip }}"; exit 1; fi
             mkdir -p "$JOIN_BASE/{{ node_ip }}"
