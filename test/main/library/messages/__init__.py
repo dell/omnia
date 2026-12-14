@@ -24,12 +24,18 @@ from .omnia_main_msgs import (
     OMNIA_MAIN_MSGS,
 )
 
+from .identity_msgs import (
+    IDENTITY_ASSERT_MSGS,
+    IDENTITY_LOG_MSGS,
+)
 from .podman_ipv6_msgs import (
     PODMAN_IPV6_ASSERT_MSGS,
     PODMAN_IPV6_LOG_MSGS,
 )
 
 __all__ = [
+    "IDENTITY_ASSERT_MSGS",
+    "IDENTITY_LOG_MSGS",
     "PODMAN_IPV6_ASSERT_MSGS",
     "PODMAN_IPV6_LOG_MSGS",
     "TEST_LOG_MSGS",

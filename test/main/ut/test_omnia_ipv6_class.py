@@ -14,6 +14,8 @@
 
 """The OIM IPv6 class allowlist (ER-MAIN-002 FR-1.1) and the validators that must follow it.
 
+ER test case TC-UT-004 (IPv6 validator).
+
 Only global unicast (2000::/3) and unique-local (fc00::/7) addresses are accepted. The
 Main scripts, the Repo Manager endpoint validator and the Image Build Manager environment
 check each implement the rule; this suite runs the same address table through every one so

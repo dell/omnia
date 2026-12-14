@@ -923,6 +923,26 @@ UT_TEST_CASE_IDS = {
     ),
     **_class_cases(
         "test_endpoint_hostname_contract.py",
+        "TestHostnameFallbackFromEnvironment",
+        {
+            445: "test_the_exported_oim_name_wins",
+            446: "test_name_is_built_from_hostname_and_domain_without_the_export",
+            447: "test_a_hostname_without_a_domain_is_not_a_name",
+            448: "test_nothing_set_leaves_the_name_empty",
+            449: "test_the_admin_ipv6_is_read_from_the_environment",
+        },
+    ),
+    **_class_cases(
+        "test_er_repo_001_case_map.py",
+        "ErCaseMapTest",
+        {
+            450: "test_each_class_names_its_cases_in_its_docstring",
+            451: "test_no_other_class_claims_a_case",
+            452: "test_readme_table_lists_every_pair",
+        },
+    ),
+    **_class_cases(
+        "test_endpoint_hostname_contract.py",
         "TestPodmanIpv6Precheck",
         {
             398: "test_no_subnet_and_no_flag_directs_the_operator_to_setup",
