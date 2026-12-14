@@ -51,9 +51,10 @@ release, apart from the OIM name now being used in service URLs.
 When it is set, setup validates it before any domain runs:
 
 - **Syntax**: it must be a valid IPv6 address.
-- **Class**: only global unicast and unique-local addresses are accepted.
-  Link-local, loopback, multicast, unspecified, IPv4-mapped and reserved
-  addresses are rejected.
+- **Class**: only global unicast (`2000::/3`) and unique-local (`fc00::/7`)
+  addresses are accepted. Every other range is rejected, including link-local,
+  loopback, multicast, unspecified, IPv4-mapped, site-local (`fec0::/10`) and
+  reserved addresses such as `4000::/3`.
 - **Canonical form**: the value is compared in its compressed, lowercase form,
   so `fd00:0:0:0:0:0:0:0150` and `fd00::150` are the same address.
 - **Same interface**: the address must be assigned to the same interface as
@@ -167,9 +168,9 @@ SYSTEM_DOMAIN_NAME=omnia.cluster
 
 # Admin NIC IPv6 address of the OIM host (optional — leave empty for IPv4-only).
 # When set, enables dual-stack: IPv6 validation, /etc/hosts AAAA entry, and
-# Podman IPv6 subnet (fd00:88::/64). Accepted classes: global unicast and
-# unique-local (fc00::/7). Link-local, loopback, multicast, and IPv4-mapped
-# addresses are rejected.
+# Podman IPv6 subnet (fd00:88::/64). Only global unicast (2000::/3) and
+# unique-local (fc00::/7) addresses are accepted; every other range is rejected,
+# including link-local, loopback, multicast, IPv4-mapped and reserved addresses.
 # SYSTEM_ADMIN_NIC_IPV6=
 
 # Path to the shared Omnia Python virtual environment.

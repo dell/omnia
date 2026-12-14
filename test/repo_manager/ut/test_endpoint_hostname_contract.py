@@ -76,7 +76,8 @@ class TestValidateEndpoint(unittest.TestCase):
 
     def test_rejected_ipv6_classes_name_field_and_accepted_classes(self):
         """Verify rejected ipv6 classes name field and accepted classes."""
-        for value in ("fe80::1", "::1", "ff02::1", "::"):
+        for value in ("fe80::1", "::1", "ff02::1", "::", "::ffff:10.0.0.5", "4000::1", "fec0::1",
+                      "fe00::1", "100::1", "8000::1"):
             code, out = run_validate("--ipv6", value)
             self.assertEqual(code, 1, value)
             self.assertIn("pulp_server_ipv6", out)
@@ -224,13 +225,15 @@ class TestEndpointSchema(unittest.TestCase):
 
     def test_rejected_ipv6_classes(self):
         """Verify rejected ipv6 classes."""
-        for value in ("fe80::1", "fea0::1", "::1", "ff02::1", "::"):
+        for value in ("fe80::1", "fea0::1", "::1", "ff02::1", "::", "::ffff:10.0.0.5", "4000::1",
+                      "fec0::1", "fe00::1", "8000::1", "e000::1", "1fff::1"):
             document = {"pulp_server_port": 2225, "pulp_server_ipv6": value}
             self.assertTrue(schema_errors(document), value)
 
     def test_accepted_ipv6_classes(self):
         """Verify accepted ipv6 classes."""
-        for value in ("fd00::150", "2001:db8::1"):
+        for value in ("fd00::150", "FD00::150", "2001:db8::1", "fc00::1", "fdff::1", "2000::1",
+                      "3fff::1"):
             document = {"pulp_server_port": 2225, "pulp_server_ipv6": value}
             self.assertEqual(schema_errors(document), [], value)
 
