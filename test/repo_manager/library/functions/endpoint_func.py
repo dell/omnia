@@ -40,7 +40,7 @@ from ..vars.common_vars import (
 
 ENV_FILE = "/etc/omnia/omnia.env"
 HOSTS_FILE = "/etc/hosts"
-STATE_DIR = "/var/tmp/rm_fvt_endpoint_state"
+STATE_DIR = "/var/lib/rm_fvt_endpoint_state"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
