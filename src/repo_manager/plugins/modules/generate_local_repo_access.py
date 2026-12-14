@@ -478,7 +478,7 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
                 return None, None
 
             # The repo name is the last part of the path
-            repo_name = rest[-1] if rest else ''
+            repo_name = rest[-1]
 
             # Strip the ``<arch>_<os>_<ver>_`` prefix if present
             prefix = (
