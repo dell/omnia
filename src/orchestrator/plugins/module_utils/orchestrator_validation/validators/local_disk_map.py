@@ -260,11 +260,15 @@ def build_map_rows(
                 row_disk_id = str(override.get("disk_id", ""))
                 row_disk_identity = str(override.get("disk_identity", disk_identity))
                 row_disk_type = str(override.get("disk_type", disk_type))
+                row_slot = override.get("slot", entry.get("slot"))
+                row_target_id = override.get("target_id", entry.get("target_id"))
             else:
                 # Selector-only: disk_id unknown until cloud-init runs on the node
                 row_disk_id = ""
                 row_disk_identity = disk_identity
                 row_disk_type = disk_type
+                row_slot = entry.get("slot")
+                row_target_id = entry.get("target_id")
 
             row_dict = {
                 "node": node,
@@ -275,6 +279,9 @@ def build_map_rows(
                 "disk_type": row_disk_type,
                 "model": model,
             }
+            if row_slot is not None:
+                row_dict["slot"] = int(row_slot) if str(row_slot).isdigit() else str(row_slot)
+                row_dict["target_id"] = int(row_target_id) if row_target_id is not None and str(row_target_id).isdigit() else 0
             if purpose == "etcd":
                 etcd_mount, etcd_fs, etcd_pct, extra_mounts = _compute_etcd_mounts(entry)
                 row_dict["etcd_mount_point"] = etcd_mount

@@ -484,8 +484,16 @@ def _check_local_storage_disabled(
         if not isinstance(override, dict):
             continue
         node = str(override.get("node", ""))
-        if is_disabled(override) and purpose == "etcd":
-            record_error(errors, logger, msg.local_storage_disabled_etcd_msg(entry_name, node))
+        if is_disabled(override):
+            if purpose == "etcd":
+                record_error(errors, logger, msg.local_storage_disabled_etcd_msg(entry_name, node))
+            if override.get("slot") is not None or override.get("target_id") is not None:
+                record_error(
+                    errors,
+                    logger,
+                    f"In local_storage entry '{entry_name}', node '{node}' specifies slot or target_id "
+                    "with enabled: false. Hardware fields are not allowed when disabled.",
+                )
         try:
             bounds = parse_node_range(node)
         except ValueError as exc:
