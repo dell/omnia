@@ -38,6 +38,20 @@ The functional counterpart is `MAIN_FVT_CLI_V035`, documented in
 Main validation framework and verifies discovery of the RHEL 10.0 and 10.2
 catalog directories.
 
+## ER-MAIN-002 unit test case map
+
+Each ER test case is named in the docstring of its file; `test_omnia_case_map.py` keeps this
+table, the docstrings and the files in agreement.
+
+| ER test case | Component | Unit test file |
+|--------------|-----------|----------------|
+| TC-UT-002 | `load_env` | `test_omnia_env_contract.py` |
+| TC-UT-003 | `validate_env` | `test_omnia_env_contract.py` |
+| TC-UT-004 | IPv6 validator | `test_omnia_ipv6_class.py` |
+| TC-UT-005 | Hosts manager | `test_omnia_hosts_check.py` |
+| TC-UT-006 | Podman network manager | `test_omnia_podman_ipv6.py` |
+| TC-UT-007 | Exporter | `test_omnia_env_contract.py` |
+
 ## OIM environment contract (`test_omnia_env_contract.py`)
 
 The 35 cases cover ER-MAIN-002 TC-UT-002 (`load_env`), TC-UT-003 (`validate_env`) and

@@ -16,12 +16,12 @@
 
 TC-UT-002 load_env: defaults, the derived OIM name and caller precedence.
 TC-UT-003 validate_env: every failure path stops before any change and reports the
-          errors together with a count. Only failing runs are executed, because a
-          passing run goes on to change /etc/hosts and the Podman network.
+          errors together with a count; a passing run is checked against temporary
+          files (OMNIA_HOSTS_FILE and PODMAN_NETWORK_CONF).
 TC-UT-007 exporter: a child process started after load_env receives the identity.
 
-``hostname`` and ``ip`` are replaced by shims so that no real interface, host name or
-network state is read or changed.
+``hostname``, ``ip`` and ``podman`` are replaced by shims, and every test checks that
+the real /etc/hosts, Podman network file and omnia.env are unchanged.
 """
 
 import hashlib
