@@ -17,7 +17,8 @@
 TC-UT-002 load_env: defaults, the derived OIM name and caller precedence.
 TC-UT-003 validate_env: every failure path stops before any change and reports the
           errors together with a count; a passing run is checked against temporary
-          files (OMNIA_HOSTS_FILE and PODMAN_NETWORK_CONF).
+          files (a copy of omnia.sh that writes a temporary hosts file, and the
+          PODMAN_NETWORK_CONF that omnia.sh already honours).
 TC-UT-007 exporter: a child process started after load_env receives the identity.
 
 ``hostname``, ``ip`` and ``podman`` are replaced by shims, and every test checks that
@@ -76,13 +77,6 @@ def clean(text):
 class ShimmedShell(unittest.TestCase):
     """Run bash snippets with hostname and ip shims in front of PATH."""
 
-    @classmethod
-    def setUpClass(cls):
-        """Refuse to run against an omnia.sh that cannot be redirected away from /etc/hosts."""
-        text = OMNIA_SH.read_text(encoding="utf-8")
-        if 'hosts_file="${OMNIA_HOSTS_FILE:-/etc/hosts}"' not in text:
-            raise unittest.SkipTest("omnia.sh has no OMNIA_HOSTS_FILE seam; refusing to run")
-
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
@@ -93,9 +87,23 @@ class ShimmedShell(unittest.TestCase):
             shim.chmod(shim.stat().st_mode | stat.S_IEXEC)
         self.hosts = self.dir / "hosts"
         self.hosts.write_text("127.0.0.1 localhost\n", encoding="utf-8")
+        self.script = self.dir / "omnia_under_test.sh"
+        self.script.write_text(self.copy_with_temporary_hosts_file(), encoding="utf-8")
         self.network = self.dir / "podman.json"
         self.addCleanup(self.assert_system_state_untouched,
                         {path: self.digest(path) for path in PROTECTED_FILES})
+
+    def copy_with_temporary_hosts_file(self):
+        """Return omnia.sh with its hosts file path replaced by the temporary file.
+
+        The production script is not changed and has no override: the test copy is the only
+        place where the path differs. The copy is refused unless the literal is found once,
+        so a change of that line cannot silently send a test run to the real /etc/hosts.
+        """
+        text = OMNIA_SH.read_text(encoding="utf-8")
+        literal = 'local hosts_file="/etc/hosts"'
+        self.assertEqual(text.count(literal), 1, "omnia.sh no longer sets the hosts file there")
+        return text.replace(literal, f'local hosts_file="{self.hosts}"')
 
     @staticmethod
     def digest(path):
@@ -113,7 +121,7 @@ class ShimmedShell(unittest.TestCase):
     def bash(self, script, **env):
         """Run *script* with a minimal environment plus *env*; return the result."""
         base = {"PATH": f"{self.dir}:{os.environ['PATH']}", "HOME": str(self.dir),
-                "OMNIA_HOSTS_FILE": str(self.hosts), "PODMAN_NETWORK_CONF": str(self.network)}
+                "PODMAN_NETWORK_CONF": str(self.network)}
         base.update(env)
         result = subprocess.run(["/usr/bin/bash", "-c", script], capture_output=True, text=True,
                                 env=base, check=False, stdin=subprocess.DEVNULL)
@@ -130,7 +138,7 @@ class OmniaShLoadEnvTest(ShimmedShell):
 
     def load(self, **env):
         """Source omnia.sh, run load_env and print the resulting identity."""
-        script = (f'source "{OMNIA_SH}"; load_env; '
+        script = (f'source "{self.script}"; load_env; '
                   'printf "NAME=%s\\nDATA=%s\\nPROJECT=%s\\nIPV6=[%s]\\n" '
                   '"$SYSTEM_OIM_HOSTNAME" "$OMNIA_DATA_PATH" "$OMNIA_PROJECT_NAME" '
                   '"${SYSTEM_ADMIN_NIC_IPV6-unset}"')
@@ -254,7 +262,7 @@ class ValidateEnvFailureTest(ShimmedShell):
         """Run load_env and validate_env with the identity plus *overrides*."""
         env = {**IDENTITY, **overrides}
         env = {key: value for key, value in env.items() if value is not None}
-        result = self.bash(f'source "{OMNIA_SH}"; load_env; validate_env; echo "END=$?"', **env)
+        result = self.bash(f'source "{self.script}"; load_env; validate_env; echo "END=$?"', **env)
         return result, result.stdout + result.stderr
 
     def test_missing_required_variables_stop_before_anything_else(self):
@@ -351,7 +359,7 @@ class ValidateEnvSuccessTest(ShimmedShell):
         """Run a passing validation and return the plain output."""
         env = {**IDENTITY, **overrides}
         env = {key: value for key, value in env.items() if value is not None}
-        result = self.bash(f'source "{OMNIA_SH}"; load_env; validate_env; echo "END=$?"', **env)
+        result = self.bash(f'source "{self.script}"; load_env; validate_env; echo "END=$?"', **env)
         out = result.stdout + result.stderr
         self.assertIn("END=0", out, out)
         return out
@@ -431,7 +439,7 @@ class ExporterTest(ShimmedShell):
 
     def test_omnia_sh_exports_the_derived_name_and_the_ipv6(self):
         """omnia.sh load_env exports the OIM name and an empty IPv6 to children."""
-        script = (f'source "{OMNIA_SH}"; load_env; '
+        script = (f'source "{self.script}"; load_env; '
                   "bash -c 'printf \"NAME=%s\\nIPV6=[%s]\\n\" \"$SYSTEM_OIM_HOSTNAME\" "
                   "\"$SYSTEM_ADMIN_NIC_IPV6\"; env | grep -c \"^SYSTEM_ADMIN_NIC_IPV6=\"'")
         result = self.bash(script, SYSTEM_HOSTNAME="unitoim", SYSTEM_DOMAIN_NAME="unit.example")
@@ -454,7 +462,7 @@ class ExporterTest(ShimmedShell):
 
     def test_the_contract_exports_no_credentials(self):
         """The exported variable names of load_env contain no password, secret or token."""
-        script = f'source "{OMNIA_SH}"; load_env; env | cut -d= -f1'
+        script = f'source "{self.script}"; load_env; env | cut -d= -f1'
         result = self.bash(script, SYSTEM_HOSTNAME="unitoim")
         names = [line for line in result.stdout.splitlines()
                  if line.startswith(("SYSTEM_", "OMNIA_"))]

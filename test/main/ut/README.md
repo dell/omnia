@@ -56,11 +56,12 @@ table, the docstrings and the files in agreement.
 
 The 35 cases cover ER-MAIN-002 TC-UT-002 (`load_env`), TC-UT-003 (`validate_env`) and
 TC-UT-007 (the exporter) of `omnia.sh` and `omnia-cli`. `hostname`, `ip` and `podman`
-are replaced by shims, and `omnia.sh` is pointed at temporary files through
-`OMNIA_HOSTS_FILE` and `PODMAN_NETWORK_CONF` (test seams only; setup always edits
-`/etc/hosts`). The class refuses to run against an `omnia.sh` without the seam, and every
-test checks afterwards that `/etc/hosts`, the Podman network file and
-`/etc/omnia/omnia.env` are unchanged.
+are replaced by shims. `validate_env` rewrites the managed lines of `/etc/hosts` when it
+passes, so the tests source a copy of `omnia.sh` in which the one line that names the hosts
+file points at a temporary file (the test refuses to run unless that line is found exactly
+once); the production script has no override for it. The Podman network file is redirected
+with `PODMAN_NETWORK_CONF`, which `omnia.sh` already honours. Every test checks afterwards that
+`/etc/hosts`, the Podman network file and `/etc/omnia/omnia.env` are unchanged.
 
 - `load_env`: defaults, the derived `<hostname>.<domain>`, a caller value that beats the
   installed file, an IPv6 export that is empty when undeclared, unsafe and symbolic-link

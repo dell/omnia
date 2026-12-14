@@ -601,8 +601,7 @@ PYEOF
     # --- Check /etc/hosts for FQDN conflicts (validation only — no changes yet) ---
     # Rules (FR-2.2): see oim_hosts_check. Matching operator lines are kept, conflicting
     # ones stop setup, and Omnia never silently deletes operator-owned lines.
-    # OMNIA_HOSTS_FILE only redirects the unit tests; setup always edits /etc/hosts.
-    local hosts_file="${OMNIA_HOSTS_FILE:-/etc/hosts}"
+    local hosts_file="/etc/hosts"
     local hosts_marker="# Omnia OIM dual-stack hostname"
 
     local _hosts_result
