@@ -242,17 +242,14 @@ def test_speakers_must_come_from_the_input(requested):
         bgp.resolve_speakers(ROWS, DECLARED, requested)
 
 
-def test_a_worker_rack_without_a_speaker_stops_the_run_and_more_than_two_is_accepted():
-    """ORCH_UT_440: zero speakers in a worker rack fails naming it; three in a rack pass."""
+def test_a_worker_rack_without_a_speaker_stops_the_run_and_more_than_two_is_rejected():
+    """ORCH_UT_440: zero speakers in a worker rack fails; >2 in a rack fails (HLD 5.3 ToR limit)."""
     with pytest.raises(ValueError, match=r"10\.40\.3\.0/24 hold Kubernetes worker nodes but no BGP speaker"):
         bgp.resolve_speakers(ROWS, DECLARED, ["10.40.2.114", "10.40.2.115"])
     chosen, _ = bgp.resolve_speakers(ROWS, DECLARED, ["10.40.2.114", "10.40.2.115", "10.40.3.122"])
     assert ipaddress.ip_network("10.40.1.0/24") not in chosen, "a control-plane-only rack needs no speaker"
-    chosen, warnings = bgp.resolve_speakers(
-        ROWS, DECLARED, [*SPEAKERS, "10.40.1.112", "10.40.2.117"]
-    )
-    assert len(chosen[ipaddress.ip_network("10.40.2.0/24")]) == 3
-    assert [w for w in warnings if "10.40.2.0/24" in w] == []
+    with pytest.raises(ValueError, match=r"more than 2 BGP speakers"):
+        bgp.resolve_speakers(ROWS, DECLARED, [*SPEAKERS, "10.40.1.112", "10.40.2.117"])
 
 
 @pytest.mark.parametrize(
@@ -467,3 +464,125 @@ def test_network_spec_schema_accepts_the_bgp_block_and_rejects_bad_ones():
         {"my_asn": 1, "peers": [{"subnet": "10.40.3.0/24", "peer_asn": 1}]},
     ):
         assert not validator.is_valid({**spec, "k8s_bgp": bad})
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-009  Multi-subnet without k8s_bgp fails validation
+# ---------------------------------------------------------------------------
+
+
+def test_multi_subnet_without_k8s_bgp_fails_validation():
+    """ORCH_UT_452 (TC-FVT-009): missing k8s_bgp block stops validation before any node change."""
+    errors, warnings = bgp.validate_bgp_input(ADMIN, ROWS, None)
+    assert len(errors) == 1
+    assert "k8s_bgp" in errors[0]
+    assert "my_asn" in errors[0] or "needs a k8s_bgp block" in errors[0]
+    assert warnings == []
+
+
+def test_multi_subnet_with_empty_k8s_bgp_fails_validation():
+    """ORCH_UT_453 (TC-FVT-009): an empty k8s_bgp dict is treated as missing."""
+    errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, {})
+    assert len(errors) == 1
+    assert "k8s_bgp" in errors[0]
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-023  Validation failure stops before any node change; >50 nodes rejected
+# ---------------------------------------------------------------------------
+
+
+def test_scale_budget_rejects_above_fifty_nodes():
+    """ORCH_UT_454 (TC-FVT-023 scenario 2): >50 Kubernetes nodes fails before peer resolution."""
+    large_rows = [
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": f"10.40.2.{i}", "HOSTNAME": f"w-{i}"}
+        for i in range(1, 52)
+    ]
+    errors, _ = bgp.validate_bgp_input(ADMIN, large_rows, {**BGP, "speakers": ["10.40.2.1"]})
+    assert len(errors) == 1
+    assert "50" in errors[0]
+    assert "51" in errors[0] or str(len(large_rows)) in errors[0]
+
+
+def test_scale_budget_accepts_exactly_fifty_nodes():
+    """ORCH_UT_455 (TC-FVT-023): exactly 50 Kubernetes nodes is within the limit."""
+    rows_50 = [
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": f"10.40.2.{i}", "HOSTNAME": f"w-{i}"}
+        for i in range(1, 51)
+    ]
+    speakers = [f"10.40.2.{i}" for i in range(1, 3)]
+    errors, _ = bgp.validate_bgp_input(ADMIN, rows_50, {**BGP, "speakers": speakers})
+    assert errors == []
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-024  Split topology (CP in one subnet, workers in another) requires k8s_bgp
+# ---------------------------------------------------------------------------
+
+
+def test_split_topology_without_k8s_bgp_fails():
+    """ORCH_UT_456 (TC-FVT-024 scenario 1): CP in subnet A, workers in subnet B, no k8s_bgp."""
+    split_rows = [
+        {"FUNCTIONAL_GROUP_NAME": CP, "ADMIN_IP": "10.40.1.10", "HOSTNAME": "cp-1"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.20", "HOSTNAME": "w-1"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.21", "HOSTNAME": "w-2"},
+    ]
+    errors, _ = bgp.validate_bgp_input(ADMIN, split_rows, None)
+    assert len(errors) == 1
+    assert "k8s_bgp" in errors[0]
+
+
+def test_split_topology_with_k8s_bgp_selects_bgp():
+    """ORCH_UT_457 (TC-FVT-024 scenario 2): same split topology with valid k8s_bgp passes."""
+    split_rows = [
+        {"FUNCTIONAL_GROUP_NAME": CP, "ADMIN_IP": "10.40.1.10", "HOSTNAME": "cp-1"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.20", "HOSTNAME": "w-1"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.21", "HOSTNAME": "w-2"},
+    ]
+    split_speakers = ["10.40.2.20", "10.40.2.21"]
+    errors, _ = bgp.validate_bgp_input(ADMIN, split_rows, {**BGP, "speakers": split_speakers})
+    assert errors == []
+    declared = bgp.declared_subnets(ADMIN)
+    active = {
+        bgp.node_subnet(r["ADMIN_IP"], declared) for r in split_rows
+    }
+    assert len(active) == 2, "split topology spans two subnets"
+
+
+# ---------------------------------------------------------------------------
+# TC-NFT-001  Scale validation at the NFR-1 target; >50 mapping rejected
+# ---------------------------------------------------------------------------
+
+
+def test_nft_scale_limit_rejects_above_fifty():
+    """ORCH_UT_458 (TC-NFT-001 scenario 2): mapping above 50-node product limit is rejected."""
+    oversized = [
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": f"10.40.{2 + i // 254}.{1 + i % 254}",
+         "HOSTNAME": f"scale-{i}"}
+        for i in range(55)
+    ]
+    errors, _ = bgp.validate_bgp_input(ADMIN, oversized, {**BGP, "speakers": ["10.40.2.1"]})
+    assert len(errors) == 1
+    assert "50" in errors[0]
+    assert "55" in errors[0] or str(len(oversized)) in errors[0]
+
+
+def test_nft_scale_limit_constant_is_fifty():
+    """ORCH_UT_459 (TC-NFT-001): the hard product limit constant equals NFR-1 target."""
+    assert bgp.MULTI_SUBNET_NODE_LIMIT == 50
+
+
+def test_nft_scale_non_k8s_nodes_excluded_from_count():
+    """ORCH_UT_460 (TC-NFT-001 scenario 3): non-Kubernetes nodes do not count toward the limit."""
+    k8s_rows = [
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": f"10.40.2.{i}", "HOSTNAME": f"w-{i}"}
+        for i in range(1, 50)
+    ]
+    non_k8s = [
+        {"FUNCTIONAL_GROUP_NAME": "slurm_node_rhel_10_2_x86_64",
+         "ADMIN_IP": f"10.40.1.{i}", "HOSTNAME": f"slurm-{i}"}
+        for i in range(1, 20)
+    ]
+    speakers = [f"10.40.2.{i}" for i in range(1, 3)]
+    errors, _ = bgp.validate_bgp_input(ADMIN, k8s_rows + non_k8s, {**BGP, "speakers": speakers})
+    assert errors == [], "non-K8s nodes should not trigger the 50-node limit"

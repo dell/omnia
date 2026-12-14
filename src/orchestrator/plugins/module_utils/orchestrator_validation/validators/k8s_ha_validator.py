@@ -618,3 +618,17 @@ def is_applicable(input_project_dir: str) -> bool:
     """Return whether the PXE mapping selects a Kubernetes workload."""
     mapping_rows = load_pxe_mapping_rows(input_project_dir)
     return "kubernetes" in selected_workloads(mapping_rows)
+
+
+def is_multi_subnet(input_project_dir: str) -> bool:
+    """Return whether the PXE mapping places Kubernetes nodes in several subnets.
+
+    Used by the caller to decide whether BGP input validation must run even
+    when ``enable_k8s_ha`` is absent from the cluster entry (AC-007).
+    """
+    mapping_rows = load_pxe_mapping_rows(input_project_dir)
+    if "kubernetes" not in selected_workloads(mapping_rows):
+        return False
+    admin_networks, _, _ = _network_context(input_project_dir)
+    node_subnets = _kubernetes_node_subnets(mapping_rows, admin_networks, [], None)
+    return len(node_subnets) > 1

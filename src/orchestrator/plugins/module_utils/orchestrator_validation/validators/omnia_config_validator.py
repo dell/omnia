@@ -1119,12 +1119,20 @@ def _validate_kubernetes(
     # Imported here rather than at module scope: k8s_ha_validator imports
     # helpers from this module, so a top-level import would be circular.
     # pylint: disable-next=import-outside-toplevel
-    from .k8s_ha_validator import validate_deployed_cluster_ha
+    from .k8s_ha_validator import (
+        is_multi_subnet,
+        validate_deployed_cluster_ha,
+    )
 
-    # Only run HA validation on clusters that have enable_k8s_ha configured;
-    # legacy configs without the field are skipped to preserve backward compat.
+    # BGP input validation must run whenever the derived mode is BGP,
+    # independent of enable_k8s_ha (AC-007, AC-021).  The VIP/L2 path inside
+    # validate_deployed_cluster_ha already checks enable_k8s_ha internally, so
+    # a cluster that has enable_k8s_ha set always gets both paths.  For
+    # backward compatibility, legacy configs without enable_k8s_ha still skip
+    # the VIP path — but multi-subnet BGP validation is never skipped.
+    multi_subnet = is_multi_subnet(input_project_dir)
     for deployed_cluster in deployed_clusters:
-        if deployed_cluster.get("enable_k8s_ha") is not None:
+        if deployed_cluster.get("enable_k8s_ha") is not None or multi_subnet:
             errors.extend(
                 validate_deployed_cluster_ha(
                     deployed_cluster, input_project_dir, logger
