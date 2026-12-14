@@ -24,13 +24,22 @@
       register: _registry_podman_network_inspect
       changed_when: false
 
+    - name: Read the Podman IPv6 subnet and flag state
+      ansible.builtin.set_fact:
+        _registry_podman_ipv6_subnet_present: >-
+          {{ (_registry_podman_network_inspect.stdout | from_json | default([{}]))
+             [0].subnets | default([]) |
+             selectattr('subnet', 'match', '.*:.*') | list | length > 0 }}
+        registry_podman_ipv6_precheck_msg: >-
+          {{ registry_podman_ipv6_flag_only_fail_msg
+             if (_registry_podman_network_inspect.stdout | from_json | default([{}]))
+                [0].ipv6_enabled | default(false) | bool
+             else registry_podman_ipv6_missing_fail_msg }}
+
     - name: Fail if Podman network lacks IPv6 subnet
       ansible.builtin.fail:
-        msg: "{{ registry_podman_ipv6_missing_fail_msg }}"
-      when: >-
-        (_registry_podman_network_inspect.stdout | from_json | default([{}]))
-        [0].subnets | default([]) |
-        selectattr('subnet', 'match', '.*:.*') | list | length == 0
+        msg: "{{ registry_podman_ipv6_precheck_msg }}"
+      when: not (_registry_podman_ipv6_subnet_present | bool)
 
 - name: Create registry storage directories
   ansible.builtin.file:

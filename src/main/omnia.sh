@@ -175,15 +175,15 @@ load_env() {
 }
 
 # --- Podman IPv6 network helpers ---------------------------------------------------
-# The default Podman network counts as IPv6-enabled when the flag is set or it already
-# carries an IPv6 subnet, whoever added it. One check serves detection, the removal
-# advisory and the setup summary.
+# The default Podman network counts as IPv6-enabled only when it carries an IPv6 subnet,
+# whoever added it. The ipv6_enabled flag alone does not count, so a network that has the
+# flag but no subnet is prompted for and repaired by setup instead of being skipped. One
+# check serves detection, the removal advisory and the setup summary.
 podman_ipv6_present() {
     podman network inspect podman 2>/dev/null | python3 -c "
 import sys, json
 data = json.load(sys.stdin)[0]
-has_v6 = any(':' in s.get('subnet', '') for s in data.get('subnets', []))
-print(bool(data.get('ipv6_enabled', False) or has_v6))" 2>/dev/null || echo "False"
+print(any(':' in s.get('subnet', '') for s in data.get('subnets', [])))" 2>/dev/null || echo "False"
 }
 
 podman_ipv6_subnet() {

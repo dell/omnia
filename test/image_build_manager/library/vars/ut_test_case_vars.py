@@ -445,6 +445,7 @@ UT_TEST_CASE_IDS = {
             231: "test_ignored_boot_endpoint_warns_and_pauses_ten_seconds",
             232: "test_precheck_also_validates_the_oim_hostname",
             233: "test_failure_and_warning_messages_live_in_role_vars",
+            234: "test_podman_ipv6_precheck_distinguishes_a_flag_only_network",
         },
     ),
 }
