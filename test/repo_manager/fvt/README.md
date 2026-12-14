@@ -47,6 +47,36 @@ Policy tests live inside `execute/policy/`.
 | catalog_delete | `test_playbook.py` | `delete/` |
 | catalog_validate | `test_playbook.py` | `validate/` |
 | user_registry | `test_playbook.py` | `validation/` |
+| local_registry | *(none: the tests run the playbooks themselves)* | `lifecycle/` |
+
+## Local user-registry test cases (ER-REPO-001 FR-2.4)
+
+The `user_registry` tag only verifies a registry that someone configured. The `local_registry` tag
+creates one: a TLS container of the registry image that is already in the local store, on port 5444,
+with a generated CA and a server certificate for the OIM hostname, the admin IPv4 and, when declared,
+the admin IPv6, and an image copied from the local alpine image. Nothing is pulled from the network.
+The module saves `repo_manager_config.yml` and `repo_status.yml` first and restores them afterwards,
+and removes the container and its directory; the cleanup runs even when the creation fails part way.
+If an earlier run was interrupted, the suite stops instead of reusing or deleting what it left
+(`/var/lib/rm_fvt_registry_state`, `/var/lib/rm_fvt_registry` or the `rm-fvt-registry` container) and
+says what to check and remove by hand. The tag is explicit-only:
+
+```bash
+./run_validation.sh fvt_repo_manager local_registry test
+```
+
+| TC ID | Test | Markers | Description |
+|-------|------|---------|-------------|
+| RM_FVT_LOCAL_REGISTRY_V001 | `lifecycle/test_local_registry.py::test_registry_is_created_and_answers_over_verified_tls` | deploy, functional | `/v2/` answers 200 by hostname, IPv4 and IPv6 (and over each family), and an untrusted client is refused |
+| RM_FVT_LOCAL_REGISTRY_V002 | `lifecycle/test_local_registry.py::test_image_is_pushed_and_listed_by_name_and_address` | deploy, functional | Two tags are pushed and listed by every authority; the manifest digest is readable |
+| RM_FVT_LOCAL_REGISTRY_V003 | `lifecycle/test_local_registry.py::test_repo_manager_accepts_the_registry_by_hostname_and_ipv6` | deploy, functional | The precheck passes and `repo_status.yml` shows `host` as `<hostname>:5444` and `[<ipv6>]:5444` |
+| RM_FVT_LOCAL_REGISTRY_V004 | `lifecycle/test_local_registry.py::test_existing_user_registry_checks_pass_against_the_registry` | deploy, functional | The section, base_url, reachability, TLS path, duplicate-host and certificate checks of the `user_registry` suite pass |
+| RM_FVT_LOCAL_REGISTRY_V005 | `lifecycle/test_local_registry.py::test_pulp_syncs_the_image_from_the_registry` | deploy, functional | Pulp syncs both tags from the hostname URL and from the bracketed IPv6 URL (TC-FVT-008); the remote and repository are removed |
+| RM_FVT_LOCAL_REGISTRY_V006 | `lifecycle/test_local_registry.py::test_removing_the_registry_leaves_nothing_behind` | deploy, functional | The container, its directory and its listener are gone |
+
+An IPv6 image reference is not usable with `skopeo`/`podman` (an IPv6 literal is not a valid image
+name), so images are pushed by hostname and the IPv6 address is checked through the registry API
+and the Pulp sync. Basic authentication is not covered: it needs the Repo Manager credential flow.
 
 ## Precheck test cases
 

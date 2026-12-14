@@ -40,5 +40,6 @@ caching_policy: true
 # Pulp server port (default from src/repo_manager/input/repo_manager_endpoint_config.yml)
 pulp_server_port: 2225
 
-# Pulp server IP (optional - uses SYSTEM_ADMIN_NIC_IPV4 when empty)
-pulp_server_ip: ""
+# Pulp server IPv4 bind address (optional - uses SYSTEM_ADMIN_NIC_IPV4 when empty).
+# pulp_server_ip is its deprecated name.
+pulp_server_ipv4: ""
