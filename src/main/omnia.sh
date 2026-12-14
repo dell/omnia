@@ -175,15 +175,15 @@ load_env() {
 }
 
 # --- Podman IPv6 network helpers ---------------------------------------------------
-# The default Podman network counts as IPv6-enabled when the flag is set or it already
-# carries an IPv6 subnet, whoever added it. One check serves detection, the removal
-# advisory and the setup summary.
+# The default Podman network counts as IPv6-enabled only when it carries an IPv6 subnet,
+# whoever added it. The ipv6_enabled flag alone does not count, so a network that has the
+# flag but no subnet is prompted for and repaired by setup instead of being skipped. One
+# check serves detection, the removal advisory and the setup summary.
 podman_ipv6_present() {
     podman network inspect podman 2>/dev/null | python3 -c "
 import sys, json
 data = json.load(sys.stdin)[0]
-has_v6 = any(':' in s.get('subnet', '') for s in data.get('subnets', []))
-print(bool(data.get('ipv6_enabled', False) or has_v6))" 2>/dev/null || echo "False"
+print(any(':' in s.get('subnet', '') for s in data.get('subnets', [])))" 2>/dev/null || echo "False"
 }
 
 podman_ipv6_subnet() {
@@ -296,6 +296,73 @@ if not (addr in ipaddress.ip_network("2000::/3") or addr in ipaddress.ip_network
           f"and unique-local (fc00::/7) ranges — {ONLY}")
     sys.exit(0)
 print(f"OK:{addr}")
+PYEOF
+}
+
+# --- OIM /etc/hosts check -----------------------------------------------------------
+# Usage: oim_hosts_check <hosts_file> <marker> <fqdn> <ipv4> [<ipv6>]
+# Prints "OK[:v4_match[,v6_match]]" or "CONFLICT" followed by one line per conflicting entry.
+# An unmarked line that names the canonical name matches when its address equals a declared
+# address (IPv6 compared in canonical form, so FD00::150 equals fd00::150) and the canonical
+# name is its first name; a missing or extra short-hostname alias is not a conflict. It is a
+# conflict when the address is not declared, or when a declared address lists the canonical
+# name only as a later alias of a different first name. Omnia-marked lines are ignored here.
+oim_hosts_check() {
+    python3 - "$@" <<'PYEOF'
+import ipaddress
+import sys
+
+hosts_file, marker, fqdn, expected_v4 = sys.argv[1:5]
+expected_v6 = sys.argv[5] if len(sys.argv) > 5 else ""
+
+
+def canonical(address):
+    """Return the canonical text of an IP address, or the input when it is not one."""
+    try:
+        return str(ipaddress.ip_address(address.split("%", 1)[0]))
+    except ValueError:
+        return address
+
+
+declared = {canonical(expected_v4): "v4"}
+if expected_v6:
+    declared[canonical(expected_v6)] = "v6"
+expected_text = expected_v4 + (f" or {expected_v6}" if expected_v6 else "")
+wanted = fqdn.lower()
+
+try:
+    with open(hosts_file, encoding="utf-8") as hosts:
+        lines = hosts.readlines()
+except FileNotFoundError:
+    print("OK")
+    sys.exit(0)
+
+conflicts = []
+matching = set()
+for number, raw in enumerate(lines, 1):
+    if marker in raw:
+        continue  # Omnia-managed: replaced on every run
+    parts = raw.split("#", 1)[0].split()
+    if len(parts) < 2:
+        continue
+    names = [name.lower() for name in parts[1:]]
+    if wanted not in names:
+        continue
+    shown = raw.rstrip()
+    kind = declared.get(canonical(parts[0]))
+    if kind is None:
+        conflicts.append(f"  line {number}: {shown}  (maps {fqdn} to {parts[0]}, expected {expected_text})")
+    elif names[0] != wanted:
+        conflicts.append(f"  line {number}: {shown}  (lists {fqdn} only as a later alias after "
+                         f"{parts[1]}; the canonical name must come first)")
+    else:
+        matching.add(kind)
+
+if conflicts:
+    print("CONFLICT")
+    print("\n".join(conflicts))
+else:
+    print("OK:" + ",".join(f"{kind}_match" for kind in ("v4", "v6") if kind in matching))
 PYEOF
 }
 
@@ -516,74 +583,14 @@ PYEOF
     fi
 
     # --- Check /etc/hosts for FQDN conflicts (validation only — no changes yet) ---
-    # Rules (FR-2.2 / D3):
-    #   - Only flag unmarked lines that map the canonical FQDN to a wrong address.
-    #   - Matching operator lines are kept; other operator lines are not conflicts.
-    #   - Omnia never silently deletes operator-owned lines.
+    # Rules (FR-2.2): see oim_hosts_check. Matching operator lines are kept, conflicting
+    # ones stop setup, and Omnia never silently deletes operator-owned lines.
     local hosts_file="/etc/hosts"
     local hosts_marker="# Omnia OIM dual-stack hostname"
 
     local _hosts_result
-    _hosts_result=$(python3 - \
-        "$hosts_file" \
-        "$hosts_marker" \
-        "${SYSTEM_OIM_HOSTNAME}" \
-        "${SYSTEM_ADMIN_NIC_IPV4}" \
-        "${SYSTEM_ADMIN_NIC_IPV6:-}" <<'PYEOF'
-import sys
-
-hosts_file   = sys.argv[1]
-marker       = sys.argv[2]
-fqdn         = sys.argv[3]
-expected_v4  = sys.argv[4]
-expected_v6  = sys.argv[5]  # may be ""
-
-try:
-    lines = open(hosts_file).readlines()
-except FileNotFoundError:
-    print("OK")
-    sys.exit(0)
-
-conflicts = []
-matching_v4 = False
-matching_v6 = False
-
-for i, raw in enumerate(lines, 1):
-    line = raw.strip()
-    if not line or line.startswith('#'):
-        continue
-    if marker in raw:
-        continue  # Omnia-managed — will be replaced
-    parts = line.split()
-    if len(parts) < 2:
-        continue
-    ip = parts[0]
-    names = parts[1:]
-
-    # Only flag lines that map the canonical FQDN to a wrong address (D3).
-    # Matching operator lines are kept; other operator lines are not conflicts.
-    if fqdn in names:
-        if ip == expected_v4:
-            matching_v4 = True
-        elif ip == expected_v6 and expected_v6:
-            matching_v6 = True
-        else:
-            conflicts.append(f"  line {i}: {raw.rstrip()}  (maps {fqdn} to {ip}, expected {expected_v4}"
-                             + (f" or {expected_v6}" if expected_v6 else "") + ")")
-
-if conflicts:
-    print("CONFLICT")
-    for c in conflicts:
-        print(c)
-else:
-    flags = []
-    if matching_v4:
-        flags.append("v4_match")
-    if matching_v6:
-        flags.append("v6_match")
-    print("OK:" + ",".join(flags))
-PYEOF
-    )
+    _hosts_result=$(oim_hosts_check "$hosts_file" "$hosts_marker" "${SYSTEM_OIM_HOSTNAME}" \
+        "${SYSTEM_ADMIN_NIC_IPV4}" "${SYSTEM_ADMIN_NIC_IPV6:-}")
 
     local _hosts_status="${_hosts_result%%$'\n'*}"
     if [ "$_hosts_status" = "CONFLICT" ]; then
