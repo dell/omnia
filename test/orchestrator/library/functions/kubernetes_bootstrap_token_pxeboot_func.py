@@ -358,7 +358,7 @@ def check_kubernetes_bootstrap_token_ttl(host):
                 PXEBOOT_COMMANDS["join_file_content"] % join_path,
             )
             if content_result.rc == 0:
-                # Token is in YAML: token: "abcdef.0123456789abcdef"
+                # Parse token from JoinConfiguration YAML
                 token_match = re.search(
                     r'token:\s*"?([a-z0-9]{6}\.[a-z0-9]{16})"?',
                     content_result.stdout,
