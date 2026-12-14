@@ -72,7 +72,7 @@ IDENTITY_KEYS = ("name", "cluster_name", "address", "subnet")
 REMOVE_WHEN_EMPTY = ("ib_addr_mode", "powervault_config")
 # Keys the shipped file only has as a comment: created (an empty list that the items are
 # merged into) when user_inputs.yml gives a value, removed again when it is emptied.
-CREATE_WHEN_GIVEN = ("powervault_config",)
+CREATE_WHEN_GIVEN = ("powervault_config", "local_storage")
 # The user's values of a PowerVault. Without ip the item is ignored (no PowerVault); with an ip
 # the other two are required.
 POWERVAULT_REQUIRED = ("ip", "iscsi_initiator", "volume_id")
