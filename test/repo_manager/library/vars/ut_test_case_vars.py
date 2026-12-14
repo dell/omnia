@@ -973,6 +973,42 @@ UT_TEST_CASE_IDS = {
             470: "test_an_ipv4_address_sends_no_server_name",
         },
     ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "RegistriesBlockTest",
+        {
+            471: "test_dual_stack_block_has_a_hostname_and_a_bracketed_ipv6_registry",
+            472: "test_ipv4_only_block_has_no_ipv6_registry",
+        },
+    ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "PulpUrlGuardTest",
+        {
+            473: "test_a_bracketed_ipv6_url_is_accepted",
+            474: "test_a_url_with_shell_metacharacters_never_reaches_the_shell",
+        },
+    ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "CreateRegistryTest",
+        {
+            475: "test_the_certificate_names_the_hostname_ipv4_and_ipv6",
+            476: "test_an_ipv4_only_certificate_has_no_ipv6_name",
+            477: "test_the_registry_listens_on_its_own_port_with_tls",
+        },
+    ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "LabLifecycleTest",
+        {
+            478: "test_a_failed_creation_still_removes_the_registry_and_restores_the_state",
+            479: "test_a_successful_run_removes_everything_after_the_body",
+            480: "test_a_stale_state_directory_stops_the_run_and_is_left_alone",
+            481: "test_a_stale_registry_stops_the_run_without_removing_it",
+            482: "test_a_failed_copy_removes_only_the_directory_it_just_created",
+        },
+    ),
 }
 
 
