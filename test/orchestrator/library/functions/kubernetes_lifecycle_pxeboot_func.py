@@ -340,15 +340,21 @@ def _drain_and_delete_node(
     return errors
 
 
-_WORKER_JOIN_FILE = "/opt/omnia/k8s_mount/worker-join-command.sh"
+# Join configs are generated in RAM on the first CP and
+# fetched via SCP.  The legacy NFS worker-join-command.sh no longer exists.
+_JOIN_BASE = "/run/omnia/join"
+_REFRESH_SCRIPT = "/usr/local/bin/generate-join-configs.sh"
 _NODE_READY_WAIT = 60  # seconds to wait for a re-added node to become Ready
 
 
 def _rejoin_node(
-    host, row: dict[str, str], join_cmd: str, fields: list,
+    host, row: dict[str, str], control_row: dict[str, str],
+    fields: list,
 ) -> list[str]:
-    """Reset kubeadm state and rejoin a node to the K8s cluster."""
+    """Reset kubeadm state and rejoin a node to the K8s cluster via SCP join config."""
     hostname = row.get("HOSTNAME", "")
+    node_ip = row.get("ADMIN_IP", "")
+    control_ip = control_row.get("ADMIN_IP", "")
     errors: list[str] = []
 
     # kubeadm reset (clean up stale state)
@@ -361,14 +367,35 @@ def _rejoin_node(
         errors.append(f"kubeadm reset failed on {hostname}")
         return errors
 
-    # Run the join command
-    join_result = remote_command(host, row, f"{join_cmd} 2>&1")
+    # SCP join config from first CP RAM to this node
+    join_src = f"{_JOIN_BASE}/{node_ip}/join.yaml"
+    join_dst = "/run/join.yaml"
+    scp_cmd = (
+        f"scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
+        f"root@{control_ip}:{join_src} {join_dst} 2>&1"
+    )
+    scp_result = remote_command(host, row, scp_cmd)
+    fields.append((
+        f"SCP join config {hostname}",
+        "passed" if scp_result.rc == 0 else f"rc={scp_result.rc}",
+    ))
+    if scp_result.rc != 0:
+        errors.append(f"SCP join config failed on {hostname}")
+        return errors
+
+    # Join using the config file
+    join_result = remote_command(
+        host, row, f"kubeadm join --config {join_dst} 2>&1"
+    )
     fields.append((
         f"Join {hostname}",
         "passed" if join_result.rc == 0 else f"rc={join_result.rc}",
     ))
     if join_result.rc != 0:
         errors.append(f"kubeadm join failed on {hostname}")
+
+    # Clean up join config from RAM
+    remote_command(host, row, f"rm -f {join_dst}")
     return errors
 
 
@@ -620,26 +647,33 @@ def check_k8s_node_add(host) -> dict[str, Any]:
             )
 
         # Step 3: Rejoin nodes to the K8s cluster.
-        # Unlike Slurm (where provision regenerates slurm.conf and
-        # nodes appear automatically), K8s requires an explicit
-        # kubeadm reset + join on each re-added node.
-        join_file = host.file(_WORKER_JOIN_FILE)
-        if not join_file.is_file:
+        # Generate per-node join configs in RAM on the first CP,
+        # then each worker SCP's its own join.yaml and uses kubeadm join --config.
+        _context_data, all_rows, control_row, _config = _kubernetes_context(host)
+        if control_row is None:
             return _result(
                 False, summary, fields,
-                f"Worker join command not found: {_WORKER_JOIN_FILE}",
+                "Cannot identify first control-plane node for join config generation",
             )
-        join_cmd = join_file.content_string.strip()
-        if not join_cmd:
+
+        # Regenerate join configs so readded nodes have fresh tokens
+        refresh_result = remote_command(
+            host, control_row,
+            f"bash {_REFRESH_SCRIPT} 2>&1",
+        )
+        fields.append((
+            "Generate join configs",
+            "passed" if refresh_result.rc == 0 else f"rc={refresh_result.rc}",
+        ))
+        if refresh_result.rc != 0:
             return _result(
                 False, summary, fields,
-                f"Worker join command is empty: {_WORKER_JOIN_FILE}",
+                f"Join config generation failed (rc={refresh_result.rc})",
             )
-        fields.append(("Join command", _WORKER_JOIN_FILE))
 
         rejoin_errors: list[str] = []
         for row in readded_rows:
-            errs = _rejoin_node(host, row, join_cmd, fields)
+            errs = _rejoin_node(host, row, control_row, fields)
             rejoin_errors.extend(errs)
         if rejoin_errors:
             return _result(

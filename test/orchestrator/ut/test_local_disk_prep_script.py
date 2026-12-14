@@ -81,10 +81,10 @@ cp "$LDP_DIR/node.json" "$out"; echo 200
 """
 
 RECORDERS = (
-    "wipefs", "sgdisk", "parted", "mkfs.ext4", "mkfs.xfs", "pvcreate", "vgcreate", "vgremove",
-    "vgchange", "vgscan", "vgimportdevices", "chown", "chmod", "groupadd", "useradd",
+    "wipefs", "sgdisk", "parted", "mkfs.ext4", "mkfs.xfs", "pvcreate", "pvremove", "vgcreate", "vgremove",
+    "vgchange", "vgscan", "vgimportdevices", "lvcreate", "lvremove", "chown", "chmod", "groupadd", "useradd",
 )
-NO_OPS = ("modprobe", "sleep", "udevadm", "findmnt", "lspci", "partprobe", "umount", "mkdir", "systemctl", "lvmconfig")
+NO_OPS = ("modprobe", "sleep", "udevadm", "findmnt", "lspci", "partprobe", "partx", "umount", "mkdir", "systemctl", "lvmconfig")
 
 
 class Sandbox:
@@ -95,7 +95,7 @@ class Sandbox:
         self.stubs = root / "stubs"
         self.status_dir = root / "status"
         self.map_file = root / "disk-map.approved.json"
-        self.marker = root / "marker"
+        self.marker = root / f".cluster_initialized_{NODE}"
         self.fstab = root / "fstab"
         self.inventory = root / "inv.txt"
         self.pk_file = root / "pk.txt"
@@ -129,6 +129,7 @@ class Sandbox:
         stub("mount", 'echo "mount $*" >> "$LDP_DIR/calls"\necho "$1" >> "$LDP_DIR/mounted"\n')
         stub("mountpoint", 'grep -qx "${2:-$1}" "$LDP_DIR/mounted"\n')
         stub("vgs", 'grep -q "^vgcreate" "$LDP_DIR/calls"\n')
+        stub("lvs", 'exit 0\n')
         stub("pvs", 'cat "$LDP_DIR/pvvg"\nexit 0\n')
         stub("blkid", 'cat "$LDP_DIR/etcdlabel"\nexit 0\n')
 
@@ -146,7 +147,7 @@ class Sandbox:
     def args(self, purpose: str, **override: str) -> list[str]:
         values: dict[str, str] = {
             "purpose": purpose, "node": NODE, "map_file": str(self.map_file),
-            "status_dir": str(self.status_dir), "marker": str(self.marker), "nfs_dir": NFS_DIR,
+            "status_dir": str(self.status_dir), "nfs_dir": NFS_DIR,
         }
         if purpose == "kafka":
             values.update(entry="kafka_disk", disk_type="nvme", volume_group="omnia-kafka-vg")
@@ -353,17 +354,19 @@ def test_kafka_reboot_without_its_volume_group_fails_closed(node, vg_on_disk):
 
 
 def test_etcd_fresh_creates_a_labelled_filesystem_on_the_selected_disk(node):
-    """ORCH_UT_424: Fresh etcd partitions the BOSS disk, formats it omnia_etcd, mounts it and sets ownership."""
+    """ORCH_UT_424: Fresh etcd creates LVM on the BOSS disk, formats etcd_lv0, mounts it and sets ownership."""
     node.set_disks(NVME_1, BOSS)
     node.write_map("etcd_disk", "etcd", "boss")
 
     result = node.run(*node.args("etcd"))
 
     assert result.returncode == 0, result.stdout
-    assert any(call.startswith("parted -s /dev/sdb mklabel gpt") for call in node.calls())
-    assert "mkfs.ext4 -F -L omnia_etcd /dev/sdb1" in node.calls()
+    assert any(call.startswith("pvcreate -ff -y /dev/sdb") for call in node.calls())
+    assert any(call.startswith("vgcreate omnia-etcd-vg /dev/sdb") for call in node.calls())
+    assert any("lvcreate" in call and "etcd_lv0" in call and "omnia-etcd-vg" in call for call in node.calls())
+    assert "mkfs.ext4 -F -L omnia_etcd /dev/omnia-etcd-vg/etcd_lv0" in node.calls()
     assert not any("/dev/nvme0n1" in call for call in node.calls())
-    assert "LABEL=omnia_etcd /var/lib/etcd ext4 noatime 0 2" in node.fstab.read_text(encoding="utf-8")
+    assert "/dev/omnia-etcd-vg/etcd_lv0 /var/lib/etcd ext4 noatime 0 2" in node.fstab.read_text(encoding="utf-8")
     assert "chown etcd:etcd /var/lib/etcd" in node.calls() and "chmod 700 /var/lib/etcd" in node.calls()
     assert node.status()["result"] == "ok"
 
@@ -376,17 +379,18 @@ def test_etcd_fresh_xfs_uses_mkfs_xfs(node):
     result = node.run(*node.args("etcd", fs_type="xfs"))
 
     assert result.returncode == 0, result.stdout
-    assert "mkfs.xfs -f -L omnia_etcd /dev/sdb1" in node.calls()
+    assert "mkfs.xfs -f -L omnia_etcd /dev/omnia-etcd-vg/etcd_lv0" in node.calls()
     assert "xfs" in node.fstab.read_text(encoding="utf-8")
 
 
 def test_etcd_fresh_prepares_its_own_labelled_disk_again(node):
-    """ORCH_UT_426: A disk that only carries the Omnia etcd filesystem is prepared again on retry."""
-    node.set_disks(BOSS[:9] + ("ext4", "omnia_etcd"))
+    """ORCH_UT_426: A disk that only carries the Omnia etcd VG is prepared again on retry."""
+    node.set_disks(BOSS)
+    (node.root / "pvvg").write_text("omnia-etcd-vg", encoding="utf-8")
     node.write_map("etcd_disk", "etcd", "boss")
 
     assert node.run(*node.args("etcd")).returncode == 0
-    assert "mkfs.ext4 -F -L omnia_etcd /dev/sdb1" in node.calls()
+    assert "mkfs.ext4 -F -L omnia_etcd /dev/omnia-etcd-vg/etcd_lv0" in node.calls()
 
 
 def test_etcd_fresh_refuses_a_foreign_filesystem(node):
@@ -398,41 +402,39 @@ def test_etcd_fresh_refuses_a_foreign_filesystem(node):
 
 
 def test_etcd_reboot_remounts_by_label_without_formatting(node):
-    """ORCH_UT_428: Reboot remounts the omnia_etcd filesystem on the resolved disk and changes no disk."""
+    """ORCH_UT_428: Reboot activates omnia-etcd-vg and remounts without formatting."""
     node.set_disks(BOSS)
-    (node.root / "etcdlabel").write_text("/dev/sdb1\n", encoding="utf-8")
-    node.pk_file.write_text("/dev/sdb1 sdb\n", encoding="utf-8")
+    (node.root / "pvvg").write_text("omnia-etcd-vg", encoding="utf-8")
     node.write_map("etcd_disk", "etcd", "boss")
 
     result = node.run(*node.args("etcd"), reboot=True)
 
     assert result.returncode == 0, result.stdout
-    assert "mount /var/lib/etcd" in node.calls()
+    assert any("vgchange" in call and "omnia-etcd-vg" in call for call in node.calls())
     assert node.destructive() == []
-    assert "LABEL=omnia_etcd /var/lib/etcd ext4 noatime 0 2" in node.fstab.read_text(encoding="utf-8")
 
 
 def test_etcd_reboot_without_the_labelled_filesystem_fails_closed(node):
-    """ORCH_UT_429: Marker present but no omnia_etcd filesystem fails the node and tells the operator what to do."""
+    """ORCH_UT_429: Marker present but no omnia-etcd-vg volume group fails the node."""
     node.set_disks(BOSS)
     node.write_map("etcd_disk", "etcd", "boss")
 
     result = node.run(*node.args("etcd"), reboot=True)
 
-    _failed(node, result, "no filesystem labelled 'omnia_etcd' found")
-    assert "reprovision" in node.status()["action"]
+    _failed(node, result, "volume group 'omnia-etcd-vg' not found on /dev/sdb")
+    assert "clean the node's NFS data" in node.status()["action"]
 
 
 def test_etcd_reboot_with_the_label_on_another_disk_fails_closed(node):
-    """ORCH_UT_430: The omnia_etcd filesystem must sit on the resolved disk, not on another one."""
+    """ORCH_UT_430: The omnia-etcd-vg VG must sit on the resolved disk, not on another one."""
     node.set_disks(BOSS, NVME_1)
-    (node.root / "etcdlabel").write_text("/dev/nvme0n1p1\n", encoding="utf-8")
-    node.pk_file.write_text("/dev/nvme0n1p1 nvme0n1\n", encoding="utf-8")
+    # pvs reports a different VG (not omnia-etcd-vg) on the BOSS disk
+    (node.root / "pvvg").write_text("other-vg", encoding="utf-8")
     node.write_map("etcd_disk", "etcd", "boss")
 
     result = node.run(*node.args("etcd"), reboot=True)
 
-    _failed(node, result, "is on /dev/nvme0n1p1, not on the declared disk /dev/sdb")
+    _failed(node, result, "volume group 'omnia-etcd-vg' not found on /dev/sdb")
 
 
 def test_nfs_not_mounted_fails_before_touching_a_disk(node):

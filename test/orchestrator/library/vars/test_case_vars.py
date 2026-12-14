@@ -544,27 +544,27 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "kubernetes_worker_join_file_permissions": {
         "id": "ORCH_FVT_PXEBOOT_V526",
-        "title": "Verify worker join command file permissions are 600",
+        "title": "Verify worker join scripts absent from NFS and RAM configs exist with 600 permissions",
         "component": "Kubernetes worker join file permissions",
     },
     "kubernetes_cp_join_file_permissions": {
         "id": "ORCH_FVT_PXEBOOT_V527",
-        "title": "Verify control-plane join command file permissions are 600",
+        "title": "Verify CP join and generate scripts absent from NFS",
         "component": "Kubernetes control-plane join file permissions",
     },
     "kubernetes_worker_join_file_format": {
         "id": "ORCH_FVT_PXEBOOT_V528",
-        "title": "Verify worker join file is single-line and matches worker regex",
+        "title": "Verify worker RAM join configs contain valid JoinConfiguration YAML",
         "component": "Kubernetes worker join file format",
     },
     "kubernetes_cp_join_file_format": {
         "id": "ORCH_FVT_PXEBOOT_V529",
-        "title": "Verify control-plane join file is single-line and matches CP regex",
+        "title": "Verify CP RAM join configs contain JoinConfiguration with controlPlane",
         "component": "Kubernetes control-plane join file format",
     },
     "kubernetes_bootstrap_token_ttl": {
         "id": "ORCH_FVT_PXEBOOT_V530",
-        "title": "Verify refreshed bootstrap tokens carry the configured TTL",
+        "title": "Verify RAM-refreshed bootstrap tokens carry the configured TTL",
         "component": "Kubernetes bootstrap token TTL",
     },
     "kubernetes_etcd_health": {

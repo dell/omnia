@@ -141,10 +141,8 @@ def test_cleanup_local_storage_honors_preserve_flag(
     )
 
 
-def test_cleanup_local_storage_deletes_storageclass_and_label(
-    cleanup_local_storage_tasks,
-):
-    """TC-UT-009: Teardown removes omnia-kafka-local storageClass and node labels."""
+def _get_worker_teardown_tasks(cleanup_local_storage_tasks):
+    """Navigate to the worker teardown block inside Execute teardown tasks."""
     process_block = next(
         (
             t
@@ -155,16 +153,35 @@ def test_cleanup_local_storage_deletes_storageclass_and_label(
         None,
     )
     assert process_block is not None
-    teardown_tasks = next(
+    execute_block = next(
         (
             t
             for t in process_block.get("block", [])
             if t.get("name") == "Kafka Local Storage | Execute teardown tasks"
         ),
         None,
-    ).get("block", [])
+    )
+    assert execute_block is not None
+    outer_tasks = execute_block.get("block", [])
+    worker_block = next(
+        (
+            t
+            for t in outer_tasks
+            if t.get("name") == "Kafka Local Storage | Execute worker teardown when workers found"
+        ),
+        None,
+    )
+    assert worker_block is not None
+    return outer_tasks, worker_block.get("block", [])
 
-    task_names = [t.get("name", "") for t in teardown_tasks]
+
+def test_cleanup_local_storage_deletes_storageclass_and_label(
+    cleanup_local_storage_tasks,
+):
+    """TC-UT-009: Teardown removes omnia-kafka-local storageClass and node labels."""
+    _outer, worker_tasks = _get_worker_teardown_tasks(cleanup_local_storage_tasks)
+
+    task_names = [t.get("name", "") for t in worker_tasks]
     assert any("Delete StorageClass" in name for name in task_names)
     assert any("Remove node label" in name for name in task_names)
     assert any("Uninstall TopoLVM release" in name for name in task_names)
@@ -176,69 +193,37 @@ def test_teardown_discovers_workers_before_label_removal(
     cleanup_local_storage_tasks,
 ):
     """TC-UT-009: Worker discovery occurs before node labels are removed."""
-    process_block = next(
-        (
-            t
-            for t in cleanup_local_storage_tasks
-            if t.get("name")
-            == "Kafka Local Storage | Process local storage teardown"
-        ),
-        None,
-    )
-    assert process_block is not None
-    teardown_tasks = next(
-        (
-            t
-            for t in process_block.get("block", [])
-            if t.get("name") == "Kafka Local Storage | Execute teardown tasks"
-        ),
-        None,
-    ).get("block", [])
+    outer_tasks, worker_tasks = _get_worker_teardown_tasks(cleanup_local_storage_tasks)
 
-    task_names = [t.get("name", "") for t in teardown_tasks]
+    # Discovery and warn/skip happen in the outer Execute teardown block
+    outer_names = [t.get("name", "") for t in outer_tasks]
     discovery_idx = next(
-        i for i, name in enumerate(task_names) if "Discover Kafka-labelled nodes" in name
+        i for i, name in enumerate(outer_names) if "Discover Kafka-labelled nodes" in name
     )
-    label_removal_idx = next(
-        i for i, name in enumerate(task_names) if "Remove node label" in name
+    worker_block_idx = next(
+        i for i, name in enumerate(outer_names)
+        if "Execute worker teardown when workers found" in name
     )
-    fail_closed_idx = next(
-        i for i, name in enumerate(task_names) if "Fail closed when no worker nodes identified" in name
-    )
-    assert discovery_idx < label_removal_idx, "Worker discovery must precede label removal"
-    assert fail_closed_idx < label_removal_idx, "Fail-closed check must precede label removal"
+    assert discovery_idx < worker_block_idx, "Worker discovery must precede worker teardown block"
+
+    # Label removal is inside the worker teardown block
+    worker_names = [t.get("name", "") for t in worker_tasks]
+    assert any("Remove node label" in name for name in worker_names)
 
 
 def test_teardown_truthful_failure_handling(
     cleanup_local_storage_tasks,
 ):
     """TC-UT-009: Teardown tasks fail on non-zero exit code and do not broadly suppress errors."""
-    process_block = next(
-        (
-            t
-            for t in cleanup_local_storage_tasks
-            if t.get("name")
-            == "Kafka Local Storage | Process local storage teardown"
-        ),
-        None,
-    )
-    assert process_block is not None
-    teardown_tasks = next(
-        (
-            t
-            for t in process_block.get("block", [])
-            if t.get("name") == "Kafka Local Storage | Execute teardown tasks"
-        ),
-        None,
-    ).get("block", [])
+    _outer, worker_tasks = _get_worker_teardown_tasks(cleanup_local_storage_tasks)
 
     wipe_task = next(
-        t for t in teardown_tasks if "Wipe Kafka volume groups" in t.get("name", "")
+        t for t in worker_tasks if "Wipe Kafka volume groups" in t.get("name", "")
     )
     assert wipe_task.get("failed_when") == "_vg_wipe_res.rc != 0"
 
     verify_task = next(
-        t for t in teardown_tasks if "Verify volume groups wiped" in t.get("name", "")
+        t for t in worker_tasks if "Verify volume groups wiped" in t.get("name", "")
     )
     assert verify_task.get("failed_when") == "_vg_verify_res.rc == 0"
 
