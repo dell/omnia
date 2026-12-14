@@ -128,7 +128,7 @@ def _collect_hca_info() -> dict[str, str]:
     firmware = ""
     for line in ibstat.splitlines():
         if "CA" in line and "'" in line:
-            hca_model = line.split("'")[1] if "'" in line else line.strip()
+            hca_model = line.split("'")[1]
         if "firmware" in line.lower():
             firmware = line.split(":")[-1].strip() if ":" in line else ""
 
