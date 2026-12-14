@@ -28,11 +28,15 @@ segment is the package name.
 
 from __future__ import absolute_import, division, print_function
 
+import http.client
 import json
 import os
 import re
+import ssl
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.repo_manager.path_resolver import get_repo_manager_data_path
@@ -178,6 +182,20 @@ status_generation_error:
     description: Whether live Pulp status collection failed
     type: bool
     returned: success
+url_form_changed:
+    description: >-
+        Whether the endpoint authority of the repository URLs differs from the
+        previous repo_status.yml, so that every URL was verified before writing
+    type: bool
+    returned: success
+verified_urls:
+    description: Number of repository URLs that answered HTTP 200 after an endpoint change
+    type: int
+    returned: success
+failed_urls:
+    description: Repository URLs that did not answer HTTP 200 after an endpoint change
+    type: list
+    returned: failure
 msg:
     description: Status message
     type: str
@@ -194,11 +212,39 @@ except ImportError:
 DEFAULT_DNF_REPOSITORY_PRIORITY = 99
 AGGREGATED_REPOSITORY_NAME = AGGREGATED_REPO_SUFFIX
 LEGACY_AGGREGATED_REPOSITORY_NAME = 'repo_manager-additional'
+URL_VERIFY_TIMEOUT = 15
+URL_VERIFY_WORKERS = 8
+URL_VERIFY_REPORT_LIMIT = 10
 MISSING_HOSTNAME_MSG = (
     "No Pulp endpoint hostname is available. Set pulp_server_hostname in "
     "repo_manager_endpoint_config.yml or define SYSTEM_OIM_HOSTNAME, then rerun. "
     "Repository URLs are always hostname-based and never use the IPv4 address."
 )
+
+
+def _published_urls(data):
+    """Return the sorted repository and file-repository URLs of a status document."""
+    urls = set()
+
+    def collect(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == 'url' and isinstance(value, str):
+                    urls.add(value)
+                else:
+                    collect(value)
+        elif isinstance(node, str) and node.startswith(('http://', 'https://')):
+            urls.add(node)
+
+    if isinstance(data, dict):
+        collect(data.get('repositories') or {})
+        collect(data.get('file_repos') or {})
+    return sorted(urls)
+
+
+def _url_authorities(urls):
+    """Return the set of host:port authorities used by the URLs."""
+    return {urlsplit(url).netloc for url in urls}
 
 
 def _validated_priority(value, config_path):
@@ -932,6 +978,62 @@ class LocalRepoAccessGenerator:  # pylint: disable=too-many-instance-attributes
             len(self.file_distributions) + len(self.python_distributions)
         )
 
+    def previous_published_urls(self):
+        """Return the URLs of the repo_status.yml written by an earlier run, if any."""
+        try:
+            previous, _ = load_runtime_yaml(self.output_path, required=False)
+        except (OSError, ValueError, yaml.YAMLError):
+            return []
+        return _published_urls(previous)
+
+    def url_form_changed(self, urls):
+        """Return whether the endpoint authority differs from the previous status file."""
+        previous = _url_authorities(self.previous_published_urls())
+        return bool(previous) and bool(urls) and previous != _url_authorities(urls)
+
+    def _fetch_status(self, url):
+        """Return (HTTP status, detail) of a GET on the URL, verified against the Pulp CA."""
+        parts = urlsplit(url)
+        crt = os.path.join(self.certs_dir, 'pulp_webserver.crt')
+        connection = None
+        try:
+            context = ssl.create_default_context(cafile=crt)
+            connection = http.client.HTTPSConnection(
+                parts.hostname, parts.port or 443, timeout=URL_VERIFY_TIMEOUT, context=context
+            )
+            connection.request('GET', parts.path or '/')
+            response = connection.getresponse()
+            return response.status, response.reason
+        except (OSError, ssl.SSLError, http.client.HTTPException) as error:
+            return None, str(error)
+        finally:
+            if connection is not None:
+                connection.close()
+
+    def verify_published_urls(self, urls):
+        """Return (url, status, detail) for every URL that does not answer HTTP 200."""
+        with ThreadPoolExecutor(max_workers=URL_VERIFY_WORKERS) as pool:
+            results = list(pool.map(self._fetch_status, urls))
+        return [(url, status, detail)
+                for url, (status, detail) in zip(urls, results) if status != 200]
+
+    def url_form_failure_message(self, urls, failures):
+        """Describe the failed verification after the endpoint form changed."""
+        shown = '; '.join(
+            f"{url} -> {status if status is not None else 'no response'}"
+            f"{' (' + detail + ')' if detail else ''}"
+            for url, status, detail in failures[:URL_VERIFY_REPORT_LIMIT]
+        )
+        more = len(failures) - URL_VERIFY_REPORT_LIMIT
+        return (
+            f"The repository endpoint changed to {self.pulp_endpoint_authority}:"
+            f"{self.pulp_server_port} and {len(failures)} of {len(urls)} published "
+            f"repository URLs did not answer HTTP 200: {shown}"
+            f"{f'; and {more} more' if more > 0 else ''}. repo_status.yml was not "
+            "updated. Check that Pulp serves the new endpoint (published content origin, "
+            "certificate and DNS), then rerun; the content does not need a re-sync."
+        )
+
     def write_yaml(self, content):
         """Atomically write validated YAML content to the configured path."""
         output_dir = os.path.dirname(self.output_path)
@@ -1003,9 +1105,21 @@ def main():
                 generator.generate_failed_yaml_content()
             )
 
+        status_data = yaml.safe_load(content)
+        urls = _published_urls(status_data)
+        url_form_changed = False
+        if not module.check_mode and not status_generation_error:
+            url_form_changed = generator.url_form_changed(urls)
+            if url_form_changed:
+                failures = generator.verify_published_urls(urls)
+                if failures:
+                    module.fail_json(
+                        msg=generator.url_form_failure_message(urls, failures),
+                        failed_urls=[url for url, _status, _detail in failures],
+                    )
         if not module.check_mode:
             generator.write_yaml(content)
-        published_status = yaml.safe_load(content)['overall_status']
+        published_status = status_data['overall_status']
         repository_ready = (
             published_status == 'success' and not status_generation_error
         )
@@ -1018,6 +1132,8 @@ def main():
             missing_rpm_repositories=generator.missing_rpm_repositories,
             published_status=published_status,
             status_generation_error=status_generation_error,
+            url_form_changed=url_form_changed,
+            verified_urls=len(urls) if url_form_changed else 0,
             msg=(
                 "Generated terminal repo_status.yml"
                 if not status_generation_error
