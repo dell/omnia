@@ -303,6 +303,16 @@ def test_secrets_are_not_world_readable():
         assert int(mode, 8) & 0o007 == 0, mode
 
 
+def test_tls_private_key_is_owner_only_for_the_api_user():
+    """GH-1985 (CG-CERT-001.4): bs_key.pem is 0600 and owned by the container user."""
+    tls = _task(BSM / "tasks" / "set_container_permissions.yml",
+                "Set TLS directory and certificate permissions")
+    key = next(i for i in tls["loop"] if i["path"].endswith("ssl_key }}"))
+    assert key["mode"] == "0600"
+    assert key["owner"] == "{{ build_stream_container_uid }}"
+    assert tls["ansible.builtin.file"]["owner"] == "{{ item.owner | default('root') }}"
+
+
 def test_final_play_reapplies_credential_ownership_on_every_run():
     """Root rewrites of the vault are always followed by an ownership fix."""
     plays = _yaml(BS / "playbooks" / "build_stream.yml")

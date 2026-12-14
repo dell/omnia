@@ -300,6 +300,10 @@ TEST_LOG_MSGS = {
     # Validate extended
     "input_config_ok": "image_build_config.yml present",
     "input_config_missing": "image_build_config.yml not found",
+    "oci_target_config_ok": "Target image_build_config.yml passes validate tag",
+    "oci_target_config_failed": "Target image_build_config.yml fails validate tag",
+    "oci_variant_ok": "External registry variant '{case}' matched its expected result",
+    "oci_variant_unexpected": "External registry variant '{case}' did not match its expected result",
 
     # repo_ssl_verify
     "repo_ssl_verify_ok": (
@@ -410,6 +414,26 @@ TEST_LOG_MSGS = {
     "admin_ip_not_assigned": "Admin IP not assigned to any interface",
     "omnia_setup_ok": "omnia.sh setup completed",
     "omnia_setup_incomplete": "omnia.sh setup incomplete",
+
+    # OCI boot-ready contract
+    "oci_boot_ready_ok": "Boot set accepted: {versions}",
+    "oci_probe_ok": "{detail}",
+    "oci_probe_failed": "Expected {expected}; observed {observed}",
+    "oci_probe_skipped": (
+        "External registry lab not configured: set OMNIA_OCI_LAB_HOST, "
+        "OMNIA_OCI_LAB_CA_FILE and the lab credentials in test_creds.yml"
+    ),
+    "oci_canary_ok": "Credential canary absent from every probe output",
+    "oci_canary_failed": "Credential canary found in: {artifacts}",
+    "oci_temp_config_ok": "Session configuration is 0600 root-owned and removed",
+    "oci_temp_config_failed": "Session configuration check failed: state={state} removed={removed}",
+    "oci_input_ok": "Unsafe {field} rejected before any command",
+    "oci_input_failed": "Unsafe {field} was not rejected before commands ran",
+    "oci_provenance_ok": "{detail}",
+    "oci_provenance_failed": "Expected {expected}; observed {observed}",
+    "oci_boot_ready_rejected": "Image {kind} rejected, missing {path}",
+    "oci_layers_ok": "{shared} base layer(s) preserved and stored once",
+    "oci_layers_bad": "Layer preservation or sharing check failed",
 }
 
 # =============================================================================
@@ -620,6 +644,17 @@ TEST_ASSERT_MSGS = {
         "\u2551   2. Verify: /etc/omnia/omnia.env exists\n"
         "\u2551   3. Verify: /etc/profile.d/omnia-env.sh exists\n"
         "\u255a" + _BORDER + "\u255d\n"
+    ),
+    "oci_probe_assert": "External registry probe check failed: {detail}",
+    "oci_canary_assert": "Credential canary leaked into: {artifacts}",
+    "oci_temp_config_assert": "Session configuration check failed: state={state} removed={removed}",
+    "oci_input_assert": "Unsafe {field} was not rejected before commands ran",
+    "oci_provenance_assert": "Provenance check failed: {detail}",
+    "oci_boot_ready_failed": (
+        "OCI boot-ready check did not behave as required: {error}"
+    ),
+    "oci_layers_failed": (
+        "OCI layer preservation or sharing check failed: {error}"
     ),
 
     "contract_failed": (

@@ -44,6 +44,29 @@
 #   kernel           -- S3 key for vmlinuz (includes kernel-version suffix)
 #   initrd           -- S3 key for initramfs (includes kernel-version suffix)
 #   image            -- Full S3 object key for rootfs file
+#   oci              -- Optional. Written for every functional group whose OCI image was
+#                       packaged, in every mode. Keys: registry_mode (external | local),
+#                       reference, external_reference (external only), digest,
+#                       retained, push_status (pushed | failed | not_configured),
+#                       pushed_at (after a verified push), architecture, tags and
+#                       annotations. Existing keys keep their names and meaning.
+#                       Full section after a verified push:
+#                         oci:
+#                           registry_mode: "external"
+#                           reference: "registry.example.com:5000/oim/<image-name>:<tag>"
+#                           external_reference: "harbor.example.com/hpc-images/oim/<image-name>:<tag>"
+#                           digest: "sha256:<64 hex>"
+#                           retained: true
+#                           push_status: "pushed"
+#                           pushed_at: "2026-12-01T10:00:00Z"
+#                           architecture: "amd64"
+#                       Local-only mode: registry_mode "local", push_status
+#                       "not_configured", no external_reference, no pushed_at.
+#                       Push failed: a complete local section with push_status
+#                       "failed", retained true and a sanitized error.
+#                       Packaging failed: the section holds only error.
+#                       Local image deleted after the run: retained false and no
+#                       reference.
 # ============================================================================
 
 overall_status: "success"
