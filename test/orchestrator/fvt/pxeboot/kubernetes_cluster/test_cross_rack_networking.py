@@ -26,7 +26,7 @@ from fvt.result import verify_pxeboot
 
 @pytest.mark.functional
 @pytest.mark.kubernetes
-@pytest.mark.order(40816)
+@pytest.mark.order(40818)
 def test_kubernetes_cross_rack_pod_networking(host):
     """TC-FVT-018: pods reach each other across racks; IPIP is used only between racks.
 

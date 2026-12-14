@@ -401,8 +401,15 @@ def _make_node(name, labelled: bool) -> dict:
     return {"metadata": {"name": name, "labels": labels}}
 
 
+# Three declared speakers, by admin IP and by hostname.
+BGP_NETWORK_SPEC = {
+    **NETWORK_SPEC,
+    "k8s_bgp": {"speakers": ["192.0.2.10", "198.51.100.20", "worker-2"]},
+}
+
+
 def test_system_pod_check_counts_speakers_against_labelled_nodes_in_haproxy_mode(monkeypatch):
-    """ORCH_UT_498: Multi-subnet speaker count uses labelled nodes; frr-k8s-daemon is checked.
+    """ORCH_UT_498: Multi-subnet speaker count uses k8s_bgp.speakers; frr-k8s-daemon is checked.
 
     6-node cluster (3 labelled speakers, 3 unlabelled workers).  With 0 pods returned,
     the failure list must include metallb-system/speaker (expected 3, found 0) and
@@ -426,7 +433,7 @@ def test_system_pod_check_counts_speakers_against_labelled_nodes_in_haproxy_mode
     ]
     config = {"enable_k8s_ha": True, "k8s_cni": "calico"}
     monkeypatch.setattr(
-        cluster, "_context", lambda host: ({"network_spec": NETWORK_SPEC}, rows6, rows6[0], config)
+        cluster, "_context", lambda host: ({"network_spec": BGP_NETWORK_SPEC}, rows6, rows6[0], config)
     )
 
     def _remote_json_multi(_host, _row, command):
@@ -443,7 +450,7 @@ def test_system_pod_check_counts_speakers_against_labelled_nodes_in_haproxy_mode
     # speaker and frr-k8s-daemon must appear as failures (found 0 pods)
     assert "metallb-system/speaker" in error
     assert "metallb-system/frr-k8s-daemon" in error
-    # expected count must be 3 (labelled nodes), not 6 (all nodes)
+    # expected count must be 3 (declared speakers), not 6 (all nodes)
     assert "expected=3" in field_map.get("metallb-system/speaker", "")
     assert "expected=3" in field_map.get("metallb-system/frr-k8s-daemon", "")
     # flat cluster must still expect one speaker per node and no frr-k8s-daemon
@@ -453,7 +460,7 @@ def test_system_pod_check_counts_speakers_against_labelled_nodes_in_haproxy_mode
 
 
 def test_system_pod_check_passes_when_speaker_count_matches_labelled_nodes(monkeypatch):
-    """ORCH_UT_499: Health check passes when every labelled-speaker node has a ready pod.
+    """ORCH_UT_499: Health check passes when every declared speaker is labelled and has ready pods.
 
     Before this fix the check would fail whenever the designated speaker count
     was less than the total node count (e.g. 4 speakers on 6 nodes), because it
@@ -495,7 +502,7 @@ def test_system_pod_check_passes_when_speaker_count_matches_labelled_nodes(monke
     monkeypatch.setattr(
         cluster,
         "_context",
-        lambda host: ({"network_spec": NETWORK_SPEC}, rows4, rows4[0], config),
+        lambda host: ({"network_spec": BGP_NETWORK_SPEC}, rows4, rows4[0], config),
     )
 
     def _remote_json(_host, _row, command):
@@ -508,3 +515,31 @@ def test_system_pod_check_passes_when_speaker_count_matches_labelled_nodes(monke
     # metallb pods must not appear in the failure list
     assert "metallb-system/speaker" not in (result["error"] or "")
     assert "metallb-system/frr-k8s-daemon" not in (result["error"] or "")
+
+
+def test_system_pod_check_fails_when_no_speaker_node_is_labelled(monkeypatch):
+    """ORCH_UT_506: Unlabelled speakers fail the check; the expected count stays at the declared 3."""
+    nodes = {"items": [_make_node(name, False) for name in ("cp-1", "worker-1", "worker-2")]}
+    config = {"enable_k8s_ha": False, "k8s_cni": "calico"}
+    monkeypatch.setattr(
+        cluster,
+        "_context",
+        lambda host: ({"network_spec": BGP_NETWORK_SPEC}, MULTI_SUBNET_ROWS, MULTI_SUBNET_ROWS[0], config),
+    )
+    monkeypatch.setattr(
+        cluster,
+        "remote_json",
+        lambda _host, _row, command: nodes if "kubectl get nodes" in command else {"items": []},
+    )
+    result = cluster.check_kubernetes_system_pods(None)
+    field_map = {k.strip(): v for k, v in result.get("details", {}).get("fields", [])}
+    assert not result["success"]
+    assert "BGP speaker labels (0 node(s) carry omnia.dell.com/bgp-speaker=true" in result["error"]
+    assert "expected=3" in field_map["metallb-system/speaker"]
+    no_speakers = {**NETWORK_SPEC, "k8s_bgp": {"speakers": []}}
+    monkeypatch.setattr(
+        cluster,
+        "_context",
+        lambda host: ({"network_spec": no_speakers}, MULTI_SUBNET_ROWS, MULTI_SUBNET_ROWS[0], config),
+    )
+    assert "declares no mapped Kubernetes node" in cluster.check_kubernetes_system_pods(None)["error"]

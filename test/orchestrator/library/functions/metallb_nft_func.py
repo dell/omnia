@@ -18,9 +18,10 @@ import re
 import shlex
 from typing import Any
 
+from ._kubernetes_helpers import is_haproxy_endpoint_mode
 from ._pxeboot_helpers import remote_command
 from ._workload_helpers import kubernetes_context
-from .kubernetes_storage_pxeboot_func import _kubernetes_nfs_storage
+from .kubernetes_storage_pxeboot_func import kubernetes_nfs_storage
 
 METALLB_RENDERED_FILES = ("bgp-resources.yaml", "node-labels.txt")
 _CREDENTIAL_KEY = re.compile(
@@ -50,28 +51,32 @@ def check_metallb_rendered_no_credentials(host) -> dict[str, Any]:
     """TC-NFT-005: scan the published MetalLB BGP resources for credential keys.
 
     The files are read on the primary control plane from the Kubernetes NFS
-    share. Flat clusters publish no BGP resources and are skipped.
+    share. Flat clusters publish no BGP resources and are skipped; a
+    multi-subnet cluster whose files are missing fails.
     """
     try:
         context, rows, control, config = kubernetes_context(host)
         if not rows:
             return {"skipped": True, "reason": "No Kubernetes nodes are mapped"}
-        metallb_dir = f"{_kubernetes_nfs_storage(context, config)['mount_point']}/metallb"
+        if not is_haproxy_endpoint_mode(rows, context.get("network_spec") or {}):
+            return {"skipped": True, "reason": "Flat cluster: MetalLB BGP resources are not published"}
+        metallb_dir = f"{kubernetes_nfs_storage(context, config)['mount_point']}/metallb"
     except (ValueError, TypeError, KeyError, RuntimeError) as exc:
         return _result(False, [], str(exc))
     fields: list[tuple[str, object]] = [("Directory", metallb_dir)]
     findings: list[str] = []
-    scanned = 0
+    missing: list[str] = []
     for name in METALLB_RENDERED_FILES:
         path = f"{metallb_dir}/{name}"
         probe = remote_command(host, control, f"test -f {shlex.quote(path)} && cat {shlex.quote(path)}")
         if probe.rc != 0:
+            missing.append(name)
             continue
-        scanned += 1
         findings.extend(credential_findings(name, probe.stdout))
-    if scanned == 0:
-        return {"skipped": True, "reason": "MetalLB BGP mode is not deployed (no rendered BGP resources)"}
-    fields.append(("Files scanned", scanned))
+    if missing:
+        return _result(False, [*fields, ("Missing", ", ".join(missing))],
+                       "multi-subnet cluster but MetalLB BGP resources were not published")
+    fields.append(("Files scanned", len(METALLB_RENDERED_FILES)))
     if findings:
         return _result(False, [*fields, ("Findings", "; ".join(findings))],
                        "credential keys found in rendered MetalLB resources")

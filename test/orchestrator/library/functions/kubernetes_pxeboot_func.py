@@ -24,6 +24,8 @@ from ..vars.pxeboot_vars import (
     PXEBOOT_COMMANDS,
 )
 from ._kubernetes_helpers import (
+    SPEAKER_LABEL,
+    declared_speaker_count,
     is_haproxy_endpoint_mode,
     pod_ready,
     resolve_kubernetes_node,
@@ -268,11 +270,13 @@ def check_kubernetes_system_pods(host) -> Dict[str, Any]:
             "control_plane" in row["EXPECTED_FUNCTIONAL_GROUP"] for row in rows
         )
         ha_enabled = bool(config.get("enable_k8s_ha", False))
-        # In multi-subnet (haproxy) mode, MetalLB speakers run only on nodes that
-        # carry the omnia.dell.com/bgp-speaker label. Count those nodes from the
-        # live cluster so the check does not fail when the designated speaker count
-        # is less than the total node count.
+        # In multi-subnet (haproxy) mode, MetalLB speakers run only on the nodes
+        # declared in k8s_bgp.speakers. The expected count comes from that input,
+        # not from the live labels, so a failed or partial labelling cannot pass.
+        speaker_count = len(rows)
+        label_problem = ""
         if haproxy_mode:
+            speaker_count = declared_speaker_count(rows, _workload.get("network_spec") or {})
             nodes_payload = remote_json(
                 host, control, PXEBOOT_COMMANDS["kubernetes_nodes"]
             )
@@ -281,16 +285,17 @@ def check_kubernetes_system_pods(host) -> Dict[str, Any]:
                 if isinstance(nodes_payload, dict)
                 else []
             )
-            speaker_count = sum(
-                1
+            labelled = sum(
+                (n.get("metadata", {}).get("labels") or {}).get(SPEAKER_LABEL) == "true"
                 for n in node_items
-                if n.get("metadata", {})
-                .get("labels", {})
-                .get("omnia.dell.com/bgp-speaker")
-                == "true"
             )
-        else:
-            speaker_count = len(rows)
+            if speaker_count == 0:
+                label_problem = "k8s_bgp.speakers declares no mapped Kubernetes node"
+            elif labelled != speaker_count:
+                label_problem = (
+                    f"{labelled} node(s) carry {SPEAKER_LABEL}=true; "
+                    f"k8s_bgp.speakers declares {speaker_count}"
+                )
         checks: list[tuple[str, str, int | None]] = [
             ("kube-system", "etcd-", control_count),
             ("kube-system", "kube-apiserver-", control_count),
@@ -333,7 +338,14 @@ def check_kubernetes_system_pods(host) -> Dict[str, Any]:
             ("Configured CNI", cni),
             ("Kubernetes HA", "enabled" if ha_enabled else "disabled"),
         ]
-        failures = []
+        if haproxy_mode:
+            fields.append(
+                (
+                    "BGP speaker labels",
+                    f"{'✗ ' + label_problem if label_problem else '✓'} | expected={speaker_count}",
+                )
+            )
+        failures = [f"BGP speaker labels ({label_problem})"] if label_problem else []
         for namespace, prefix, expected_count in checks:
             matching = [
                 item

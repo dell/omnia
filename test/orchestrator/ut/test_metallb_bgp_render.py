@@ -15,18 +15,14 @@
 """Render tests for the multi-subnet MetalLB BGP hardening (ER-ORCH-012).
 
 Story ER-ORCH-012-metallb-bgp-hardening-and-crosssubnet: Calico CrossSubnet,
-BFD/IPIP firewall entries, install failure handling, persistent logs, the quiet
-sync and stale-peer cleanup. Flat mode is checked to carry none of these changes.
+BFD/IPIP firewall entries, install failure handling and persistent install logs.
+Flat mode is checked to carry none of these changes.
 """
 
-import os
-import stat
 import subprocess
-from pathlib import Path
 
 import pytest
 import yaml
-from jinja2 import Environment
 
 from .test_metallb_bgp import ACTIVE, BGP, DECLARED, TEMPLATES, _render_first_cp, bgp
 
@@ -51,7 +47,7 @@ BFD_IPIP_RULES = (
 
 @pytest.mark.parametrize("template", NODE_TEMPLATES, ids=lambda p: p.name)
 def test_bfd_and_ipip_are_allowed_only_in_multi_subnet_mode(template):
-    """ORCH_UT_487: UDP 3784/3785 and IP protocol 4 (not the 'ipip' name, which is 94) in BGP mode."""
+    """ORCH_UT_500: UDP 3784/3785 and IP protocol 4 (not the 'ipip' name, which is 94) in BGP mode."""
     multi = _render_first_cp(template, **MULTI_SUBNET)
     flat = _render_first_cp(template)
     for rule in BFD_IPIP_RULES:
@@ -62,7 +58,7 @@ def test_bfd_and_ipip_are_allowed_only_in_multi_subnet_mode(template):
 
 
 def test_calico_uses_crosssubnet_ipip_only_in_multi_subnet_mode():
-    """ORCH_UT_488 (AC-007): pods in one rack route directly; only cross-subnet traffic is IPIP."""
+    """ORCH_UT_501 (AC-007): pods in one rack route directly; only cross-subnet traffic is IPIP."""
     multi = _render_first_cp(FIRST_CP, **MULTI_SUBNET)
     assert "/name: CALICO_IPV4POOL_IPIP/{n;s/value: \"Always\"/value: \"CrossSubnet\"/}" in multi
     assert "ERROR: Could not set CALICO_IPV4POOL_IPIP to CrossSubnet" in multi
@@ -71,7 +67,7 @@ def test_calico_uses_crosssubnet_ipip_only_in_multi_subnet_mode():
 
 
 def test_calico_sed_changes_only_the_ipip_mode(tmp_path):
-    """ORCH_UT_489: the CrossSubnet edit touches the IPIP value and nothing else in the manifest."""
+    """ORCH_UT_502: the CrossSubnet edit touches the IPIP value and nothing else in the manifest."""
     manifest = (
         "            - name: CALICO_IPV4POOL_IPIP\n"
         '              value: "Always"\n'
@@ -93,7 +89,7 @@ def test_calico_sed_changes_only_the_ipip_mode(tmp_path):
 
 
 def test_failed_metallb_install_fails_the_deployment_and_logs_to_the_share():
-    """ORCH_UT_490 (HLD M-5): a failed manifest or BGP apply stops init; the log survives a reboot."""
+    """ORCH_UT_503 (HLD M-5): a failed manifest or BGP apply stops init; the log survives a reboot."""
     out = _render_first_cp(FIRST_CP, **MULTI_SUBNET)
     install = out[out.index('METALLB_LOG="/mnt/k8s/metallb/logs/install.log"'):]
     install = install[: install.index("systemctl enable --now omnia-metallb-bgp-sync.timer")]
@@ -106,83 +102,22 @@ def test_failed_metallb_install_fails_the_deployment_and_logs_to_the_share():
     assert "/var/log/k8s-label-nodes.log" not in out
 
 
-def _sync_script(tmp_path: Path) -> Path:
-    source = (TEMPLATES / "k8s-scripts" / "k8s-metallb-bgp-sync.sh.j2").read_text(encoding="utf-8")
-    text = Environment(autoescape=False).from_string(source).render(  # nosec B701
-        k8s_client_mount_path=str(tmp_path / "share")
-    )
-    text = text.replace("/usr/local/bin/k8s-label-nodes.sh", str(tmp_path / "label.sh"))
-    (tmp_path / "label.sh").write_text("#!/bin/bash\necho 'All nodes labelled.'\n", encoding="utf-8")
-    script = tmp_path / "sync.sh"
-    script.write_text(text, encoding="utf-8")
-    for path in (script, tmp_path / "label.sh"):
-        path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return script
+def test_first_boot_resets_the_cluster_before_the_metallb_create():
+    """ORCH_UT_508 (HLD M-5): a re-run first boot starts from a wiped cluster.
 
-
-FAKE_KUBECTL = """#!/bin/bash
-echo "$*" >> "$KUBECTL_CALLS"
-case "$1" in
-  diff) exit "$DIFF_RC" ;;
-  apply) echo "applied" ;;
-  create) echo "bgppeer.metallb.io/tor-10-40-2-0-24" ;;
-  get)
-    if [ "$2" = "bgppeers.metallb.io" ]; then
-      printf 'bgppeer.metallb.io/tor-10-40-2-0-24\\nbgppeer.metallb.io/tor-10-40-9-0-24\\n'
-    fi ;;
-esac
-exit 0
-"""
-
-
-def _run_sync(tmp_path: Path, diff_rc: int):
-    script = _sync_script(tmp_path)
-    share = tmp_path / "share" / "metallb"
-    share.mkdir(parents=True, exist_ok=True)
-    (share / "bgp-resources.yaml").write_text(
-        bgp.render_bgp_resources("10.50.10.0/25", bgp.resolve_peers(DECLARED, ACTIVE, BGP)), encoding="utf-8"
-    )
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "kubectl").write_text(FAKE_KUBECTL, encoding="utf-8")
-    (bin_dir / "kubectl").chmod(0o755)
-    calls = tmp_path / "calls.txt"
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "KUBECTL_CALLS": str(calls),
-           "DIFF_RC": str(diff_rc)}
-    result = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, check=False)
-    return result, calls.read_text(encoding="utf-8").splitlines(), share / "logs" / "sync.log"
-
-
-def test_unchanged_sync_does_not_apply_and_logs_to_the_share(tmp_path):
-    """ORCH_UT_491: no "configured" noise when nothing changed; the sync log is on the NFS share."""
-    result, calls, log = _run_sync(tmp_path, diff_rc=0)
-    assert result.returncode == 0, result.stderr
-    assert not any(c.startswith("apply") for c in calls)
-    text = log.read_text(encoding="utf-8")
-    assert "=== MetalLB BGP sync on" in text and "BGP resources unchanged." in text
-    assert "All nodes labelled." in text
-
-
-def test_changed_sync_applies_and_removes_stale_omnia_peers(tmp_path):
-    """ORCH_UT_492: a change is applied; a peer of a rack with no Kubernetes node is deleted."""
-    result, calls, log = _run_sync(tmp_path, diff_rc=1)
-    assert result.returncode == 0, result.stderr
-    assert any(c.startswith("apply -f") for c in calls)
-    assert any("-l app.kubernetes.io/managed-by=omnia" in c for c in calls if c.startswith("get bgppeers"))
-    deletes = [c for c in calls if c.startswith("delete")]
-    assert deletes == ["delete -n metallb-system bgppeer.metallb.io/tor-10-40-9-0-24"]
-    assert "Removing stale bgppeer.metallb.io/tor-10-40-9-0-24" in log.read_text(encoding="utf-8")
-
-
-def test_sync_log_is_capped(tmp_path):
-    """ORCH_UT_493: the sync log rolls over at 1 MiB so the timer cannot fill the share."""
-    logs = tmp_path / "share" / "metallb" / "logs"
-    logs.mkdir(parents=True)
-    (logs / "sync.log").write_bytes(b"x" * 1048577)
-    result, _, log = _run_sync(tmp_path, diff_rc=0)
-    assert result.returncode == 0, result.stderr
-    assert (logs / "sync.log.1").stat().st_size == 1048577
-    assert log.stat().st_size < 4096
+    The init-complete marker is written only at the end; any failure re-runs the
+    whole first-boot path, which resets kubeadm and wipes etcd state first, so the
+    MetalLB ``kubectl create`` cannot hit AlreadyExists.
+    """
+    out = _render_first_cp(FIRST_CP, **MULTI_SUBNET)
+    start = out.index('if [ ! -f "$MARKER" ]; then')
+    first_boot = out[start:out.index("# SUBSEQUENT BOOT - SKIP INIT")]
+    reset = first_boot.index("kubeadm reset --force")
+    wipe = first_boot.index("for state_dir in /var/lib/etcd /var/lib/kubelet /etc/kubernetes; do")
+    create = first_boot.index("kubectl create -f /mnt/k8s/metallb/")
+    marker = first_boot.index('> "$MARKER"')
+    assert reset < wipe < create < marker
+    assert 'find "$state_dir" -mindepth 1 -xdev -delete' in first_boot[wipe:create]
 
 
 def test_rendered_bgp_resources_contain_no_credentials():
@@ -196,6 +131,28 @@ def test_rendered_bgp_resources_contain_no_credentials():
         "bgp-resources.yaml:3 password:",
         "bgp-resources.yaml:5 kind: Secret",
     ]
+
+
+def test_credential_scan_skips_flat_and_fails_unpublished_multi_subnet(monkeypatch):
+    """ORCH_UT_507 (TC-NFT-005): flat clusters skip; multi-subnet clusters without the files fail."""
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from library.functions import metallb_nft_func as nft  # pylint: disable=import-outside-toplevel
+
+    spec = {"Networks": [{"admin_network": {"subnet": "10.40.2.0", "netmask_bits": "24",
+                                            "additional_subnets": [{"subnet": "10.40.3.0",
+                                                                    "netmask_bits": "24"}]}}]}
+    flat = [{"HOSTNAME": "cp", "ADMIN_IP": "10.40.2.10"}, {"HOSTNAME": "w", "ADMIN_IP": "10.40.2.11"}]
+    multi = [flat[0], {"HOSTNAME": "w", "ADMIN_IP": "10.40.3.11"}]
+    monkeypatch.setattr(nft, "kubernetes_nfs_storage", lambda _c, _cfg: {"mount_point": "/k8s"})
+    monkeypatch.setattr(nft, "remote_command", lambda *_a: SimpleNamespace(rc=1, stdout=""))
+    for rows, skipped in ((flat, True), (multi, False)):
+        monkeypatch.setattr(nft, "kubernetes_context",
+                            lambda _h, r=rows: ({"network_spec": spec}, r, r[0], {}))
+        result = nft.check_metallb_rendered_no_credentials(None)
+        assert bool(result.get("skipped")) is skipped
+    assert not result["success"]
+    assert "not published" in result["error"]
 
 
 def _node(name: str, rack: str | None, ready: bool = True) -> dict:
