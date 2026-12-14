@@ -30,7 +30,8 @@ def _inputs(hostname, dns_enabled=True):
     "login-server", "a", "a1", "x" * 63,
 ])
 def test_accepted_with_dns_enabled(hostname):
-    assert dns_problems(_inputs(hostname)) == []
+    """A hostname matching the orchestrator rule raises no problem."""
+    assert not dns_problems(_inputs(hostname))
 
 
 @pytest.mark.parametrize("hostname", [
@@ -45,10 +46,12 @@ def test_accepted_with_dns_enabled(hostname):
     "x" * 64,             # too long
 ])
 def test_rejected_with_dns_enabled(hostname):
+    """A hostname outside the orchestrator rule raises exactly one problem naming it."""
     problems = dns_problems(_inputs(hostname))
     assert len(problems) == 1 and repr(hostname) in problems[0]
 
 
 @pytest.mark.parametrize("hostname", ["Worker-01", "1node", "gpu.worker"])
 def test_dns_disabled_skips_check(hostname):
-    assert dns_problems(_inputs(hostname, dns_enabled=False)) == []
+    """With dns_enabled false the hostname check is not applied."""
+    assert not dns_problems(_inputs(hostname, dns_enabled=False))
