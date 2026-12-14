@@ -684,3 +684,116 @@ class TestConnectivityGuardExecution:
         result = _run(tmp_path, play_vars, GUARD_TASK)
         assert result.returncode != 0
         assert "Probe discovery console HTTPS port" not in result.stdout + result.stderr
+
+
+# ─── Inventory type whitelist (P1-67) ─────────────────────────────────────────
+
+
+class TestInventoryTypeWhitelist:
+    """get_device_inventory rejects unknown inventory_type values."""
+
+    def test_allowed_type_does_not_raise(self):
+        client = _client()
+        client.session.get.return_value = _page(200, count=0)
+        # Should not raise for a known type
+        client.get_device_inventory(12345, "deviceLocation")
+
+    @pytest.mark.parametrize("bad_type", [
+        "unknown", "../etc/passwd", "deviceLocation; DROP TABLE",
+        "", "DEVICELOCATION",
+    ])
+    def test_unknown_type_raises_value_error(self, bad_type):
+        client = _client()
+        with pytest.raises(ValueError, match="Unsupported inventory type"):
+            client.get_device_inventory(12345, bad_type)
+
+
+# ─── Vault command arguments (P1-131) ─────────────────────────────────────────
+
+# validate_discovery_config.py imports ansible.module_utils.discovery_validation
+# which is not on sys.path in the UT environment.  Mock the missing dependency
+# so the module loads without error.
+sys.modules.setdefault(
+    "ansible.module_utils.discovery_validation",
+    mock.MagicMock(),
+)
+sys.modules.setdefault(
+    "ansible.module_utils.discovery_validation.discovery_validation_flow",
+    mock.MagicMock(),
+)
+validate_config = _load_module(
+    "validate_discovery_config_hardening", MODULES / "validate_discovery_config.py"
+)
+
+
+class TestVaultPathContainment:
+    """load_vault_yaml rejects symlinks that escape the containing directory."""
+
+    def test_normal_path_is_accepted(self, tmp_path):
+        vault_file = tmp_path / "creds.yml"
+        vault_file.write_text("$ANSIBLE_VAULT;1.1;AES256\ndata")
+        key_file = tmp_path / ".creds_key"
+        key_file.write_text("secret")
+        # Will fail to decrypt (not real vault data) but should NOT be
+        # rejected by the containment check — the error should come from
+        # ansible-vault, not from "symlink traversal blocked".
+        _data, error, key_avail = validate_config.load_vault_yaml(str(vault_file))
+        assert key_avail is True
+        if error:
+            assert "symlink traversal blocked" not in error
+
+    def test_symlinked_key_outside_dir_is_rejected(self, tmp_path):
+        # Create a vault file in one directory
+        project_dir = tmp_path / "project"
+        project_dir.mkdir()
+        vault_file = project_dir / "creds.yml"
+        vault_file.write_text("$ANSIBLE_VAULT;1.1;AES256\ndata")
+        # Create a real key file outside the project directory
+        outside_key = tmp_path / "outside_key"
+        outside_key.write_text("secret")
+        # Symlink the expected key path to the outside file
+        symlinked_key = project_dir / ".creds_key"
+        symlinked_key.symlink_to(outside_key)
+        _data, error, key_avail = validate_config.load_vault_yaml(str(vault_file))
+        assert key_avail is True
+        assert error is not None
+        assert "symlink traversal blocked" in error
+
+    def test_vault_command_uses_equals_form(self):
+        """Verify the subprocess command uses --vault-password-file= form."""
+        import inspect
+        source = inspect.getsource(validate_config.load_vault_yaml)
+        assert "--vault-password-file=" in source
+        assert '"--"' in source or "'--'" in source
+
+
+# ─── Magellan warning scoping (P1-57) ─────────────────────────────────────────
+
+magellan = _load_module(
+    "magellan_inventory_hardening", MODULES / "magellan_inventory.py"
+)
+
+
+class TestMagellanWarningScoping:
+    """TLS warning suppression is scoped, not global."""
+
+    def test_warnings_use_catch_warnings(self):
+        """Verify collect_server_inventory uses warnings.catch_warnings."""
+        import inspect
+        source = inspect.getsource(magellan.collect_server_inventory)
+        assert "warnings.catch_warnings" in source
+        assert "urllib3.disable_warnings" not in source
+
+    def test_no_global_disable_warnings_at_module_level(self):
+        """Verify urllib3.disable_warnings is not called at module level."""
+        import inspect
+        source = inspect.getsource(magellan)
+        # The only references should be inside functions, not at module level
+        lines = source.split("\n")
+        for line in lines:
+            stripped = line.strip()
+            if "disable_warnings" in stripped and not stripped.startswith("#"):
+                # Must be inside a function (indented)
+                assert line.startswith("    ") or line.startswith("\t"), (
+                    f"disable_warnings at module level: {line}"
+                )
