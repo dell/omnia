@@ -45,7 +45,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Thread, Event
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Union
 from urllib.parse import quote
 
 import requests
@@ -72,6 +72,9 @@ CADENCE_CONFIG_KEYS = {
 GITLAB_PROJECT_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 GITLAB_MODE_HOSTED = "hosted"
 GITLAB_MODE_EXTERNAL = "external"
+# OIM copy of the hosted GitLab CA, published by hosted_gitlab
+# (gitlab_oim_ca_cert_path in roles/hosted_gitlab/vars/main.yml).
+HOSTED_GITLAB_CA_RELATIVE_PATH = Path("build_stream") / "ssl" / "gitlab_ca.crt"
 EXTERNAL_GITLAB_URL_PATTERN = re.compile(
     r"^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?"
     r"(/[A-Za-z0-9._~/-]*)?$"
@@ -752,16 +755,22 @@ def _gitlab_url_from(config: Dict[str, Any]) -> str:
     return f"https://{gitlab_host}:{gitlab_port}" if gitlab_host else ""
 
 
-def _gitlab_tls_verify(config: Dict[str, Any]):
+def _hosted_gitlab_ca_path() -> Path:
+    """Return the OIM path of the CA that signs the hosted GitLab certificate."""
+    omnia_data_path = Path(os.getenv("OMNIA_DATA_PATH", "/opt/omnia"))
+    return omnia_data_path / HOSTED_GITLAB_CA_RELATIVE_PATH
+
+
+def _gitlab_tls_verify(config: Dict[str, Any]) -> Union[bool, str]:
     """Return the ``verify`` argument for requests calls to GitLab.
 
-    External GitLab is a customer-managed server: certificates are always
-    validated, against the configured CA bundle or the system trust store.
-    The hosted GitLab uses a certificate Omnia generates itself, so the
-    long-standing behavior (no validation) is kept for that mode only.
+    Certificates are always validated. External GitLab is checked against the
+    configured CA bundle or the system trust store. The hosted GitLab is
+    checked against the CA Omnia generated for it; a missing CA file makes the
+    call fail instead of falling back to an unverified connection.
     """
     if config.get("gitlab_mode") != GITLAB_MODE_EXTERNAL:
-        return False
+        return str(_hosted_gitlab_ca_path())
     return config.get("gitlab_ca_cert_path") or True
 
 
@@ -772,11 +781,11 @@ def fetch_cadence_catalog_from_gitlab(
     catalog_filename: str,
     branch: str,
     catalog_path: Path,
-    verify: Any = False,
+    verify: Union[bool, str],
 ) -> bool:
     """Fetch, validate, and atomically install the cadence catalog.
 
-    ``verify`` is passed to ``requests`` (``True``, ``False`` or a CA bundle path).
+    ``verify`` is passed to ``requests`` (``True`` or a CA bundle path).
     """
     encoded_project_id = quote(str(project_id), safe="")
     encoded_filename = quote(catalog_filename, safe="")
@@ -791,7 +800,9 @@ def fetch_cadence_catalog_from_gitlab(
             api_url,
             headers=headers,
             params={"ref": branch},
-            verify=verify,  # nosec B501 - False only for the hosted GitLab
+            verify=verify,
+            # requests keeps PRIVATE-TOKEN when it follows a redirect.
+            allow_redirects=False,
             timeout=30,
         )
         if response.status_code != 200:
@@ -843,8 +854,8 @@ def update_catalog_via_gitlab_api(
     catalog_filename: str,
     catalog_content: str,
     new_version: str,
-    branch: str = "main",
-    verify: Any = False,
+    branch: str,
+    verify: Union[bool, str],
 ) -> bool:
     """Update cadence catalog in GitLab via API.
 
@@ -855,8 +866,8 @@ def update_catalog_via_gitlab_api(
         catalog_filename: Filename in repo (e.g., cadence_catalog_rhel.json)
         catalog_content: New file content (JSON string)
         new_version: Version for commit message
-        branch: Target branch (default: main)
-        verify: ``requests`` TLS verification (True, False or a CA bundle path)
+        branch: Target branch
+        verify: ``requests`` TLS verification (True or a CA bundle path)
 
     Returns:
         True if update succeeded, False otherwise.
@@ -890,7 +901,8 @@ def update_catalog_via_gitlab_api(
             api_url,
             headers=headers,
             json=payload,
-            verify=verify,  # nosec B501 - False only for the hosted GitLab
+            verify=verify,
+            allow_redirects=False,
             timeout=30
         )
 
@@ -1177,7 +1189,7 @@ class CadenceTimerThread(Thread):
         self.interval_days = DEFAULT_CADENCE_INTERVAL_DAYS
         self.interval_seconds = DEFAULT_CADENCE_INTERVAL_SECONDS
         self.gitlab_url = ""
-        self.gitlab_verify: Any = False
+        self.gitlab_verify: Union[bool, str] = True
         self.gitlab_project_name = "omnia-catalog"
         self.gitlab_branch = "main"
         self.gitlab_token = ""
