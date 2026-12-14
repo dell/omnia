@@ -1,4 +1,5 @@
 #!/bin/bash
+NFS_MOUNT="{{ k8s_client_mount_path }}"
 {% raw %}
 # local-disk-prep.sh
 # Prepares one declared local disk (etcd or kafka) from this node's row in the
@@ -208,8 +209,11 @@ mountpoint -q "$NFS_DIR" \
             "Check the NFS export and reboot the node."
 
 # ── Per-node marker on shared NFS (always readable before local LV mounts) ──
-MARKER="$(dirname "$STATUS_DIR")/cluster_state/cluster_initialized_${NODE}"
-mkdir -p "$(dirname "$STATUS_DIR")/cluster_state"
+mountpoint -q "$NFS_MOUNT" \
+    || fail "the NFS mount $NFS_MOUNT could not be confirmed; no disk changed." \
+            "Check the NFS export and reboot the node."
+MARKER="${NFS_MOUNT}/cluster_state/cluster_initialized_${NODE}"
+mkdir -p "${NFS_MOUNT}/cluster_state"
 
 # ── Approved map row ─────────────────────────────────────────────────────────
 
