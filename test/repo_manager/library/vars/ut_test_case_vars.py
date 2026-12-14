@@ -978,6 +978,17 @@ UT_TEST_CASE_IDS = {
             477: "test_the_registry_listens_on_its_own_port_with_tls",
         },
     ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "LabLifecycleTest",
+        {
+            478: "test_a_failed_creation_still_removes_the_registry_and_restores_the_state",
+            479: "test_a_successful_run_removes_everything_after_the_body",
+            480: "test_a_stale_state_directory_stops_the_run_and_is_left_alone",
+            481: "test_a_stale_registry_stops_the_run_without_removing_it",
+            482: "test_a_failed_copy_removes_only_the_directory_it_just_created",
+        },
+    ),
 }
 
 

@@ -56,7 +56,10 @@ creates one: a TLS container of the registry image that is already in the local 
 with a generated CA and a server certificate for the OIM hostname, the admin IPv4 and, when declared,
 the admin IPv6, and an image copied from the local alpine image. Nothing is pulled from the network.
 The module saves `repo_manager_config.yml` and `repo_status.yml` first and restores them afterwards,
-and removes the container and its directory. The tag is explicit-only:
+and removes the container and its directory; the cleanup runs even when the creation fails part way.
+If an earlier run was interrupted, the suite stops instead of reusing or deleting what it left
+(`/var/lib/rm_fvt_registry_state`, `/var/lib/rm_fvt_registry` or the `rm-fvt-registry` container) and
+says what to check and remove by hand. The tag is explicit-only:
 
 ```bash
 ./run_validation.sh fvt_repo_manager local_registry test

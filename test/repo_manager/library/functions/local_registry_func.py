@@ -19,6 +19,7 @@ Repo Manager configuration at it and let Pulp sync from it, then remove everythi
 certificate carries the OIM hostname, the admin IPv4 and, when declared, the admin IPv6.
 """
 
+import contextlib
 import json
 import re
 import shlex
@@ -80,15 +81,23 @@ def tracked_files() -> Dict[str, str]:
 
 
 def save_state(host) -> None:
-    """Copy the tracked files into a private directory, once per suite."""
-    if _sh(host, f"test -e {STATE_DIR}/.saved").rc == 0:
-        return
-    parts = [f"mkdir -p {STATE_DIR}", f"chmod 700 {STATE_DIR}"]
-    parts += [f"cp -a {shlex.quote(path)} {STATE_DIR}/{name}" for name, path in
-              tracked_files().items()]
+    """Copy the tracked files into a new private directory; stop if one already exists.
+
+    A directory left by an interrupted run is never reused as "the state before the test" and
+    is never deleted here: restoring it could overwrite newer files, so the run stops and says so.
+    """
+    if _sh(host, f"mkdir -m 700 {STATE_DIR}").rc != 0:
+        raise RuntimeError(
+            f"{STATE_DIR} already exists or cannot be created: an earlier run was probably "
+            "interrupted. Compare its files with the current repo_manager_config.yml and "
+            "repo_status.yml, restore what is needed by hand and remove the directory, then "
+            "run the suite again.")
+    parts = [f"cp -a {shlex.quote(path)} {STATE_DIR}/{name}" for name, path in
+             tracked_files().items()]
     parts.append(f"touch {STATE_DIR}/.saved")
     result = _sh(host, " && ".join(parts))
     if result.rc != 0:
+        _sh(host, f"rm -rf {STATE_DIR}")
         raise RuntimeError(f"state could not be saved: {result.stderr}")
 
 
@@ -106,6 +115,46 @@ def restore_state(host) -> None:
     if _sh(host, f"test -e {STATE_DIR}/.saved").rc == 0:
         reset_state(host)
         _sh(host, f"rm -rf {STATE_DIR}")
+
+
+def ensure_absent(host) -> None:
+    """Stop when a registry container or directory of this suite already exists.
+
+    Whatever is there belongs to an earlier, interrupted run (or to someone else), so it is
+    neither reused nor removed.
+    """
+    leftovers = []
+    if _sh(host, f"podman container exists {NAME}").rc == 0:
+        leftovers.append(f"container {NAME}")
+    if _sh(host, f"test -e {DIRECTORY}").rc == 0:
+        leftovers.append(f"directory {DIRECTORY}")
+    if leftovers:
+        verb = "exist" if len(leftovers) > 1 else "exists"
+        raise RuntimeError(f"{' and '.join(leftovers)} already {verb}: an earlier run was "
+                           "probably interrupted. Remove it by hand and run the suite again.")
+
+
+@contextlib.contextmanager
+def lab(host, who: Dict[str, str], image: str):
+    """Save the state, create the registry, and always undo exactly what this run did.
+
+    The cleanup is registered before the risky steps: when the creation fails part way, the
+    container, the directory with the keys and the saved state are still removed. Nothing
+    this run did not create (a stale state directory or registry) is touched.
+    """
+    saved = created = False
+    try:
+        save_state(host)
+        saved = True
+        ensure_absent(host)
+        created = True
+        create_registry(host, who, image)
+        yield
+    finally:
+        if created:
+            remove_registry(host)
+        if saved:
+            restore_state(host)
 
 
 def create_registry(host, who: Dict[str, str], image: str) -> None:
@@ -128,7 +177,7 @@ def create_registry(host, who: Dict[str, str], image: str) -> None:
         "-out server.crt -days 7 -extfile san.ext",
         "chmod 600 *.key && chmod 644 ca.crt server.crt && rm -f server.csr san.ext",
         f"mkdir -p {DIRECTORY}/trust && cp ca.crt {DIRECTORY}/trust/ca.crt",
-        f"podman rm -f {NAME} >/dev/null 2>&1; podman run -d --name {NAME} -p {PORT}:5000 "
+        f"podman run -d --name {NAME} -p {PORT}:5000 "
         f"-v {DIRECTORY}/data:/var/lib/registry:Z -v {DIRECTORY}/certs:/certs:ro,Z "
         "-e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/server.crt "
         f"-e REGISTRY_HTTP_TLS_KEY=/certs/server.key {shlex.quote(image)}",

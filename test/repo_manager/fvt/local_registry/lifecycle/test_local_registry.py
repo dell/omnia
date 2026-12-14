@@ -49,15 +49,12 @@ from library.vars import TEST_CASES as TC
 
 @pytest.fixture(scope="module", autouse=True)
 def lab_state(host):
-    """Create the registry and save the target state; remove both afterwards."""
+    """Create the registry and save the state; undo exactly that afterwards, even on error."""
     image = lr.registry_image(host)
     if not image or not lr.source_image_present(host):
         pytest.skip("the registry image and the alpine image must be in the local store")
-    lr.save_state(host)
-    lr.create_registry(host, lr.identity(host), image)
-    yield
-    lr.remove_registry(host)
-    lr.restore_state(host)
+    with lr.lab(host, lr.identity(host), image):
+        yield
 
 
 @pytest.fixture(name="who")

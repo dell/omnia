@@ -123,5 +123,122 @@ class CreateRegistryTest(unittest.TestCase):
         self.assertIn("REGISTRY_HTTP_TLS_KEY=/certs/server.key", command)
 
 
+class FakeLab:
+    """A tiny model of the target: which paths and containers exist, and what was done."""
+
+    def __init__(self, stale_state=False, stale_registry=False, stale_container=False,
+                 fail_create=False, fail_copy=False):
+        self.paths = set()
+        self.container = stale_container
+        self.fail_create, self.fail_copy = fail_create, fail_copy
+        self.events = []
+        if stale_state:
+            self.paths.update({lr.STATE_DIR, f"{lr.STATE_DIR}/.saved"})
+        if stale_registry:
+            self.paths.add(lr.DIRECTORY)
+
+    def __call__(self, _host, command):  # pylint: disable=too-many-return-statements
+        """Answer one command of the lifecycle."""
+        ok = SimpleNamespace(rc=0, stdout="", stderr="")
+        bad = SimpleNamespace(rc=1, stdout="", stderr="no")
+        if command.startswith(f"mkdir -m 700 {lr.STATE_DIR}"):
+            if lr.STATE_DIR in self.paths:
+                return bad
+            self.paths.add(lr.STATE_DIR)
+            return ok
+        if command.startswith("cp -a ") and lr.STATE_DIR in command and "touch" in command:
+            if self.fail_copy:
+                return bad
+            self.paths.add(f"{lr.STATE_DIR}/.saved")
+            return ok
+        if command == f"test -e {lr.STATE_DIR}/.saved":
+            return ok if f"{lr.STATE_DIR}/.saved" in self.paths else bad
+        if command.startswith(f"cp -a {lr.STATE_DIR}/"):
+            self.events.append("restored")
+            return ok
+        if command == f"rm -rf {lr.STATE_DIR}":
+            self.paths -= {lr.STATE_DIR, f"{lr.STATE_DIR}/.saved"}
+            self.events.append("state removed")
+            return ok
+        if command == f"podman container exists {lr.NAME}":
+            return ok if self.container else bad
+        if command == f"test -e {lr.DIRECTORY}":
+            return ok if lr.DIRECTORY in self.paths else bad
+        if "openssl req" in command:
+            self.paths.add(lr.DIRECTORY)
+            self.container = not self.fail_create
+            self.events.append("created")
+            return bad if self.fail_create else ok
+        if command.startswith(f"podman rm -f {lr.NAME}"):
+            self.container = False
+            self.paths.discard(lr.DIRECTORY)
+            self.events.append("registry removed")
+            return ok
+        if command.startswith(("ip ", "sed -n")):
+            return ok
+        raise AssertionError(command)
+
+    def run(self):
+        """Enter and leave the lifecycle; return the exception it raised, if any."""
+        try:
+            with patch.object(lr, "run_on_host", self):
+                with lr.lab(object(), WHO, "registry:3"):
+                    self.events.append("body")
+        except RuntimeError as error:
+            return error
+        return None
+
+
+class LabLifecycleTest(unittest.TestCase):
+    """The lifecycle undoes what it did, and only that."""
+
+    def test_a_failed_creation_still_removes_the_registry_and_restores_the_state(self):
+        """The keys, the container and the saved state are cleaned although creation failed."""
+        lab = FakeLab(fail_create=True)
+        self.assertIsNotNone(lab.run())
+        self.assertFalse(lab.container)
+        self.assertEqual(lab.paths, set())
+        self.assertEqual(lab.events[0], "created")
+        self.assertIn("registry removed", lab.events)
+        self.assertIn("restored", lab.events)
+        self.assertNotIn("body", lab.events)
+
+    def test_a_successful_run_removes_everything_after_the_body(self):
+        """The registry and the saved state are removed once the tests are done."""
+        lab = FakeLab()
+        self.assertIsNone(lab.run())
+        self.assertLess(lab.events.index("body"), lab.events.index("registry removed"))
+        self.assertEqual(lab.paths, set())
+        self.assertFalse(lab.container)
+
+    def test_a_stale_state_directory_stops_the_run_and_is_left_alone(self):
+        """An earlier run's saved copy is not reused, restored or deleted."""
+        lab = FakeLab(stale_state=True)
+        error = lab.run()
+        self.assertIn(lr.STATE_DIR, str(error))
+        self.assertIn("by hand", str(error))
+        self.assertEqual(lab.events, [])
+        self.assertIn(f"{lr.STATE_DIR}/.saved", lab.paths)
+
+    def test_a_stale_registry_stops_the_run_without_removing_it(self):
+        """A registry directory or container that is already there is neither reused nor removed."""
+        for kwargs in ({"stale_registry": True}, {"stale_container": True}):
+            with self.subTest(kwargs):
+                lab = FakeLab(**kwargs)
+                self.assertIn("by hand", str(lab.run()))
+                self.assertNotIn("created", lab.events)
+                self.assertNotIn("registry removed", lab.events)
+                self.assertTrue(lab.container or lr.DIRECTORY in lab.paths)
+                self.assertIn("restored", lab.events)
+                self.assertNotIn(lr.STATE_DIR, lab.paths)
+
+    def test_a_failed_copy_removes_only_the_directory_it_just_created(self):
+        """When the state cannot be saved, the half-made directory goes and nothing is restored."""
+        lab = FakeLab(fail_copy=True)
+        self.assertIn("could not be saved", str(lab.run()))
+        self.assertEqual(lab.paths, set())
+        self.assertNotIn("restored", lab.events)
+
+
 if __name__ == "__main__":
     unittest.main()
