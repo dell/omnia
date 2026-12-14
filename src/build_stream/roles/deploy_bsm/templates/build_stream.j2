@@ -70,6 +70,9 @@ Volume={{ build_stream_watcher_playbook_queue_base }}:{{ build_stream_container_
 {% for upload_dir in build_stream_upload_dirs %}
 Volume={{ omnia_path }}/{{ upload_dir }}:{{ build_stream_container_omnia_path }}/{{ upload_dir }}{{ selinux_option }}
 {% endfor %}
+{% for read_dir in build_stream_read_only_dirs %}
+Volume={{ omnia_path }}/{{ read_dir }}:{{ build_stream_container_omnia_path }}/{{ read_dir }}:ro{{ selinux_option | regex_replace('^:', ',') }}
+{% endfor %}
 Volume={{ build_stream_ssl_dir }}:/etc/ssl/omnia:ro{{ selinux_option | regex_replace('^:', ',') }}
 
 [Service]

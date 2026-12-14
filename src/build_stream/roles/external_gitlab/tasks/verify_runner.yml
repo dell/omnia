@@ -23,6 +23,7 @@
         headers: "{{ _egl_headers }}"
         ca_path: "{{ _egl_ca | default(omit, true) }}"
         validate_certs: true
+        follow_redirects: none
         status_code: [200]
         timeout: 30
       register: _egl_runners

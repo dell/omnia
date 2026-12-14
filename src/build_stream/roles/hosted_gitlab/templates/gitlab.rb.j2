@@ -8,6 +8,12 @@ nginx['listen_port'] = {{ gitlab_https_port }}
 {% endif %}
 nginx['ssl_certificate'] = '{{ gitlab_ssl_dir }}/{{ gitlab_host }}.crt'
 nginx['ssl_certificate_key'] = '{{ gitlab_ssl_dir }}/{{ gitlab_host }}.key'
+# TLS policy (GitLab 19.2+ keys): TLS 1.2+, forward-secret AEAD suites, HSTS.
+gitlab_rails['nginx']['ssl_protocols'] = '{{ gitlab_nginx_ssl_protocols }}'
+gitlab_rails['nginx']['ssl_ciphers'] = '{{ gitlab_nginx_ssl_ciphers | join(':') }}'
+gitlab_rails['nginx']['ssl_prefer_server_ciphers'] = 'off'
+gitlab_rails['nginx']['hsts_max_age'] = {{ gitlab_nginx_hsts_max_age }}
+gitlab_rails['nginx']['hsts_include_subdomains'] = true
 gitlab_rails['gitlab_shell_ssh_port'] = {{ gitlab_ssh_port }}
 prometheus_monitoring['enable'] = {{ 'false' if gitlab_disable_prometheus else 'true' }}
 puma['worker_processes'] = {{ gitlab_puma_workers }}

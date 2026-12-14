@@ -21,6 +21,14 @@
     mode: '0755'
   loop:
     - "{{ gitlab_ssl_dir }}"
-    - "{{ gitlab_cert_dir }}"
     - "{{ gitlab_runner_config_path }}"
     - "{{ gitlab_runner_config_path }}/certs"
+
+# Holds the CA private key; only root may read it.
+- name: Create the GitLab certificate directory
+  ansible.builtin.file:
+    path: "{{ gitlab_cert_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'

@@ -407,9 +407,13 @@ def load_pipeline_config(config_path):
             "verbose": "VERBOSE",
             "skip_stages": "SKIP_STAGES",
             "dataset": "DATASET",
+            "allow_degraded_pxeboot": "ALLOW_DEGRADED_PXEBOOT",
+            "pxeboot_min_nodes": "PXEBOOT_MIN_NODES",
         }
         for cfg_key, var_suffix in var_map.items():
             val = pipeline.get(cfg_key)
+            if isinstance(val, dict):
+                val = ",".join(f"{k}={v}" for k, v in val.items())
             if val is not None:
                 variables[f"{prefix}_{var_suffix}"] = str(val)
 
