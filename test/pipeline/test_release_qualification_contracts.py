@@ -1,6 +1,7 @@
 # ****
 # Secure code generated utilizing Code Guardian.
-# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-CONFIG-001.5
+# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-CONFIG-001.5,
+#   CG-API-001.7
 # ****
 
 # Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
@@ -37,9 +38,12 @@ from library.functions.release_qualification_func import (
 
 def _valid_stages() -> dict[str, str]:
     return {
-        "initialize": "passed",
-        "prepare_base": "passed",
-        "build": "passed",
+        "initialization": "passed",
+        "parse-catalog": "passed",
+        "configure-local-repository": "passed",
+        "build-images": "passed",
+        "deploy": "passed",
+        "restart": "passed",
         "validate": "passed",
         "summary": "passed",
     }
@@ -55,6 +59,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             project_exists=True,
             runner_registered=True,
             runner_active=True,
+            instance_url="https://gitlab.hosted.local",
+            project_path="group/catalog-hosted",
             pipeline_id="pipe-hosted-101",
             stages=_valid_stages(),
             validate_summary={"total": 10, "passed": 10, "failed": 0},
@@ -66,6 +72,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             project_exists=True,
             runner_registered=True,
             runner_active=True,
+            instance_url="https://gitlab.external.local",
+            project_path="group/catalog-external",
             pipeline_id="pipe-ext-202",
             stages=_valid_stages(),
             validate_summary={"total": 10, "passed": 10, "failed": 0},
@@ -87,6 +95,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             project_exists=True,
             runner_registered=True,
             runner_active=True,
+            instance_url="https://gitlab.hosted.local",
+            project_path="group/catalog-hosted",
             pipeline_id="pipe-hosted-102",
             stages=_valid_stages(),
             validate_summary={"total": 10},
@@ -97,6 +107,7 @@ class TestTCFVT020DualGitLabCadenceEvidence:
         valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(hosted, None)
 
         assert valid is False
+        assert summary["status"] == "not_verified"
         assert summary["external_evidenced"] is False
         assert any("External GitLab project does not exist" in f for f in findings)
 
@@ -107,6 +118,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             project_exists=True,
             runner_registered=True,
             runner_active=True,
+            instance_url="https://gitlab.hosted.local",
+            project_path="group/catalog-hosted",
             pipeline_id="pipe-hosted-103",
             stages=_valid_stages(),
             validate_summary={"total": 10},
@@ -118,27 +131,33 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             project_exists=True,
             runner_registered=False,
             runner_active=False,
+            instance_url="https://gitlab.external.local",
+            project_path="group/catalog-external",
+            pipeline_id="pipe-ext-203",
         )
 
         valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(hosted, external)
 
         assert valid is False
+        assert summary["status"] == "not_verified"
         assert summary["external_evidenced"] is False
         assert any("External GitLab runner is not registered" in f for f in findings)
 
     def test_pipeline_cadence_evidence_failed_stage_detected(self):
         """Failure in any stage from initialize to summary is reported."""
         stages = _valid_stages()
-        stages["validate"] = "failed"
+        stages["deploy"] = "failed"
 
         hosted = GitLabModeRunEvidence(
             mode="hosted",
             project_exists=True,
             runner_registered=True,
             runner_active=True,
+            instance_url="https://gitlab.hosted.local",
+            project_path="group/catalog-hosted",
             pipeline_id="pipe-hosted-104",
             stages=stages,
-            validate_summary={"total": 10, "failed": 1},
+            validate_summary={"total": 10, "failed": 0},
             fg_tests_present=True,
             fg_tests=["test_fg_packages"],
         )
@@ -147,6 +166,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             project_exists=True,
             runner_registered=True,
             runner_active=True,
+            instance_url="https://gitlab.external.local",
+            project_path="group/catalog-external",
             pipeline_id="pipe-ext-204",
             stages=_valid_stages(),
             validate_summary={"total": 10},
@@ -154,10 +175,11 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             fg_tests=["test_fg_packages"],
         )
 
-        valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(hosted, external)
+        valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(hosted, external)
 
         assert valid is False
-        assert any("Stage 'validate' failed" in f for f in findings)
+        assert summary["status"] == "failed"
+        assert any("Stage 'deploy' failed" in f for f in findings)
 
     def test_pipeline_cadence_evidence_fg_tests_missing_fails(self):
         """Validate summary missing flexible group tests fails qualification."""
@@ -166,6 +188,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             project_exists=True,
             runner_registered=True,
             runner_active=True,
+            instance_url="https://gitlab.hosted.local",
+            project_path="group/catalog-hosted",
             pipeline_id="pipe-hosted-105",
             stages=_valid_stages(),
             validate_summary={"total": 5},
@@ -177,6 +201,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             project_exists=True,
             runner_registered=True,
             runner_active=True,
+            instance_url="https://gitlab.external.local",
+            project_path="group/catalog-external",
             pipeline_id="pipe-ext-205",
             stages=_valid_stages(),
             validate_summary={"total": 5},
@@ -189,28 +215,140 @@ class TestTCFVT020DualGitLabCadenceEvidence:
         assert valid is False
         assert any("Flexible group tests are missing" in f for f in findings)
 
+    def test_pipeline_cadence_missing_pipeline_ids_fails(self):
+        """Review item: missing or blank pipeline IDs must fail evaluation."""
+        hosted = GitLabModeRunEvidence(
+            mode="hosted",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            pipeline_id="",
+            stages=_valid_stages(),
+            validate_summary={"total": 10, "failed": 0},
+            fg_tests_present=True,
+            fg_tests=["test_fg_expected_packages"],
+        )
+        external = GitLabModeRunEvidence(
+            mode="external",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            pipeline_id="   ",
+            stages=_valid_stages(),
+            validate_summary={"total": 10, "failed": 0},
+            fg_tests_present=True,
+            fg_tests=["test_fg_expected_packages"],
+        )
+
+        valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(hosted, external)
+
+        assert valid is False
+        assert any("Pipeline identifier (pipeline_id) is missing" in f for f in findings)
+
+    def test_pipeline_cadence_same_run_supplied_twice_rejected(self):
+        """Review item: identical run evidence for hosted and external is rejected."""
+        hosted = GitLabModeRunEvidence(
+            mode="hosted",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            instance_url="https://gitlab.local",
+            project_path="group/catalog-hosted",
+            pipeline_id="pipe-100",
+            stages=_valid_stages(),
+            validate_summary={"total": 10, "failed": 0},
+            fg_tests_present=True,
+            fg_tests=["test_fg_expected_packages"],
+        )
+        external = GitLabModeRunEvidence(
+            mode="external",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            instance_url="https://gitlab.local",
+            project_path="group/catalog-hosted",
+            pipeline_id="pipe-100",
+            stages=_valid_stages(),
+            validate_summary={"total": 10, "failed": 0},
+            fg_tests_present=True,
+            fg_tests=["test_fg_expected_packages"],
+        )
+
+        valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(hosted, external)
+
+        assert valid is False
+        assert any("identical run evidence supplied" in f for f in findings)
+
+    def test_pipeline_cadence_external_fg_test_failure_rejected(self):
+        """Review item: matching test names but failed external test outcome is rejected."""
+        hosted = GitLabModeRunEvidence(
+            mode="hosted",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            instance_url="https://gitlab.hosted.local",
+            project_path="group/catalog-hosted",
+            pipeline_id="pipe-hosted-101",
+            stages=_valid_stages(),
+            validate_summary={"total": 10, "failed": 0},
+            fg_tests_present=True,
+            fg_tests=["test_fg_expected_packages"],
+            fg_test_results={"test_fg_expected_packages": "passed"},
+        )
+        external = GitLabModeRunEvidence(
+            mode="external",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            instance_url="https://gitlab.external.local",
+            project_path="group/catalog-external",
+            pipeline_id="pipe-ext-202",
+            stages=_valid_stages(),
+            validate_summary={"total": 10, "failed": 1},
+            fg_tests_present=True,
+            fg_tests=["test_fg_expected_packages"],
+            fg_test_results={"test_fg_expected_packages": "failed"},
+        )
+
+        valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(hosted, external)
+
+        assert valid is False
+        assert summary["status"] == "failed"
+        assert any("did not pass: status='failed'" in f for f in findings)
+
 
 class TestTCFVT013SingleBuildReleaseSuite:
     """TC-FVT-013: Minimum release suite on one qualifying build."""
 
     def test_single_build_release_suite_all_pass_single_build(self):
         """Scenario: Minimum release suite on one build succeeds when all pass on build B."""
-        results = [SuiteMemberResult(m, "build_B", "passed") for m in MINIMUM_RELEASE_SUITE_MEMBERS]
+        results = [
+            SuiteMemberResult(m, "build_B", "passed")
+            for m in MINIMUM_RELEASE_SUITE_MEMBERS
+        ]
 
-        report = evaluate_single_build_release_qualification(results)
+        report = evaluate_single_build_release_qualification(
+            results, candidate_build_id="build_B"
+        )
 
         assert report.accepted is True
         assert report.qualifying_build_id == "build_B"
         assert not report.findings
         assert len(report.members_passed) == len(MINIMUM_RELEASE_SUITE_MEMBERS)
+        assert len(report.attempts) == len(MINIMUM_RELEASE_SUITE_MEMBERS)
 
     def test_single_build_release_suite_split_builds_fails_safely(self):
         """Scenario: Two members passed on build A and rest on build B -> suite is not accepted."""
-        results = [SuiteMemberResult(m, "build_B", "passed") for m in MINIMUM_RELEASE_SUITE_MEMBERS]
+        results = [
+            SuiteMemberResult(m, "build_B", "passed")
+            for m in MINIMUM_RELEASE_SUITE_MEMBERS
+        ]
         results[0] = SuiteMemberResult(MINIMUM_RELEASE_SUITE_MEMBERS[0], "build_A", "passed")
         results[1] = SuiteMemberResult(MINIMUM_RELEASE_SUITE_MEMBERS[1], "build_A", "passed")
 
-        report = evaluate_single_build_release_qualification(results)
+        report = evaluate_single_build_release_qualification(
+            results, candidate_build_id="build_B"
+        )
 
         assert report.accepted is False
         assert report.qualifying_build_id is None
@@ -220,13 +358,86 @@ class TestTCFVT013SingleBuildReleaseSuite:
     def test_single_build_release_suite_missing_members_fails(self):
         """Suite missing required members (for example the hybrid run) fails qualification."""
         results = [
-            SuiteMemberResult(m, "build_B", "passed") for m in MINIMUM_RELEASE_SUITE_MEMBERS[:2]
+            SuiteMemberResult(m, "build_B", "passed")
+            for m in MINIMUM_RELEASE_SUITE_MEMBERS[:2]
         ]
 
-        report = evaluate_single_build_release_qualification(results)
+        report = evaluate_single_build_release_qualification(
+            results, candidate_build_id="build_B"
+        )
 
         assert report.accepted is False
         assert "fr6_1_hybrid_deployment" in report.members_missing
+
+    def test_single_build_row_order_independence(self):
+        """Review item: duplicate pass on another build fails regardless of row order."""
+        base_a = [
+            SuiteMemberResult(m, "build_A", "passed")
+            for m in MINIMUM_RELEASE_SUITE_MEMBERS
+        ]
+        extra_b = SuiteMemberResult(MINIMUM_RELEASE_SUITE_MEMBERS[0], "build_B", "passed")
+
+        order_b_first = [extra_b] + base_a
+        order_b_last = base_a + [extra_b]
+
+        report_first = evaluate_single_build_release_qualification(
+            order_b_first, candidate_build_id="build_A"
+        )
+        report_last = evaluate_single_build_release_qualification(
+            order_b_last, candidate_build_id="build_A"
+        )
+
+        assert report_first.accepted is False
+        assert report_last.accepted is False
+        assert report_first.qualifying_build_id is None
+        assert report_last.qualifying_build_id is None
+
+    def test_single_build_missing_candidate_id_fails(self):
+        """Review item: missing or blank candidate build ID is rejected."""
+        results = [
+            SuiteMemberResult(m, "build_B", "passed")
+            for m in MINIMUM_RELEASE_SUITE_MEMBERS
+        ]
+
+        report = evaluate_single_build_release_qualification(results, candidate_build_id="")
+
+        assert report.accepted is False
+        assert any("Candidate build ID must be an explicit" in f for f in report.findings)
+
+    def test_single_build_blank_build_id_rejected(self):
+        """Review item: result entry with blank build ID fails qualification."""
+        results = [
+            SuiteMemberResult(m, "build_B", "passed")
+            for m in MINIMUM_RELEASE_SUITE_MEMBERS
+        ]
+        results[0] = SuiteMemberResult(MINIMUM_RELEASE_SUITE_MEMBERS[0], "   ", "passed")
+
+        report = evaluate_single_build_release_qualification(
+            results, candidate_build_id="build_B"
+        )
+
+        assert report.accepted is False
+        assert any("empty or blank build_id" in f for f in report.findings)
+
+    def test_single_build_attempt_history_and_conflicting_statuses(self):
+        """Review item: retries do not erase failures and attempt history is preserved."""
+        results = [
+            SuiteMemberResult(m, "build_B", "passed")
+            for m in MINIMUM_RELEASE_SUITE_MEMBERS
+        ]
+        failed_attempt = SuiteMemberResult(
+            MINIMUM_RELEASE_SUITE_MEMBERS[0], "build_B", "failed"
+        )
+        results.append(failed_attempt)
+
+        report = evaluate_single_build_release_qualification(
+            results, candidate_build_id="build_B"
+        )
+
+        assert report.accepted is False
+        assert MINIMUM_RELEASE_SUITE_MEMBERS[0] in report.members_failed
+        assert any("conflicting attempt statuses" in f for f in report.findings)
+        assert len(report.attempts[MINIMUM_RELEASE_SUITE_MEMBERS[0]]) == 2
 
 
 class TestTCNFT012AirgapNonPulpOperation:
@@ -259,3 +470,49 @@ class TestTCNFT012AirgapNonPulpOperation:
         assert compliant is False
         assert any("Pulp endpoint" in f for f in findings)
         assert any("unconfigured external network call" in f for f in findings)
+
+    def test_airgap_substring_injection_rejected(self):
+        """Review item: substring matches like repo.example.other.test are rejected."""
+        allowed = ["repo.example"]
+        bad_subdomain = [{"host": "repo.example.other.test", "port": 443}]
+        bad_url_path = [{"url": "https://other.test/repo.example"}]
+
+        comp1, findings1 = verify_airgap_network_trace(bad_subdomain, allowed)
+        comp2, findings2 = verify_airgap_network_trace(bad_url_path, allowed)
+
+        assert comp1 is False
+        assert any("unconfigured external network call" in f for f in findings1)
+        assert comp2 is False
+        assert any("unconfigured external network call" in f for f in findings2)
+
+    def test_airgap_missing_destination_rejected(self):
+        """Review item: record with no destination must fail verification."""
+        allowed = ["repo.example"]
+        empty_record = [{"notes": "diagnostic probe with no target"}]
+
+        compliant, findings = verify_airgap_network_trace(empty_record, allowed)
+
+        assert compliant is False
+        assert any("missing destination" in f for f in findings)
+
+    def test_airgap_port_mismatch_rejected(self):
+        """Review item: destination host matching but port differing is rejected."""
+        allowed = ["repo.example:443"]
+        calls = [{"host": "repo.example", "port": 8080}]
+
+        compliant, findings = verify_airgap_network_trace(calls, allowed)
+
+        assert compliant is False
+        assert any("unconfigured external network call" in f for f in findings)
+
+    def test_airgap_missing_capture_fails_vs_zero_calls_passes(self):
+        """Review item: missing capture (None) fails; complete zero-call capture ([]) passes."""
+        allowed = ["repo.example"]
+
+        comp_missing, find_missing = verify_airgap_network_trace(None, allowed)
+        comp_zero, find_zero = verify_airgap_network_trace([], allowed)
+
+        assert comp_missing is False
+        assert any("Network capture is missing" in f for f in find_missing)
+        assert comp_zero is True
+        assert not find_zero
