@@ -402,15 +402,15 @@ mount_params:
 #     fs_type: "ext4"
 #     mount_options: "noatime"
 #     extra_mounts:
-#       - mount_point: "/var/lib/kubelet"   # kubelet state — previously NFS
+#       - mount_point: "/var/lib/kubelet"
 #         percentage: 40
 #         fs_type: "ext4"
 #         mount_options: "noatime,nofail"
-#       - mount_point: "/etc/kubernetes"    # kubeadm PKI and configs — previously NFS
+#       - mount_point: "/etc/kubernetes"
 #         percentage: 20
 #         fs_type: "ext4"
 #         mount_options: "noatime,nofail"
-#       - mount_point: "/var/log/pods"      # pod logs — previously NFS
+#       - mount_point: "/var/log/pods"
 #         percentage: 10
 #         fs_type: "ext4"
 #         mount_options: "noatime,nofail"

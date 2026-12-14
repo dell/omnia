@@ -281,7 +281,7 @@
 
             - name: Kafka Local Storage | Remove cluster markers for wiped worker nodes
               ansible.builtin.file:
-                path: "{{ cleanup_k8s_mount_point }}/.cluster_initialized_{{ item }}"
+                path: "{{ cleanup_k8s_mount_point }}/cluster_state/cluster_initialized_{{ item }}"
                 state: absent
               delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
               loop: "{{ _kafka_worker_nodes | default([]) }}"

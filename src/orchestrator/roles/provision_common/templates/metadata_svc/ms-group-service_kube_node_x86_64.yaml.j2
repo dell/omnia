@@ -332,7 +332,8 @@
 {% include 'pull_additional_images.yaml.j2' %}
         - |
           set -e
-          MARKER="{{ k8s_client_mount_path }}/.cluster_initialized_{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+          MARKER="{{ k8s_client_mount_path }}/cluster_state/cluster_initialized_{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+          mkdir -p "{{ k8s_client_mount_path }}/cluster_state"
           export KUBECONFIG="/etc/kubernetes/admin.conf"
           if [ ! -f "$MARKER" ]; then
             # Join Kubernetes cluster

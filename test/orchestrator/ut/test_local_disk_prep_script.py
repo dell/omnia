@@ -95,7 +95,7 @@ class Sandbox:
         self.stubs = root / "stubs"
         self.status_dir = root / "status"
         self.map_file = root / "disk-map.approved.json"
-        self.marker = root / f".cluster_initialized_{NODE}"
+        self.marker = root / "cluster_state" / f"cluster_initialized_{NODE}"
         self.fstab = root / "fstab"
         self.inventory = root / "inv.txt"
         self.pk_file = root / "pk.txt"
@@ -159,6 +159,7 @@ class Sandbox:
 
     def run(self, *args: str, reboot: bool = False) -> subprocess.CompletedProcess:
         if reboot:
+            self.marker.parent.mkdir(parents=True, exist_ok=True)
             self.marker.touch()
         env = {"PATH": f"{self.stubs}:/usr/bin:/bin", "LDP_INV": str(self.inventory),
                "LDP_PK": str(self.pk_file), "LDP_DIR": str(self.root)}

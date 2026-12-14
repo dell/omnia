@@ -208,7 +208,8 @@ mountpoint -q "$NFS_DIR" \
             "Check the NFS export and reboot the node."
 
 # ── Per-node marker on shared NFS (always readable before local LV mounts) ──
-MARKER="$(dirname "$STATUS_DIR")/.cluster_initialized_${NODE}"
+MARKER="$(dirname "$STATUS_DIR")/cluster_state/cluster_initialized_${NODE}"
+mkdir -p "$(dirname "$STATUS_DIR")/cluster_state"
 
 # ── Approved map row ─────────────────────────────────────────────────────────
 
