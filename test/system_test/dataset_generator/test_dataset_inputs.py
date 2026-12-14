@@ -16,7 +16,7 @@
 
 import pytest
 
-from dataset_generator.dataset_inputs import dns_problems
+from dataset_generator.dataset_inputs import hostname_problems
 
 
 def _inputs(hostname, dns_enabled=True):
@@ -29,9 +29,9 @@ def _inputs(hostname, dns_enabled=True):
     "nid001", "nid999", "control-plane-01", "worker-01", "login-node", "gpu-worker-01",
     "login-server", "a", "a1", "x" * 63,
 ])
-def test_accepted_with_dns_enabled(hostname):
+def test_accepted(hostname):
     """A hostname matching the orchestrator rule raises no problem."""
-    assert not dns_problems(_inputs(hostname))
+    assert not hostname_problems(_inputs(hostname))
 
 
 @pytest.mark.parametrize("hostname", [
@@ -45,13 +45,14 @@ def test_accepted_with_dns_enabled(hostname):
     "worker_01",          # underscore
     "x" * 64,             # too long
 ])
-def test_rejected_with_dns_enabled(hostname):
+def test_rejected(hostname):
     """A hostname outside the orchestrator rule raises exactly one problem naming it."""
-    problems = dns_problems(_inputs(hostname))
+    problems = hostname_problems(_inputs(hostname))
     assert len(problems) == 1 and repr(hostname) in problems[0]
 
 
-@pytest.mark.parametrize("hostname", ["Worker-01", "1node", "gpu.worker"])
-def test_dns_disabled_skips_check(hostname):
-    """With dns_enabled false the hostname check is not applied."""
-    assert not dns_problems(_inputs(hostname, dns_enabled=False))
+@pytest.mark.parametrize("dns_enabled", [True, False])
+def test_rule_applies_whatever_dns_enabled(dns_enabled):
+    """The orchestrator checks the pattern regardless of dns_enabled."""
+    assert len(hostname_problems(_inputs("Worker-01", dns_enabled))) == 1
+    assert not hostname_problems(_inputs("worker-01", dns_enabled))
