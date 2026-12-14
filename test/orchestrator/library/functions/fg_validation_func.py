@@ -212,6 +212,8 @@ def _extract_package_groups_packages(
         return False, {}
 
     raw_pkgs = fg_dict.get(group)
+    if isinstance(raw_pkgs, dict) and "packages" in raw_pkgs:
+        raw_pkgs = raw_pkgs["packages"]
     packages: Dict[str, Optional[str]] = {}
 
     if isinstance(raw_pkgs, list):
@@ -232,6 +234,7 @@ def derive_expected_packages(
     catalog_data: Optional[Dict[str, Any]] = None,
     package_groups_data: Optional[Dict[str, Any]] = None,
     build_status_data: Optional[Dict[str, Any]] = None,
+    functional_groups_source: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Derive expected package list and origin status for a flexible group."""
     if not is_flexible_group_name(group):
@@ -257,14 +260,19 @@ def derive_expected_packages(
             "origin": "external",
         }
 
-    # Primary: catalog functional layer
-    found, pkgs = _extract_catalog_packages(catalog_data, group)
-    def_source = "catalog"
-
-    # Secondary: package_groups.yml for hybrid groups
-    if not found:
+    # When functional_groups_source is "config", only check package_groups.yml
+    if functional_groups_source == "config":
         found, pkgs = _extract_package_groups_packages(package_groups_data, group)
         def_source = "package_groups.yml"
+    else:
+        # Primary: catalog functional layer
+        found, pkgs = _extract_catalog_packages(catalog_data, group)
+        def_source = "catalog"
+
+        # Secondary: package_groups.yml for hybrid groups
+        if not found:
+            found, pkgs = _extract_package_groups_packages(package_groups_data, group)
+            def_source = "package_groups.yml"
 
     if found:
         if not pkgs:
@@ -561,11 +569,51 @@ def _resolve_catalog(host) -> Optional[Dict[str, Any]]:
 
 
 def _resolve_package_groups(host) -> Optional[Dict[str, Any]]:
-    """Read package_groups.yml from input directory if present."""
+    """Read package_groups.yml from input directory or image_build_manager input directory."""
     try:
         input_dir = resolve_target_input_project_path(host)
         pg_path = posixpath.join(input_dir, "package_groups.yml")
-        return read_yaml_mapping(host, pg_path)
+        try:
+            return read_yaml_mapping(host, pg_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            pass
+
+        # Check image_build_manager input directory
+        root = resolve_domain_data_path(
+            host,
+            "image_build_manager",
+            ENV_OMNIA_DATA_PATH,
+            domain_data_path_var=ENV_IMAGE_BUILD_MANAGER_DATA_PATH,
+        )
+        ibm_pg_path = posixpath.join(
+            root, "input", resolve_target_project_name(host), "package_groups.yml"
+        )
+        return read_yaml_mapping(host, ibm_pg_path)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def _resolve_image_build_config(host) -> Optional[Dict[str, Any]]:
+    """Read image_build_config.yml to check functional_groups_source setting."""
+    try:
+        input_dir = resolve_target_input_project_path(host)
+        config_path = posixpath.join(input_dir, "image_build_config.yml")
+        try:
+            return read_yaml_mapping(host, config_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            pass
+
+        # Check image_build_manager input directory
+        root = resolve_domain_data_path(
+            host,
+            "image_build_manager",
+            ENV_OMNIA_DATA_PATH,
+            domain_data_path_var=ENV_IMAGE_BUILD_MANAGER_DATA_PATH,
+        )
+        ibm_cfg_path = posixpath.join(
+            root, "input", resolve_target_project_name(host), "image_build_config.yml"
+        )
+        return read_yaml_mapping(host, ibm_cfg_path)
     except (OSError, RuntimeError, TypeError, ValueError):
         return None
 
@@ -586,6 +634,10 @@ def check_fg_expected_packages(host) -> Dict[str, Any]:
         catalog = _resolve_catalog(host)
         package_groups = _resolve_package_groups(host)
         build_status = _resolve_build_status(host)
+        image_build_config = _resolve_image_build_config(host)
+        functional_groups_source = (
+            image_build_config.get("functional_groups_source") if image_build_config else None
+        )
 
         fg_names = {r["EXPECTED_FUNCTIONAL_GROUP"] for r in rows}
         fields = [("Flexible groups", len(fg_names))]
@@ -593,7 +645,7 @@ def check_fg_expected_packages(host) -> Dict[str, Any]:
 
         for fg_name in sorted(fg_names):
             derivation = derive_expected_packages(
-                fg_name, catalog, package_groups, build_status
+                fg_name, catalog, package_groups, build_status, functional_groups_source
             )
             status = derivation["status"]
             pkgs = derivation["packages"]
@@ -654,10 +706,13 @@ def _check_node_packages(
     catalog: Optional[Dict[str, Any]],
     package_groups: Optional[Dict[str, Any]],
     build_status: Optional[Dict[str, Any]],
+    functional_groups_source: Optional[str] = None,
 ) -> Tuple[bool, str]:
     """Verify package stage for one node, returning (success, detail_string)."""
     fg = row["EXPECTED_FUNCTIONAL_GROUP"]
-    derivation = derive_expected_packages(fg, catalog, package_groups, build_status)
+    derivation = derive_expected_packages(
+        fg, catalog, package_groups, build_status, functional_groups_source
+    )
 
     if derivation["status"] == "not_applicable":
         return True, f"✓ not_applicable ({fg})"
@@ -694,10 +749,12 @@ def check_fg_installed_packages(host) -> Dict[str, Any]:
         if not rows:
             return _skip(summary, "No flexible group nodes in selected scope")
 
-        definitions = (
-            _resolve_catalog(host),
-            _resolve_package_groups(host),
-            _resolve_build_status(host),
+        catalog = _resolve_catalog(host)
+        package_groups = _resolve_package_groups(host)
+        build_status = _resolve_build_status(host)
+        image_build_config = _resolve_image_build_config(host)
+        functional_groups_source = (
+            image_build_config.get("functional_groups_source") if image_build_config else None
         )
 
         fields = [("Target nodes", len(rows))]
@@ -705,7 +762,9 @@ def check_fg_installed_packages(host) -> Dict[str, Any]:
 
         for row in rows:
             hostname = row["HOSTNAME"]
-            ok, detail = _check_node_packages(host, row, *definitions)
+            ok, detail = _check_node_packages(
+                host, row, catalog, package_groups, build_status, functional_groups_source
+            )
             fields.append((f"  {hostname}", detail))
             if not ok:
                 failures.append(f"{hostname}: {detail}")
