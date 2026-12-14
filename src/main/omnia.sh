@@ -504,7 +504,7 @@ PYEOF
 
             # Step 2: Verify the address is assigned to the same NIC as IPv4
             local ipv4_iface
-            ipv4_iface="$(ip -o addr show 2>/dev/null | grep "inet ${SYSTEM_ADMIN_NIC_IPV4}/" | awk '{print $2}' | head -1)"
+            ipv4_iface="$(ip -o addr show 2>/dev/null | grep "inet ${SYSTEM_ADMIN_NIC_IPV4}/" | awk '{print $2}' | head -1 || true)"
             if [ -z "$ipv4_iface" ]; then
                 ipv4_iface=""
             fi

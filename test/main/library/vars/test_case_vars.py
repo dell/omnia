@@ -514,4 +514,77 @@ TEST_CASES = {
         "id": "MAIN_FVT_PODMAN_V021",
         "title": 'Verify a declared admin IPv6 is valid and outside the Podman subnet',
     },
+    # -- OIM identity (ER-MAIN-002 FR-1.1, FR-1.2, FR-2.1, FR-2.2, FR-4.1) --
+    "identity_valid_address": {
+        "id": "MAIN_FVT_IDENTITY_V001",
+        "title": 'Verify a valid admin IPv6 passes in canonical and non-canonical spelling',
+    },
+    "identity_foreign_interface": {
+        "id": "MAIN_FVT_IDENTITY_V002",
+        "title": 'Verify an address on another interface is rejected naming the admin interface',
+    },
+    "identity_rejected_class": {
+        "id": "MAIN_FVT_IDENTITY_V003",
+        "title": 'Verify link-local, IPv4-mapped, site-local and reserved addresses are rejected',
+    },
+    "identity_malformed": {
+        "id": "MAIN_FVT_IDENTITY_V004",
+        "title": 'Verify a malformed IPv6 value is rejected naming the variable and value',
+    },
+    "identity_name_derived": {
+        "id": "MAIN_FVT_IDENTITY_V005",
+        "title": 'Verify the canonical OIM name is derived and shown in the setup summary',
+    },
+    "identity_invalid_domain": {
+        "id": "MAIN_FVT_IDENTITY_V006",
+        "title": 'Verify an invalid domain label is rejected as not a DNS name',
+    },
+    "identity_hostname_mismatch": {
+        "id": "MAIN_FVT_IDENTITY_V007",
+        "title": 'Verify a hostname that differs from the actual host blocks setup',
+    },
+    "identity_received": {
+        "id": "MAIN_FVT_IDENTITY_V008",
+        "title": 'Verify omnia.sh and omnia-cli runs receive the same identity',
+    },
+    "identity_no_credentials": {
+        "id": "MAIN_FVT_IDENTITY_V009",
+        "title": 'Verify the identity contract carries no credentials',
+    },
+    "identity_edited_env": {
+        "id": "MAIN_FVT_IDENTITY_V010",
+        "title": 'Verify omnia-cli stops on an environment edited after setup',
+    },
+    "identity_managed_entries": {
+        "id": "MAIN_FVT_IDENTITY_V011",
+        "title": 'Verify managed hosts entries resolve the OIM name and are idempotent',
+    },
+    "identity_matching_kept": {
+        "id": "MAIN_FVT_IDENTITY_V012",
+        "title": 'Verify matching operator hosts lines are kept',
+    },
+    "identity_conflict": {
+        "id": "MAIN_FVT_IDENTITY_V013",
+        "title": 'Verify a conflicting operator hosts line stops setup',
+    },
+    "identity_ipv6_removed": {
+        "id": "MAIN_FVT_IDENTITY_V014",
+        "title": 'Verify removing the IPv6 value leaves only the IPv4 managed entry',
+    },
+    "identity_disagreeing": {
+        "id": "MAIN_FVT_IDENTITY_V015",
+        "title": 'Verify two disagreeing operator hosts lines are both named',
+    },
+    "identity_errors_together": {
+        "id": "MAIN_FVT_IDENTITY_V016",
+        "title": 'Verify several validation errors are reported together with a count',
+    },
+    "identity_pages": {
+        "id": "MAIN_FVT_IDENTITY_V017",
+        "title": 'Verify the customer pages document the contract and every setup error',
+    },
+    "podman_flag_only": {
+        "id": "MAIN_FVT_PODMAN_V022",
+        "title": 'Verify a flag-only network is prompted, named and repaired',
+    },
 }

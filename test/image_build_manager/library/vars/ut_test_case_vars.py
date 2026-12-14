@@ -446,6 +446,9 @@ UT_TEST_CASE_IDS = {
             232: "test_precheck_also_validates_the_oim_hostname",
             233: "test_failure_and_warning_messages_live_in_role_vars",
             234: "test_podman_ipv6_precheck_distinguishes_a_flag_only_network",
+            235: "test_ipv6_boot_endpoint_is_rejected_saying_it_must_be_reachable_over_ipv4",
+            236: "test_other_malformed_boot_endpoint_gets_the_accepted_form",
+            237: "test_valid_boot_endpoints_pass_the_schema",
         },
     ),
 }
