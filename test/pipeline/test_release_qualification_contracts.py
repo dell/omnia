@@ -28,7 +28,9 @@ Covers:
 
 from library.functions.release_qualification_func import (
     MINIMUM_RELEASE_SUITE_MEMBERS,
+    REQUIRED_FG_TESTS,
     GitLabModeRunEvidence,
+    ImmutableCadenceEvidenceArtifact,
     SuiteMemberResult,
     evaluate_dual_gitlab_cadence_evidence,
     evaluate_single_build_release_qualification,
@@ -49,11 +51,15 @@ def _valid_stages() -> dict[str, str]:
     }
 
 
+def _passing_fg_test_results() -> dict[str, str]:
+    return {t: "passed" for t in REQUIRED_FG_TESTS}
+
+
 class TestTCFVT020DualGitLabCadenceEvidence:
     """TC-FVT-020: Pipeline-level evidence on hosted and external GitLab modes."""
 
     def test_pipeline_cadence_evidence_both_modes_succeed(self):
-        """Scenario: Every stage passes in both runs and FG tests appear in validate summaries."""
+        """Scenario: Every stage passes in both runs and all required FG tests pass."""
         hosted = GitLabModeRunEvidence(
             mode="hosted",
             project_exists=True,
@@ -62,10 +68,12 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             instance_url="https://gitlab.hosted.local",
             project_path="group/catalog-hosted",
             pipeline_id="pipe-hosted-101",
+            candidate_build_id="build_v1.9",
             stages=_valid_stages(),
-            validate_summary={"total": 10, "passed": 10, "failed": 0},
+            validate_summary={"total": len(REQUIRED_FG_TESTS), "passed": len(REQUIRED_FG_TESTS)},
             fg_tests_present=True,
-            fg_tests=["test_fg_expected_packages", "test_fg_installed_packages"],
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
         )
         external = GitLabModeRunEvidence(
             mode="external",
@@ -75,13 +83,17 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             instance_url="https://gitlab.external.local",
             project_path="group/catalog-external",
             pipeline_id="pipe-ext-202",
+            candidate_build_id="build_v1.9",
             stages=_valid_stages(),
-            validate_summary={"total": 10, "passed": 10, "failed": 0},
+            validate_summary={"total": len(REQUIRED_FG_TESTS), "passed": len(REQUIRED_FG_TESTS)},
             fg_tests_present=True,
-            fg_tests=["test_fg_expected_packages", "test_fg_installed_packages"],
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
         )
 
-        valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(hosted, external)
+        valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(
+            hosted, external, expected_candidate_build_id="build_v1.9"
+        )
 
         assert valid is True
         assert not findings
@@ -101,7 +113,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             stages=_valid_stages(),
             validate_summary={"total": 10},
             fg_tests_present=True,
-            fg_tests=["test_fg_packages"],
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
         )
 
         valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(hosted, None)
@@ -124,7 +137,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             stages=_valid_stages(),
             validate_summary={"total": 10},
             fg_tests_present=True,
-            fg_tests=["test_fg_packages"],
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
         )
         external = GitLabModeRunEvidence(
             mode="external",
@@ -159,7 +173,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             stages=stages,
             validate_summary={"total": 10, "failed": 0},
             fg_tests_present=True,
-            fg_tests=["test_fg_packages"],
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
         )
         external = GitLabModeRunEvidence(
             mode="external",
@@ -172,7 +187,8 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             stages=_valid_stages(),
             validate_summary={"total": 10},
             fg_tests_present=True,
-            fg_tests=["test_fg_packages"],
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
         )
 
         valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(hosted, external)
@@ -181,8 +197,81 @@ class TestTCFVT020DualGitLabCadenceEvidence:
         assert summary["status"] == "failed"
         assert any("Stage 'deploy' failed" in f for f in findings)
 
-    def test_pipeline_cadence_evidence_fg_tests_missing_fails(self):
-        """Validate summary missing flexible group tests fails qualification."""
+    def test_pipeline_cadence_missing_instance_or_project_rejected(self):
+        """Review item: blank instance_url or project_path is rejected as incomplete identity."""
+        hosted = GitLabModeRunEvidence(
+            mode="hosted",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            instance_url="",
+            project_path="group/catalog-hosted",
+            pipeline_id="pipe-1",
+            stages=_valid_stages(),
+            validate_summary={"total": 10},
+            fg_tests_present=True,
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
+        )
+        external = GitLabModeRunEvidence(
+            mode="external",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            instance_url="https://gitlab.external.local",
+            project_path="",
+            pipeline_id="pipe-2",
+            stages=_valid_stages(),
+            validate_summary={"total": 10},
+            fg_tests_present=True,
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
+        )
+
+        valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(hosted, external)
+
+        assert valid is False
+        assert any("Incomplete run identity" in f for f in findings)
+
+    def test_pipeline_cadence_same_instance_rejected_for_independent_qualification(self):
+        """Review item: two projects on the same server demonstrate simulation, not independent."""
+        hosted = GitLabModeRunEvidence(
+            mode="hosted",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            instance_url="https://gitlab.same.local",
+            project_path="group/catalog-hosted",
+            pipeline_id="pipe-100",
+            stages=_valid_stages(),
+            validate_summary={"total": 10},
+            fg_tests_present=True,
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
+        )
+        external = GitLabModeRunEvidence(
+            mode="external",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            instance_url="https://gitlab.same.local",
+            project_path="group/catalog-external",
+            pipeline_id="pipe-200",
+            stages=_valid_stages(),
+            validate_summary={"total": 10},
+            fg_tests_present=True,
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
+        )
+
+        valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(hosted, external)
+
+        assert valid is False
+        assert any("requires a distinct GitLab instance" in f for f in findings)
+
+    def test_pipeline_cadence_all_skipped_fg_tests_fails(self):
+        """Review item: all skipped FG tests without recorded passes must not pass."""
+        skipped_results = {t: "skipped" for t in REQUIRED_FG_TESTS}
         hosted = GitLabModeRunEvidence(
             mode="hosted",
             project_exists=True,
@@ -190,11 +279,14 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             runner_active=True,
             instance_url="https://gitlab.hosted.local",
             project_path="group/catalog-hosted",
-            pipeline_id="pipe-hosted-105",
+            pipeline_id="pipe-101",
             stages=_valid_stages(),
-            validate_summary={"total": 5},
-            fg_tests_present=False,
-            fg_tests=[],
+            validate_summary={
+                "total": len(REQUIRED_FG_TESTS), "failed": 0, "skipped": len(REQUIRED_FG_TESTS)
+            },
+            fg_tests_present=True,
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=skipped_results,
         )
         external = GitLabModeRunEvidence(
             mode="external",
@@ -203,84 +295,26 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             runner_active=True,
             instance_url="https://gitlab.external.local",
             project_path="group/catalog-external",
-            pipeline_id="pipe-ext-205",
+            pipeline_id="pipe-202",
             stages=_valid_stages(),
-            validate_summary={"total": 5},
+            validate_summary={
+                "total": len(REQUIRED_FG_TESTS), "failed": 0, "skipped": len(REQUIRED_FG_TESTS)
+            },
             fg_tests_present=True,
-            fg_tests=["test_fg_packages"],
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=skipped_results,
         )
 
         valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(hosted, external)
 
         assert valid is False
-        assert any("Flexible group tests are missing" in f for f in findings)
+        assert any("did not pass: status='skipped'" in f for f in findings)
 
-    def test_pipeline_cadence_missing_pipeline_ids_fails(self):
-        """Review item: missing or blank pipeline IDs must fail evaluation."""
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            pipeline_id="",
-            stages=_valid_stages(),
-            validate_summary={"total": 10, "failed": 0},
-            fg_tests_present=True,
-            fg_tests=["test_fg_expected_packages"],
-        )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            pipeline_id="   ",
-            stages=_valid_stages(),
-            validate_summary={"total": 10, "failed": 0},
-            fg_tests_present=True,
-            fg_tests=["test_fg_expected_packages"],
-        )
+    def test_pipeline_cadence_missing_required_fg_test_outcome_fails(self):
+        """Review item: missing recorded outcome for a required FG test fails qualification."""
+        incomplete_results = _passing_fg_test_results()
+        del incomplete_results[REQUIRED_FG_TESTS[0]]
 
-        valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(hosted, external)
-
-        assert valid is False
-        assert any("Pipeline identifier (pipeline_id) is missing" in f for f in findings)
-
-    def test_pipeline_cadence_same_run_supplied_twice_rejected(self):
-        """Review item: identical run evidence for hosted and external is rejected."""
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-100",
-            stages=_valid_stages(),
-            validate_summary={"total": 10, "failed": 0},
-            fg_tests_present=True,
-            fg_tests=["test_fg_expected_packages"],
-        )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-100",
-            stages=_valid_stages(),
-            validate_summary={"total": 10, "failed": 0},
-            fg_tests_present=True,
-            fg_tests=["test_fg_expected_packages"],
-        )
-
-        valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(hosted, external)
-
-        assert valid is False
-        assert any("identical run evidence supplied" in f for f in findings)
-
-    def test_pipeline_cadence_external_fg_test_failure_rejected(self):
-        """Review item: matching test names but failed external test outcome is rejected."""
         hosted = GitLabModeRunEvidence(
             mode="hosted",
             project_exists=True,
@@ -288,12 +322,12 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             runner_active=True,
             instance_url="https://gitlab.hosted.local",
             project_path="group/catalog-hosted",
-            pipeline_id="pipe-hosted-101",
+            pipeline_id="pipe-101",
             stages=_valid_stages(),
-            validate_summary={"total": 10, "failed": 0},
+            validate_summary={"total": 10},
             fg_tests_present=True,
-            fg_tests=["test_fg_expected_packages"],
-            fg_test_results={"test_fg_expected_packages": "passed"},
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=incomplete_results,
         )
         external = GitLabModeRunEvidence(
             mode="external",
@@ -302,19 +336,58 @@ class TestTCFVT020DualGitLabCadenceEvidence:
             runner_active=True,
             instance_url="https://gitlab.external.local",
             project_path="group/catalog-external",
-            pipeline_id="pipe-ext-202",
+            pipeline_id="pipe-202",
             stages=_valid_stages(),
-            validate_summary={"total": 10, "failed": 1},
+            validate_summary={"total": 10},
             fg_tests_present=True,
-            fg_tests=["test_fg_expected_packages"],
-            fg_test_results={"test_fg_expected_packages": "failed"},
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
         )
 
-        valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(hosted, external)
+        valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(hosted, external)
 
         assert valid is False
-        assert summary["status"] == "failed"
-        assert any("did not pass: status='failed'" in f for f in findings)
+        assert any("has no recorded outcome" in f for f in findings)
+
+    def test_pipeline_cadence_candidate_mismatch_rejected(self):
+        """Review item: artifact bound to different candidate is rejected."""
+        hosted = GitLabModeRunEvidence(
+            mode="hosted",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            instance_url="https://gitlab.hosted.local",
+            project_path="group/catalog-hosted",
+            pipeline_id="pipe-101",
+            candidate_build_id="build_v1.8",
+            stages=_valid_stages(),
+            validate_summary={"total": 10},
+            fg_tests_present=True,
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
+        )
+        external = GitLabModeRunEvidence(
+            mode="external",
+            project_exists=True,
+            runner_registered=True,
+            runner_active=True,
+            instance_url="https://gitlab.external.local",
+            project_path="group/catalog-external",
+            pipeline_id="pipe-202",
+            candidate_build_id="build_v1.9",
+            stages=_valid_stages(),
+            validate_summary={"total": 10},
+            fg_tests_present=True,
+            fg_tests=list(REQUIRED_FG_TESTS),
+            fg_test_results=_passing_fg_test_results(),
+        )
+
+        valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(
+            hosted, external, expected_candidate_build_id="build_v1.9"
+        )
+
+        assert valid is False
+        assert any("does not match expected 'build_v1.9'" in f for f in findings)
 
 
 class TestTCFVT013SingleBuildReleaseSuite:
@@ -439,6 +512,18 @@ class TestTCFVT013SingleBuildReleaseSuite:
         assert any("conflicting attempt statuses" in f for f in report.findings)
         assert len(report.attempts[MINIMUM_RELEASE_SUITE_MEMBERS[0]]) == 2
 
+    def test_immutable_cadence_evidence_artifact_structure(self):
+        """Review item: structured artifact binds candidate, checkout, and trace coverage."""
+        artifact = ImmutableCadenceEvidenceArtifact(
+            candidate_build_id="build_v1.9",
+            test_checkout="a187e273b",
+            hosted_run={"pipeline_id": "100", "status": "success"},
+            external_run={"pipeline_id": "200", "status": "success"},
+            trace_coverage={"build": True, "deploy": True, "validate": True},
+        )
+        assert artifact.candidate_build_id == "build_v1.9"
+        assert artifact.trace_coverage["validate"] is True
+
 
 class TestTCNFT012AirgapNonPulpOperation:
     """TC-NFT-012: Air-gapped and non-Pulp operation with zero unconfigured network calls."""
@@ -493,7 +578,7 @@ class TestTCNFT012AirgapNonPulpOperation:
         compliant, findings = verify_airgap_network_trace(empty_record, allowed)
 
         assert compliant is False
-        assert any("missing destination" in f for f in findings)
+        assert any("missing destination" in f.lower() for f in findings)
 
     def test_airgap_port_mismatch_rejected(self):
         """Review item: destination host matching but port differing is rejected."""
@@ -516,3 +601,29 @@ class TestTCNFT012AirgapNonPulpOperation:
         assert any("Network capture is missing" in f for f in find_missing)
         assert comp_zero is True
         assert not find_zero
+
+    def test_airgap_ipv6_normalization_and_explicit_port(self):
+        """Review item: raw IPv6 and bracketed IPv6 with explicit port are normalized."""
+        allowed = ["[2001:db8::1]:443", "[2001:db8::2]:8443"]
+        calls = [
+            {"host": "2001:db8:0:0:0:0:0:1", "port": 443},
+            {"host": "[2001:db8::2]", "port": 8443},
+        ]
+
+        compliant, findings = verify_airgap_network_trace(calls, allowed)
+
+        assert compliant is True
+        assert not findings
+
+    def test_airgap_malformed_destination_port_fails_safely(self):
+        """Review item: malformed URL port or host port must fail without unhandled exception."""
+        allowed = ["repo.example"]
+        calls = [
+            {"url": "https://repo.example:not_a_port/path"},
+            {"host": "repo.example", "port": "invalid_port"},
+        ]
+
+        compliant, findings = verify_airgap_network_trace(calls, allowed)
+
+        assert compliant is False
+        assert any("Malformed port" in f for f in findings)

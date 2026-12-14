@@ -32,6 +32,7 @@ Covers:
 
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -60,6 +61,20 @@ MINIMUM_RELEASE_SUITE_MEMBERS: Tuple[str, ...] = (
     "fr10_external_gitlab",
 )
 
+REQUIRED_FG_TESTS: Tuple[str, ...] = (
+    "test_fg_expected_packages",
+    "test_fg_scoped_validation",
+    "test_fg_installed_packages",
+    "test_fg_services_and_cloudinit",
+    "test_fg_unreachable_partial",
+    "test_fg_validation_results",
+    "test_fg_non_pulp_repositories",
+    "test_fg_recovery_validation",
+    "test_fg_buildstream_validate",
+    "test_fg_release_qualification_single_build",
+    "test_fg_pipeline_evidence_dual_gitlab",
+)
+
 
 @dataclass
 class GitLabModeRunEvidence:
@@ -72,6 +87,7 @@ class GitLabModeRunEvidence:
     instance_url: str = ""
     project_path: str = ""
     pipeline_id: Optional[str] = None
+    candidate_build_id: str = ""
     stages: Dict[str, str] = field(default_factory=dict)
     validate_summary: Dict[str, Any] = field(default_factory=dict)
     fg_tests_present: bool = False
@@ -107,33 +123,81 @@ class SingleBuildQualificationReport:
     )
 
 
+@dataclass
+class ImmutableCadenceEvidenceArtifact:
+    """Structured evidence artifact binding release candidate runs and trace coverage."""
+
+    candidate_build_id: str
+    test_checkout: str
+    hosted_run: Dict[str, Any]
+    external_run: Dict[str, Any]
+    suite_members: Dict[str, Any] = field(default_factory=dict)
+    trace_coverage: Dict[str, Any] = field(default_factory=dict)
+    created_at: str = field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+
+
 def _verify_run_identities(
     hosted: GitLabModeRunEvidence,
     external: GitLabModeRunEvidence,
+    expected_candidate: str = "",
 ) -> List[str]:
     """Validate independent run identification for hosted and external modes."""
     findings: List[str] = []
-    hosted_pid = str(hosted.pipeline_id or "").strip()
-    external_pid = str(external.pipeline_id or "").strip()
+    h_inst = hosted.instance_url.strip().lower()
+    e_inst = external.instance_url.strip().lower()
+    h_proj = hosted.project_path.strip().lower()
+    e_proj = external.project_path.strip().lower()
+    h_pid = str(hosted.pipeline_id or "").strip()
+    e_pid = str(external.pipeline_id or "").strip()
 
-    if not hosted_pid:
-        findings.append("[HOSTED] Pipeline identifier (pipeline_id) is missing or blank")
-    if not external_pid:
-        findings.append("[EXTERNAL] Pipeline identifier (pipeline_id) is missing or blank")
+    if not h_inst or not h_proj or not h_pid:
+        findings.append(
+            "[HOSTED] Incomplete run identity: instance, project, and pipeline_id are required"
+        )
+    if not e_inst or not e_proj or not e_pid:
+        findings.append(
+            "[EXTERNAL] Incomplete run identity: instance, project, and pipeline_id are required"
+        )
 
-    hosted_id = (hosted.instance_url.strip(), hosted.project_path.strip(), hosted_pid)
-    external_id = (external.instance_url.strip(), external.project_path.strip(), external_pid)
+    if h_inst and e_inst and h_inst == e_inst:
+        findings.append(
+            f"External GitLab instance '{e_inst}' matches hosted instance; "
+            "external mode requires a distinct GitLab instance"
+        )
 
-    if hosted_pid and external_pid and hosted_id == external_id:
+    if (h_inst, h_proj, h_pid) == (e_inst, e_proj, e_pid):
         findings.append(
             "Hosted and external runs must be independently identified; "
             "identical run evidence supplied for both modes"
         )
+
+    clean_cand = expected_candidate.strip()
+    if clean_cand:
+        if hosted.candidate_build_id.strip() != clean_cand:
+            findings.append(
+                f"[HOSTED] Artifact candidate '{hosted.candidate_build_id}' "
+                f"does not match expected '{clean_cand}'"
+            )
+        if external.candidate_build_id.strip() != clean_cand:
+            findings.append(
+                f"[EXTERNAL] Artifact candidate '{external.candidate_build_id}' "
+                f"does not match expected '{clean_cand}'"
+            )
     return findings
 
 
+def _extract_fg_test_results(evidence: GitLabModeRunEvidence) -> Dict[str, str]:
+    """Extract per-test outcomes from evidence or summary."""
+    results = dict(evidence.fg_test_results)
+    if not results and isinstance(evidence.validate_summary.get("test_results"), dict):
+        results = evidence.validate_summary["test_results"]
+    return {k: str(v).strip().lower() for k, v in results.items()}
+
+
 def _verify_mode_stages(evidence: GitLabModeRunEvidence) -> List[str]:
-    """Verify all cadence workflow stages and FG test outcomes for a mode."""
+    """Verify all cadence workflow stages and explicit FG test outcomes for a mode."""
     findings: List[str] = []
     mode_prefix = f"[{evidence.mode.upper()}]"
 
@@ -152,20 +216,20 @@ def _verify_mode_stages(evidence: GitLabModeRunEvidence) -> List[str]:
         findings.append(
             f"{mode_prefix} Flexible group tests are missing from validate stage summary"
         )
-    else:
-        test_results = dict(evidence.fg_test_results)
-        if not test_results and isinstance(evidence.validate_summary.get("test_results"), dict):
-            test_results = evidence.validate_summary["test_results"]
-        for test_name in evidence.fg_tests:
-            default_status = (
-                "passed" if evidence.validate_summary.get("failed", 0) == 0 else "unknown"
+        return findings
+
+    test_results = _extract_fg_test_results(evidence)
+    for required_test in REQUIRED_FG_TESTS:
+        if required_test not in test_results:
+            findings.append(
+                f"{mode_prefix} Required FG test '{required_test}' has no recorded outcome"
             )
-            outcome = str(test_results.get(test_name, default_status)).strip().lower()
-            if outcome not in ("passed", "success"):
-                findings.append(
-                    f"{mode_prefix} Flexible group test '{test_name}' did not pass: "
-                    f"status='{outcome}'"
-                )
+            continue
+        outcome = test_results[required_test]
+        if outcome not in ("passed", "success"):
+            findings.append(
+                f"{mode_prefix} Required FG test '{required_test}' did not pass: status='{outcome}'"
+            )
 
     if evidence.validate_summary.get("failed", 0) > 0:
         findings.append(
@@ -192,18 +256,12 @@ def _verify_fg_test_parity(
             f"FG tests mismatch between hosted and external validate summaries: {sorted(diff)}"
         )
 
-    h_res = dict(hosted.fg_test_results)
-    if not h_res and isinstance(hosted.validate_summary.get("test_results"), dict):
-        h_res = hosted.validate_summary["test_results"]
-    e_res = dict(external.fg_test_results)
-    if not e_res and isinstance(external.validate_summary.get("test_results"), dict):
-        e_res = external.validate_summary["test_results"]
+    h_res = _extract_fg_test_results(hosted)
+    e_res = _extract_fg_test_results(external)
 
     for test_name in sorted(hosted_fg_set & external_fg_set):
-        h_def = "passed" if hosted.validate_summary.get("failed", 0) == 0 else "unknown"
-        e_def = "passed" if external.validate_summary.get("failed", 0) == 0 else "unknown"
-        h_out = str(h_res.get(test_name, h_def)).strip().lower()
-        e_out = str(e_res.get(test_name, e_def)).strip().lower()
+        h_out = h_res.get(test_name, "unknown")
+        e_out = e_res.get(test_name, "unknown")
         if h_out != e_out:
             findings.append(
                 f"FG test '{test_name}' outcome mismatch: hosted='{h_out}', external='{e_out}'"
@@ -214,12 +272,14 @@ def _verify_fg_test_parity(
 def evaluate_dual_gitlab_cadence_evidence(
     hosted_evidence: GitLabModeRunEvidence,
     external_evidence: Optional[GitLabModeRunEvidence],
+    expected_candidate_build_id: str = "",
 ) -> Tuple[bool, List[str], Dict[str, Any]]:
     """Verify cadence pipeline evidence across hosted and external GitLab modes (TC-FVT-020).
 
     Args:
         hosted_evidence: Evidence from hosted GitLab cadence run.
         external_evidence: Evidence from external GitLab cadence run.
+        expected_candidate_build_id: Expected candidate build ID to bind runs.
 
     Returns:
         Tuple of (is_valid, findings, summary_dict).
@@ -239,7 +299,9 @@ def evaluate_dual_gitlab_cadence_evidence(
         )
         return False, findings, {"status": "not_verified", "external_evidenced": False}
 
-    findings.extend(_verify_run_identities(hosted_evidence, external_evidence))
+    findings.extend(
+        _verify_run_identities(hosted_evidence, external_evidence, expected_candidate_build_id)
+    )
     findings.extend(_verify_mode_stages(hosted_evidence))
     findings.extend(_verify_mode_stages(external_evidence))
     findings.extend(_verify_fg_test_parity(hosted_evidence, external_evidence))
@@ -394,53 +456,87 @@ def evaluate_single_build_release_qualification(
     )
 
 
-def _parse_destination(call: Dict[str, Any]) -> Tuple[Optional[str], Optional[int], str]:
-    """Extract (host, port, path) from call record."""
+def _normalize_host(raw_host: str) -> str:
+    """Normalize hostname or IPv4/IPv6 address string."""
+    clean = raw_host.strip().lower().strip("[]")
+    try:
+        ip = ipaddress.ip_address(clean)
+        return ip.exploded.lower()
+    except ValueError:
+        return clean
+
+
+def _parse_url_dest(url: str) -> Tuple[Optional[str], Optional[int], str, Optional[str]]:
+    """Extract destination from URL string."""
+    try:
+        p = urlsplit(url)
+    except ValueError as exc:
+        return None, None, "", f"Malformed destination URL '{url}': {exc}"
+    h = (p.hostname or "").lower().strip()
+    try:
+        port = p.port or (443 if p.scheme == "https" else (80 if p.scheme == "http" else None))
+    except ValueError:
+        return None, None, "", f"Malformed port in destination URL '{url}'"
+    return _normalize_host(h) if h else None, port, p.path.lower(), None
+
+
+def _parse_raw_host_dest(
+    raw_host: str, port_val: Any
+) -> Tuple[Optional[str], Optional[int], str, Optional[str]]:
+    """Extract destination from host and port values."""
+    port = None
+    if port_val is not None:
+        try:
+            port = int(str(port_val).strip())
+            if not 1 <= port <= 65535:
+                return None, None, "", f"Invalid port range in destination: '{port_val}'"
+        except (ValueError, TypeError):
+            return None, None, "", f"Malformed port in destination: '{port_val}'"
+    raw = raw_host.strip()
+    if raw.startswith("[") and "]:" in raw:
+        h_part, p_part = raw[1:].split("]:", 1)
+        if p_part.isdigit():
+            return _normalize_host(h_part), int(p_part), "", None
+    elif raw.startswith("[") and raw.endswith("]"):
+        return _normalize_host(raw[1:-1]), port, "", None
+    elif ":" in raw and raw.count(":") == 1:
+        h_part, p_part = raw.rsplit(":", 1)
+        if p_part.isdigit():
+            return _normalize_host(h_part), int(p_part), "", None
+    return _normalize_host(raw), port, "", None
+
+
+def _parse_destination(
+    call: Dict[str, Any],
+) -> Tuple[Optional[str], Optional[int], str, Optional[str]]:
+    """Extract (normalized_host, port, path, error) from call record."""
     url = str(call.get("url") or "").strip()
     if url:
-        parsed = urlsplit(url)
-        host = (parsed.hostname or "").lower().strip()
-        port = parsed.port
-        if port is None:
-            if parsed.scheme == "https":
-                port = 443
-            elif parsed.scheme == "http":
-                port = 80
-        return host if host else None, port, parsed.path.lower()
-
+        return _parse_url_dest(url)
     raw_host = str(call.get("host") or "").strip()
     if not raw_host:
-        return None, None, ""
-
-    port_val = call.get("port")
-    port = int(port_val) if port_val is not None and str(port_val).isdigit() else None
-
-    if ":" in raw_host and not raw_host.startswith("["):
-        h_part, p_part = raw_host.rsplit(":", 1)
-        if p_part.isdigit():
-            return h_part.lower().strip(), int(p_part), ""
-
-    return raw_host.lower().strip(), port, ""
+        return None, None, "", "Missing destination host and URL in call record"
+    return _parse_raw_host_dest(raw_host, call.get("port"))
 
 
 def _parse_allowed_endpoint(endpoint: str) -> Tuple[str, Optional[int]]:
-    """Parse configured allowed endpoint string into (host, port)."""
+    """Parse configured allowed endpoint string into (normalized_host, port)."""
     ep = str(endpoint or "").strip()
     if "://" in ep:
         p = urlsplit(ep)
-        h = (p.hostname or "").lower().strip()
-        port = p.port
-        if port is None:
-            if p.scheme == "https":
-                port = 443
-            elif p.scheme == "http":
-                port = 80
-        return h, port
-    if ":" in ep and not ep.startswith("["):
+        port = p.port or (443 if p.scheme == "https" else (80 if p.scheme == "http" else None))
+        return _normalize_host(p.hostname or ""), port
+    if ep.startswith("[") and "]:" in ep:
+        h, p = ep[1:].split("]:", 1)
+        if p.isdigit():
+            return _normalize_host(h), int(p)
+    elif ep.startswith("[") and ep.endswith("]"):
+        return _normalize_host(ep[1:-1]), None
+    elif ":" in ep and ep.count(":") == 1:
         h, p = ep.rsplit(":", 1)
         if p.isdigit():
-            return h.lower().strip(), int(p)
-    return ep.lower().strip(), None
+            return _normalize_host(h), int(p)
+    return _normalize_host(ep), None
 
 
 def verify_airgap_network_trace(
@@ -476,25 +572,26 @@ def verify_airgap_network_trace(
             findings.append(f"Invalid call record: expected dict, got {type(call).__name__}")
             continue
 
-        dest_host, dest_port, dest_path = _parse_destination(call)
+        dest_host, dest_port, dest_path, parse_err = _parse_destination(call)
+        if parse_err:
+            findings.append(f"Air-gap breach: {parse_err}")
+            continue
 
         if not dest_host:
             findings.append(f"Invalid call record with missing destination: {call}")
             continue
 
-        if "pulp" in dest_host or "/pulp/" in dest_path or dest_port == 24817:
+        # Reject disallowed Pulp destinations by endpoint (Pulp port or /pulp/ path)
+        if "/pulp/" in dest_path or dest_port == 24817 or dest_host.endswith(".pulp.internal"):
             findings.append(
                 f"Air-gap breach: unexpected network call to Pulp endpoint '{dest_host}'"
             )
             continue
 
-        matched = False
-        for allowed_host, allowed_port in allowed_parsed:
-            if dest_host == allowed_host:
-                if allowed_port is None or dest_port == allowed_port:
-                    matched = True
-                    break
-
+        matched = any(
+            dest_host == h and (p is None or dest_port == p)
+            for h, p in allowed_parsed
+        )
         if not matched:
             dest_repr = f"{dest_host}:{dest_port}" if dest_port else dest_host
             findings.append(
