@@ -1,0 +1,228 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+# Set the MTU of one physical Ethernet interface to 9000 (jumbo frames).
+#
+# Copy this file and set mtu_interface_mac to change another interface or
+# mtu_value to use another MTU. Run it on one node with the host runner:
+#   apply-playbook --host-xname <xname> --playbook set_mtu_9000.yml \
+#     --test test_mtu_path.yml
+#
+# The change is applied to the running interface and to its NetworkManager
+# profile. It does not survive a reboot or a re-provision of a stateless node.
+# A failed apply stops the play; the previous MTU is not restored.
+# Supported: RHEL 10 with NetworkManager on x86_64.
+
+- name: Set the MTU of one physical Ethernet interface
+  hosts: all
+  gather_facts: false
+  vars:
+    mtu_interface_mac: ""
+    mtu_value: 9000
+    _mtu_mac_regex: '^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$'
+    _mtu_virtual_names:
+      vlan: a VLAN sub-interface
+      bond: a bond
+      bridge: a bridge
+  tasks:
+    - name: Require exactly one target node
+      ansible.builtin.assert:
+        that: ansible_play_hosts_all | length == 1
+        fail_msg: This playbook changes one node per run; use apply-playbook with one xname.
+        quiet: true
+
+    - name: Require the MAC address of the interface
+      ansible.builtin.assert:
+        that: mtu_interface_mac is match(_mtu_mac_regex)
+        fail_msg: Set mtu_interface_mac in this playbook to the MAC address of the interface.
+        quiet: true
+
+    - name: Check that Python, nmcli and ip are present on the node
+      ansible.builtin.raw: |
+        missing=""
+        for tool in python3 nmcli ip; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
+        echo "missing:$missing"
+      register: _mtu_tools
+      changed_when: false
+
+    - name: Fail before any change when a tool is missing
+      ansible.builtin.assert:
+        that: _mtu_tools.stdout | trim == 'missing:'
+        fail_msg: "{{ inventory_hostname }} lacks required tools: {{ (_mtu_tools.stdout | trim).split(':')[1] }}"
+        quiet: true
+
+    - name: Read the interfaces of the node
+      ansible.builtin.command:
+        argv: [ip, -details, -json, addr, show]
+      register: _mtu_ip
+      changed_when: false
+
+    - name: Find the interfaces that have the MAC address
+      ansible.builtin.set_fact:
+        _mtu_links: "{{ _mtu_ip.stdout | from_json }}"
+        _mtu_mac: "{{ mtu_interface_mac | lower | replace('-', ':') }}"
+        _mtu_admin: "{{ ansible_host | default(inventory_hostname) }}"
+
+    - name: Select the matching interfaces
+      ansible.builtin.set_fact:
+        _mtu_match_names: >-
+          {{ ((_mtu_links | selectattr('address', 'defined') | selectattr('address', 'eq', _mtu_mac)
+               | map(attribute='ifname') | list)
+              + (_mtu_links | selectattr('permaddr', 'defined') | selectattr('permaddr', 'eq', _mtu_mac)
+                 | map(attribute='ifname') | list)) | unique | list }}
+        _mtu_addresses: >-
+          {{ _mtu_links | selectattr('addr_info', 'defined') | map(attribute='addr_info') | flatten
+             | map(attribute='local') | list }}
+
+    - name: Fail when no interface has the MAC address
+      ansible.builtin.assert:
+        that: _mtu_match_names | length > 0
+        fail_msg: "No interface on {{ inventory_hostname }} has MAC address {{ _mtu_mac }}."
+        quiet: true
+
+    - name: Classify the matching interfaces
+      ansible.builtin.set_fact:
+        _mtu_matches: "{{ _mtu_links | selectattr('ifname', 'in', _mtu_match_names) | list }}"
+        _mtu_infiniband: >-
+          {{ _mtu_links | selectattr('ifname', 'in', _mtu_match_names)
+             | selectattr('link_type', 'eq', 'infiniband') | map(attribute='ifname') | list }}
+        _mtu_physical: >-
+          {{ _mtu_links | selectattr('ifname', 'in', _mtu_match_names)
+             | selectattr('link_type', 'eq', 'ether') | rejectattr('linkinfo.info_kind', 'defined') | list }}
+
+    - name: Refuse an InfiniBand interface
+      ansible.builtin.assert:
+        that: _mtu_infiniband | length == 0
+        fail_msg: "{{ _mtu_infiniband | first | default('') }} is an InfiniBand interface; only physical Ethernet interfaces are supported."
+        quiet: true
+
+    - name: Refuse a virtual interface
+      ansible.builtin.assert:
+        that: _mtu_physical | length > 0
+        fail_msg: >-
+          {{ _mtu_matches | map(attribute='ifname') | first }} is
+          {{ _mtu_virtual_names[_mtu_matches[0].linkinfo.info_kind | default('')]
+             | default('a virtual interface') }}; only physical Ethernet interfaces are supported.
+        quiet: true
+
+    - name: Refuse an ambiguous MAC address
+      ansible.builtin.assert:
+        that: _mtu_physical | length == 1
+        fail_msg: "MAC address {{ _mtu_mac }} matches more than one physical interface: {{ _mtu_physical | map(attribute='ifname') | join(', ') }}."
+        quiet: true
+
+    - name: Select the interface
+      ansible.builtin.set_fact:
+        _mtu_target: "{{ _mtu_physical | first }}"
+        _mtu_if: "{{ (_mtu_physical | first).ifname }}"
+
+    - name: Require that an interface carries the administrative address
+      ansible.builtin.assert:
+        that: _mtu_admin in _mtu_addresses
+        fail_msg: "No interface on {{ inventory_hostname }} carries {{ _mtu_admin }}, so the admin interface cannot be identified."
+        quiet: true
+
+    - name: Refuse the admin interface
+      ansible.builtin.assert:
+        that: _mtu_admin not in (_mtu_target.addr_info | default([]) | map(attribute='local') | list)
+        fail_msg: "{{ _mtu_if }} carries the administrative address {{ _mtu_admin }}; the admin interface is protected."
+        quiet: true
+
+    - name: Refuse a member of a bond or bridge
+      ansible.builtin.assert:
+        that: _mtu_target.master is not defined
+        fail_msg: >-
+          {{ _mtu_if }} is a member of
+          {{ _mtu_target.linkinfo.info_slave_kind | default('a master interface') }}
+          {{ _mtu_target.master | default('') }}; only physical Ethernet interfaces are supported.
+        quiet: true
+
+    - name: Refuse the parent of a VLAN
+      ansible.builtin.assert:
+        that: >-
+          _mtu_links | selectattr('linkinfo.info_kind', 'defined') | selectattr('linkinfo.info_kind', 'eq', 'vlan')
+          | selectattr('link', 'defined') | selectattr('link', 'eq', _mtu_if) | list | length == 0
+        fail_msg: "{{ _mtu_if }} is the parent of a VLAN; only physical Ethernet interfaces are supported."
+        quiet: true
+
+    - name: Read the NetworkManager profile of the interface
+      ansible.builtin.command:
+        argv: [nmcli, --get-values, GENERAL.CON-UUID, device, show, "{{ _mtu_if }}"]
+      register: _mtu_uuid
+      changed_when: false
+
+    - name: Require an active NetworkManager profile
+      ansible.builtin.assert:
+        that: _mtu_uuid.stdout | trim | length > 0
+        fail_msg: "No NetworkManager connection profile is active on {{ _mtu_if }}."
+        quiet: true
+
+    - name: Read the MTU stored in the profile
+      ansible.builtin.command:
+        argv: [nmcli, --get-values, 802-3-ethernet.mtu, connection, show, uuid, "{{ _mtu_uuid.stdout | trim }}"]
+      register: _mtu_profile
+      changed_when: false
+
+    - name: Decide whether the MTU must change
+      ansible.builtin.set_fact:
+        _mtu_profile_stale: "{{ (_mtu_profile.stdout | trim) != (mtu_value | string) }}"
+        _mtu_runtime_stale: "{{ (_mtu_target.mtu | string) != (mtu_value | string) }}"
+
+    - name: Store the MTU in the NetworkManager profile
+      ansible.builtin.command:
+        argv: [nmcli, connection, modify, uuid, "{{ _mtu_uuid.stdout | trim }}", 802-3-ethernet.mtu, "{{ mtu_value }}"]
+      when: _mtu_profile_stale | bool
+      changed_when: true
+
+    - name: Apply the profile to the running interface
+      ansible.builtin.command:
+        argv: [nmcli, device, reapply, "{{ _mtu_if }}"]
+      register: _mtu_reapply
+      when: _mtu_profile_stale | bool or _mtu_runtime_stale | bool
+      changed_when: false
+      failed_when: false
+
+    - name: Read the MTU of the running interface
+      ansible.builtin.command:
+        argv: [ip, -json, link, show, dev, "{{ _mtu_if }}"]
+      register: _mtu_after
+      when: _mtu_reapply is not skipped
+      changed_when: false
+
+    - name: Set the MTU on the device when the live reapply did not carry it
+      ansible.builtin.command:
+        argv: [ip, link, set, dev, "{{ _mtu_if }}", mtu, "{{ mtu_value }}"]
+      register: _mtu_direct
+      when:
+        - _mtu_reapply is not skipped
+        - (_mtu_after.stdout | from_json | first).mtu | string != mtu_value | string
+      changed_when: true
+      failed_when: false
+
+    - name: Verify the MTU of the running interface
+      ansible.builtin.command:
+        argv: [ip, -json, link, show, dev, "{{ _mtu_if }}"]
+      register: _mtu_final
+      when: _mtu_reapply is not skipped
+      changed_when: false
+
+    - name: Stop when the interface did not take the MTU
+      ansible.builtin.assert:
+        that: (_mtu_final.stdout | from_json | first).mtu | string == mtu_value | string
+        fail_msg: >-
+          {{ _mtu_if }} did not take MTU {{ mtu_value }}; the previous MTU was not restored.
+          {{ (_mtu_direct.stderr | default(_mtu_reapply.stderr | default(''))) | trim }}
+        quiet: true
+      when: _mtu_reapply is not skipped

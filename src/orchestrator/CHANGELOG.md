@@ -6,6 +6,15 @@ in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `playbooks/mtu/set_mtu_9000.yml` and `playbooks/mtu/test_mtu_path.yml`
+  (ER-ORCH-016): reference playbooks that set MTU 9000 on one physical Ethernet
+  interface selected by MAC address (refusing the admin interface and
+  unsupported interface types) and send one don't-fragment ping from it to a
+  probe target. See `docs/jumbo-frame-mtu.md`.
+
 ## [2.3.0] - 2026-09-05
 
 ### Added

@@ -39,7 +39,7 @@ src/orchestrator/
 +-- input/                  Project input templates
 +-- samples/                Upstream contract examples
 +-- containers/             Orchestrator-owned container sources
-+-- docs/                   Architecture, contracts, and troubleshooting
++-- docs/                   Architecture, contracts, troubleshooting, and the jumbo-frame MTU procedure
 ```
 
 ### Roles
