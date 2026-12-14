@@ -78,12 +78,22 @@
       register: _podman_network_inspect
       changed_when: false
 
+    - name: Read the Podman IPv6 subnet and flag state
+      ansible.builtin.set_fact:
+        _minio_podman_ipv6_subnet_present: >-
+          {{ (_podman_network_inspect.stdout | from_json | default([{}]))
+             [0].subnets | default([]) |
+             selectattr('subnet', 'match', '.*:.*') | list | length > 0 }}
+        minio_podman_ipv6_precheck_msg: >-
+          {{ minio_podman_ipv6_flag_only_fail_msg
+             if (_podman_network_inspect.stdout | from_json | default([{}]))
+                [0].ipv6_enabled | default(false) | bool
+             else minio_podman_ipv6_missing_fail_msg }}
+
     - name: Fail if Podman network lacks IPv6 subnet
       ansible.builtin.fail:
-        msg: "{{ minio_podman_ipv6_missing_fail_msg }}"
-      when: >-
-        (_podman_network_inspect.stdout | from_json)[0].subnets |
-        selectattr('subnet', 'match', '.*:.*') | list | length == 0
+        msg: "{{ minio_podman_ipv6_precheck_msg }}"
+      when: not (_minio_podman_ipv6_subnet_present | bool)
 
 - name: Validate S3 secret key is not empty
   ansible.builtin.assert:
