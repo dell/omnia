@@ -186,6 +186,14 @@ data = json.load(sys.stdin)[0]
 print(any(':' in s.get('subnet', '') for s in data.get('subnets', [])))" 2>/dev/null || echo "False"
 }
 
+# True when the network has the ipv6_enabled flag; used only to word the prompt note.
+podman_ipv6_flag_set() {
+    podman network inspect podman 2>/dev/null | python3 -c "
+import sys, json
+data = json.load(sys.stdin)[0]
+print(bool(data.get('ipv6_enabled', False)))" 2>/dev/null || echo "False"
+}
+
 podman_ipv6_subnet() {
     podman network inspect podman 2>/dev/null | python3 -c "
 import sys, json
@@ -235,10 +243,18 @@ podman_ipv6_prompt_and_enable() {
     if [ "$(podman_ipv6_present)" = "True" ]; then
         return 0
     fi
-    echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
-    echo -e "  network does not have IPv6 enabled. Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
-    echo -e "  to the default Podman network so that published container ports are reachable"
-    echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved."
+    if [ "$(podman_ipv6_flag_set)" = "True" ]; then
+        echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}). The default Podman network"
+        echo -e "  has ipv6_enabled set but no IPv6 subnet, so containers cannot get IPv6 addresses yet."
+        echo -e "  Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET}) to the default Podman network"
+        echo -e "  so that published container ports are reachable over both IPv4 and IPv6."
+        echo -e "  Existing IPv4 networking is preserved."
+    else
+        echo -e "  ${YELLOW}NOTE: IPv6 address configured (${SYSTEM_ADMIN_NIC_IPV6}) but the default Podman"
+        echo -e "  network does not have IPv6 enabled. Omnia needs to add an IPv6 subnet (${PODMAN_IPV6_SUBNET})"
+        echo -e "  to the default Podman network so that published container ports are reachable"
+        echo -e "  over both IPv4 and IPv6. Existing IPv4 networking is preserved."
+    fi
     echo -e "  WARNING: enabling IPv6 on the container network enables global IPv6 forwarding"
     echo -e "  (net.ipv6.conf.all.forwarding=1) on this host and changes Router Advertisement"
     echo -e "  acceptance on its interfaces, which can drop a Router Advertisement-learned IPv6"
@@ -260,6 +276,110 @@ podman_ipv6_prompt_and_enable() {
         PODMAN_IPV6_STATE="declined"
         echo -e "  ${YELLOW}Skipped: Podman IPv6 subnet not added. Containers will not be reachable over IPv6.${NC}"
     fi
+}
+
+# --- OIM IPv6 class check -----------------------------------------------------------
+# Usage: oim_ipv6_class_check <address>
+# Prints "OK:<canonical form>", or "INVALID:<message>" / "REJECTED:<message>". Only global
+# unicast (2000::/3) and unique-local (fc00::/7) addresses are accepted (ER-MAIN-002 FR-1.1);
+# every other range, including link-local, loopback, multicast, unspecified, IPv4-mapped,
+# site-local (fec0::/10) and IETF-reserved blocks, is rejected.
+oim_ipv6_class_check() {
+    python3 - "$1" <<'PYEOF'
+import ipaddress
+import sys
+
+raw = sys.argv[1]
+ONLY = "only global unicast and unique-local addresses are accepted"
+try:
+    addr = ipaddress.ip_address(raw)
+except ValueError:
+    print(f"INVALID:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is not a valid IPv6 address")
+    sys.exit(0)
+if not isinstance(addr, ipaddress.IPv6Address):
+    print(f"INVALID:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is not an IPv6 address")
+    sys.exit(0)
+for kind, rejected in (("a link-local address", addr.is_link_local),
+                       ("a loopback address", addr.is_loopback),
+                       ("a multicast address", addr.is_multicast),
+                       ("the unspecified address", addr.is_unspecified),
+                       ("an IPv4-mapped address", addr.ipv4_mapped is not None)):
+    if rejected:
+        print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is {kind} — {ONLY}")
+        sys.exit(0)
+if not (addr in ipaddress.ip_network("2000::/3") or addr in ipaddress.ip_network("fc00::/7")):
+    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is outside the global unicast (2000::/3) "
+          f"and unique-local (fc00::/7) ranges — {ONLY}")
+    sys.exit(0)
+print(f"OK:{addr}")
+PYEOF
+}
+
+# --- OIM /etc/hosts check -----------------------------------------------------------
+# Usage: oim_hosts_check <hosts_file> <marker> <fqdn> <ipv4> [<ipv6>]
+# Prints "OK[:v4_match[,v6_match]]" or "CONFLICT" followed by one line per conflicting entry.
+# An unmarked line that names the canonical name matches when its address equals a declared
+# address (IPv6 compared in canonical form, so FD00::150 equals fd00::150) and the canonical
+# name is its first name; a missing or extra short-hostname alias is not a conflict. It is a
+# conflict when the address is not declared, or when a declared address lists the canonical
+# name only as a later alias of a different first name. Omnia-marked lines are ignored here.
+oim_hosts_check() {
+    python3 - "$@" <<'PYEOF'
+import ipaddress
+import sys
+
+hosts_file, marker, fqdn, expected_v4 = sys.argv[1:5]
+expected_v6 = sys.argv[5] if len(sys.argv) > 5 else ""
+
+
+def canonical(address):
+    """Return the canonical text of an IP address, or the input when it is not one."""
+    try:
+        return str(ipaddress.ip_address(address.split("%", 1)[0]))
+    except ValueError:
+        return address
+
+
+declared = {canonical(expected_v4): "v4"}
+if expected_v6:
+    declared[canonical(expected_v6)] = "v6"
+expected_text = expected_v4 + (f" or {expected_v6}" if expected_v6 else "")
+wanted = fqdn.lower()
+
+try:
+    with open(hosts_file, encoding="utf-8") as hosts:
+        lines = hosts.readlines()
+except FileNotFoundError:
+    print("OK")
+    sys.exit(0)
+
+conflicts = []
+matching = set()
+for number, raw in enumerate(lines, 1):
+    if marker in raw:
+        continue  # Omnia-managed: replaced on every run
+    parts = raw.split("#", 1)[0].split()
+    if len(parts) < 2:
+        continue
+    names = [name.lower() for name in parts[1:]]
+    if wanted not in names:
+        continue
+    shown = raw.rstrip()
+    kind = declared.get(canonical(parts[0]))
+    if kind is None:
+        conflicts.append(f"  line {number}: {shown}  (maps {fqdn} to {parts[0]}, expected {expected_text})")
+    elif names[0] != wanted:
+        conflicts.append(f"  line {number}: {shown}  (lists {fqdn} only as a later alias after "
+                         f"{parts[1]}; the canonical name must come first)")
+    else:
+        matching.add(kind)
+
+if conflicts:
+    print("CONFLICT")
+    print("\n".join(conflicts))
+else:
+    print("OK:" + ",".join(f"{kind}_match" for kind in ("v4", "v6") if kind in matching))
+PYEOF
 }
 
 validate_env() {
@@ -369,34 +489,7 @@ PYEOF
         # Accepted: global unicast and unique-local.
         # Rejected: link-local, loopback, multicast, unspecified, IPv4-mapped.
         local _ipv6_result
-        _ipv6_result=$(python3 - "${SYSTEM_ADMIN_NIC_IPV6}" <<'PYEOF'
-import ipaddress, sys
-raw = sys.argv[1]
-try:
-    addr = ipaddress.ip_address(raw)
-except ValueError:
-    print(f"INVALID:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is not a valid IPv6 address")
-    sys.exit(0)
-if not isinstance(addr, ipaddress.IPv6Address):
-    print(f"INVALID:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is not an IPv6 address")
-    sys.exit(0)
-if addr.is_link_local:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a link-local address — only global unicast and unique-local addresses are accepted")
-elif addr.is_loopback:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a loopback address — only global unicast and unique-local addresses are accepted")
-elif addr.is_multicast:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a multicast address — only global unicast and unique-local addresses are accepted")
-elif addr.is_unspecified:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is the unspecified address — only global unicast and unique-local addresses are accepted")
-elif addr.ipv4_mapped:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is an IPv4-mapped address — only global unicast and unique-local addresses are accepted")
-elif addr.is_reserved:
-    print(f"REJECTED:SYSTEM_ADMIN_NIC_IPV6 ({raw}) is a reserved address — only global unicast and unique-local addresses are accepted")
-else:
-    # Valid — emit canonical (compressed, lowercase) form
-    print(f"OK:{str(addr)}")
-PYEOF
-        )
+        _ipv6_result=$(oim_ipv6_class_check "${SYSTEM_ADMIN_NIC_IPV6}")
         local _ipv6_status="${_ipv6_result%%:*}"
         local _ipv6_msg="${_ipv6_result#*:}"
 
@@ -506,74 +599,14 @@ PYEOF
     fi
 
     # --- Check /etc/hosts for FQDN conflicts (validation only — no changes yet) ---
-    # Rules (FR-2.2 / D3):
-    #   - Only flag unmarked lines that map the canonical FQDN to a wrong address.
-    #   - Matching operator lines are kept; other operator lines are not conflicts.
-    #   - Omnia never silently deletes operator-owned lines.
+    # Rules (FR-2.2): see oim_hosts_check. Matching operator lines are kept, conflicting
+    # ones stop setup, and Omnia never silently deletes operator-owned lines.
     local hosts_file="/etc/hosts"
     local hosts_marker="# Omnia OIM dual-stack hostname"
 
     local _hosts_result
-    _hosts_result=$(python3 - \
-        "$hosts_file" \
-        "$hosts_marker" \
-        "${SYSTEM_OIM_HOSTNAME}" \
-        "${SYSTEM_ADMIN_NIC_IPV4}" \
-        "${SYSTEM_ADMIN_NIC_IPV6:-}" <<'PYEOF'
-import sys
-
-hosts_file   = sys.argv[1]
-marker       = sys.argv[2]
-fqdn         = sys.argv[3]
-expected_v4  = sys.argv[4]
-expected_v6  = sys.argv[5]  # may be ""
-
-try:
-    lines = open(hosts_file).readlines()
-except FileNotFoundError:
-    print("OK")
-    sys.exit(0)
-
-conflicts = []
-matching_v4 = False
-matching_v6 = False
-
-for i, raw in enumerate(lines, 1):
-    line = raw.strip()
-    if not line or line.startswith('#'):
-        continue
-    if marker in raw:
-        continue  # Omnia-managed — will be replaced
-    parts = line.split()
-    if len(parts) < 2:
-        continue
-    ip = parts[0]
-    names = parts[1:]
-
-    # Only flag lines that map the canonical FQDN to a wrong address (D3).
-    # Matching operator lines are kept; other operator lines are not conflicts.
-    if fqdn in names:
-        if ip == expected_v4:
-            matching_v4 = True
-        elif ip == expected_v6 and expected_v6:
-            matching_v6 = True
-        else:
-            conflicts.append(f"  line {i}: {raw.rstrip()}  (maps {fqdn} to {ip}, expected {expected_v4}"
-                             + (f" or {expected_v6}" if expected_v6 else "") + ")")
-
-if conflicts:
-    print("CONFLICT")
-    for c in conflicts:
-        print(c)
-else:
-    flags = []
-    if matching_v4:
-        flags.append("v4_match")
-    if matching_v6:
-        flags.append("v6_match")
-    print("OK:" + ",".join(flags))
-PYEOF
-    )
+    _hosts_result=$(oim_hosts_check "$hosts_file" "$hosts_marker" "${SYSTEM_OIM_HOSTNAME}" \
+        "${SYSTEM_ADMIN_NIC_IPV4}" "${SYSTEM_ADMIN_NIC_IPV6:-}")
 
     local _hosts_status="${_hosts_result%%$'\n'*}"
     if [ "$_hosts_status" = "CONFLICT" ]; then
