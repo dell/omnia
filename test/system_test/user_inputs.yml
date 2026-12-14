@@ -425,14 +425,17 @@ orchestrator:
         source: ""
         mount_point: "/mnt/vast"
     # +------------------------------------------------------------------------+
-    # | local_storage - local data disks for etcd and Kafka (ER-ORCH-011)    |
-    # |   purpose "kafka": worker nodes get an LVM VG managed by TopoLVM;    |
-    # |     Kafka PVCs use the omnia-kafka-local StorageClass.               |
-    # |   purpose "etcd": control-plane nodes mount a dedicated disk at      |
-    # |     /var/lib/etcd (replaces the removed etcd_on_local_disk key).     |
-    # |   disk_type must match the lab hardware; node_overrides are needed   |
-    # |   only when nodes have different disks or multiple disks of the same |
-    # |   type. The sample values below use the PXE-mapped worker IPs.      |
+    # | local_storage - local data disks for Kafka (ER-ORCH-011)               |
+    # |   purpose "kafka": the service_kube_node workers get an LVM volume     |
+    # |     group managed by TopoLVM; Kafka PVCs use omnia-kafka-local.        |
+    # |   Each worker needs one spare, EMPTY data disk of disk_type: a disk    |
+    # |     with a filesystem or LVM signature is refused. Add node_overrides  |
+    # |     (node, disk_id) when a node has several disks of the same type.    |
+    # |   Shared by every theme that deploys service_kube_node workers         |
+    # |     (cluster_lifecycle, k8s_reboot, observability). To run a theme     |
+    # |     without it, set local_storage: [] here and kafka_on_local_disk:    |
+    # |     false under telemetry_sinks.kafka.                                 |
+    # |   No purpose "etcd" entry is set: etcd stays on the default disk.      |
     # +------------------------------------------------------------------------+
     local_storage:
       - name: "kafka_disk"

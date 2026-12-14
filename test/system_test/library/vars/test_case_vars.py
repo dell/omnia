@@ -224,7 +224,7 @@ TEST_CASES = {
     },
     "k8s_reboot_telemetry_kafka_local_storage_verify": {
         "id": "SVT_K8S_REBOOT_032", "order": 4312, "stage": "verify_telemetry",
-        "title": "Verify Kafka local-storage PVCs, placement and node pools after reboot (ER-ORCH-011)",
+        "title": "Verify Kafka local-storage PVCs and placement after reboot (ER-ORCH-011)",
         "step": ("telemetry", ("deploy_sinks", "verify", "--marker", "sanity")),
     },
     # ======================================================== theme observability
