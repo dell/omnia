@@ -24,6 +24,8 @@ from ..vars.pxeboot_vars import (
     PXEBOOT_COMMANDS,
 )
 from ._kubernetes_helpers import (
+    SPEAKER_LABEL,
+    declared_speaker_count,
     is_haproxy_endpoint_mode,
     pod_ready,
     resolve_kubernetes_node,
@@ -268,6 +270,32 @@ def check_kubernetes_system_pods(host) -> Dict[str, Any]:
             "control_plane" in row["EXPECTED_FUNCTIONAL_GROUP"] for row in rows
         )
         ha_enabled = bool(config.get("enable_k8s_ha", False))
+        # In multi-subnet (haproxy) mode, MetalLB speakers run only on the nodes
+        # declared in k8s_bgp.speakers. The expected count comes from that input,
+        # not from the live labels, so a failed or partial labelling cannot pass.
+        speaker_count = len(rows)
+        label_problem = ""
+        if haproxy_mode:
+            speaker_count = declared_speaker_count(rows, _workload.get("network_spec") or {})
+            nodes_payload = remote_json(
+                host, control, PXEBOOT_COMMANDS["kubernetes_nodes"]
+            )
+            node_items = (
+                nodes_payload.get("items", [])
+                if isinstance(nodes_payload, dict)
+                else []
+            )
+            labelled = sum(
+                (n.get("metadata", {}).get("labels") or {}).get(SPEAKER_LABEL) == "true"
+                for n in node_items
+            )
+            if speaker_count == 0:
+                label_problem = "k8s_bgp.speakers declares no mapped Kubernetes node"
+            elif labelled != speaker_count:
+                label_problem = (
+                    f"{labelled} node(s) carry {SPEAKER_LABEL}=true; "
+                    f"k8s_bgp.speakers declares {speaker_count}"
+                )
         checks: list[tuple[str, str, int | None]] = [
             ("kube-system", "etcd-", control_count),
             ("kube-system", "kube-apiserver-", control_count),
@@ -288,17 +316,15 @@ def check_kubernetes_system_pods(host) -> Dict[str, Any]:
             )
             for prefix in KUBERNETES_CNI_POD_PREFIXES.get(cni, ())
         )
-        checks.extend(
-            [
-                ("metallb-system", "controller-", None),
-                ("metallb-system", "speaker-", len(rows)),
-                (
-                    "default",
-                    "nfs-client-nfs-subdir-external-provisioner-",
-                    None,
-                ),
-            ]
-        )
+        metallb_checks: list[tuple[str, str, int | None]] = [
+            ("metallb-system", "controller-", None),
+            ("metallb-system", "speaker-", speaker_count),
+            ("default", "nfs-client-nfs-subdir-external-provisioner-", None),
+        ]
+        if haproxy_mode:
+            # frr-k8s-daemon runs only on designated speaker nodes in multi-subnet mode
+            metallb_checks.insert(2, ("metallb-system", "frr-k8s-daemon-", speaker_count))
+        checks.extend(metallb_checks)
         if bool(config.get("enable_powerscale_csi", False)):
             checks.extend(
                 (
@@ -312,7 +338,14 @@ def check_kubernetes_system_pods(host) -> Dict[str, Any]:
             ("Configured CNI", cni),
             ("Kubernetes HA", "enabled" if ha_enabled else "disabled"),
         ]
-        failures = []
+        if haproxy_mode:
+            fields.append(
+                (
+                    "BGP speaker labels",
+                    f"{'✗ ' + label_problem if label_problem else '✓'} | expected={speaker_count}",
+                )
+            )
+        failures = [f"BGP speaker labels ({label_problem})"] if label_problem else []
         for namespace, prefix, expected_count in checks:
             matching = [
                 item

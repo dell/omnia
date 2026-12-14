@@ -240,6 +240,12 @@
         - firewall-cmd --permanent --zone=trusted --add-port=7472/udp
         - firewall-cmd --permanent --zone=trusted --add-port=7946/tcp
         - firewall-cmd --permanent --zone=trusted --add-port=7946/udp
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+        # Multi-subnet: BFD to the rack routers and Calico IPIP (IP protocol 4, not 'ipip', which is 94)
+        - firewall-cmd --permanent --zone=trusted --add-port=3784/udp
+        - firewall-cmd --permanent --zone=trusted --add-port=3785/udp
+        - firewall-cmd --permanent --zone=trusted --add-protocol=4
+{% endif %}
         - firewall-cmd --permanent --zone=trusted --add-port=9090/tcp
         - firewall-cmd --permanent --zone=trusted --add-port=8080/tcp
 

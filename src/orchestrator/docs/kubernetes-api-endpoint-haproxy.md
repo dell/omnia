@@ -43,7 +43,7 @@ checks the block before any node changes:
 | `peers[]` is given (per-rack switch ASNs are not supported in this release) | Error |
 | `speakers` is empty, names a node that is not a Kubernetes node, or a subnet with worker nodes has no speaker | Error |
 | A subnet with only control-plane nodes has no speaker | Accepted; its `BGPPeer` opens no session |
-| A Kubernetes subnet has one speaker | Warning (no redundancy); the run continues |
+| A Kubernetes subnet has one speaker | Warning (supported but degraded); the run continues |
 | `peer_asn` equals `my_asn` (iBGP) | Warning |
 | `pod_external_ip_range` overlaps a node subnet | Warning |
 
@@ -52,8 +52,50 @@ What the `k8s_config` role publishes to `<k8s_mount>/metallb/` in this mode:
 | File | Content |
 |---|---|
 | `metallb-frr-k8s-<version>.yml` | The upstream FRR-K8s manifest with the `speaker` and `frr-k8s-daemon` DaemonSets restricted to speaker nodes and every FRR volume memory-backed (the FRR reload lock fails on NFS-backed storage otherwise). |
-| `bgp-resources.yaml` | `BFDProfile` (300 ms, multiplier 3), `IPAddressPool`, `BGPAdvertisement` (`aggregationLength: 32`), one `BGPPeer` per subnet, and the admission policy that stops nodes changing the routing labels. |
+| `bgp-resources.yaml` | `BFDProfile` (300 ms, multiplier 3), `IPAddressPool` (`avoidBuggyIPs: true`), `BGPAdvertisement` (`aggregationLength: 32`), one `BGPPeer` per subnet, and the admission policy that stops nodes changing the routing labels. |
 | `node-labels.txt` | `node subnet-label speaker` for every Kubernetes node. |
+
+### BGP peer and pool defaults
+
+| Setting | Value | Reason |
+|---|---|---|
+| `avoidBuggyIPs` | `true` | Excludes `.0` and `.255` addresses from the pool to avoid silent failures with network equipment that treats these as broadcast or reserved. On upgrade, any service holding one of those addresses is reassigned by MetalLB. |
+| `holdTime` | `90s` | MetalLB default. Time a peer waits before declaring the session down. |
+| `keepaliveTime` | `30s` | MetalLB default. Interval between BGP keepalive messages (must be less than `holdTime`). |
+| `managed-by` label | `app.kubernetes.io/managed-by: omnia` | Applied to every `BGPPeer`; used by the sync timer to identify Omnia-managed resources. |
+
+These values are not configurable in this release. Making them configurable via `network_spec.yml` is planned as a follow-up enhancement.
+
+### Calico CrossSubnet IPIP mode
+
+In multi-subnet mode, Calico IPIP is set to `CrossSubnet` instead of `Always`. Pods on the same rack route
+directly; only cross-rack traffic uses IPIP encapsulation. The env var `CALICO_IPV4POOL_IPIP` is set before
+the first `kubectl apply` of the Calico manifest, so Calico reads it at IPPool creation time on first boot.
+
+The existing-cluster-mode guard blocks converting a flat cluster to multi-subnet, so multi-subnet clusters are
+always fresh deployments where the env var takes effect. Switching an already-deployed flat cluster to
+`CrossSubnet` requires a new deployment with all subnets in the PXE mapping.
+
+### Firewall rules (multi-subnet mode only)
+
+Multi-subnet nodes open the following ports in the `trusted` firewall zone. These are not opened on flat clusters.
+
+| Port / Protocol | Purpose |
+|---|---|
+| `3784/udp` | BFD (Bidirectional Forwarding Detection) control |
+| `3785/udp` | BFD echo |
+| IP protocol `4` | IPIP encapsulation for Calico cross-subnet pod traffic |
+| `179/tcp` | BGP session (first control plane only) |
+
+### Install failure handling
+
+A failed MetalLB or FRR-K8s manifest install (`kubectl create`) stops the first-boot init and sets exit 1.
+The init-complete marker is written only at the end, so any failure causes a full reset on the next boot
+(`kubeadm reset --force`, etcd/kubelet/kubernetes state wiped, then retry). The sync timer is enabled after
+a successful install, not before. Install logs are written to `<k8s_mount>/metallb/logs/install.log` on the
+NFS share so they survive a reboot.
+
+### Sync timer
 
 The first control plane applies the manifest and resources, then labels the nodes with `k8s-label-nodes.sh` after a worker
 is Ready. `omnia-metallb-bgp-sync.timer` then re-applies `bgp-resources.yaml` and the labels every five minutes (and after
@@ -61,3 +103,10 @@ every reboot), so nodes and racks added by a later orchestrator run get their la
 A `BGPPeer` whose subnet no longer holds Kubernetes nodes is not removed automatically. The FRR-K8s manifest must be in the catalog and the local repository; the run stops
 before any node change when it is missing. The switches need an explicit neighbor for every speaker IP, BFD timers of
 300 ms with multiplier 3, and `allowas-in 2` when all ToRs share an ASN.
+
+### Log locations
+
+| Log | Path | Notes |
+|---|---|---|
+| MetalLB install | `<k8s_mount>/metallb/logs/install.log` | Written during first-boot MetalLB/FRR-K8s install; survives reboot (NFS-backed). |
+| Node labelling | `<k8s_mount>/metallb/logs/label-nodes.log` | Written by `k8s-label-nodes.sh`; survives reboot (NFS-backed). |
