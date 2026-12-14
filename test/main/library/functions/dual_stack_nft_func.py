@@ -23,7 +23,7 @@ real ``omnia.sh --setup-venv --deps-only`` and change only state that
 
 import re
 import shlex
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from library.functions import run_on_host
 from library.functions.omnia_main_func import _resolve_clone_path
@@ -117,12 +117,61 @@ def snapshot(host) -> Dict[str, object]:
             "env": env_hash(host), "managed": managed_lines(host)}
 
 
-def interrupted_setup(host, seconds: float) -> int:
-    """Start setup with the input closed and send SIGINT after *seconds*; return the status."""
-    command = (f"cd {shlex.quote(_resolve_clone_path())} && timeout -s INT {seconds} "
-               f"bash {shlex.quote(OMNIA_SH_PATH)} --setup-venv --deps-only </dev/null "
-               ">/dev/null 2>&1")
-    return _sh(host, command).rc
+MILESTONES = {
+    "environment-installed": "System environment ready.",
+    "hosts-written": "Environment validated:",
+    "venv-upgrade": "Upgrading pip...",
+    "domain-init": "[discovery] Initializing domain...",
+}
+
+_INTERRUPT_SCRIPT = r"""
+import os, re, signal, subprocess, sys, tempfile, time
+clone, script, milestone, limit = sys.argv[1:5]
+log = tempfile.NamedTemporaryFile(delete=False)
+# A background job of a shell starts with SIGINT ignored, so the child gets the default action
+# back: the signal must stop setup the way Ctrl-C does.
+proc = subprocess.Popen(
+    ["bash", script, "--setup-venv", "--deps-only"], cwd=clone, stdin=subprocess.DEVNULL,
+    stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+    preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+seen = False
+deadline = time.time() + float(limit)
+while time.time() < deadline and proc.poll() is None:
+    with open(log.name, errors="replace") as handle:
+        if milestone in handle.read():
+            seen = True
+            break
+    time.sleep(0.02)
+alive = proc.poll() is None
+if alive:
+    os.killpg(proc.pid, signal.SIGINT)
+rc = proc.wait()
+with open(log.name, errors="replace") as handle:
+    text = re.sub(r"\x1b\[[0-9;]*m", "", handle.read())
+os.unlink(log.name)
+print("SEEN=" + ("yes" if seen else "no"))
+print("ALIVE=" + ("yes" if alive else "no"))
+print("RC=%d" % rc)
+print("-----")
+print(text)
+"""
+
+
+def interrupted_setup(host, milestone: str, limit: float = 60.0) -> Dict[str, Any]:
+    """Start setup, send SIGINT to its process group once *milestone* is printed, and report.
+
+    The signal follows an observable point of the run, not a delay. The result tells whether the
+    milestone was seen (``seen``), whether setup was still running when the signal was sent
+    (``alive``), the exit status of setup (``rc``, negative for a signal) and everything it
+    printed (``output``).
+    """
+    command = (f"python3 -c {shlex.quote(_INTERRUPT_SCRIPT)} {shlex.quote(_resolve_clone_path())} "
+               f"{shlex.quote(OMNIA_SH_PATH)} {shlex.quote(milestone)} {limit}")
+    out = _sh(host, command).stdout
+    header, _, output = out.partition("-----\n")
+    values = dict(line.split("=", 1) for line in header.splitlines() if "=" in line)
+    return {"seen": values.get("SEEN") == "yes", "alive": values.get("ALIVE") == "yes",
+            "rc": int(values.get("RC", "-1")), "output": output}
 
 
 def secret_findings(text: str) -> List[str]:

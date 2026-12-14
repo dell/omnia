@@ -22,7 +22,7 @@ ER-MAIN-002 cases TC-NFT-004 (error handling and idempotent rerun), TC-NFT-006
   MAIN_NFT_013: Several errors are counted and reported together (NFR-2.4)
   MAIN_NFT_014: A rerun with unchanged values changes nothing (NFR-2.5)
   MAIN_NFT_015: A failed run is rerun after the fix without cleanup (NFR-2.5)
-  MAIN_NFT_016: An interrupted run is rerun without cleanup (NFR-2.5)
+  MAIN_NFT_016: Setup interrupted at each phase is rerun without cleanup (NFR-2.5)
   MAIN_NFT_017: No credential or secret in the output or the environment (TC-NFT-004)
   MAIN_NFT_018: The summary reports the identity and the Podman IPv6 state (NFR-4.1)
   MAIN_NFT_019: Setup on an existing IPv4-only installation (NFR-5.1)
@@ -41,6 +41,7 @@ from library.functions.dual_stack_nft_func import (
     clear_oim_hosts,
     credential_names,
     hosts_hash,
+    MILESTONES,
     interrupted_setup,
     managed_addresses,
     managed_lines,
@@ -68,6 +69,7 @@ from library.vars import TEST_CASES as TC
 
 SUMMARY_NOT_CHANGED = "IPv6 is declared but the Podman network was not changed"
 SETUP_STARTED_CHANGES = "Creating base directory structure"
+COMPLETE = "Setup Complete"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -215,20 +217,33 @@ def test_failed_run_is_rerun_after_the_fix(host, admin_ipv6):
 
 @pytest.mark.nft
 @pytest.mark.order(5)
-@pytest.mark.parametrize("seconds", ["0.3", "0.9", "1.4"])
-def test_interrupted_run_is_rerun_without_cleanup(host, admin_ipv6, seconds):
-    """MAIN_NFT_016 (TC-NFT-004, NFR-2.5): SIGINT during setup, then a clean rerun."""
+@pytest.mark.parametrize("phase", list(MILESTONES))
+def test_interrupted_run_is_rerun_without_cleanup(host, admin_ipv6, phase):
+    """MAIN_NFT_016 (TC-NFT-004, NFR-2.5): SIGINT at a phase of setup, then a clean rerun."""
     tc = TC["dual_stack_interrupted_run"]
-    tl = TestLogger(f"{tc['title']} ({seconds}s)", tc["id"])
+    tl = TestLogger(f"{tc['title']} ({phase})", tc["id"])
     prepare(host, admin_ipv6, "enabled")
-    status = interrupted_setup(host, seconds)
+    interrupt = interrupted_setup(host, MILESTONES[phase])
+    partial = managed_addresses(host)
     rerun = run_setup(host, "closed")
     tl.bind_result(rerun)
     addresses = managed_addresses(host)
-    ok = rerun["success"] and len(addresses) == 2 and len(set(addresses)) == 2
-    done(tl, ok, f"Interrupted at {seconds}s (status {status}); the rerun succeeded cleanly",
-         "The rerun after an interruption failed or left duplicate entries",
-         {"Interrupt status": status, "Managed": addresses})
+    interrupted = (interrupt["seen"] and interrupt["alive"] and interrupt["rc"] != 0
+                   and COMPLETE not in interrupt["output"])
+    ok = (interrupted and len(partial) == len(set(partial)) and rerun["success"]
+          and len(addresses) == 2 and len(set(addresses)) == 2)
+    done(tl, ok, f"Setup was interrupted at '{phase}' (exit {interrupt['rc']}); the rerun is clean",
+         "Setup was not interrupted at the phase or the rerun was not clean",
+         {"Phase": phase, "Milestone seen": interrupt["seen"],
+          "Running at signal": interrupt["alive"], "Setup exit": interrupt["rc"],
+          "Managed after interrupt": partial, "Managed after rerun": addresses})
+    assert interrupt["seen"], f"the milestone {MILESTONES[phase]!r} never appeared"
+    assert interrupt["alive"], "setup had already finished when the signal was sent"
+    assert interrupt["rc"] != 0, f"setup exited {interrupt['rc']} despite SIGINT"
+    assert COMPLETE not in interrupt["output"], "setup reached its end"
+    assert len(partial) == len(set(partial)), f"duplicate managed lines: {partial}"
+    if phase != "environment-installed":
+        assert len(partial) == 2, f"hosts entries are written before the {phase} phase: {partial}"
     must_succeed(rerun)
     assert len(addresses) == 2 and len(set(addresses)) == 2, addresses
     assert network_state(host)["subnets"].count(PODMAN_IPV6_SUBNET) == 1

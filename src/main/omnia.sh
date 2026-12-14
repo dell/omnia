@@ -905,7 +905,11 @@ setup_venv() {
             deactivate 2>/dev/null || true
         fi
     }
-    trap cleanup_on_failure EXIT INT TERM
+    # A signal handler that only prints would let setup carry on after Ctrl-C: INT and TERM
+    # exit, and the EXIT trap then reports the interruption once.
+    trap cleanup_on_failure EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
 
     install_system_env
     load_env

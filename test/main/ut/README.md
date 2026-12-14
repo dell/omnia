@@ -76,3 +76,15 @@ temporary network file, with standard input closed, piped and a terminal:
 ```bash
 python3 -m unittest ut.test_omnia_podman_ipv6
 ```
+
+## Setup interrupt (`test_omnia_interrupt.py`)
+
+ER-MAIN-002 TC-NFT-004 / NFR-2.5. The trap lines `setup_venv` registers are taken from `omnia.sh` and run
+in a harness that loops until it is signalled: SIGINT must end the script with exit status 130 and
+SIGTERM with 143, the interruption is reported once, and the script does not carry on. A handler that
+only printed (the earlier `trap cleanup_on_failure EXIT INT TERM`) let setup continue after Ctrl-C and
+exit 0.
+
+```bash
+python3 -m unittest ut.test_omnia_interrupt
+```

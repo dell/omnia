@@ -30,7 +30,7 @@ All test case IDs follow `MAIN_NFT_<SEQ>` and are maintained centrally in
 | MAIN_NFT_013 | `test_errors_are_counted_and_reported_together` | Resilience | TC-NFT-004 / NFR-2.4: two errors reported in one run with the count |
 | MAIN_NFT_014 | `test_rerun_with_unchanged_values_changes_nothing` | Idempotency | TC-NFT-004 / NFR-2.5: a second run leaves `/etc/hosts`, the Podman network and `omnia.env` unchanged |
 | MAIN_NFT_015 | `test_failed_run_is_rerun_after_the_fix` | Resilience | TC-NFT-004 / NFR-2.5: a failed run leaves nothing behind and the fixed rerun succeeds |
-| MAIN_NFT_016 | `test_interrupted_run_is_rerun_without_cleanup` | Resilience | TC-NFT-004 / NFR-2.5: SIGINT at 0.3, 0.9 and 1.4 s, then a clean rerun with no duplicate entries |
+| MAIN_NFT_016 | `test_interrupted_run_is_rerun_without_cleanup` | Resilience | TC-NFT-004 / NFR-2.5: SIGINT sent once setup prints a milestone (environment installed, hosts written, pip upgrade, domain init); the test asserts setup was still running, exited non-zero and did not complete, then a clean rerun with no duplicate entries |
 | MAIN_NFT_017 | `test_no_secrets_in_output_or_environment` | Security | TC-NFT-004: no credential or secret in the setup output or the installed environment |
 | MAIN_NFT_018 | `test_summary_reports_identity_and_podman_state` | Supportability | TC-NFT-006 / NFR-4.1: the summary for the enabled, declined, skipped and retained states |
 | MAIN_NFT_019 | `test_setup_on_an_existing_ipv4_only_installation` | Compatibility | TC-NFT-007 / NFR-5.1: an IPv4-only installation gains only its IPv4 entry, no new message |
