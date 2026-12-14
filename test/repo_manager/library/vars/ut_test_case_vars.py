@@ -953,6 +953,31 @@ UT_TEST_CASE_IDS = {
             470: "test_an_ipv4_address_sends_no_server_name",
         },
     ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "RegistriesBlockTest",
+        {
+            471: "test_dual_stack_block_has_a_hostname_and_a_bracketed_ipv6_registry",
+            472: "test_ipv4_only_block_has_no_ipv6_registry",
+        },
+    ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "PulpUrlGuardTest",
+        {
+            473: "test_a_bracketed_ipv6_url_is_accepted",
+            474: "test_a_url_with_shell_metacharacters_never_reaches_the_shell",
+        },
+    ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "CreateRegistryTest",
+        {
+            475: "test_the_certificate_names_the_hostname_ipv4_and_ipv6",
+            476: "test_an_ipv4_only_certificate_has_no_ipv6_name",
+            477: "test_the_registry_listens_on_its_own_port_with_tls",
+        },
+    ),
 }
 
 
