@@ -136,10 +136,6 @@ CMDS = {
     ),
     "pulp_status": "/usr/local/bin/pulp status",
     "pulp_version": "/usr/local/bin/pulp --version",
-    "curl_endpoint": (
-        "curl -k -s -o /dev/null -w '%{{http_code}}' "
-        "https://{ip}:{port}/pulp/api/v3/status/ || echo '000'"
-    ),
     "list_repos": "/usr/local/bin/pulp rpm repository list --format json",
     "symlink_exists": "test -L {path} && echo 'exists' || echo 'missing'",
 }
