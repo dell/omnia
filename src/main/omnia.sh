@@ -504,7 +504,7 @@ PYEOF
 
             # Step 2: Verify the address is assigned to the same NIC as IPv4
             local ipv4_iface
-            ipv4_iface="$(ip -o addr show 2>/dev/null | grep "inet ${SYSTEM_ADMIN_NIC_IPV4}/" | awk '{print $2}' | head -1)"
+            ipv4_iface="$(ip -o addr show 2>/dev/null | grep "inet ${SYSTEM_ADMIN_NIC_IPV4}/" | awk '{print $2}' | head -1 || true)"
             if [ -z "$ipv4_iface" ]; then
                 ipv4_iface=""
             fi
@@ -601,7 +601,8 @@ PYEOF
     # --- Check /etc/hosts for FQDN conflicts (validation only — no changes yet) ---
     # Rules (FR-2.2): see oim_hosts_check. Matching operator lines are kept, conflicting
     # ones stop setup, and Omnia never silently deletes operator-owned lines.
-    local hosts_file="/etc/hosts"
+    # OMNIA_HOSTS_FILE only redirects the unit tests; setup always edits /etc/hosts.
+    local hosts_file="${OMNIA_HOSTS_FILE:-/etc/hosts}"
     local hosts_marker="# Omnia OIM dual-stack hostname"
 
     local _hosts_result

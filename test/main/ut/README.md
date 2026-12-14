@@ -38,6 +38,34 @@ The functional counterpart is `MAIN_FVT_CLI_V035`, documented in
 Main validation framework and verifies discovery of the RHEL 10.0 and 10.2
 catalog directories.
 
+## OIM environment contract (`test_omnia_env_contract.py`)
+
+The 35 cases cover ER-MAIN-002 TC-UT-002 (`load_env`), TC-UT-003 (`validate_env`) and
+TC-UT-007 (the exporter) of `omnia.sh` and `omnia-cli`. `hostname`, `ip` and `podman`
+are replaced by shims, and `omnia.sh` is pointed at temporary files through
+`OMNIA_HOSTS_FILE` and `PODMAN_NETWORK_CONF` (test seams only; setup always edits
+`/etc/hosts`). The class refuses to run against an `omnia.sh` without the seam, and every
+test checks afterwards that `/etc/hosts`, the Podman network file and
+`/etc/omnia/omnia.env` are unchanged.
+
+- `load_env`: defaults, the derived `<hostname>.<domain>`, a caller value that beats the
+  installed file, an IPv6 export that is empty when undeclared, unsafe and symbolic-link
+  data paths refused; `omnia-cli` canonicalises the IPv6 and stops on a rejected class, on
+  an address on another interface and on an admin IPv4 that no interface carries;
+- `validate_env` failures: missing variables, hostname mismatch, invalid DNS label, rejected
+  IPv6 class, IPv6 on another interface or an interface without a global IPv6, admin IPv4
+  not on the host, overlap with `fd00:88::/64`, several errors counted together, a missing
+  admin IPv4 that must not hide the later checks, and no change after a failed validation;
+- `validate_env` success (redirected files): one managed hosts line per family and no
+  duplicates on a rerun, a matching operator line kept, the IPv6 line dropped when the value
+  is removed, other lines untouched, the Podman summary for a skipped or an enabled network;
+- exporter: a child process receives the OIM name, IPv4 and canonical IPv6 from both tools,
+  an empty IPv6 is still exported, and no credential-like variable is exported.
+
+```bash
+python3 -m unittest ut.test_omnia_env_contract
+```
+
 ## OIM `/etc/hosts` check (`test_omnia_hosts_check.py`)
 
 The 14 cases run `oim_hosts_check` from `omnia.sh` against temporary hosts files
