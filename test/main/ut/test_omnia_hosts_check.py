@@ -14,6 +14,8 @@
 
 """Unit tests for the OIM /etc/hosts check of omnia.sh setup (ER-MAIN-002 FR-2.2).
 
+ER test case TC-UT-005 (Hosts manager).
+
 ``oim_hosts_check`` is sourced from omnia.sh and run against a temporary hosts file.
 An unmarked line matches when its address equals a declared address (IPv6 in canonical
 form) and the canonical name is its first name; an undeclared address, or the canonical
