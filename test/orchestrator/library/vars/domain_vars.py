@@ -32,6 +32,7 @@ FVT_TAGS: list[str] = [
     "pxeboot",
     "reboot",
     "cleanup",
+    "validate",
 ]
 
 # =====================================================================
@@ -78,9 +79,11 @@ MARKERS: list[str] = [
     "ipoib",
     "fault_injection",
     "reprovision",
+    "local_storage",
     "node_remove",
     "node_add",
     "token_renew",
+    "topolvm",
 ]
 
 # =====================================================================
@@ -161,4 +164,4 @@ SUITE_EXEC_OWNERS: dict[str, list[str]] = {}
 # Tags excluded from "all" verify (run only when explicit)
 # =====================================================================
 
-EXCLUDE_TAGS: list[str] = ["cleanup"]
+EXCLUDE_TAGS: list[str] = ["cleanup", "validate"]

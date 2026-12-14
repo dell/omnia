@@ -13,10 +13,13 @@
 # limitations under the License.
 
 """
-Discovery — OME (OpenManage Enterprise) Integration Functions.
+Discovery — OME (OpenManage Enterprise) and OMRS Integration Functions.
 
-Functions for connecting to OME and verifying discovery output against
-live OME data. These tests require OME connectivity and valid credentials.
+Functions for connecting to the discovery console and verifying discovery
+output against live console data. The console is selected by the
+``discovery_mechanism`` test setting (``ome`` or ``omrs``); both expose the
+same resource model under different REST API prefixes (/api and /api/v1).
+These tests require console connectivity and valid credentials.
 
 All verification functions return a dict with keys:
   success (bool), details (str), error (str), and optionally skipped (bool).
@@ -24,12 +27,16 @@ All verification functions return a dict with keys:
 
 import base64
 import json
+import shlex
 from typing import Any, Dict, List
 
 from omnia_auto import (
+    load_test_config,
     run_on_host,
 )
 from ..vars.common_vars import (
+    DEFAULT_DISCOVERY_MECHANISM,
+    DISCOVERY_MECHANISM_PROFILES,
     OME_API_TIMEOUT,
     OME_SESSION_ENDPOINT,
     OME_GROUPS_ENDPOINT,
@@ -44,8 +51,31 @@ from .discovery_func import _get_output_path, _read_pxe_mapping_raw
 # Module-level cache for OME session
 _ome_session_cache: Dict[str, Any] = {}
 
-# OME session logout endpoint (matches src pattern)
-OME_SESSION_LOGOUT_ENDPOINT: str = "/api/SessionService/Sessions('current')"
+# Session logout endpoint (matches src pattern), relative to the REST API prefix
+OME_SESSION_LOGOUT_ENDPOINT: str = "/SessionService/Sessions('current')"
+
+
+def get_discovery_mechanism() -> str:
+    """Return the discovery mechanism under test (``ome`` or ``omrs``).
+
+    Read from ``discovery_mechanism`` in test_config.yml, which the FVT also
+    passes to discovery.yml as an extra var, so the live console checks always
+    target the console the playbook ran against. Defaults to ``ome``.
+    """
+    mechanism = str(
+        load_test_config().get("discovery_mechanism") or DEFAULT_DISCOVERY_MECHANISM
+    ).strip()
+    if mechanism not in DISCOVERY_MECHANISM_PROFILES:
+        raise ValueError(
+            f"Unsupported discovery_mechanism '{mechanism}'. "
+            f"Allowed: {', '.join(DISCOVERY_MECHANISM_PROFILES)}"
+        )
+    return mechanism
+
+
+def get_mechanism_profile() -> Dict[str, str]:
+    """Return the profile (label, config keys, API prefix) of the mechanism."""
+    return DISCOVERY_MECHANISM_PROFILES[get_discovery_mechanism()]
 
 
 def clear_ome_cache() -> None:
@@ -108,16 +138,19 @@ def _ome_api_request(
     method: str = "GET",
     data: Dict = None,
     auth_token: str = None,
+    api_prefix: str = None,
 ) -> Dict[str, Any]:
-    """Make HTTP request to OME REST API via curl.
+    """Make HTTP request to the OME / OMRS REST API via curl.
 
     Args:
         host: Testinfra host object
-        ome_ip: OME IP address
-        endpoint: API endpoint
+        ome_ip: Console IP address (OME or OMRS)
+        endpoint: API endpoint, relative to the REST API prefix
         method: HTTP method (GET, POST)
         data: JSON data for POST
         auth_token: X-Auth-Token for authenticated requests
+        api_prefix: REST API prefix; defaults to the prefix of the
+            discovery mechanism under test (/api for OME, /api/v1 for OMRS)
 
     Returns:
         Dict with success, status_code, response, headers, error
@@ -130,7 +163,9 @@ def _ome_api_request(
         "error": "",
     }
 
-    url = f"https://{ome_ip}{endpoint}"
+    if api_prefix is None:
+        api_prefix = get_mechanism_profile()["api_prefix"]
+    url = f"https://{ome_ip}{api_prefix}{endpoint}"
 
     # Build curl command
     curl_parts = [
@@ -144,7 +179,7 @@ def _ome_api_request(
     if auth_token:
         curl_parts.append(f"-H 'X-Auth-Token: {auth_token}'")
 
-    curl_parts.append(f"'{url}'")
+    curl_parts.append(shlex.quote(url))
 
     if method == "POST" and data:
         curl_parts.insert(3, "-H 'Content-Type: application/json'")
@@ -202,16 +237,18 @@ def _ome_api_request(
 
 
 def _get_ome_config(host) -> Dict[str, Any]:
-    """Get OME configuration from discovery input files.
+    """Get console configuration from discovery input files.
 
-    Reads OME IP from discovery_config.yml and credentials from
-    discovery_credentials.yml (decrypted using the vault key).
+    Reads the console IP from discovery_config.yml and the credentials from
+    discovery_credentials.yml (decrypted using the vault key), using the keys of
+    the discovery mechanism under test (ome_* or omrs_*).
 
     Args:
         host: Testinfra host object
 
     Returns:
-        Dict with ome_ip, ome_username, ome_password, or error
+        Dict with ome_ip, ome_username, ome_password (the values of the
+        selected console), discovery_mechanism and label, or error
     """
     from ..vars.common_vars import (
         DOMAIN_NAME,
@@ -232,10 +269,17 @@ def _get_ome_config(host) -> Dict[str, Any]:
         "ome_ip": "",
         "ome_username": "",
         "ome_password": "",
+        "discovery_mechanism": "",
+        "label": "",
         "error": "",
     }
 
     try:
+        mechanism = get_discovery_mechanism()
+        profile = DISCOVERY_MECHANISM_PROFILES[mechanism]
+        result["discovery_mechanism"] = mechanism
+        result["label"] = profile["label"]
+
         # Get the input path
         domain_data_path = resolve_domain_data_path(
             host,
@@ -246,24 +290,26 @@ def _get_ome_config(host) -> Dict[str, Any]:
         project = read_remote_env(host, ENV_OMNIA_PROJECT_NAME)
         input_path = f"{domain_data_path}/input/{project}"
 
-        # Read discovery_config.yml to get ome_ip
+        # Read discovery_config.yml to get the console IP
         config_path = f"{input_path}/{DISCOVERY_CONFIG_FILE}"
         cmd = run_on_host(host, f"cat {config_path} 2>/dev/null")
         if cmd.rc != 0:
             result["error"] = f"Cannot read {DISCOVERY_CONFIG_FILE}"
             return result
 
-        # Parse YAML to get ome_ip
+        # Parse YAML to get the console IP
         import yaml
         try:
             config = yaml.safe_load(cmd.stdout)
-            result["ome_ip"] = config.get("ome_ip", "")
+            result["ome_ip"] = config.get(profile["ip_key"], "")
         except yaml.YAMLError as e:
             result["error"] = f"Failed to parse {DISCOVERY_CONFIG_FILE}: {e}"
             return result
 
         if not result["ome_ip"]:
-            result["error"] = "ome_ip not configured in discovery_config.yml"
+            result["error"] = (
+                f"{profile['ip_key']} not configured in discovery_config.yml"
+            )
             return result
 
         # Read discovery_credentials.yml (decrypt with vault key)
@@ -293,14 +339,17 @@ def _get_ome_config(host) -> Dict[str, Any]:
 
         try:
             creds = yaml.safe_load(decrypt_cmd.stdout)
-            result["ome_username"] = creds.get("ome_username", "")
-            result["ome_password"] = creds.get("ome_password", "")
+            result["ome_username"] = creds.get(profile["username_key"], "")
+            result["ome_password"] = creds.get(profile["password_key"], "")
         except yaml.YAMLError as e:
             result["error"] = f"Failed to parse credentials: {e}"
             return result
 
         if not result["ome_username"] or not result["ome_password"]:
-            result["error"] = "OME credentials (ome_username/ome_password) not set"
+            result["error"] = (
+                f"{profile['label']} credentials "
+                f"({profile['username_key']}/{profile['password_key']}) not set"
+            )
             return result
 
         result["success"] = True
@@ -355,7 +404,16 @@ def get_ome_session(host) -> Dict[str, Any]:
         result["error"] = f"Failed to create OME session: {resp['error']}"
         return result
 
-    token = resp["headers"].get("X-Auth-Token", "")
+    # HTTP/2 consoles (OMRS) send lowercase header names, so match without
+    # regard to case.
+    token = next(
+        (
+            value
+            for name, value in resp["headers"].items()
+            if name.lower() == "x-auth-token"
+        ),
+        "",
+    )
     if not token:
         result["error"] = "No X-Auth-Token in OME response headers"
         return result
@@ -415,7 +473,7 @@ def get_ome_static_groups(host) -> Dict[str, Any]:
     resp2 = _ome_api_request(
         host,
         session["ome_ip"],
-        f"/api/GroupService/Groups({static_groups_id})/SubGroups",
+        f"/GroupService/Groups({static_groups_id})/SubGroups",
         auth_token=session["token"]
     )
 
@@ -436,7 +494,7 @@ def get_ome_static_groups(host) -> Dict[str, Any]:
         devices_resp = _ome_api_request(
             host,
             session["ome_ip"],
-            f"/api/GroupService/Groups({group['id']})/Devices",
+            f"/GroupService/Groups({group['id']})/Devices",
             auth_token=session["token"]
         )
         if devices_resp["success"]:
@@ -478,7 +536,7 @@ def get_ome_device_details(host, service_tag: str) -> Dict[str, Any]:
 
     # Find device by service tag
     endpoint = (
-        f"/api/DeviceService/Devices?"
+        f"/DeviceService/Devices?"
         f"%24filter=Identifier%20eq%20%27{service_tag}%27"
     )
     resp = _ome_api_request(
@@ -503,8 +561,8 @@ def get_ome_device_details(host, service_tag: str) -> Dict[str, Any]:
 
     # Get NIC inventory
     nic_endpoint = (
-        f"/api/DeviceService/Devices({device_id})/"
-        f"InventoryDetails(%27serverNetworkInterfaces%27)"
+        f"/DeviceService/Devices({device_id})/"
+        f"InventoryDetails('serverNetworkInterfaces')"
     )
     nic_resp = _ome_api_request(
         host,
@@ -750,7 +808,7 @@ def check_ome_unassigned_devices(host) -> Dict[str, Any]:
     resp = _ome_api_request(
         host,
         session["ome_ip"],
-        "/api/DeviceService/Devices?%24filter=Type%20eq%201000",
+        "/DeviceService/Devices?%24filter=Type%20eq%201000",
         auth_token=session["token"]
     )
 
@@ -771,7 +829,7 @@ def check_ome_unassigned_devices(host) -> Dict[str, Any]:
         group_resp = _ome_api_request(
             host,
             session["ome_ip"],
-            f"/api/GroupService/Groups({group['id']})/Devices",
+            f"/GroupService/Groups({group['id']})/Devices",
             auth_token=session["token"]
         )
         if group_resp["success"]:
@@ -874,7 +932,8 @@ def check_admin_mac_validation(host) -> Dict[str, Any]:
     if result["invalid_rows"]:
         # Build concise error message
         mac_mismatches = [
-            f"{row['hostname']}: PXE={row['pxe_mac']} OME={row['ome_mac']}"
+            f"{row['hostname']}: PXE={row['pxe_mac']} "
+            f"OME={row.get('ome_mac') or row.get('reason', 'n/a')}"
             for row in result["invalid_rows"]
         ]
         result["details"] = (

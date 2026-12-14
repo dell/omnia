@@ -6,6 +6,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [Unreleased]
+
+### Added
+- Optional `external_oci_registry` (Harbor) in `image_build_config.yml`: after the build, the OCI image of every functional group is annotated with provenance, tagged (OS version, release, catalog digest) and pushed with `regctl`, with remote digest verification
+- Registry precheck before any build work (credentials, Registry V2 authentication, Harbor project access)
+- `oci_registry_username` / `oci_registry_password` in the Vault-encrypted `image_build_credentials.yml`, collected only when `external_oci_registry` is set
+- Optional `oci` section per functional group in `build_status.yml`
+- Compute images get a final SELinux relabel step (`setfiles`), so diskless
+  nodes booted with `selinux=1` have correct file labels. A failure logs a
+  WARNING and does not fail the build. The step is part of the compute image
+  cache key, so the first build after upgrading rebuilds all compute images
+  (#1707).
+- Compute images are built on kernel overlayfs (host volume) so the relabel
+  can write labels. A probe checks this first (`compute_image_label_storage`:
+  auto, enabled, disabled); if unsupported the old storage is used with a
+  warning. Compute images rebuild once more (#1707).
+- The relabel result is written into each compute image as
+  `/etc/omnia-selinux-relabel` (`ok`, `failed` or `skipped`). Check it on a
+  node before moving to SELinux Enforcing. The probe now uses the same podman
+  options as the build, runs only in `auto` mode, and its error is shown in
+  the fallback warning (#1707).
+- Native build storage needs about one uncompressed image of extra space per
+  running compute build under the build host's `/var/lib/containers`; use
+  `build_image_max_parallel` to limit it (#1707).
+
+### Changed
+- MinIO, the local registry and Image Thrillhouse are pulled by tag and digest
+  (`name:tag@sha256:...`), then the local tag is pointed at the pinned image.
+  Quadlet `Image=` lines carry the tag and digest, and a locally found builder
+  image is reused only when it has the pinned digest. The registry keeps its
+  rule of restarting when its quadlet or image changes. An image without a
+  digest keeps the previous tag pull.
+- MinIO now follows the registry rule: its quadlet is rendered and its image
+  pulled on every run, also when MinIO is already running, and the service
+  restarts only when the quadlet or image changed. An existing OIM therefore
+  moves to the pinned image with one restart on the first run after upgrade.
+  A changed `s3_secret_key` is now applied to MinIO the same way instead of
+  being ignored while MinIO is running.
+
 ## [2.3.0] - 2026-09-01
 
 ### Added

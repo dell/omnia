@@ -1,0 +1,140 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-CONFIG-001.5, CG-INPUT-001.5
+# ****
+
+---
+# cleanup_local_oci_images.yml — end-of-run deletion of this run's local OCI images.
+# Runs after packaging and the push, only when delete_local_registry_images_after_build
+# is true. Images are deleted by tag name only, and only after a verified push when an
+# external registry is set. The shared base image and garbage collection wait until no
+# other Image Build Manager run is active. A failed delete is reported and never fails
+# the run; images that could not be deleted stay retained. Harbor and S3 are never touched.
+
+- name: Delete the local OCI images of this run
+  when: hostvars['localhost']['delete_local_registry_images_after_build'] | default(false, true) | bool
+  block:
+    - name: Plan the local deletion
+      oci_cleanup_plan:
+        delete_flag: true
+        external_enabled: "{{ ext_oci_enabled | bool }}"
+        results: "{{ oci_publish_results | default({}) }}"
+      register: _oci_cleanup_plan
+
+    - name: Report the retention warnings
+      ansible.builtin.debug:
+        msg: "{{ item }}"
+      loop: "{{ _oci_cleanup_plan.retention_warnings }}"
+
+    - name: Read the registry deletion setting
+      ansible.builtin.command:
+        argv: [podman, inspect, --format, "{% raw %}{{ .Config.Env }}{% endraw %}", registry]
+      register: _registry_env
+      changed_when: false
+      failed_when: false
+
+    - name: Check which other Image Build Manager runs are active
+      oci_run_guard:
+        state: check
+        owner_dir: "{{ local_run_guard_dir }}"
+        run_id: "{{ _ibm_run_id }}"
+        max_age_seconds: "{{ local_run_guard_max_age }}"
+      register: _oci_other_runs
+
+    - name: Record the deletion preconditions
+      ansible.builtin.set_fact:
+        _registry_delete_enabled: "{{ 'REGISTRY_STORAGE_DELETE_ENABLED=true' in (_registry_env.stdout | default('')) }}"
+        _oci_delete_groups: >-
+          {{ _oci_cleanup_plan.decisions | dict2items | selectattr('value.action', 'equalto', 'delete')
+             | map(attribute='key') | list }}
+
+    - name: Warn that registry deletion is not enabled
+      ansible.builtin.debug:
+        msg: "{{ local_cleanup_delete_disabled_msg }}"
+      when:
+        - _oci_delete_groups | length > 0
+        - not (_registry_delete_enabled | bool)
+
+    - name: Delete the tags of each functional group from the local registry
+      oci_local_cleanup:
+        regctl_bin: "{{ ext_oci_regctl_bin }}"
+        repo: "{{ oci_publish_results[item].local_repo }}"
+        tags: "{{ oci_publish_results[item].tags }}"
+        digest: "{{ oci_publish_results[item].digest }}"
+      loop: "{{ _oci_delete_groups }}"
+      register: _oci_deleted
+      when: _registry_delete_enabled | bool
+
+    - name: Report failed deletions
+      ansible.builtin.debug:
+        msg: "Local OCI cleanup of {{ item.item }} reported: {{ item.errors | join('; ') }}."
+      loop: "{{ _oci_deleted.results | default([]) | rejectattr('skipped', 'defined') | selectattr('errors') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Record the outcome in the OCI results
+      oci_cleanup_plan:
+        delete_flag: true
+        external_enabled: "{{ ext_oci_enabled | bool }}"
+        results: "{{ oci_publish_results | default({}) }}"
+        outcomes: >-
+          {{ dict(_oci_deleted.results | default([]) | rejectattr('skipped', 'defined')
+                  | map(attribute='item') | zip(_oci_deleted.results | default([]) | rejectattr('skipped', 'defined')
+                  | map(attribute='all_removed'))) }}
+      register: _oci_cleanup_final
+      when: _oci_deleted.results is defined
+
+    - name: Store the updated OCI results
+      ansible.builtin.set_fact:
+        oci_publish_results: "{{ _oci_cleanup_final.results }}"
+        cacheable: true
+      when: _oci_cleanup_final.results is defined
+
+    - name: Delete the shared base image and reclaim blob space
+      when:
+        - _registry_delete_enabled | bool
+        - _oci_delete_groups | length > 0
+        - not (_oci_other_runs.active | bool)
+      block:
+        - name: Delete the shared base image after all dependent compute images
+          oci_local_cleanup:
+            regctl_bin: "{{ ext_oci_regctl_bin }}"
+            repo: "{{ registry_host }}:5000/{{ host_name }}/{{ rhel_arch_base_image_name }}"
+            all_tags: true
+          when: _oci_cleanup_plan.delete_base | bool
+
+        - name: Run registry garbage collection while no other run is active
+          oci_run_guard:
+            state: collect
+            owner_dir: "{{ local_run_guard_dir }}"
+            run_id: "{{ _ibm_run_id }}"
+            max_age_seconds: "{{ local_run_guard_max_age }}"
+            gc_command: [timeout, "1800", podman, exec, registry, registry, garbage-collect, --delete-untagged, /etc/distribution/config.yml]
+          register: _oci_gc
+
+        - name: Warn when garbage collection failed
+          ansible.builtin.debug:
+            msg: "{{ local_cleanup_gc_failed_msg }}"
+          when:
+            - _oci_gc.ran | default(false) | bool
+            - _oci_gc.gc_rc != 0
+
+    - name: Warn that base image deletion and garbage collection were skipped
+      ansible.builtin.debug:
+        msg: "{{ local_cleanup_busy_msg }}"
+      when:
+        - _oci_delete_groups | length > 0
+        - _oci_other_runs.active | bool

@@ -18,6 +18,7 @@ import hashlib
 import os
 import re
 import shutil
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List
@@ -501,7 +502,18 @@ class UploadFilesUseCase:
         """
         directory.mkdir(parents=True, exist_ok=True)
         target_file = directory / filename
-        target_file.write_bytes(content)
+        # Replace atomically instead of rewriting in place: the playbook
+        # watcher keeps uploaded inputs root-owned and not group-writable, so
+        # only directory access (not write access to the file) is needed.
+        fd, temp_name = tempfile.mkstemp(dir=directory, prefix=f".{filename}.")
+        try:
+            with os.fdopen(fd, "wb") as temp_file:
+                temp_file.write(content)
+            os.chmod(temp_name, 0o640)
+            os.replace(temp_name, target_file)
+        except BaseException:
+            Path(temp_name).unlink(missing_ok=True)
+            raise
         log_secure_info('debug', f"Wrote to directory: {target_file}")
 
 

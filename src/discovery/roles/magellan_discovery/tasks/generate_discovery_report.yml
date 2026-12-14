@@ -1,0 +1,71 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+- name: Ensure discovery output directory exists
+  ansible.builtin.file:
+    path: "{{ discovery_output_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Set timestamped discovery report output file path
+  ansible.builtin.set_fact:
+    discovery_report_output_file: >-
+      {{ discovery_output_dir }}/bmc_discovery_report_{{
+      pxe_mapping_timestamp }}.csv
+
+- name: Generate BMC discovery report
+  generate_discovery_report:
+    servers: "{{ discovered_servers }}"
+    output_file: "{{ discovery_report_output_file }}"
+  register: discovery_report_result
+
+- name: Resolve downstream domain paths
+  ansible.builtin.set_fact:
+    discovery_orchestrator_data_path: >-
+      {{ lookup('ansible.builtin.env', 'ORCHESTRATOR_DATA_PATH')
+         | default(
+             (omnia_data_path | regex_replace('/+$', '')) ~ '/orchestrator',
+             true
+           )
+         | regex_replace('/+$', '') }}
+
+- name: Display Magellan discovery completion message
+  ansible.builtin.debug:
+    msg:
+      - "============================================================"
+      - "Magellan Discovery Complete"
+      - "============================================================"
+      - "BMC PXE mapping file generated: {{ pxe_mapping_output_file }}"
+      - "BMC discovery report generated: {{ discovery_report_output_file }}"
+      - "Total servers discovered: {{ discovered_servers | length }}"
+      - ""
+      - "Next Steps:"
+      - "1. Review and edit the generated PXE mapping file:"
+      - "     {{ pxe_mapping_output_file }}"
+      - ""
+      - "2. Review the discovery report for NIC link statuses:"
+      - "     {{ discovery_report_output_file }}"
+      - ""
+      - "3. Update HOSTNAME, FUNCTIONAL_GROUP_NAME, GROUP_NAME as needed."
+      - ""
+      - "4. Copy the reviewed mapping file to the Orchestrator project input:"
+      - >-
+        {{ 5 * ' ' }}cp {{ pxe_mapping_output_file }}
+        {{ discovery_orchestrator_data_path }}/input/{{ discovery_project_name
+        }}/pxe_mapping_file.csv
+      - ""
+      - "5. Run Orchestrator:"
+      - "     ./omnia.sh --run orchestrator"
+      - "============================================================"

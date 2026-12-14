@@ -149,7 +149,8 @@ cluster1:
     domains: "default"
 
     # Force environment setup even in deploy/cleanup modes
-    # Normally, setup_environment only runs in "default" mode
+    # Normally, the install (setup_main) only runs in "default" mode; in "deploy" mode setup_main
+    # only copies the inputs
     # Set to "true" if target doesn't have Omnia installed yet
     # Default: "false"
     enable_setup: "false"
@@ -181,15 +182,54 @@ cluster1:
     # Useful for disabling specific domains or stages without modifying config
     # Valid values:
     #   - repo_manager, image_build_manager, orchestrator, discovery, telemetry, build_stream (skip cleanup+deploy+test)
-    #   - setup_environment, setup_main, cleanup_omnia (skip specific stages)
+    #   - setup_main, test_main_installation, cleanup_omnia (skip that stage)
+    #   - nfs_check (skips the NFS check inside initialization), inputs (skips the input copy
+    #     inside setup_main)
     # Example: "repo_manager,telemetry" (skip both domains entirely)
     # Default: "" (skip nothing)
     skip_stages: ""
 
-  # ---- Deploy-Time Ansible Tags ----
-  # Ansible tags to pass to each domain's deployment playbook.
-  # Tags allow running only specific parts of a playbook.
-  # Leave empty to run the entire playbook.
+    # Dataset of the cluster to run: the name of a folder under
+    # clusters/<cluster>/inputs/ in the GitLab project that holds one full set of inputs
+    # (src/<domain>/, src/main/omnia.env, src/main/catalog_rhel.json and test/<domain>/).
+    # Keep one folder per dataset (for example dataset_1, dataset_2) and pick the one to run here;
+    # the pipeline copies only that dataset to the OIM.
+    # Empty = the inputs of the cluster are read directly from clusters/<cluster>/inputs/
+    # (src/ and test/), as before.
+    # Default: ""
+    dataset: ""
+
+    # Let the pipeline go on when only some nodes fail to PXE boot or register.
+    # When "true" and every functional group below keeps its minimum number of working nodes, a
+    # failed pxeboot stage is accepted as a warning: the later stages (orchestrator tests,
+    # telemetry, ...) still run, and the summary email and the report name the failed nodes.
+    # The stage stays failed when the playbook stopped for another reason, when a node is not
+    # accounted for, or when a group falls below its minimum.
+    # Default: "true"
+    allow_degraded_pxeboot: "true"
+
+    # Minimum number of working nodes per functional group, used by allow_degraded_pxeboot.
+    # The name is a functional group name or its start (service_kube_node matches
+    # service_kube_node_rhel_10_2_x86_64). Your own groups can be added, for example
+    # fg_webserver: 1; a group that is not in the PXE mapping is ignored. Groups that are
+    # not listed have no minimum, so their failures are only reported (Slurm, login, ...).
+    # The built-in defaults are service_kube_control_plane: 1 and service_kube_node: 1; an entry
+    # here replaces the default of the same name and 0 means no minimum.
+    # The same setting can be given as the CI/CD variable <CLUSTER>_PXEBOOT_MIN_NODES, a comma
+    # list such as "service_kube_node=1,fg_webserver=1"; the file wins when it has a value.
+    pxeboot_min_nodes:
+      service_kube_control_plane: 1
+      service_kube_node: 1
+
+  # ---- Deploy-Time Tags ----
+  # Cluster pipeline: a comma-separated list of playbook tags, run in order in ONE stage
+  #   (./omnia.sh --run <domain> --tags <tag>, one call per tag). Leave empty to run the default tags:
+  #     repo_manager: precheck,prepare,execute,status
+  #     image_build_manager: validate,prepare,build
+  #     discovery: precheck,validate,execute
+  #     orchestrator: precheck,prepare,provision
+  #     telemetry: precheck,validate,deploy
+  # Build stream and utils pipelines: ansible tags of the domain playbook, as before.
   deploy_tags:
     # Repo Manager (Pulp repository server) deployment tags
     # Examples: "deploy", "cleanup_idrac", "validate"

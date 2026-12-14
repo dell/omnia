@@ -21,65 +21,108 @@ They verify business-logic constraints specific to the discovery domain.
 
 import ipaddress
 
+# Mechanism used when discovery_mechanism is absent from discovery_config.yml.
+DEFAULT_DISCOVERY_MECHANISM = "ome"
 
-def validate_ome_ip_reachability(config_data, errors, logger=None):
+# Supported discovery mechanisms. "ome" is Dell OpenManage Enterprise and "omrs"
+# is Dell OpenManage Rack Scale: both are consoles reached at a console IP, so
+# each maps to the discovery_config.yml key holding that IP. "magellan" discovers
+# iDRACs directly over Redfish and has no console IP, so its ``ip_key`` is None.
+# ``label`` is only used in operator-facing messages.
+DISCOVERY_MECHANISMS = {
+    "ome": {"ip_key": "ome_ip", "label": "OME"},
+    "omrs": {"ip_key": "omrs_ip", "label": "OMRS"},
+    "magellan": {"ip_key": None, "label": "Magellan"},
+}
+
+# Address classes that can never be a reachable console, checked in order.
+_UNUSABLE_ADDRESS_CLASSES = (
+    ("is_loopback", "a loopback"),
+    ("is_link_local", "a link-local"),
+    ("is_reserved", "a reserved"),
+    ("is_multicast", "a multicast"),
+    ("is_unspecified", "an unspecified"),
+)
+
+
+def _report(errors, msg, logger=None):
+    """Append an error message and mirror it to the logger when present."""
+    errors.append(msg)
+    if logger:
+        logger.error(msg)
+
+
+def validate_discovery_mechanism(config_data, errors, logger=None):
     """
-    Validate OME IP address logic.
+    Validate discovery_mechanism and return the effective mechanism.
 
     Rules:
-    - ome_ip must be a valid IPv4 address.
-    - Must not be loopback, link-local, reserved, multicast, or unspecified.
+    - discovery_mechanism is optional and defaults to "ome".
+    - When present it must be one of the supported mechanisms.
+
+    Returns:
+        str or None: The effective mechanism, or None when the value is invalid.
     """
-    ome_ip = config_data.get("ome_ip", "")
-    if not isinstance(ome_ip, str) or not ome_ip:
-        msg = "discovery_config: ome_ip is required."
-        errors.append(msg)
-        if logger:
-            logger.error(msg)
+    mechanism = config_data.get("discovery_mechanism", DEFAULT_DISCOVERY_MECHANISM)
+    if not isinstance(mechanism, str) or mechanism not in DISCOVERY_MECHANISMS:
+        _report(
+            errors,
+            f"discovery_config: discovery_mechanism '{mechanism}' is not supported. "
+            f"Allowed values: {', '.join(DISCOVERY_MECHANISMS)}.",
+            logger,
+        )
+        return None
+    return mechanism
+
+
+def validate_console_ip_reachability(config_data, mechanism, errors, logger=None):
+    """
+    Validate the console IP of the selected discovery mechanism.
+
+    Rules:
+    - Mechanisms with no console IP (e.g. magellan, which reaches iDRACs directly
+      over Redfish) are skipped — there is no console address to validate.
+    - Otherwise the IP key of the selected mechanism (ome_ip / omrs_ip) is required.
+    - It must be a valid IPv4 address.
+    - Must not be loopback, link-local, reserved, multicast, or unspecified.
+    - The IP of the other mechanism is not required and is not checked here;
+      the L1 schema still rejects a malformed value.
+    """
+    profile = DISCOVERY_MECHANISMS[mechanism]
+    key, label = profile["ip_key"], profile["label"]
+    if key is None:
+        # No console IP for this mechanism (magellan: direct iDRAC Redfish).
+        return
+    value = config_data.get(key, "")
+    if not isinstance(value, str) or not value:
+        _report(
+            errors,
+            f"discovery_config: {key} is required when discovery_mechanism is "
+            f"'{mechanism}'.",
+            logger,
+        )
         return
 
+    invalid_msg = f"discovery_config: {key} '{value}' is not a valid IPv4 address."
     try:
-        addr = ipaddress.ip_address(ome_ip)
-        if addr.version != 4:
-            msg = f"discovery_config: ome_ip '{ome_ip}' is not a valid IPv4 address."
-            errors.append(msg)
-            if logger:
-                logger.error(msg)
-        elif addr.is_loopback:
-            msg = (f"discovery_config: ome_ip '{ome_ip}' is a loopback address. "
-                   "Provide the actual OME appliance IP.")
-            errors.append(msg)
-            if logger:
-                logger.error(msg)
-        elif addr.is_link_local:
-            msg = (f"discovery_config: ome_ip '{ome_ip}' is a link-local address. "
-                   "Provide the actual OME appliance IP.")
-            errors.append(msg)
-            if logger:
-                logger.error(msg)
-        elif addr.is_reserved:
-            msg = (f"discovery_config: ome_ip '{ome_ip}' is a reserved address. "
-                   "Provide the actual OME appliance IP.")
-            errors.append(msg)
-            if logger:
-                logger.error(msg)
-        elif addr.is_multicast:
-            msg = (f"discovery_config: ome_ip '{ome_ip}' is a multicast address. "
-                   "Provide the actual OME appliance IP.")
-            errors.append(msg)
-            if logger:
-                logger.error(msg)
-        elif addr.is_unspecified:
-            msg = (f"discovery_config: ome_ip '{ome_ip}' is an unspecified address. "
-                   "Provide the actual OME appliance IP.")
-            errors.append(msg)
-            if logger:
-                logger.error(msg)
+        addr = ipaddress.ip_address(value)
     except ValueError:
-        msg = f"discovery_config: ome_ip '{ome_ip}' is not a valid IPv4 address."
-        errors.append(msg)
-        if logger:
-            logger.error(msg)
+        _report(errors, invalid_msg, logger)
+        return
+
+    if addr.version != 4:
+        _report(errors, invalid_msg, logger)
+        return
+
+    for attribute, description in _UNUSABLE_ADDRESS_CLASSES:
+        if getattr(addr, attribute):
+            _report(
+                errors,
+                f"discovery_config: {key} '{value}' is {description} address. "
+                f"Provide the actual {label} appliance IP.",
+                logger,
+            )
+            return
 
 
 def validate_discovery_config(config_data, logger=None):
@@ -87,12 +130,14 @@ def validate_discovery_config(config_data, logger=None):
     Run all L2 validation rules on discovery_config.yml data.
 
     Args:
-        config_data (dict): Parsed discovery_config.yml content.
+        config_data (dict): Parsed configuration data.
         logger: Optional logger instance.
 
     Returns:
         list: List of error message strings (empty if valid).
     """
     errors = []
-    validate_ome_ip_reachability(config_data, errors, logger)
+    mechanism = validate_discovery_mechanism(config_data, errors, logger)
+    if mechanism:
+        validate_console_ip_reachability(config_data, mechanism, errors, logger)
     return errors

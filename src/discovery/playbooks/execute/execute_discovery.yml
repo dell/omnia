@@ -12,8 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 ---
-# execute_discovery.yml -- Execute OME discovery.
-# Runs the BMC discovery pipeline using OME as the discovery mechanism.
+# execute_discovery.yml -- Execute BMC discovery.
+# Routes the BMC discovery pipeline by the discovery_mechanism selected in
+# discovery_config.yml: ome (default) or omrs run the console role
+# (ome_discovery); magellan runs direct iDRAC Redfish (magellan_discovery).
 #
 # Standalone usage:
 #   cd src/discovery/playbooks/execute
@@ -35,11 +37,22 @@
         name: discovery_credentials
       when: not (discovery_setup_done | default(false) | bool)
 
-- name: Execute BMC Discovery via OME
+- name: Execute BMC Discovery (OME, OMRS or Magellan)
   hosts: localhost
   connection: local
   gather_facts: true
   tasks:
-    - name: Include OME discovery role
+    - name: Include console discovery role (OME or OMRS)
       ansible.builtin.include_role:
         name: ome_discovery
+      when: (discovery_mechanism | default('ome')) in ['ome', 'omrs']
+
+    - name: Include Magellan discovery role (direct iDRAC Redfish)
+      ansible.builtin.include_role:
+        name: magellan_discovery
+      when: (discovery_mechanism | default('ome')) == 'magellan'
+
+    - name: Fail on unsupported discovery mechanism
+      ansible.builtin.fail:
+        msg: "Unsupported discovery_mechanism: '{{ discovery_mechanism | default('ome') }}'. Use 'ome', 'omrs' or 'magellan'."
+      when: (discovery_mechanism | default('ome')) not in ['ome', 'omrs', 'magellan']

@@ -17,6 +17,10 @@
 # Validates:
 #   - discovery_config.yml (required)
 #
+# The effective discovery_mechanism (ome or omrs), resolved by
+# discovery_setup, is passed to the module so a -e discovery_mechanism=...
+# override is validated the same way it is executed.
+#
 # Uses the domain-specific validate_discovery_config module (lean, no
 # dependency on the central input_validation framework).
 
@@ -41,6 +45,7 @@
     input_project_dir: "{{ input_project_dir }}"
     schema_dir: "{{ discovery_schema_dir }}"
     log_dir: "{{ log_dir }}"
+    discovery_mechanism: "{{ discovery_mechanism | default('') }}"
   register: discovery_validation_result
 
 # Report results

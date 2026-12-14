@@ -289,8 +289,6 @@
     nvidia_driver_version_aarch64: >-
       {{ _configured_slurm_cluster.nvidia_driver_version_aarch64
          | default('580.159.04', true) }}
-    boot_kernel_params: >-
-      {{ _orch_config.boot_kernel_params | default('') }}
     additional_cloud_init_config_file: >-
       {{ _orch_config.additional_cloud_init_config_file | default('') }}
     pxe_mapping_file_path: >-
@@ -522,6 +520,61 @@
     - _catalog_required | bool
     - _catalog_stat.stat.exists
 
+- name: Validate one digest per catalog image name and tag
+  ansible.builtin.assert:
+    that:
+      - _catalog_image_digest_conflicts | length == 0
+    fail_msg: "{{ catalog_image_digest_conflict_fail_msg }}"
+    quiet: true
+  vars:
+    _catalog_image_digest_conflicts: >-
+      {%- set seen = {} -%}
+      {%- set conflicts = [] -%}
+      {%- for pkg in catalog_data.catalog.packages.values()
+            if pkg.packagetype | default('') == 'image'
+            and pkg.tag | default('') | length > 0 -%}
+      {%- set key = pkg.name ~ ':' ~ pkg.tag -%}
+      {%- set digest = pkg.digest | default('') -%}
+      {%- if key not in seen -%}
+      {%- set _ = seen.update({key: digest}) -%}
+      {%- elif seen[key] != digest and key not in conflicts -%}
+      {%- set _ = conflicts.append(key) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ conflicts }}
+  when:
+    - _catalog_required | bool
+    - _catalog_stat.stat.exists
+
+- name: Build pinned image references from the catalog
+  ansible.builtin.set_fact:
+    catalog_image_refs: >-
+      {%- set refs = {} -%}
+      {%- for pkg in catalog_data.catalog.packages.values()
+            if pkg.packagetype | default('') == 'image'
+            and pkg.tag | default('') | length > 0 -%}
+      {%- set key = pkg.name ~ ':' ~ pkg.tag -%}
+      {%- set _ = refs.update({key: key ~ (('@' ~ pkg.digest)
+            if pkg.digest | default('') | length > 0 else '')}) -%}
+      {%- endfor -%}
+      {{ refs }}
+    cacheable: true
+  when:
+    - _catalog_required | bool
+    - _catalog_stat.stat.exists
+
+- name: Validate pinned image digests
+  ansible.builtin.assert:
+    that:
+      - >-
+        catalog_image_refs.values() | select('search', '@')
+        | reject('match', '^[^@]+:[^:@/]+@sha256:[0-9a-f]{64}$') | list | length == 0
+    fail_msg: "{{ catalog_image_digest_fail_msg }}"
+    quiet: true
+  when:
+    - _catalog_required | bool
+    - _catalog_stat.stat.exists
+
 - name: Derive OS metadata and feature flags from catalog
   when:
     - _catalog_required | bool
@@ -555,10 +608,26 @@
         _catalog_group_names: "{{ catalog_data.catalog.groups | list }}"
         cacheable: true
 
+    - name: Inspect PXE mapping for active category presence
+      ansible.builtin.set_fact:
+        _mapping_has_service_k8s: >-
+          {{ (lookup('file', pxe_mapping_file_path, errors='ignore') | default(''))
+             is search('(?m)^[ \t]*service_kube_') }}
+        _mapping_has_slurm: >-
+          {{ (lookup('file', pxe_mapping_file_path, errors='ignore') | default(''))
+             is search('(?m)^[ \t]*(slurm_|login_)') }}
+      when:
+        - pxe_mapping_file_path | default('') | length > 0
+        - pxe_mapping_file_path is file
+
     - name: Set feature support flags from catalog
       ansible.builtin.set_fact:
-        service_k8s_support: "{{ _catalog_fl_names | select('match', '.*kube.*|.*k8s.*') | list | length > 0 }}"
-        slurm_support: "{{ _catalog_fl_names | select('match', '.*slurm.*') | list | length > 0 }}"
+        service_k8s_support: >-
+          {{ (_catalog_fl_names | select('match', '.*kube.*|.*k8s.*') | list | length > 0)
+             and (_mapping_has_service_k8s | default(true) | bool) }}
+        slurm_support: >-
+          {{ (_catalog_fl_names | select('match', '.*slurm.*') | list | length > 0)
+             and (_mapping_has_slurm | default(true) | bool) }}
         openldap_support: "{{ _catalog_group_names | select('match', '.*openldap.*') | list | length > 0 }}"
         ucx_support: "{{ _catalog_group_names | select('match', '.*ucx.*') | list | length > 0 }}"
         openmpi_support: "{{ _catalog_group_names | select('match', '.*openmpi.*') | list | length > 0 }}"
@@ -652,7 +721,6 @@
       enable_powerscale_csi: {{ enable_powerscale_csi | default(false) }}
       openldap_support: {{ openldap_support | default(false) }}
       dns_enabled: {{ dns_enabled | default(true) }}
-      boot_kernel_params: {{ boot_kernel_params | default('') | to_json }}
       cluster_os_type: "{{ cluster_os_type | default('') }}"
       cluster_os_version: "{{ cluster_os_version | default('') }}"
       admin_nic_ip: "{{ admin_nic_ip | default('') }}"

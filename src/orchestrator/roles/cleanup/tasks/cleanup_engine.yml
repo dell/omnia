@@ -71,6 +71,29 @@
     - cleanup_execution_order is defined
     - '"k8s" in cleanup_execution_order'
 
+- name: Display Kafka local storage data notice
+  ansible.builtin.debug:
+    msg:
+      - "================================================================================"
+      - "NOTICE: Kafka data was NOT removed from worker disks"
+      - "================================================================================"
+      - "Nodes that had active Kafka brokers still have their data on the"
+      - "dedicated disks. You have two options:"
+      - ""
+      - "  (1) KEEP the data - Do not reprovision these nodes from scratch."
+      - "      Kafka will resume using the existing data when redeployed."
+      - ""
+      - "  (2) WIPE and start fresh - Re-run cleanup with:"
+      - "        -e delete_sinks_volume=true"
+      - "      then reprovision. This permanently deletes all Kafka topic data."
+      - ""
+      - "================================================================================"
+  when:
+    - cleanup_execution_order is defined
+    - '"k8s" in cleanup_execution_order'
+    - (_cleanup_kafka_disk_entries | default([]) | length) > 0
+    - not (delete_sinks_volume | default(Delete_sinks_volume | default(false)) | bool)
+
 - name: Display manual cleanup warning for Slurm NFS share
   ansible.builtin.debug:
     msg:

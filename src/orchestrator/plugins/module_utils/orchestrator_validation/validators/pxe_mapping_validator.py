@@ -122,6 +122,7 @@ CATALOG_MANAGED_PREFIXES = (
     "login_node_",
     "login_compiler_node_",
     "os_",
+    "fg_",
 )
 
 
@@ -819,6 +820,21 @@ def validate(
     if not header:
         record_error(errors, logger, msg.pxe_mapping_empty_msg(path))
         return errors
+
+    # Discovery appends an optional trailing XNAME column (CANONICAL/BASE + XNAME).
+    # The orchestrator's generate_xname_in_mapping_file module validates and
+    # populates XNAME in a later step, so the input validator only needs to
+    # tolerate the column here: strip it (and its per-row cell) before the
+    # header-contract and per-row checks, none of which inspect XNAME.
+    if header[-1] == "XNAME":
+        raw_header = raw_header[:-1]
+        header = header[:-1]
+        trimmed_rows = []
+        for row_number, row in raw_rows:
+            if len(row) == len(header) + 1:
+                row = row[:-1]
+            trimmed_rows.append((row_number, row))
+        raw_rows = trimmed_rows
 
     if raw_header == list(LEGACY_HEADERS):
         raw_header = list(CANONICAL_HEADERS)

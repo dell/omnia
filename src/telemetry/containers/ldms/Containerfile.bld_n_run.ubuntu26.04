@@ -131,6 +131,24 @@ COPY --from=ldms_builder /usr/local/lib/libserdes* /usr/local/lib/
 # Refresh shared library cache
 RUN ldconfig
 
+# Fix CWE-250: run munged/ldmsd as a dedicated unprivileged user instead of
+# root. Fixed numeric UID/GID so Kubernetes runAsNonRoot can verify it and the
+# chart's runAsUser/fsGroup match. munged state/log/socket dirs are pre-owned
+# by this user because creating/chowning them under /run and /var needs root.
+# UID/GID 10001 is a contract with the nersc-ldms-aggr Helm chart
+# (ldmsUid/ldmsGid in deploy_ldms/templates/ldms/values.yaml.j2). It is
+# intentionally not a build arg: the chart sets runAsUser explicitly, so an
+# image built with a different UID would leave the munge dirs owned by the
+# wrong user. Change both places together.
+RUN groupadd --gid 10001 ldms \
+    && useradd --uid 10001 --gid 10001 --home-dir /home/ldms \
+       --create-home --shell /usr/sbin/nologin ldms \
+    && mkdir -p /run/nersc-munge-key /var/log/munge /var/lib/munge \
+    && chown -R ldms:ldms /run/nersc-munge-key /var/log/munge /var/lib/munge \
+    && chmod 0755 /run/nersc-munge-key \
+    && chmod 0700 /var/log/munge \
+    && chmod 0711 /var/lib/munge
+
 # ── Stage 3: Final clean image (FROM scratch) ───────────────────────────
 # Copies the fully-prepared filesystem into a layer-clean image so Docker
 # Scout finds zero trace of the removed Go binary in any layer.
@@ -141,5 +159,9 @@ ENV VER="0.1"
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH="/opt/ovis-ldms/lib/python3.14/site-packages"
+ENV HOME=/home/ldms
+
+WORKDIR /home/ldms
+USER 10001:10001
 
 CMD ["/bin/bash"]

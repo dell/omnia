@@ -372,6 +372,28 @@ telemetry_sinks:
     # Default: 1073741824 (1 GB)
     log_segment_bytes: 1073741824
 
+    # Kafka on local disks (TopoLVM)
+    # true: every Kafka PVC (3 brokers + 3 controllers) uses the Orchestrator
+    #       StorageClass "omnia-kafka-local", and Kafka pods run only on nodes
+    #       labelled omnia.dell.com/kafka-storage=true. Prerequisite: a
+    #       purpose "kafka" entry under local_storage in storage_config.yml.
+    #       Each Kafka-labelled node needs at least 2 x persistence_size free in
+    #       "omnia-kafka-vg" (4 x persistence_size with two_node_opt_in).
+    #       Supported: 3 Kafka-labelled nodes, or 4 (recommended, one spare).
+    #       Telemetry stops before deploying Kafka if a check fails; it never
+    #       falls back to the default StorageClass.
+    # false: Kafka uses the cluster default StorageClass (unchanged behaviour).
+    # Set this before the first Kafka deployment; switching an existing Kafka
+    # cluster between storage types is not supported.
+    # Default: false
+    kafka_on_local_disk: false
+
+    # Allow Kafka on exactly two Kafka-labelled nodes (PoC only).
+    # 3 brokers and 3 controllers are placed 2 + 1. Losing one node can stop
+    # producers or the controller quorum. Not for production.
+    # Default: false
+    two_node_opt_in: false
+
     # Topic partitions per source (auto-created for enabled sources targeting kafka)
     # Only sources with kafka in collection_targets get topics.
     # Topic name = source name (for example, "idrac" or "ldms")

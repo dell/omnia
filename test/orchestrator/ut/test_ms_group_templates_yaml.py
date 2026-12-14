@@ -22,6 +22,11 @@ functional group.
 
 The Jinja is neutralised (tag-only lines removed, ``{{ ... }}`` replaced by a
 placeholder) so the check needs no Ansible and covers every branch of the template.
+Ansible renders with ``trim_blocks``: the newline after a ``{% ... %}`` line is removed, so
+the spaces in front of the tag are joined to the next line. The neutralised text does the
+same, and the cloud-config under ``content: |`` is parsed as YAML too: a tag indented inside
+the block would move the next key (for example ``write_files:``) out of column 1 of the
+cloud-config and cloud-init would drop the whole user data of the node.
 """
 
 from __future__ import annotations
@@ -39,13 +44,26 @@ _TEMPLATE_DIR = (_REPO_ROOT / "src" / "orchestrator" / "roles" / "provision_comm
                  / "templates" / "metadata_svc")
 _TEMPLATES = sorted(_TEMPLATE_DIR.glob("ms-group-*.yaml.j2"))
 
-_TAG_ONLY_LINE = re.compile(r"^\s*(\{%.*%\}|\{#.*#\})\s*$")
+_BLOCK_TAG_LINE = re.compile(r"^(\s*)\{%.*%\}\s*$")
+_COMMENT_LINE = re.compile(r"^\s*\{#.*#\}\s*$")
 _EXPRESSION = re.compile(r"\{\{.*?\}\}")
 
 
 def _neutralise(text: str) -> str:
-    """Return the template text with its Jinja removed or replaced by a placeholder."""
-    lines = [line for line in text.splitlines() if not _TAG_ONLY_LINE.match(line)]
+    """Return the template text with its Jinja removed or replaced by a placeholder.
+
+    A block tag line disappears, but its leading spaces stay in front of the next line, as
+    with Ansible's ``trim_blocks``.
+    """
+    lines = []
+    carried = ""
+    for line in text.splitlines():
+        tag = _BLOCK_TAG_LINE.match(line)
+        if tag:
+            carried += tag.group(1)
+        elif not _COMMENT_LINE.match(line):
+            lines.append(carried + line)
+            carried = ""
     return _EXPRESSION.sub("X", "\n".join(lines)) + "\n"
 
 
@@ -75,3 +93,19 @@ def test_heredoc_terminators_stay_inside_the_block(template):
     for number, line in enumerate(template.read_text(encoding="utf-8").splitlines(), 1):
         assert not re.fullmatch(r"[A-Z_]*EOF", line), (
             f"{template.name}:{number} '{line}' is at column 1 and ends the YAML block")
+
+
+@pytest.mark.parametrize("template", _TEMPLATES, ids=lambda path: path.name)
+def test_cloud_config_is_a_parseable_mapping(template):
+    """The cloud-config of each entry (file.content) parses as one YAML mapping."""
+    entries = yaml.safe_load(_neutralise(template.read_text(encoding="utf-8")))
+    for entry in entries:
+        content = entry["file"]["content"]
+        try:
+            config = yaml.safe_load(content)
+        except yaml.YAMLError as exc:
+            pytest.fail(
+                f"{template.name}: the cloud-config of {entry['name']} is not valid YAML "
+                f"(a Jinja tag indented inside the block moves the next key): {exc}")
+        assert isinstance(config, dict), (
+            f"{template.name}: the cloud-config of {entry['name']} is not a mapping")

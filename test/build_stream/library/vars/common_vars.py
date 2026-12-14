@@ -110,6 +110,13 @@ BSM_CONTAINERS: List[str] = [
     BSM_CONTAINER_NAME,
     POSTGRES_CONTAINER_NAME,
 ]
+# Unprivileged API identity (BS_UID/BS_GID in the omnia_build_stream
+# Containerfile and build_stream_container_uid/gid in the deploy_bsm role),
+# the Podman network shared with Postgres, and the in-container data mount.
+BSM_CONTAINER_UID = 10001
+BSM_CONTAINER_GID = 10001
+BSM_NETWORK_NAME = "omnia_build_stream_net"
+BSM_CONTAINER_OMNIA_PATH = "/opt/omnia"
 
 # =============================================================================
 # DATABASE CONFIGURATION
@@ -197,6 +204,21 @@ GITLAB_CLEANUP_DIRECTORIES: List[str] = [
 
 GITLAB_RUNNER_QUADLET_DIR = "/etc/containers/systemd"
 GITLAB_RUNNER_QUADLET_FILE = "gitlab-runner.container"
+# Hosted-runner isolation contract (src/build_stream/roles/hosted_gitlab/vars/main.yml).
+GITLAB_RUNNER_NETWORK_NAME = "gitlab_runner_net"
+GITLAB_RUNNER_NETWORK_QUADLET = "gitlab_runner.network"
+GITLAB_RUNNER_CONFIG_FILE = "/srv/gitlab-runner/config/config.toml"
+GITLAB_IMAGE_DIGEST_PATTERN = r"@sha256:[0-9a-f]{64}\b"
+GITLAB_RUNNER_DROPPED_CAPABILITIES = "DropCapability=ALL"
+GITLAB_RUNNER_NO_NEW_PRIVILEGES = "no-new-privileges"
+# Container types the Docker executor labels with com.gitlab.gitlab-runner.type.
+GITLAB_RUNNER_JOB_BUILD_TYPE = "build"
+GITLAB_RUNNER_JOB_HELPER_TYPE = "predefined"
+GITLAB_RUNNER_PROBE_BRANCH_PREFIX = "fvt-runner-net"
+GITLAB_RUNNER_PROBE_CI_FILE = ".gitlab-ci.yml"
+GITLAB_RUNNER_PROBE_CI_CONTENT = "fvt-runner-network-probe:\n  script:\n    - sleep 30\n"
+GITLAB_RUNNER_PROBE_TIMEOUT_SECONDS = 150
+GITLAB_RUNNER_PROBE_ERROR_PREFIX = "PROBE_ERROR"
 
 GITLAB_CI_PIPELINE_FILE = ".gitlab-ci.yml"
 
@@ -567,6 +589,65 @@ CMDS: Dict[str, str] = {
     "gitlab_container_names": 'podman ps -a --format "{{.Names}}" 2>/dev/null || true',
     "gitlab_ctl_status": "gitlab-ctl status 2>/dev/null",
     "gitlab_path_state": "test -e {path} && echo exists || echo absent",
+
+    # --- Hosted runner isolation (run on the GitLab server through ssh_to_gitlab) ---
+    "runner_read_file": "cat {path} 2>/dev/null",
+    "runner_quadlet_image": "grep -E '^Image=' {path} 2>/dev/null",
+    "runner_config_images": (
+        "grep -E '^[[:space:]]*(image|helper_image)[[:space:]]*=' {path} 2>/dev/null"
+    ),
+    "runner_config_network_mode": (
+        "grep -E '^[[:space:]]*network_mode[[:space:]]*=' {path} 2>/dev/null"
+    ),
+    "runner_inspect_network": (
+        "podman inspect --format '{{{{.HostConfig.NetworkMode}}}}|"
+        "{{{{range $k, $v := .NetworkSettings.Networks}}}}{{{{$k}}}} {{{{end}}}}'"
+        " {container} 2>/dev/null"
+    ),
+    "runner_inspect_image": "podman inspect --format '{{{{.ImageName}}}}' {container} 2>/dev/null",
+    "runner_inspect_security": (
+        "podman inspect --format '{{{{json .HostConfig.SecurityOpt}}}}|"
+        "{{{{json .HostConfig.CapAdd}}}}' {container} 2>/dev/null"
+    ),
+    "runner_uid": "podman exec {container} id -u 2>/dev/null",
+    # Creates a throw-away branch whose only job sleeps, samples the executor's
+    # build and helper containers while it runs, then removes the branch and its
+    # pipelines. The token is read on the server and never placed on a command line.
+    "runner_job_network_probe": (
+        "set -u\n"
+        "api() {{ curl -sS --fail --cacert {ca} "
+        "-K <(printf 'header = \"PRIVATE-TOKEN: %s\"\\n' \"$(cat {token_file})\") \"$@\"; }}\n"
+        "API=https://{gitlab_host}/api/v4/projects/{project}\n"
+        "BRANCH={branch_prefix}-$$\n"
+        "WORK=$(mktemp -d)\n"
+        "printf '%s' {payload} | sed \"s/__BRANCH__/$BRANCH/\" > \"$WORK/commit.json\"\n"
+        "cleanup() {{\n"
+        "  api -X DELETE \"$API/repository/branches/$BRANCH\" >/dev/null 2>&1\n"
+        "  for id in $(api \"$API/pipelines?ref=$BRANCH\" 2>/dev/null"
+        " | grep -o '\"id\":[0-9]*' | cut -d: -f2); do\n"
+        "    api -X DELETE \"$API/pipelines/$id\" >/dev/null 2>&1\n"
+        "  done\n"
+        "  rm -rf \"$WORK\"\n"
+        "}}\n"
+        "trap cleanup EXIT\n"
+        "api -X POST \"$API/repository/branches?branch=$BRANCH&ref={ref}\" >/dev/null"
+        " || {{ echo '{error_prefix} branch'; exit 0; }}\n"
+        "api -X POST -H 'Content-Type: application/json' --data-binary @\"$WORK/commit.json\""
+        " \"$API/repository/commits\" >/dev/null || {{ echo '{error_prefix} commit'; exit 0; }}\n"
+        "end=$((SECONDS+{timeout}))\n"
+        "while [ $SECONDS -lt $end ]; do\n"
+        "  for name in $(podman ps --filter label=com.gitlab.gitlab-runner.managed=true"
+        " --format '{{{{.Names}}}}'); do\n"
+        "    podman inspect --format '{{{{index .Config.Labels \"com.gitlab.gitlab-runner.type\"}}}}|"
+        "{{{{.HostConfig.NetworkMode}}}}|"
+        "{{{{range $k, $v := .NetworkSettings.Networks}}}}{{{{$k}}}} {{{{end}}}}' \"$name\" 2>/dev/null\n"
+        "  done >> \"$WORK/seen\"\n"
+        "  if grep -q '^{build_type}|' \"$WORK/seen\" 2>/dev/null"
+        " && grep -q '^{helper_type}|' \"$WORK/seen\" 2>/dev/null; then break; fi\n"
+        "  sleep 0.3\n"
+        "done\n"
+        "sort -u \"$WORK/seen\" 2>/dev/null || true"
+    ),
     "ss_port_check": (
         "ss -tlnp 2>/dev/null | grep ':{port}' || true"
     ),

@@ -41,25 +41,22 @@ def _load_validator_module(validators_dir):
     module_path = validators_dir / "collect_pxe_config_validator.py"
     assert module_path.exists(), f"validator module not found: {module_path}"
 
-    # Stub out ansible.module_utils.input_validation.messages so the module
-    # can be imported standalone, the same way other domain UT suites do.
-    fake_msg_module = types.ModuleType(
-        "ansible.module_utils.input_validation.messages"
-    )
+    # Map ansible.module_utils packages so validators and messages resolve
+    iv_dir = validators_dir.parent
+    msg_dir = iv_dir / "messages"
 
-    class _FakeMessages:  # pylint: disable=too-few-public-methods
-        pass
-
-    fake_msg_module.utils_messages = _FakeMessages()
+    iv_mod = types.ModuleType("ansible.module_utils.input_validation")
+    iv_mod.__path__ = [str(iv_dir)]
+    mu_mod = types.ModuleType("ansible.module_utils")
+    mu_mod.__path__ = [str(iv_dir.parent)]
+    msg_mod = types.ModuleType("ansible.module_utils.input_validation.messages")
+    msg_mod.__path__ = [str(msg_dir)]
 
     for name, mod in [
         ("ansible", types.ModuleType("ansible")),
-        ("ansible.module_utils", types.ModuleType("ansible.module_utils")),
-        (
-            "ansible.module_utils.input_validation",
-            types.ModuleType("ansible.module_utils.input_validation"),
-        ),
-        ("ansible.module_utils.input_validation.messages", fake_msg_module),
+        ("ansible.module_utils", mu_mod),
+        ("ansible.module_utils.input_validation", iv_mod),
+        ("ansible.module_utils.input_validation.messages", msg_mod),
     ]:
         sys.modules.setdefault(name, mod)
 
@@ -138,6 +135,15 @@ class TestValidateCollectConfigRole:
     def test_pattern_matches_x86_64_compiler_group(self, src_dir):
         pattern = self._functional_group_pattern(src_dir)
         assert pattern.match(NEW_GROUP)
+
+    def test_pattern_matches_flexible_functional_groups(self, src_dir):
+        pattern = self._functional_group_pattern(src_dir)
+        assert pattern.match("fg_custom_control_node_rhel_10_2_x86_64")
+        assert pattern.match("fg_custom_worker_node_rhel_10_2_x86_64")
+        assert pattern.match("fg_service_kube_control_plane_rhel_10_2_x86_64")
+        assert pattern.match("fg_webserver_x86_64")
+        assert pattern.match("fg_hpc_aarch64")
+        assert not pattern.match("invalid_random_group")
 
     def test_error_message_documents_login_compiler_node_role(self, src_dir):
         vars_path = src_dir / "roles" / "validate_collect_config" / "vars" / "main.yml"

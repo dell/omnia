@@ -16,12 +16,17 @@
 # Base profile for discovery test datasets. Contains default values for
 # discovery configuration parameters. Custom profiles can override these values.
 
-# OME (OpenManage Essentials) server configuration
+# OME (OpenManage Enterprise) server configuration
 ome_ip: "192.168.1.100"
 ome_username: "admin"
 ome_password: ""  # Credentials should be set via test_creds.yml, not here
 
-# Discovery mechanism: "ome" for OpenManage Essentials
+# OMRS server configuration (used when discovery_mechanism is "omrs")
+omrs_ip: "192.168.1.101"
+omrs_username: "admin"
+omrs_password: ""  # Credentials should be set via test_creds.yml, not here
+
+# Discovery mechanism: "ome" for OpenManage Enterprise, "omrs" for OMRS
 discovery_mechanism: "ome"
 
 # Network configuration

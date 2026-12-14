@@ -71,6 +71,11 @@ TEST_LOG_MSGS: Dict[str, str] = {
         "{entry_id} failure above, then re-run ./run_validation.sh "
         "fvt_build_stream {category}"
     ),
+    "gitlab_mode_skip": (
+        "gitlab_mode is '{mode}' in the build_stream input file, but this test verifies "
+        "{required} mode only ({reason}). Nothing to fix: the check does not apply to "
+        "this deployment."
+    ),
     "prepare_base_ok": "./omnia.sh --prepare-base completed in {duration:.1f}s",
     "prepare_base_failed": (
         "./omnia.sh --prepare-base failed (rc={rc}) in {duration:.1f}s"
@@ -137,6 +142,33 @@ TEST_ASSERT_MSGS: Dict[str, str] = {
         "HOW TO FIX:\n"
         "  1. On GitLab host: systemctl status gitlab-runner.service\n"
         "  2. Check logs: journalctl -u gitlab-runner.service"
+    ),
+    "runner_network_failed": (
+        "GitLab runner network isolation failed: {failures}\n"
+        "HOW TO FIX:\n"
+        "  1. Run: ansible-playbook build_stream.yml --tags execute\n"
+        "  2. On GitLab host: podman network inspect gitlab_runner_net\n"
+        "  3. Confirm /etc/containers/systemd/gitlab-runner.container has no Network=host"
+    ),
+    "runner_images_failed": (
+        "GitLab runner images are not digest pinned: {failures}\n"
+        "HOW TO FIX:\n"
+        "  1. Run: ansible-playbook build_stream.yml --tags execute\n"
+        "  2. On GitLab host: grep -E 'image' /srv/gitlab-runner/config/config.toml"
+    ),
+    "runner_security_failed": (
+        "GitLab runner security controls failed: {failures}\n"
+        "HOW TO FIX:\n"
+        "  1. On GitLab host: podman inspect gitlab-runner\n"
+        "  2. Confirm NoNewPrivileges=true and that DropCapability=ALL is not set\n"
+        "     (the upstream entrypoint needs its default capabilities to start)"
+    ),
+    "runner_job_network_failed": (
+        "Executor job containers are not isolated on gitlab_runner_net: {failures}\n"
+        "HOW TO FIX:\n"
+        "  1. Run: ansible-playbook build_stream.yml --tags execute\n"
+        "  2. On GitLab host: grep network_mode /srv/gitlab-runner/config/config.toml\n"
+        "  3. Confirm the runner is online and not restricted to protected refs"
     ),
     "url_not_accessible": (
         "GitLab URL not accessible: {url} (HTTP {code})\n"

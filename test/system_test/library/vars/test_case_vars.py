@@ -15,7 +15,9 @@
 """SVT test registry: stable IDs, titles, order, stage and the step of each test.
 
 ID format ``SVT_<THEME>_<SEQ>`` (theme upper-case); IDs are never reused
-(001-003 were the former whole-case tests). Order: theme base +
+(001-003 were the former whole-case tests; SVT_OBSERVABILITY_025 and 027 were the
+iDRAC and LDMS data-flow halves, now part of 024 and 026; 028-031 are PowerScale, OME,
+UFM and SFM; 032-035 are SFM with only the VictoriaMetrics sink). Order: theme base +
 position (build_stream 1000, observability 2000). Each test has one of:
 
 * ``step``: ``(domain, runner arguments)`` of ``test/<domain>/_run.py fvt_<domain>``:
@@ -33,6 +35,7 @@ catalog_build (order 2000+): generated from the plan of the current run
 from .catalog_vars import CATALOG_PLAN, catalog_test_cases
 
 _BS = "build_stream"
+_IMG = "image_build_manager"
 _TEL = "telemetry"
 _SR = "orchestrator"
 _ORCH = "orchestrator"
@@ -123,7 +126,7 @@ TEST_CASES = {
     "slurm_reboot_ordered_reboot_verify": {
         "id": "SVT_SLURM_REBOOT_001", "order": 2010, "stage": "reboot_cluster",
         "title": "Ordered Slurm cluster shutdown and power-on",
-        "step": (_SR, ("reboot", "verify", "--marker", "reboot")),
+        "step": (_SR, ("reboot", "verify", "--marker", "reboot+slurm")),
     },
 
     # ---------------------------------------- stage verify_slurm_services
@@ -293,39 +296,48 @@ TEST_CASES = {
         "step": ("orchestrator", ("pxeboot", "verify", "--suite", "slurm_cluster",
                                   "--marker", "sanity")),
     },
+    # ---------------------------------------------- stage observability_sfm_vm_only
+    # First observability stage, skipped while configure_sfm is false: SFM must deliver its
+    # metrics with only the VictoriaMetrics sink deployed. It leaves telemetry in that
+    # reduced state; observability_cleanup and observability_deploy, next, bring up the
+    # full telemetry. The cleanup keeps the telemetry output folder, so the external
+    # Victoria export is generated again (new vminsert/vmselect addresses and CA) before
+    # the SFM checks, which would otherwise reuse the old one.
+    "observability_sfm_vm_only_cleanup_run": {
+        "id": "SVT_OBSERVABILITY_032", "order": 2045, "stage": "observability_sfm_vm_only",
+        "title": "SFM, VictoriaMetrics only: ./omnia.sh -r telemetry --tags cleanup "
+                 "-e cleanup_credentials=false",
+        "run": ("-r", _TEL, "--tags", "cleanup", "-e", "cleanup_credentials=false"),
+    },
+    "observability_sfm_vm_only_sinks_run": {
+        "id": "SVT_OBSERVABILITY_033", "order": 2046, "stage": "observability_sfm_vm_only",
+        "title": "SFM, VictoriaMetrics only: ./omnia.sh -r telemetry --tags deploy_sinks "
+                 "-e victoria_metrics",
+        "run": ("-r", _TEL, "--tags", "deploy_sinks", "-e", "victoria_metrics"),
+    },
+    "observability_sfm_vm_only_export_run": {
+        "id": "SVT_OBSERVABILITY_034", "order": 2047, "stage": "observability_sfm_vm_only",
+        "title": "SFM, VictoriaMetrics only: ./omnia.sh -r telemetry --tags external_victoria",
+        "run": ("-r", _TEL, "--tags", "external_victoria"),
+    },
+    "observability_sfm_vm_only_verify": {
+        "id": "SVT_OBSERVABILITY_035", "order": 2048, "stage": "observability_sfm_vm_only",
+        "title": "SFM, VictoriaMetrics only: SFM metrics in VictoriaMetrics",
+        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "sfm")),
+    },
     # -------------------------------------------------- stage observability_cleanup
-    # The iDRAC and LDMS telemetry of an earlier deployment; soft (a cluster without
-    # telemetry yet may fail it, the deploy still follows).
-    "observability_cleanup_ldms_run": {
+    # All telemetry sources and sinks deployed before (by an earlier run or by
+    # observability_sfm_vm_only); hard, always runs. Credentials are kept.
+    "observability_cleanup_run": {
         "id": "SVT_OBSERVABILITY_014", "order": 2050, "stage": "observability_cleanup",
-        "title": "Cleanup: ./omnia.sh -r telemetry --tags cleanup_ldms",
-        "run": ("-r", _TEL, "--tags", "cleanup_ldms"),
-    },
-    "observability_cleanup_ldms_verify": {
-        "id": "SVT_OBSERVABILITY_015", "order": 2051, "stage": "observability_cleanup",
-        "title": "Cleanup: LDMS pods removed",
-        "step": (_TEL, ("cleanup_ldms", "verify")),
-    },
-    "observability_cleanup_idrac_run": {
-        "id": "SVT_OBSERVABILITY_016", "order": 2052, "stage": "observability_cleanup",
-        "title": "Cleanup: ./omnia.sh -r telemetry --tags cleanup_idrac",
-        "run": ("-r", _TEL, "--tags", "cleanup_idrac"),
-    },
-    "observability_cleanup_idrac_verify": {
-        "id": "SVT_OBSERVABILITY_017", "order": 2053, "stage": "observability_cleanup",
-        "title": "Cleanup: iDRAC pods removed",
-        "step": (_TEL, ("cleanup_idrac", "verify")),
+        "title": "Cleanup: ./omnia.sh -r telemetry --tags cleanup -e cleanup_credentials=false",
+        "run": ("-r", _TEL, "--tags", "cleanup", "-e", "cleanup_credentials=false"),
     },
     # ------------------------------------------------- stage observability_precheck
     "observability_precheck_run": {
         "id": "SVT_OBSERVABILITY_018", "order": 2060, "stage": "observability_precheck",
         "title": "Precheck: ./omnia.sh -r telemetry --tags precheck",
         "run": ("-r", _TEL, "--tags", "precheck"),
-    },
-    "observability_precheck_verify": {
-        "id": "SVT_OBSERVABILITY_019", "order": 2061, "stage": "observability_precheck",
-        "title": "Precheck: omnia.env, Kubernetes nodes Ready, kube_vip reachable",
-        "step": (_TEL, ("precheck", "verify", "--marker", "sanity")),
     },
     "observability_validate_run": {
         "id": "SVT_OBSERVABILITY_020", "order": 2062, "stage": "observability_precheck",
@@ -343,32 +355,58 @@ TEST_CASES = {
         "title": "Deploy: ./omnia.sh -r telemetry (enabled sources and sinks)",
         "run": ("-r", _TEL),
     },
-    "observability_stack_verify": {
-        "id": "SVT_OBSERVABILITY_023", "order": 2071, "stage": "observability_deploy",
-        "title": "Deploy: Kafka, VictoriaMetrics, VictoriaLogs, telemetry pods, install mode",
-        "step": (_TEL, ("deploy", "verify", "--marker", "sanity")),
-    },
     # ---------------------------------------------------- stage observability_idrac
-    "observability_idrac_readiness_verify": {
+    # Every iDRAC check of the FVT (pods, containers, service, MySQL, receiver, Kafka,
+    # VictoriaMetrics, install-mode deployment), as fvt_telemetry verify runs them.
+    "observability_idrac_verify": {
         "id": "SVT_OBSERVABILITY_024", "order": 2080, "stage": "observability_idrac",
-        "title": "iDRAC readiness: pods, StatefulSet, containers, VictoriaPump, service",
-        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "idrac+sanity")),
-    },
-    "observability_idrac_data_verify": {
-        "id": "SVT_OBSERVABILITY_025", "order": 2081, "stage": "observability_idrac",
-        "title": "iDRAC data flow: MySQL, receiver, Kafka, VictoriaMetrics",
-        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "idrac+functional")),
+        "title": "iDRAC: pods, containers, MySQL, receiver, Kafka, VictoriaMetrics",
+        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "idrac")),
     },
     # ----------------------------------------------------- stage observability_ldms
-    "observability_ldms_readiness_verify": {
+    # Every LDMS check of the FVT (aggregator, store, bridge, samplers, Kafka,
+    # VictoriaMetrics).
+    "observability_ldms_verify": {
         "id": "SVT_OBSERVABILITY_026", "order": 2090, "stage": "observability_ldms",
-        "title": "LDMS readiness: aggregator, store, Vector-LDMS bridge, Kafka topic",
-        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "ldms+sanity")),
+        "title": "LDMS: aggregator, store, bridge, samplers, Kafka, VictoriaMetrics",
+        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "ldms")),
     },
-    "observability_ldms_data_verify": {
-        "id": "SVT_OBSERVABILITY_027", "order": 2091, "stage": "observability_ldms",
-        "title": "LDMS data flow: samplers, Kafka, VictoriaMetrics",
-        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "ldms+functional")),
+    # The PowerScale, OME, UFM and SFM stages are not toggled: they run whenever their source
+    # is on (user_inputs.yml telemetry). Like observability_idrac and
+    # observability_ldms, each is skipped while its source is off (theme source_stages;
+    # SFM: configure_sfm). Within a stage, a check whose channel (metrics or logs) is off
+    # is skipped by the FVT. A live source needs its external appliance.
+    # ----------------------------------------------- stage observability_powerscale
+    # Every PowerScale check of the FVT source suite (CSM Metrics, OTEL Collector, CSI
+    # driver and volume exporter, metrics, syslog and logs, install-mode deployment).
+    "observability_powerscale_verify": {
+        "id": "SVT_OBSERVABILITY_028", "order": 2100, "stage": "observability_powerscale",
+        "title": "PowerScale: CSM Metrics, OTEL Collector, CSI exporter, VictoriaMetrics, "
+                 "VictoriaLogs",
+        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "powerscale")),
+    },
+    # ------------------------------------------------------ stage observability_ome
+    # Every OME check (bridge, KafkaUser; with configure_ome: mTLS, forwarder, Kafka,
+    # VictoriaMetrics, VictoriaLogs). Needs ome_ip and the OME test credentials.
+    "observability_ome_verify": {
+        "id": "SVT_OBSERVABILITY_029", "order": 2110, "stage": "observability_ome",
+        "title": "OME: Vector-OME bridge, KafkaUser, forwarder, Kafka, VictoriaMetrics, "
+                 "VictoriaLogs",
+        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "ome")),
+    },
+    # ------------------------------------------------------ stage observability_ufm
+    "observability_ufm_verify": {
+        "id": "SVT_OBSERVABILITY_030", "order": 2120, "stage": "observability_ufm",
+        "title": "UFM: external service, VMServiceScrape, credentials, VictoriaMetrics",
+        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "ufm")),
+    },
+    # ------------------------------------------------------ stage observability_sfm
+    # Every SFM check (with configure_sfm: switch path, Remote Write, metrics). Configures
+    # the SFM appliance; needs sfm_api_ip, sfm_ssh_ip and the SFM test credentials.
+    "observability_sfm_verify": {
+        "id": "SVT_OBSERVABILITY_031", "order": 2130, "stage": "observability_sfm",
+        "title": "SFM: VictoriaMetrics services, switch path, Remote Write, VictoriaMetrics",
+        "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "sfm")),
     },
     # ============================================================ theme cluster_lifecycle
     # When use_discovery_mapping=true in the theme's test_config, the
@@ -471,6 +509,161 @@ TEST_CASES = {
         "title": "Renew Kubernetes bootstrap tokens",
         "step": (_ORCH, ("pxeboot", "verify", "--suite", "kubernetes_cluster",
                          "--marker", "token_renew")),
+    },
+    # ============================================================ theme external_contract
+    # Phase 1 — image_build_manager stage
+    "external_contract_remote_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_001", "order": 4000, "stage": "image_build_manager",
+        "title": "Remote: run repo_manager on OIM1, fetch contract and certificate",
+        "step": (_IMG, ("validate", "exec", "--suite", "contract_remote")),
+        "env": {name: "" for name in (
+            "SVT_EXTERNAL_OIM_IP", "SVT_EXTERNAL_OIM_USER", "SVT_EXTERNAL_OIM_SSH_PORT",
+            "SVT_EXTERNAL_OMNIA_PATH", "SVT_EXTERNAL_PROJECT_NAME",
+            "SVT_EXTERNAL_OIM_KNOWN_HOSTS", "SVT_EXTERNAL_OIM_SKIP_HOST_KEY")},
+    },
+    "external_contract_prepare_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_002", "order": 4010, "stage": "image_build_manager",
+        "title": "Prepare: image_build_manager --tags prepare (registry and MinIO)",
+        "step": (_IMG, ("prepare", "exec")),
+    },
+    "external_contract_prepare_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_003", "order": 4011, "stage": "image_build_manager",
+        "title": "Prepare: verification (registry, MinIO, S3 connectivity)",
+        "step": (_IMG, ("prepare", "verify")),
+    },
+    "external_contract_validate_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_004", "order": 4020, "stage": "image_build_manager",
+        "title": "Contract verification: schema, semantic, parse, extensibility (20 tests)",
+        "step": (_IMG, ("validate", "verify", "--suite", "contract")),
+    },
+    "external_contract_build_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_005", "order": 4030, "stage": "image_build_manager",
+        "title": "Contract build: build images on OIM2 using fetched contract, "
+                 "plus negative controls",
+        "step": (_IMG, ("validate", "exec", "--suite", "contract")),
+        # A missing contract fails (not skips) here: contract_remote must have fetched it.
+        "env": {"REQUIRE_LIVE_REPO_STATUS": "1"},
+    },
+    # Phase 2 — cleanup stage. "always": runs even after an earlier step in this stage failed.
+    "external_contract_cleanup_remote": {
+        "id": "SVT_EXTERNAL_CONTRACT_006", "order": 4040, "stage": "cleanup",
+        "title": "Phase 2: clean image_build_manager and repo_manager on OIM1, verify removal",
+        "step": (_IMG, ("validate", "exec", "--suite", "contract_cleanup")),
+        # A missing OIM1 setting fails (not skips): the cleanup must not pass without OIM1.
+        "env": {"REQUIRE_EXTERNAL_OIM": "1"},
+        "always": True,
+    },
+    "external_contract_cleanup_local_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_007", "order": 4041, "stage": "cleanup",
+        "title": "Phase 2: clean image_build_manager on OIM2 (--tags cleanup)",
+        "step": (_IMG, ("cleanup", "exec")),
+        "always": True,
+    },
+    "external_contract_cleanup_local_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_008", "order": 4042, "stage": "cleanup",
+        "title": "Phase 2: verify the OIM2 cleanup (containers, services, S3, build_status)",
+        "step": (_IMG, ("cleanup", "verify")),
+        "always": True,
+    },
+    # Phase 3 — orchestrator stage
+    "external_contract_orch_remote_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_009", "order": 4050, "stage": "orchestrator",
+        "title": "Phase 3: run repo_manager and image_build_manager on OIM1, fetch contracts, configure orchestrator",
+        "step": (_ORCH, ("validate", "exec", "--suite", "contract_external")),
+        # A missing OIM1 setting or password fails (not skips): later steps need the contracts.
+        "env": {"REQUIRE_EXTERNAL_OIM": "1"},
+    },
+    "external_contract_orch_prepare_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_010", "order": 4058, "stage": "orchestrator",
+        "title": "Phase 3: image_build_manager --tags prepare on OIM2 (registry and MinIO)",
+        "step": (_IMG, ("prepare", "exec")),
+    },
+    "external_contract_orch_prepare_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_011", "order": 4059, "stage": "orchestrator",
+        "title": "Phase 3: prepare verification on OIM2 (registry, MinIO, S3)",
+        "step": (_IMG, ("prepare", "verify")),
+    },
+    "external_contract_orch_precheck_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_012", "order": 4060, "stage": "orchestrator",
+        "title": "Phase 3: orchestrator precheck on OIM2",
+        "step": (_ORCH, ("precheck", "exec")),
+    },
+    "external_contract_orch_precheck_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_013", "order": 4061, "stage": "orchestrator",
+        "title": "Phase 3: orchestrator precheck verification",
+        "step": (_ORCH, ("precheck", "verify")),
+    },
+    "external_contract_orch_deploy_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_014", "order": 4070, "stage": "orchestrator",
+        "title": "Phase 3: orchestrator provision on OIM2 with external contracts",
+        "run": ("-r", "orchestrator", "--tags", "provision"),
+    },
+    "external_contract_orch_pxeboot_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_015", "order": 4071, "stage": "orchestrator",
+        "title": "Phase 3: PXE boot nodes provisioned by orchestrator",
+        "run": ("-r", "orchestrator", "--tags", "pxeboot"),
+    },
+    "external_contract_orch_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_016", "order": 4080, "stage": "orchestrator",
+        "title": "Phase 3: verify provisioned cluster health",
+        "step": (_ORCH, ("pxeboot", "verify")),
+    },
+    # Phase 4a — cleanup_pre_telemetry stage. "always": runs even after an earlier step failed.
+    "external_contract_telemetry_cleanup_remote": {
+        "id": "SVT_EXTERNAL_CONTRACT_017", "order": 4090, "stage": "cleanup_pre_telemetry",
+        "title": "Phase 4a: clean image_build_manager and repo_manager on OIM1, verify removal",
+        "step": (_IMG, ("validate", "exec", "--suite", "contract_cleanup")),
+        "env": {"REQUIRE_EXTERNAL_OIM": "1"},
+        "always": True,
+    },
+    "external_contract_telemetry_cleanup_orch_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_018", "order": 4091, "stage": "cleanup_pre_telemetry",
+        "title": "Phase 4a: clean orchestrator on OIM2",
+        "step": (_ORCH, ("cleanup", "exec")),
+        "always": True,
+    },
+    "external_contract_telemetry_cleanup_local_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_019", "order": 4092, "stage": "cleanup_pre_telemetry",
+        "title": "Phase 4a: clean image_build_manager on OIM2",
+        "step": (_IMG, ("cleanup", "exec")),
+        "always": True,
+    },
+    "external_contract_telemetry_cleanup_local_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_020", "order": 4093, "stage": "cleanup_pre_telemetry",
+        "title": "Phase 4a: verify OIM2 cleanup (containers, services, S3, build_status)",
+        "step": (_IMG, ("cleanup", "verify")),
+        "always": True,
+    },
+    # Phase 4b — telemetry stage
+    "external_contract_telemetry_remote_exec": {
+        "id": "SVT_EXTERNAL_CONTRACT_021", "order": 4100, "stage": "telemetry",
+        "title": "Phase 4b: run repo_manager, image_build_manager and orchestrator on OIM1",
+        "step": (_TEL, ("validate", "exec", "--suite", "contract_telemetry")),
+        "env": {name: "" for name in (
+            "SVT_EXTERNAL_OIM_IP", "SVT_EXTERNAL_OIM_USER", "SVT_EXTERNAL_OIM_SSH_PORT",
+            "SVT_EXTERNAL_OMNIA_PATH", "SVT_EXTERNAL_PROJECT_NAME",
+            "SVT_EXTERNAL_OIM_KNOWN_HOSTS", "SVT_EXTERNAL_OIM_SKIP_HOST_KEY",
+            "SVT_NODE_PASSWORD", "SVT_SSH_KEY_PATH", "SVT_REPO_URL")},
+    },
+    "external_contract_telemetry_precheck": {
+        "id": "SVT_EXTERNAL_CONTRACT_022", "order": 4101, "stage": "telemetry",
+        "title": "Phase 4b: telemetry precheck on OIM2",
+        "run": ("-r", "telemetry", "--tags", "precheck"),
+    },
+    "external_contract_telemetry_validate": {
+        "id": "SVT_EXTERNAL_CONTRACT_023", "order": 4102, "stage": "telemetry",
+        "title": "Phase 4b: telemetry validate on OIM2",
+        "run": ("-r", "telemetry", "--tags", "validate"),
+    },
+    "external_contract_telemetry_deploy": {
+        "id": "SVT_EXTERNAL_CONTRACT_024", "order": 4103, "stage": "telemetry",
+        "title": "Phase 4b: deploy telemetry on OIM2 (all sinks and sources)",
+        "run": ("-r", "telemetry"),
+    },
+    "external_contract_telemetry_verify": {
+        "id": "SVT_EXTERNAL_CONTRACT_025", "order": 4104, "stage": "telemetry",
+        "title": "Phase 4b: verify telemetry deployment (sinks, pods, services)",
+        "step": (_TEL, ("deploy", "verify")),
     },
 }
 # ------------------------------------------------------ theme catalog_build

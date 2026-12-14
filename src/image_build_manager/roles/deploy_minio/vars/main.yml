@@ -40,12 +40,14 @@ file_perm_rw: "0644"
 # CWE-732 / CWE-522 (world-readable credential exposure on the OIM).
 minio_quadlet_permissions: "0600"
 s3cfg_permissions: "0600"
+s3cmd_config: "/root/.s3cfg"
 
 # MinIO container settings
 minio_port: 9000
 minio_console_port: 9001
 minio_image: "docker.io/pgsty/minio"
 minio_release_tag: "RELEASE.2026-08-04T00-00-00Z"
+minio_image_digest: "sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372"
 
 # Validation messages
 s3_secret_key_empty_fail_msg: >-

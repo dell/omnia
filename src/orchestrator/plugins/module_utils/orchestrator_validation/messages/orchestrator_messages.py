@@ -36,6 +36,10 @@ NETWORK_SPEC_NETMASK_REQUIRED_MSG = (
 OMNIA_CONFIG_EMPTY_MSG = (
     "omnia_config.yml: File is empty or not a valid YAML object."
 )
+ETCD_ON_LOCAL_DISK_REMOVED_MSG = (
+    "'etcd_on_local_disk' was removed. Declare the etcd disk with a local_storage entry "
+    "with purpose 'etcd' in storage_config.yml."
+)
 HA_CONTROL_PLANE_REQUIRED_MSG = (
     "omnia_config.yml service_k8s_cluster: PXE mapping must contain at least one "
     "service_kube_control_plane functional group with a valid ADMIN_IP."
@@ -384,6 +388,14 @@ def pxe_mapping_ib_ipv4_without_nic_msg(row: int) -> str:
         f"orchestrator_config: Mapping row {row} has IB_IPV4 set but "
         "IB_NIC_NAME is empty; IB_NIC_NAME is required for IPv4 "
         "configuration."
+    )
+
+
+def pxe_mapping_ib_pair_msg(row: int) -> str:
+    """Return an incomplete InfiniBand mapping pair error message."""
+    return (
+        f"orchestrator_config: Mapping row {row} must set both IB_NIC_NAME "
+        "and IB_IP, or leave both empty."
     )
 
 
@@ -851,7 +863,7 @@ def omnia_powerscale_csi_transfer_size_msg(
         f"omnia_config.yml: Kubernetes cluster '{cluster}' "
         f"csi_powerscale_mount_options {option}='{value}' is invalid; "
         f"{option} must be an integer greater than 0 and less than "
-        f"{max_size} (1 MiB), for example 946176."
+        f"{max_size} (1 MiB), for example 1044480."
     )
 
 
@@ -1096,6 +1108,118 @@ def storage_swap_size_msg(
     )
 
 
+def local_storage_target_msg(entry: str, purpose: str, group: str) -> str:
+    """Return a local_storage entry targeting a group outside its purpose scope."""
+    scope = "control-plane" if purpose == "etcd" else "service Kubernetes worker"
+    return (
+        f"storage_config.yml: local_storage entry '{entry}' with purpose "
+        f"'{purpose}' targets functional group '{group}'; it must target "
+        f"{scope} groups."
+    )
+
+
+def local_storage_duplicate_purpose_msg(purpose: str, group: str, entries: list[str]) -> str:
+    """Return a duplicate local_storage purpose for one functional group."""
+    return (
+        f"storage_config.yml: local_storage entries {', '.join(entries)} both "
+        f"declare purpose '{purpose}' for functional group '{group}'."
+    )
+
+
+def local_storage_shared_disk_msg(node: str, disk_id: str, entries: list[str]) -> str:
+    """Return a disk declared for both etcd and kafka on one node."""
+    return (
+        f"storage_config.yml: local_storage entries {', '.join(entries)} declare "
+        f"disk '{disk_id}' on node '{node}' for different purposes; etcd and "
+        "kafka require separate disks."
+    )
+
+
+def local_storage_etcd_nofail_msg(entry: str) -> str:
+    """Return an etcd local_storage entry that uses nofail."""
+    return (
+        f"storage_config.yml: local_storage entry '{entry}' uses purpose 'etcd' "
+        "with 'nofail' in mount_options, which is not allowed."
+    )
+
+
+def local_storage_override_group_msg(entry: str, node: str, prefixes: list[str]) -> str:
+    """Return a node_overrides node that is outside the entry's functional group."""
+    return (
+        f"storage_config.yml: node_overrides '{node}' in '{entry}' is not in group "
+        f"'{', '.join(prefixes)}'."
+    )
+
+
+def local_storage_node_duplicate_msg(node: str, entries: list[str], purpose: str) -> str:
+    """Return a node matched by two local_storage entries of the same purpose."""
+    return (
+        f"storage_config.yml: node '{node}' matches {' and '.join(repr(e) for e in entries)} "
+        f"for purpose '{purpose}'."
+    )
+
+
+def local_storage_disabled_etcd_msg(entry: str, node: str) -> str:
+    """Return a node_overrides 'enabled: false' used on an etcd entry."""
+    return (
+        f"storage_config.yml: node_overrides '{node}' in '{entry}' sets enabled: false, "
+        "which is allowed only for purpose 'kafka'; a control-plane node declared for "
+        "etcd must have its etcd disk."
+    )
+
+
+def local_storage_range_not_disabled_msg(entry: str, node: str) -> str:
+    """Return an IP range used in a node_overrides entry that is not enabled: false."""
+    return (
+        f"storage_config.yml: node_overrides '{node}' in '{entry}' is an IP range; "
+        "ranges are allowed only with enabled: false. Name each disk_id override by "
+        "its node IP."
+    )
+
+
+def local_storage_bad_range_msg(entry: str, node: str, reason: str) -> str:
+    """Return a malformed node_overrides IP range."""
+    return (
+        f"storage_config.yml: node_overrides '{node}' in '{entry}' is not a valid IP "
+        f"range ({reason}). Use 'start_ip-end_ip', for example '10.60.0.106-10.60.0.120'."
+    )
+
+
+def local_storage_range_no_match_msg(entry: str, node: str, prefixes: list[str]) -> str:
+    """Return a node_overrides IP range that covers no mapped node of the entry's group."""
+    return (
+        f"storage_config.yml: node_overrides '{node}' in '{entry}' matches no node "
+        f"of group '{', '.join(prefixes)}' in the PXE mapping file."
+    )
+
+
+def local_storage_override_conflict_msg(entry: str, node: str, overrides: list[str]) -> str:
+    """Return a node that more than one node_overrides entry covers."""
+    return (
+        f"storage_config.yml: node '{node}' in '{entry}' is covered by more than one "
+        f"node_overrides entry ({', '.join(overrides)}); each node may have one override."
+    )
+
+
+def local_storage_entry_suffix_msg(name: str) -> str:
+    """Return the suffix that names the local_storage entry a schema error belongs to."""
+    return f"(local_storage entry '{name}')"
+
+
+def map_node_missing_msg(node: str, path: str) -> str:
+    """Return the message for a node with no row in the approved disk map."""
+    return f"node {node} is missing from the approved disk map {path}; no disk changed."
+
+
+def disk_type_changed_msg(node: str, previous: str, new: str, entry: str) -> str:
+    """Return the case M message for a disk_type change on an existing node."""
+    return (
+        f"node {node}: disk type changed from '{previous}' to '{new}' for '{entry}'; "
+        f"no unused '{new}' disk found. Set node_overrides disk_id to the new disk, or "
+        "revert disk_type."
+    )
+
+
 def l2_validation_errors_msg(file_label: str, errors: list[str]) -> str:
     """Return the L2 validation log message."""
     return f"L2 {file_label} errors: {errors}"
@@ -1114,3 +1238,283 @@ def validation_counts_msg(valid_count: int, invalid_count: int) -> str:
 def validation_log_msg(path: str) -> str:
     """Return the validation log path message."""
     return f"Log file: {path}"
+
+
+# ── Functional group configuration (functional_group_config.yml) ─────────────
+
+def functional_group_legacy_conflict_msg() -> str:
+    """Return the legacy/new cloud-init conflict error message."""
+    return (
+        "functional_group_config: cloud_init.config_file is set "
+        "while orchestrator_config 'additional_cloud_init_config_file' is also "
+        "set. Move the cloud-init content into functional_group_config.yml and "
+        "clear 'additional_cloud_init_config_file', or clear the new value."
+    )
+
+
+def functional_group_legacy_kernel_conflict_msg() -> str:
+    """Return the legacy/new kernel-parameter conflict error message."""
+    return (
+        "functional_group_config: boot_kernel_params is set while deprecated "
+        "orchestrator_config 'boot_kernel_params' is also set. Move the value "
+        "to functional_group_config.yml common or group scope and remove it "
+        "from orchestrator_config.yml."
+    )
+
+
+def functional_group_removed_boot_kernel_params_msg() -> str:
+    """Return the removed boot_kernel_params migration error message.
+
+    ER-ORCH-009 FR-6.2: boot_kernel_params has been removed from
+    orchestrator_config.yml. If supplied, fail validation before mutation
+    and direct users to functional_group_config.yml.
+    """
+    return (
+        "orchestrator_config.yml contains 'boot_kernel_params', which has been "
+        "removed (ER-ORCH-009). For flexible groups, move the value to "
+        "functional_group_config.yml under 'common' or an exact 'groups.<fg_name>' "
+        "scope. Predefined groups retain Omnia kernel-parameter defaults and do "
+        "not require a project-level override."
+    )
+
+
+def functional_group_image_override_incomplete_msg(
+    group: str, missing: list[str], unknown: list[str]
+) -> str:
+    """Return the partial image-override error message."""
+    details = []
+    if missing:
+        details.append(f"missing {', '.join(missing)}")
+    if unknown:
+        details.append(f"unknown {', '.join(unknown)}")
+    return (
+        f"functional_group_config: groups.{group}.image_override must be empty "
+        "or contain exactly kernel, initrd, and rootfs "
+        f"({'; '.join(details)})."
+    )
+
+
+def functional_group_image_artifact_invalid_msg(
+    group: str, key: str, value: str
+) -> str:
+    """Return the unsafe image artifact reference error message."""
+    return (
+        f"functional_group_config: groups.{group}.image_override.{key} "
+        f"'{value}' must be an object key relative to the image-storage "
+        "endpoint (letters, digits, '.', '_', '-', '/'; no scheme, leading "
+        "'/', or '..')."
+    )
+
+
+def functional_group_file_vault_msg(path: str) -> str:
+    """Return the vault-encrypted cloud-init file error message."""
+    return (
+        f"functional_group_config: cloud-init file '{path}' is "
+        "vault-encrypted. Cloud-init content is published as node metadata and "
+        "must not contain secrets; provide a plaintext file."
+    )
+
+
+def functional_group_file_empty_msg(path: str) -> str:
+    """Return the empty cloud-init file error message."""
+    return (
+        f"functional_group_config: cloud-init file '{path}' is empty. Provide "
+        "content or clear cloud_init.config_file to inherit."
+    )
+
+
+def functional_group_unknown_group_msg(group: str) -> str:
+    """Return the unknown functional-group error message."""
+    return (
+        f"functional_group_config: groups.{group} is not a functional group in "
+        "the PXE mapping. Group keys must be exact "
+        "FUNCTIONAL_GROUP_NAME values from pxe_mapping_file.csv."
+    )
+
+
+def functional_group_type_msg(path: str, actual: str, expected: str) -> str:
+    """Return the functional-group configuration type error message."""
+    return (
+        f"functional_group_config: {path} is {actual}; expected {expected}."
+    )
+
+
+def functional_group_prefix_required_msg(group: str) -> str:
+    """Return the non-flexible group-key rejection message (ER-ORCH-009)."""
+    return (
+        f"functional_group_config: groups.{group} is not a flexible functional "
+        "group. Only groups carrying the mandatory 'fg_' prefix may be "
+        "configured in this file. Predefined groups (service_kube_, slurm_, "
+        "login_node_, login_compiler_node_, os_) are configured through "
+        "omnia_config.yml and storage_config.yml, not here."
+    )
+
+
+def functional_group_file_missing_msg(path: str, referenced_by: str) -> str:
+    """Return the missing referenced cloud-init file error message."""
+    return (
+        f"functional_group_config: {referenced_by} references cloud-init file "
+        f"'{path}', which does not exist or is not a regular file."
+    )
+
+
+def functional_group_file_unreadable_msg(path: str, detail: str) -> str:
+    """Return the unreadable referenced cloud-init file error message."""
+    return (
+        "functional_group_config: cloud-init file "
+        f"'{path}' could not be read ({detail})."
+    )
+
+
+def functional_group_file_outside_allowed_root_msg(
+    path: str, allowed_roots: list[str]
+) -> str:
+    """Return the disallowed cloud-init path error message."""
+    return (
+        "functional_group_config: cloud-init file "
+        f"'{path}' resolves outside the allowed roots: "
+        f"{', '.join(allowed_roots)}."
+    )
+
+
+def functional_group_yaml_parse_failed_msg(path: str, detail: str) -> str:
+    """Return the invalid referenced cloud-init YAML error message."""
+    return (
+        "functional_group_config: Failed to parse cloud-init YAML file "
+        f"'{path}' ({detail})."
+    )
+
+
+def functional_group_protected_param_msg(
+    referenced_by: str, parameter: str
+) -> str:
+    """Return the protected kernel parameter error message."""
+    return (
+        f"functional_group_config: {referenced_by} sets protected kernel "
+        f"parameter '{parameter}'. Provisioning identity parameters cannot be "
+        "overridden per functional group."
+    )
+
+
+def functional_group_kernel_param_format_msg(
+    referenced_by: str, token: str
+) -> str:
+    """Return the malformed kernel parameter error message."""
+    return (
+        f"functional_group_config: {referenced_by} boot_kernel_params token "
+        f"'{token}' is not a valid kernel parameter."
+    )
+
+
+def functional_group_architecture_required_msg(
+    group: str, supported: tuple[str, ...]
+) -> str:
+    """Return the missing/unsupported group architecture suffix message."""
+    return (
+        f"functional_group_config: groups.{group} must end with one of the "
+        f"supported architecture suffixes: {', '.join(supported)}."
+    )
+
+
+def functional_group_reference_architecture_conflict_msg(
+    group: str,
+    group_arch: str,
+    reference_kind: str,
+    referenced_arch: str,
+) -> str:
+    """Return an architecture conflict for a group-scoped reference."""
+    return (
+        f"functional_group_config: groups.{group} targets architecture "
+        f"'{group_arch}' but {reference_kind} names '{referenced_arch}'."
+    )
+
+
+def functional_group_plaintext_secret_msg(referenced_by: str) -> str:
+    """Return the plaintext secret error message."""
+    return (
+        f"functional_group_config: {referenced_by} appears to contain a "
+        "plaintext secret. Use Ansible Vault for credential material."
+    )
+
+
+def functional_group_unsupported_os_msg(group: str, detail: str) -> str:
+    """Return the unsupported OS warning message (non-blocking)."""
+    return (
+        f"functional_group_config: groups.{group} names {detail}, which is "
+        "outside the supported RHEL 10.0/10.2 set. Continuing."
+    )
+
+
+def functional_group_cloud_init_disallowed_directive_msg(
+    referenced_by: str, directives: list[str]
+) -> str:
+    """Return the disallowed cloud-init directive error message."""
+    return (
+        f"functional_group_config: {referenced_by} contains disallowed "
+        f"cloud-init directive(s): {', '.join(directives)}. "
+        "Flexible groups support only write_files and runcmd."
+        f"functional_group_config: {referenced_by} key '{', '.join(directives)}' is platform-managed "
+        "and must not be overridden. Flexible groups support only write_files and runcmd."
+    )
+
+
+def functional_group_missing_field_msg(
+    referenced_by: str, field: str
+) -> str:
+    """Return the missing required field error message."""
+    return (
+        f"functional_group_config: {referenced_by} is missing required field "
+        f"'{field}'."
+    )
+
+
+def functional_group_cloud_init_secret_msg(
+    referenced_by: str, categories: list[str]
+) -> str:
+    """Return the secret-bearing content error message reporting only category and path."""
+    return (
+        f"functional_group_config: {referenced_by} content appears to contain "
+        f"secret-bearing pattern(s) in category: {', '.join(categories)}. "
+        "Cloud-init content is published as node metadata and must not contain secrets."
+    )
+
+
+def functional_group_path_escaped_msg(
+    referenced_by: str, path: str
+) -> str:
+    """Return the path-escaped boundary error message."""
+    return (
+        f"functional_group_config: {referenced_by} path '{path}' escapes the "
+        "project input directory. Paths must remain within the active project "
+        "input boundary."
+    )
+
+
+def functional_group_path_not_found_msg(
+    referenced_by: str, path: str
+) -> str:
+    """Return the file not found error message."""
+    return (
+        f"functional_group_config: {referenced_by} references file '{path}', "
+        "which does not exist."
+    )
+
+
+def functional_group_cloud_init_parse_msg(
+    referenced_by: str, detail: str
+) -> str:
+    """Return the cloud-init YAML parse error message."""
+    return (
+        f"functional_group_config: Failed to parse cloud-init YAML for "
+        f"{referenced_by}: {detail}."
+    )
+
+
+def functional_group_cloud_init_read_msg(
+    referenced_by: str, detail: str
+) -> str:
+    """Return the cloud-init file read error message."""
+    return (
+        f"functional_group_config: Failed to read cloud-init file for "
+        f"{referenced_by}: {detail}."
+    )

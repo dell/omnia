@@ -14,6 +14,8 @@
 
 """
 Execute GitLab Runner — gitlab-runner container, quadlet and services.
+
+Hosted mode only (gitlab_mode: hosted): skipped when the input file selects external.
 """
 
 import pytest
@@ -23,10 +25,17 @@ from library.functions import (
     check_gitlab_runner_container,
     check_gitlab_runner_quadlet,
     check_gitlab_runner_services,
+    check_gitlab_runner_network,
+    check_gitlab_runner_images,
+    check_gitlab_runner_job_network,
+    check_gitlab_runner_security,
+    failure_summary,
     report_check,
 )
 from library.vars import TEST_CASES as TC
 from library.messages import TEST_ASSERT_MSGS as ASSERT
+
+pytestmark = pytest.mark.hosted_only
 
 
 @pytest.mark.sanity
@@ -85,3 +94,47 @@ def test_gitlab_runner_running(host):
         ASSERT["runner_container_missing"]
         + (f"\nRoot cause: {result['error']}" if result.get("error") else "")
     )
+
+
+@pytest.mark.sanity
+@pytest.mark.order(40205)
+def test_gitlab_runner_network(host):
+    """Verify the runner uses only its dedicated Podman network."""
+    tc = TC["gitlab_runner_network"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_gitlab_runner_network(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["runner_network_failed"].format(failures=failure_summary(result))
+
+
+@pytest.mark.sanity
+@pytest.mark.order(40206)
+def test_gitlab_runner_images(host):
+    """Verify runner, helper and default job images are digest pinned."""
+    tc = TC["gitlab_runner_images"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_gitlab_runner_images(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["runner_images_failed"].format(failures=failure_summary(result))
+
+
+@pytest.mark.sanity
+@pytest.mark.order(40207)
+def test_gitlab_runner_security(host):
+    """Verify startup-compatible runner security controls and UID handling."""
+    tc = TC["gitlab_runner_security"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_gitlab_runner_security(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["runner_security_failed"].format(failures=failure_summary(result))
+
+
+@pytest.mark.sanity
+@pytest.mark.order(40208)
+def test_gitlab_runner_job_network(host):
+    """Run a minimal job and verify its build and helper containers' network."""
+    tc = TC["gitlab_runner_job_network"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_gitlab_runner_job_network(host)
+    report_check(tl, result)
+    assert result["success"], ASSERT["runner_job_network_failed"].format(failures=failure_summary(result))

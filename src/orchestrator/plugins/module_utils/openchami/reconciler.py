@@ -222,6 +222,26 @@ class OpenChamiReconciler:
 
         return {"changed": bool(deleted), "deleted": deleted}
 
+    def delete_boot_configurations(
+        self,
+        names: Iterable[str],
+        check_mode=False,
+    ):
+        """Delete specific target Boot Service configurations by name."""
+        target_names = set(self._unique(names))
+        deleted = []
+        for resource in self.boot.boot_configurations():
+            metadata = resource.get("metadata") or {}
+            name = str(metadata.get("name", "")).strip()
+            if name in target_names:
+                uid = self._resource_uid(
+                    resource, "Boot Service configuration", name
+                )
+                if not check_mode:
+                    self.boot.delete_boot_configuration(uid)
+                deleted.append({"name": name, "uid": uid})
+        return {"changed": bool(deleted), "deleted": deleted}
+
     def resolve_identities(
         self,
         nodes,
@@ -388,10 +408,38 @@ class OpenChamiReconciler:
         changed = any(value["deleted"] for value in results.values())
         return {"changed": changed, "planned": targets, "results": results}
 
+    @staticmethod
+    def _classify_functional_group_category(group_name: str) -> str:
+        """Classify a functional group label into its provisioning category.
+
+        Derived from vars/functional_group_classification.yml:
+          - ^fg_ -> flexible
+          - ^service_kube_ -> kubernetes
+          - ^slurm_ -> slurm
+          - ^login_ -> login
+          - ^os_ -> os_only
+          - fallback -> custom
+        """
+        name = str(group_name or "").strip()
+        if not name:
+            return "custom"
+        if name.startswith("fg_"):
+            return "flexible"
+        if name.startswith("service_kube_"):
+            return "kubernetes"
+        if name.startswith("slurm_"):
+            return "slurm"
+        if name.startswith(("login_node_", "login_compiler_node_")):
+            return "login"
+        if name.startswith("os_"):
+            return "os_only"
+        return "custom"
+
     def cleanup_orphan_smd_entries(
         self,
         current_service_tags: Iterable[str],
         current_macs: Iterable[str],
+        active_categories: Iterable[str] | None = None,
         check_mode=False,
     ):
         """Remove SMD entries for nodes no longer in the PXE mapping.
@@ -399,17 +447,17 @@ class OpenChamiReconciler:
         Compares the current PXE mapping service tags and MACs against SMD
         Hardware Inventory, EthernetInterfaces, Components, and Groups.
         Any XNAME whose service tag is not in the current mapping — and
-        whose MACs are not in the current mapping — is treated as an orphan
-        from a previous deployment and is fully cleaned up:
+        whose MACs are not in the current mapping — is evaluated against the
+        active categories (AC-021).
 
-          1. Remove the orphan XNAME from every SMD group
-          2. Delete its EthernetInterfaces (admin NIC + BMC)
-          3. Delete its Components (Node + NodeBMC)
-          4. Delete its Hardware Inventory record
-
-        This runs once before per-category provisioning so that
-        ``resolve_identities`` and ``prune_metadata_groups`` never encounter
-        stale entries from replaced physical servers.
+        To preserve absent categories during cleanup:
+        - If active_categories is provided, a candidate orphan node is only
+          cleaned up if at least one of its recorded SMD groups belongs to a
+          represented/active category.
+        - Nodes belonging exclusively to unrepresented categories (e.g. Slurm
+          nodes during a flexible-only mapping run) are preserved.
+        - If a node has no recorded group membership, it fails closed and is
+          preserved to prevent accidental deletion.
         """
         from .identity import normalize_mac as _norm_mac, normalize_service_tag
 
@@ -417,6 +465,24 @@ class OpenChamiReconciler:
             normalize_service_tag(tag) for tag in current_service_tags if tag
         }
         active_macs = {_norm_mac(mac) for mac in current_macs if mac}
+        category_filter = (
+            {str(c).strip().lower() for c in active_categories if c}
+            if active_categories is not None
+            else None
+        )
+
+        # --- Index recorded SMD groups by member XNAME (AC-021) ---
+        all_smd_groups = self.smd.groups()
+        xname_categories: dict[str, set[str]] = {}
+        for group in all_smd_groups:
+            label = str(group.get("label", "")).strip()
+            if not label or label in ("ssh", "chrony", "phone_home"):
+                # Skip shared service groups when resolving node category
+                continue
+            cat = self._classify_functional_group_category(label)
+            members = (group.get("members") or {}).get("ids", []) or []
+            for member in members:
+                xname_categories.setdefault(str(member).strip(), set()).add(cat)
 
         # --- Identify orphan XNAMEs from Hardware Inventory ---
         hardware = self.smd.hardware_inventory()
@@ -494,6 +560,19 @@ class OpenChamiReconciler:
             # or is already in orphan_xnames
             if node_xname not in hardware_xnames:
                 orphan_xnames.add(node_xname)
+
+        # --- AC-021: Filter candidate orphans by active categories ---
+        if category_filter is not None:
+            filtered_orphans = set()
+            for xname in orphan_xnames:
+                cats = xname_categories.get(xname, set())
+                # If node has no recorded category membership, fail closed and preserve it
+                if not cats:
+                    continue
+                # Only clean up if at least one recorded category is represented in the current mapping
+                if cats.intersection(category_filter):
+                    filtered_orphans.add(xname)
+            orphan_xnames = filtered_orphans
 
         if not orphan_xnames:
             return {
@@ -728,6 +807,101 @@ class OpenChamiReconciler:
             "deleted": deleted,
             "retained_unmanaged": retained,
             "blocked": blocked,
+        }
+
+    def delete_metadata_groups(
+        self,
+        names: Iterable[str],
+        project_name: str,
+        check_mode=False,
+    ):
+        """Delete specific target Metadata Service groups after verifying ownership."""
+        target_names = set(self._unique(names))
+        ownership = self._ownership_labels(project_name)
+        deleted = []
+        for group in self.metadata.groups():
+            name = str(group.get("metadata", {}).get("name", "")).strip()
+            if name in target_names:
+                if not self._has_ownership(group, ownership):
+                    labels = group.get("metadata", {}).get("labels", {}) or {}
+                    raise ValueError(
+                        f"Cannot delete Metadata Service group '{name}': "
+                        f"project ownership mismatch. Expected {ownership}, got {labels}"
+                    )
+                uid = self._resource_uid(group, "Metadata Service group", name)
+                if not check_mode:
+                    self.metadata.delete_group(uid)
+                deleted.append(name)
+        return {"changed": bool(deleted), "deleted": deleted}
+
+    def inspect_metadata_group_ownership(
+        self,
+        name: str,
+        project_name: str,
+    ) -> dict[str, Any]:
+        """Inspect ownership of a specific Metadata Service group.
+
+        AC-006: Proves ownership for every selected record before deletion.
+        - If metadata group exists and has matching project labels: owned=True, ambiguous=False, exists=True.
+        - If metadata group exists but labels mismatch: owned=False, ambiguous=True, exists=True.
+        - If metadata group does NOT exist:
+          - If matching BSS boot configurations or SMD groups STILL EXIST under this name,
+            ownership cannot be proven from metadata: owned=False, ambiguous=True, exists=False.
+          - If BSS and SMD records are ALSO completely absent: owned=True, ambiguous=False, exists=False (safe idempotent no-op).
+        """
+        ownership = self._ownership_labels(project_name)
+        for group in self.metadata.groups():
+            g_name = str(group.get("metadata", {}).get("name", "")).strip()
+            if g_name == name:
+                labels = group.get("metadata", {}).get("labels", {}) or {}
+                is_owned = self._has_ownership(group, ownership)
+                return {
+                    "owned": is_owned,
+                    "ambiguous": not is_owned,
+                    "exists": True,
+                    "labels": labels,
+                    "reason": (
+                        "Owned by project"
+                        if is_owned
+                        else f"Ownership mismatch: expected {ownership}, got {labels}"
+                    ),
+                }
+
+        # Metadata record does not exist. Check if BSS or SMD records exist with this name (AC-006).
+        bss_exists = any(
+            str((res.get("metadata") or {}).get("name", "")).strip() == name
+            for res in self.boot.boot_configurations()
+        )
+        smd_exists = any(
+            str(g.get("label", "")).strip() == name
+            for g in self.smd.groups()
+        )
+
+        if bss_exists or smd_exists:
+            # Remaining same-name record has unproven ownership! Must fail closed.
+            present_records = []
+            if bss_exists:
+                present_records.append("Boot Service configuration")
+            if smd_exists:
+                present_records.append("SMD group")
+            return {
+                "owned": False,
+                "ambiguous": True,
+                "exists": False,
+                "labels": {},
+                "reason": (
+                    f"Unproven ownership: group '{name}' is absent from Metadata Service "
+                    f"but exists in {', '.join(present_records)}. Refusing unproven deletion."
+                ),
+            }
+
+        # Fully absent case: idempotent no-op
+        return {
+            "owned": True,
+            "ambiguous": False,
+            "exists": False,
+            "labels": {},
+            "reason": "Group does not exist in Metadata Service, BSS, or SMD",
         }
 
     def reconcile_cluster_defaults(

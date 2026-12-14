@@ -42,7 +42,7 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 
 @pytest.mark.functional
-@pytest.mark.order(7)
+@pytest.mark.order(40108)
 def test_functional_groups_supported(host):
     """DISCOVERY_FVT_EXECUTE_V007: Verify all functional groups follow Omnia 2.3 pattern.
 
@@ -81,7 +81,7 @@ def test_functional_groups_supported(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(8)
+@pytest.mark.order(40110)
 def test_ip_correlation(host):
     """DISCOVERY_FVT_EXECUTE_V008: Verify ADMIN_IP/IB_IPV4 correlation with BMC_IP."""
     tc = TC["ip_correlation"]
@@ -102,7 +102,7 @@ def test_ip_correlation(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(9)
+@pytest.mark.order(40112)
 def test_parent_service_tag(host):
     """DISCOVERY_FVT_EXECUTE_V009: Verify PARENT_SERVICE_TAG (optional validation).
 
@@ -133,7 +133,7 @@ def test_parent_service_tag(host):
 
 @pytest.mark.functional
 @pytest.mark.contract
-@pytest.mark.order(14)
+@pytest.mark.order(40116)
 def test_pxe_mapping_orchestrator_contract(host):
     """DISCOVERY_FVT_EXECUTE_V014: Verify PXE mapping CSV format for Orchestrator.
 

@@ -26,7 +26,7 @@ from .common_vars import (
     SRC_INPUT_DIR,
 )
 
-from .test_case_vars import TEST_CASES
+from .test_case_vars import ORDER_BLOCK_SIZE, TEST_CASES, TEST_ORDER_BLOCKS
 from .ut_test_case_vars import UT_TEST_CASE_IDS
 
 from .domain_vars import (
@@ -47,7 +47,9 @@ __all__ = [
     "ENV_DISCOVERY_DATA_PATH",
     "ENV_OMNIA_PROJECT_NAME",
     "SRC_INPUT_DIR",
+    "ORDER_BLOCK_SIZE",
     "TEST_CASES",
+    "TEST_ORDER_BLOCKS",
     "UT_TEST_CASE_IDS",
     "VALIDATION_DOMAIN",
     "FVT_TAGS",

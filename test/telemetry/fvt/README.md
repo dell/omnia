@@ -79,6 +79,16 @@ in each section's header, or in the Marker column where they differ.
 | TEL_FVT_DEPLOY_V005 | Verify VMAgent pods running | sink, sanity |
 | TEL_FVT_DEPLOY_V006 | Verify VictoriaLogs cluster pods running | sink, sanity |
 | TEL_FVT_DEPLOY_V007 | Verify VLAgent pods running | sink, sanity |
+| TEL_FVT_DEPLOY_V116 | Verify every Kafka PVC is Bound on omnia-kafka-local (TC-FVT-015) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V117 | Verify Kafka pods run only on Kafka-labelled nodes with per-role anti-affinity (TC-FVT-016) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V118 | Verify Kafka pods run as UID/GID 1001 with no group 0 or hostPath (TC-FVT-017) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V119 | Verify non-Kafka telemetry PVCs keep the default StorageClass (TC-FVT-024) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V120 | Verify KafkaNodePools carry the class and label affinity but no node names (TC-FVT-016) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V121 | Verify switch-off KafkaNodePools have no class or affinity (TC-FVT-029) | sink, sanity, functional |
+| TEL_FVT_DEPLOY_V122 | Verify Kafka single broker failure resilience (TC-FVT-023) | sink, functional, resilience |
+| TEL_FVT_DEPLOY_V123 | Verify Kafka quorum loss refuses writes with acks=all (TC-FVT-023) | sink, functional, resilience |
+| TEL_FVT_DEPLOY_V124 | Verify Kafka broker recovery restores cluster Ready and partition sync (TC-FVT-023) | sink, functional, resilience |
+| TEL_FVT_DEPLOY_V125 | Verify Kafka data persistence and volume reactivation across node reboot (TC-FVT-022) | sink, functional, resilience |
 
 Selective sink configuration via `test_config.yml`:
 ```yaml
@@ -132,7 +142,7 @@ All tests in this section carry `source` and `ldms`.
 | TEL_FVT_DEPLOY_V024 | Verify LDMS sampler service running on Slurm nodes | functional |
 | TEL_FVT_DEPLOY_V025 | Verify LDMS sampler plugins configured | functional |
 | TEL_FVT_DEPLOY_V026 | Verify LDMS Kafka topic exists | sanity + functional |
-| TEL_FVT_DEPLOY_V027 | Verify earliest LDMS data in Kafka | functional |
+| TEL_FVT_DEPLOY_V027 | Retired (was: earliest LDMS data in Kafka): V028 checks fresh Kafka data and V029 the VictoriaMetrics data for every host and plugin. The ID is not reused | &mdash; |
 | TEL_FVT_DEPLOY_V028 | Verify latest LDMS data in Kafka | functional |
 | TEL_FVT_DEPLOY_V029 | Verify fresh LDMS metrics in VictoriaMetrics for every LDMS host and sampler plugin (Vector-LDMS path; skipped when the bridge or the VictoriaMetrics sink is disabled) | functional |
 
@@ -179,6 +189,7 @@ ensure syslog is configured before verifying log ingestion.
 | TEL_FVT_DEPLOY_V061 | Verify UFM VMServiceScrape CR exists | sanity + ufm |
 | TEL_FVT_DEPLOY_V062 | Verify UFM credentials K8s secret exists | sanity + ufm |
 | TEL_FVT_DEPLOY_V063 | Verify UFM InfiniBand metrics in VictoriaMetrics | functional + ufm |
+| TEL_FVT_DEPLOY_V064 | Verify configured-disabled UFM state | sanity + ufm |
 
 Run only the UFM source verification:
 
@@ -396,11 +407,13 @@ See `test_playbook.py` and `status/test_cleanup_final.py` for implementation det
 | TC ID | Test | Tag |
 |-------|------|-----|
 | TEL_FVT_FULL_E001 | Deploy telemetry (full stack, no tags) | (none) |
+| TEL_FVT_FULL_PLAYBOOK_E001 | Deploy telemetry (complete playbook, no tags; alternate ID for the same run) | (none) |
 | TEL_FVT_PRECHECK_E001 | Deploy telemetry (--tags precheck) | precheck |
 | TEL_FVT_VALIDATE_E001 | Deploy telemetry (--tags validate) | validate |
 | TEL_FVT_DEPLOY_E001 | Deploy telemetry (--tags deploy) | deploy |
 | TEL_FVT_DEPLOY_SINKS_E001 | Deploy sinks only (--tags deploy_sinks) | deploy_sinks |
 | TEL_FVT_CLEANUP_E001 | Cleanup all (--tags cleanup) | cleanup |
+| TEL_FVT_CLEANUP_E002 | Deploy cleanup with credential and log preservation | cleanup |
 | TEL_FVT_CLEANUP_SINKS_E001 | Cleanup sinks only (--tags cleanup_sinks) | cleanup_sinks |
 | TEL_FVT_CLEANUP_IDRAC_E001 | Cleanup iDRAC (--tags cleanup_idrac) | cleanup_idrac |
 | TEL_FVT_CLEANUP_LDMS_E001 | Cleanup LDMS (--tags cleanup_ldms) | cleanup_ldms |

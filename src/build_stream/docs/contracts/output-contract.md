@@ -87,9 +87,20 @@ available at `gitlab_url`:
 
 | Container | Image Name | Port | Purpose |
 |-----------|-----------|------|---------|
-| `omnia_build_stream` | `omnia_build_stream:1.3` | `8010` (configurable) | BSM FastAPI server — orchestrates builds, deploys, validations. |
+| `omnia_build_stream` | `omnia_build_stream:1.4` | `8010` (configurable) | BSM FastAPI server — orchestrates builds, deploys, validations. |
 
 Built from: `src/build_stream/containers/omnia_build_stream/Containerfile`
+
+### 4.1  TLS Artifacts
+
+Every Build Stream HTTPS client verifies the server certificate. No call runs
+with verification disabled.
+
+| Artifact | Path | Description | Consumer |
+|----------|------|-------------|----------|
+| BSM service certificate | `${OMNIA_DATA_PATH}/build_stream/ssl/bs_cert.pem` | Self-signed TLS server certificate (`CA:FALSE`, `serverAuth`; SANs: host name, `localhost`, OIM IP, `127.0.0.1`, Build Stream host IP). A certificate from an earlier release that is `CA:TRUE` or lacks `serverAuth`, or one that expires within 30 days, is regenerated on the next deployment. Its key `bs_key.pem` is mode 0600, owned by the API container user. | CI/CD jobs (`BSM_API_CERT`), container health check, deployment health check. |
+| Hosted GitLab CA (OIM copy) | `${OMNIA_DATA_PATH}/build_stream/ssl/gitlab_ca.crt` | CA that signs the hosted GitLab server certificate (hosted mode only). Published by `setup_gitlab.yml` on every run. | Playbook watcher (cadence catalog fetch and push), `pxe_buildstream_manager` result upload. |
+| Hosted GitLab CA (GitLab host) | `/root/gitlab-certs/ca.crt` | `CA:TRUE, pathlen:0`, signing key usages only. Its private key stays on the GitLab host (mode 0600, directory 0700). A CA from an earlier release without these flags is re-created with the same key on the next run. | Hosted GitLab API calls made by `hosted_gitlab` and `sync_gitlab_files.yml`, GitLab Runner. |
 
 ---
 

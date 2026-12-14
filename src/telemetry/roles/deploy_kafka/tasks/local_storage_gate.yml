@@ -1,0 +1,80 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+# =============================================================================
+# deploy_kafka — Kafka local-storage gate (ER-ORCH-011-telemetry-kafka-wiring)
+# =============================================================================
+# Runs before anything else in the role when kafka_on_local_disk is true, so a
+# failed check stops before any Kafka object is applied (FR-3.3, FR-4.2, FR-4.4).
+# There is no fallback to the default StorageClass.
+# =============================================================================
+
+- name: Kafka local storage | Read the Kafka StorageClass
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - get
+      - storageclass
+      - "{{ kafka_local_storage_class }}"
+      - --ignore-not-found
+      - --output=name
+  register: _kafka_local_storage_class
+  changed_when: false
+
+- name: Kafka local storage | List Kafka-labelled nodes
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - get
+      - nodes
+      - --selector
+      - "{{ kafka_node_label_key }}={{ kafka_node_label_value }}"
+      - --output=json
+  register: _kafka_labelled_nodes
+  changed_when: false
+
+- name: Kafka local storage | Check prerequisites, placement and capacity
+  kafka_local_storage_gate:
+    persistence_size: "{{ telemetry_config.telemetry_sinks.kafka.persistence_size }}"
+    two_node_opt_in: "{{ kafka_two_node_opt_in | bool }}"
+    map_dir: "{{ kafka_disk_map_dir }}"
+    storage_class: "{{ kafka_local_storage_class }}"
+    storage_class_exists: "{{ _kafka_local_storage_class.stdout | trim | length > 0 }}"
+    volume_group: "{{ kafka_local_volume_group }}"
+    nodes: "{{ (_kafka_labelled_nodes.stdout | from_json)['items'] }}"
+  register: kafka_local_storage_gate_result
+
+- name: Kafka local storage | Warn about the Kafka topology
+  ansible.builtin.debug:
+    msg: "WARNING: {{ item }}"
+  loop: "{{ kafka_local_storage_gate_result.warnings_list }}"
+
+- name: Kafka local storage | Use the topology derived from the Kafka-labelled nodes
+  ansible.builtin.set_fact:
+    kafka_pod_anti_affinity: "{{ kafka_local_storage_gate_result.topology.anti_affinity }}"
+    kafka_broker_replicas: "{{ kafka_local_storage_gate_result.topology.broker_replicas }}"
+    kafka_controller_replicas: "{{ kafka_local_storage_gate_result.topology.controller_replicas }}"
+    kafka_default_replication_factor: "{{ kafka_local_storage_gate_result.topology.replication_factor }}"
+    kafka_min_insync_replicas: "{{ kafka_local_storage_gate_result.topology.min_insync_replicas }}"
+
+- name: Kafka local storage | Report the checked nodes
+  ansible.builtin.debug:
+    msg: >-
+      Kafka local storage check passed on
+      {{ kafka_local_storage_gate_result.topology.node_count }} Kafka-labelled
+      node(s); {{ kafka_local_storage_gate_result.topology.pods_per_node }} PVCs of
+      {{ telemetry_config.telemetry_sinks.kafka.persistence_size }} fit per node;
+      pods use {{ kafka_pod_anti_affinity }} anti-affinity on
+      StorageClass {{ kafka_local_storage_class }}.

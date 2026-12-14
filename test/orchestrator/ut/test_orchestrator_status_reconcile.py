@@ -369,3 +369,102 @@ def test_managed_partial_retry_preserves_unselected_node_history():
     assert nodes["x1000c0s0b0n0"]["status"] == "success"
     assert nodes["x1000c0s0b0n1"]["status"] == "failed"
     assert nodes["x1000c0s0b0n1"]["reprovision_required"] is True
+
+
+def test_functional_group_mode_reconciles_status():
+    """Verify orchestrator_status_reconcile in functional_group mode."""
+    from module_utils.orchestrator_status.flexible_group_status import (
+        reconcile_functional_group_status,
+    )
+    stages = [
+        {"stage": "validation", "status": "success"},
+        {"stage": "smd_group", "status": "success"},
+    ]
+    report = reconcile_functional_group_status(
+        project_name="proj1",
+        run_id="run-1",
+        operation="add",
+        target_group="fg_web_rhel_10_2_x86_64",
+        stage_results=stages,
+        planned_stages=["validation", "smd_group"],
+    )
+    assert report["overall_status"] == "success"
+    assert report["target_group"] == "fg_web_rhel_10_2_x86_64"
+
+
+def _run_module_main(monkeypatch, params: dict) -> dict:
+    """Run the real module main() with a stub AnsibleModule; return the exit_json result."""
+    # pylint: disable=import-outside-toplevel,import-error
+    import importlib.util
+    import types
+
+    import module_utils.orchestrator_status as status_package
+
+    class _Exit(Exception):
+        """Carries the exit_json payload out of main()."""
+
+    class _StubModule:
+        """Minimal AnsibleModule: defaults from the argument spec plus the given params."""
+
+        def __init__(self, argument_spec, **_kwargs):
+            self.params = {key: spec.get("default") for key, spec in argument_spec.items()}
+            self.params.update(params)
+
+        def exit_json(self, **kwargs):
+            """Return the payload to the caller."""
+            raise _Exit(kwargs)
+
+        def fail_json(self, **kwargs):
+            """Fail the test with the module message."""
+            raise AssertionError(kwargs.get("msg"))
+
+    basic = types.ModuleType("ansible.module_utils.basic")
+    basic.AnsibleModule = _StubModule
+    for name, module in (
+        ("ansible", types.ModuleType("ansible")),
+        ("ansible.module_utils", types.ModuleType("ansible.module_utils")),
+        ("ansible.module_utils.basic", basic),
+        ("ansible.module_utils.orchestrator_status", status_package),
+    ):
+        if name in ("ansible", "ansible.module_utils"):
+            module.__path__ = []
+        monkeypatch.setitem(sys.modules, name, module)
+
+    path = Path(_SRC_PLUGIN_ROOT) / "modules" / "orchestrator_status_reconcile.py"
+    spec = importlib.util.spec_from_file_location("status_reconcile_under_test", path)
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    with pytest.raises(_Exit) as exited:
+        loaded.main()
+    return exited.value.args[0]
+
+
+def test_module_pxeboot_mode_ignores_functional_group_options(monkeypatch):
+    """pxeboot mode must not pass functional-group options such as planned_stages."""
+    node = _node(status="success", reprovision_required=False)
+    node["pxeboot"] = {
+        "status": "success",
+        "state": "success",
+        "trigger_method": "orchestrator",
+        "verification_method": "ssh_cloud_init",
+    }
+    result = _run_module_main(
+        monkeypatch,
+        {
+            "mode": "pxeboot",
+            "current_nodes": [node],
+            "inventory_source": "/opt/omnia/mapping.csv",
+            "timestamp": "2026-09-30T00:01:00Z",
+            "run_id": "test-run",
+            "verification_enabled": True,
+            "provisioning_report": {
+                "total_expected_nodes": 1,
+                "missing_nodes": [],
+                "timestamp": "2026-09-30T00:00:00Z",
+            },
+        },
+    )
+
+    assert result["changed"] is False
+    assert result["orchestrator_status"]["overall_status"] == "success"
+    assert result["failed_xnames"] == []

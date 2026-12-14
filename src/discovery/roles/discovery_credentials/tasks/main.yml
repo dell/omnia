@@ -15,7 +15,8 @@
 
 # Discovery credential management
 # Handles creation, prompting, and encryption of credential files
-# Discovery only needs OME credentials from discovery_credentials.yml
+# Discovery only needs the credentials of the selected discovery_mechanism
+# (OME, OMRS or Magellan) from discovery_credentials.yml
 
 # Step 1: Validate credential file existence
 - name: Validate credential files
@@ -25,6 +26,9 @@
 - name: Create missing credential files
   ansible.builtin.include_tasks: create_credentials.yml
 
-# Step 3: Update credentials — prompt for missing OME creds
+# Step 3: Update credentials — prompt for missing creds of the selected mechanism
+# (ome_username/password, omrs_username/password or bmc_username/password for
+# magellan). The mechanism's credential vars are resolved from
+# discovery_mechanism_profiles by discovery_setup.
 - name: Update credentials
   ansible.builtin.include_tasks: update_credentials.yml

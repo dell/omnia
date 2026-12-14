@@ -8,6 +8,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Removed hardcoded TLS verification bypasses from internal Victoria traffic:
+  vlselect -> vlstorage (`storageNode.tlsInsecureSkipVerify`) now verifies
+  against the internal Victoria CA, and the VMAgent single-node remote write
+  no longer sets `insecureSkipVerify: true`.
+- The Victoria server certificate now includes a SAN for every vmstorage,
+  vlstorage and vlagent pod based on the replica counts in
+  `telemetry_storage_config.yml` (previously fixed to pods 0-2 / pod 0). An
+  existing certificate missing any required SAN (e.g. after scaling up) is
+  regenerated; the CA is preserved.
+- LDMS aggregator and store containers now run as non-root UID/GID 10001 with
+  the full pod security baseline (runAsNonRoot, allowPrivilegeEscalation: false,
+  capabilities.drop: [ALL], seccompProfile: RuntimeDefault). The ubuntu-ldms
+  image (tag 1.3) runs as USER 10001:10001 with pre-owned munge state/log/run
+  directories. A non-root init container copies auth secrets into an in-memory
+  emptyDir with mode 0400 owned by UID 10001 (required by munged and OVIS auth).
+- Pinned the OVIS source used by `rpm_build/build_rpm.sh` to the commit of
+  tag `v4.5.3` (`196d2ceff628ccd122da99875a4448dfa9fb74dc`) instead of
+  trusting the movable tag.
+- Rebuilt the `dellhpcomniaaisolution/ubuntu-ldms` container image as tag `1.3`
+  to run as non-root UID/GID 10001 (CWE-250). The image no longer runs as root;
+  munge state/log/run directories are pre-owned by the ldms user.
+- LDMS sampler metric sets now use `perm=0444` (world-readable) to allow the
+  non-root aggregator to connect to samplers on compute nodes.
+- Pinned every telemetry container image by digest
+  (`<registry>/<repository>:<tag>@sha256:<digest>`) in `telemetry_packages.yml`
+  and in all in-role fallback defaults, so a moved tag or a compromised registry
+  cannot change the deployed image. Digests are the multi-arch manifest list /
+  OCI index digests of the existing tags (no version changes).
+- Image references are now parsed digest-safely everywhere `container_registry`
+  is applied: VMCluster, VMAgent (and config-reloader), VLCluster, VLAgent,
+  VictoriaMetrics operator Helm values, busybox init containers, Kafka broker,
+  iDRAC, LDMS and Vector. The registry is rewritten and the digest preserved.
+- Strimzi Helm install now always passes the operator and Kafka bridge
+  tags and digests (`image.digest`, `topicOperator.image.digest`,
+  `userOperator.image.digest`, `kafkaInit.image.digest`,
+  `kafkaBridge.image.digest`). Previously, without `container_registry`, the
+  chart default bridge tag (`1.1.0`) was used instead of the manifest's `1.2.0`.
+- Removed hardcoded images: the LDMS aggregator/store image now comes from
+  `images.ldms.sampler` (and honours `container_registry`), and the pod-cleanup
+  CronJob template uses `images.support.kubectl` / `images.support.busybox`.
+- The OME Vector, vmagent-vector and vlagent-vector deployments and the
+  PowerScale csi-volume-exporter now honour `container_registry`.
+- PowerScale: karavi-observability is installed with an extra values file
+  generated from `images.powerscale.*` (csm-metrics-powerscale,
+  authorization sidecar, otel-collector, nginx proxy and cert-manager
+  controller/webhook/cainjector by digest). These override images set in the
+  user-provided `csm_observability_values.yaml`.
+- Input validation (L2) rejects any `images.<group>.<key>` in
+  `telemetry_packages.yml` that is not digest-pinned or uses `:latest`.
 - Rebuilt the `dellhpcomniaaisolution/ubuntu-ldms` container image as tag `1.2`
   with updated Python dependencies:
   - pip 26.1.1 -> 26.2.0 (CVE-2026-13346, CVE-2026-8643)
@@ -58,7 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.idrac-telemetry-tools/` clone is now moved to the pinned commit instead of
   being reused at a stale commit.
 - LDMS deployment (`deploy_ldms` values template, `telemetry_packages.yml`,
-  sample catalogs) now uses `docker.io/dellhpcomniaaisolution/ubuntu-ldms:1.2`.
+  sample catalogs) now uses `docker.io/dellhpcomniaaisolution/ubuntu-ldms:1.3`
+  with non-root UID/GID 10001 and the full pod security baseline.
 - `rpm_build/build_rpm.sh` clones each OVIS version into
   `~/ovis-code/ovis-<version>` (previously a shared `~/ovis-code/ovis`, so
   `-v` with a new version silently rebuilt the old checkout), refuses a
@@ -68,6 +118,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `containers/build_images.sh` now builds and pushes the LDMS image as
   `ubuntu-ldms` (previously `ldms`) with default tag `1.2`, matching the image
   consumed by the LDMS deployment.
+- **Output contract change (`telemetry_status.yml`)**: the
+  `deploy_unreachable_nodes` field (a list of node names) is removed. It was
+  shipped in v2.3.0.0-rc1 to rc3. Read `deploy_skipped_nodes.ldms` instead,
+  which lists one object per skipped LDMS node with `node`, `ip`, `reason`
+  and `detail`. The new `deploy_warnings` field lists non-fatal warnings as
+  strings.
+
+### Fixed
+- LDMS no longer aborts the whole telemetry run when individual Slurm nodes
+  are unhealthy (Omnia_Spec #1786). Precheck and the LDMS deployment now skip
+  nodes that are SSH-unreachable, have `slurmd`/`slurmctld` inactive, are not
+  responsive in `sinfo`, or fail sampler configuration, show a warning with
+  the same 30 second pause as the iDRAC invalid-BMC warning, and report the
+  nodes with a reason in `telemetry_status.yml` (`deploy_skipped_nodes`,
+  `deploy_warnings`). All other telemetry sources and sinks deploy normally,
+  and re-running `telemetry.yml` adds fixed nodes to LDMS.
+- When no Slurm control node is reachable with a readable munge key, LDMS is
+  skipped for the run with a warning (`sources.ldms.metrics: skipped`)
+  instead of failing. When a control node is usable but no sampler node is
+  healthy, the LDMS aggregator and store are still deployed.
+- LDMS sampler configuration and `sinfo` now use the selected reachable Slurm
+  control node instead of always the first one in the inventory.
+- LDMS `sinfo` is retried before compute nodes are reported as
+  `sinfo_unavailable`, and the precheck SSH port probe is retried once per
+  node. A missing `nc` on the Ansible controller now fails the precheck with a
+  clear message instead of reporting every Slurm node as unreachable.
+- VictoriaMetrics: `victoria-operator-vmscrape.yaml` is applied only when it
+  defines at least one scrape object. With no scrape source enabled (for
+  example an LDMS-only deployment) the rendered manifest contains only `---`
+  separators and `kubectl apply` failed with "no objects passed to apply".
+- `telemetry_registry.host` is now empty instead of the string `"None"` when
+  `container_registry` is unset (online mode), so Helm no longer receives
+  `defaultImageRegistry=None`.
 
 
 ## [2.3.0] - 2026-09-05

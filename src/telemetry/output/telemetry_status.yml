@@ -62,5 +62,7 @@ bridges:
   vector_ldms: "skipped"
   vector_ome: "skipped"
 
-deploy_unreachable_nodes:
+deploy_skipped_nodes:
   ldms: []
+
+deploy_warnings: []

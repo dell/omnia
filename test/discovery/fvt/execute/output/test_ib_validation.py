@@ -46,7 +46,7 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 
 @pytest.mark.functional
-@pytest.mark.order(16)
+@pytest.mark.order(40118)
 def test_ib_conditional_population(host):
     """DISCOVERY_FVT_EXECUTE_V016: Verify IB columns populated consistently.
 
@@ -77,7 +77,7 @@ def test_ib_conditional_population(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(17)
+@pytest.mark.order(40119)
 def test_ib_ipv4_format(host):
     """DISCOVERY_FVT_EXECUTE_V017: Verify IB_IPV4 values are valid IPv4.
 
@@ -105,7 +105,7 @@ def test_ib_ipv4_format(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(18)
+@pytest.mark.order(40120)
 def test_ib_ipv6_format(host):
     """DISCOVERY_FVT_EXECUTE_V018: Verify IB_IPV6 values are valid IPv6.
 
@@ -133,7 +133,7 @@ def test_ib_ipv6_format(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(19)
+@pytest.mark.order(40121)
 def test_ib_ip_uniqueness(host):
     """DISCOVERY_FVT_EXECUTE_V019: Verify IB IPs are unique, no collisions.
 
@@ -162,7 +162,7 @@ def test_ib_ip_uniqueness(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(20)
+@pytest.mark.order(40122)
 def test_pxe_mapping_all_columns(host):
     """DISCOVERY_FVT_EXECUTE_V020: Verify all 12 output contract columns."""
     tc = TC["pxe_mapping_all_columns"]
@@ -188,7 +188,7 @@ def test_pxe_mapping_all_columns(host):
 
 
 @pytest.mark.functional
-@pytest.mark.order(21)
+@pytest.mark.order(40123)
 def test_bmc_mac_populated(host):
     """DISCOVERY_FVT_EXECUTE_V021: Verify BMC_MAC populated for every row."""
     tc = TC["bmc_mac_populated"]

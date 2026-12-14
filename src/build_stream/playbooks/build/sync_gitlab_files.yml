@@ -25,7 +25,7 @@
 # Prerequisites:
 #   - GitLab must already be deployed via setup_gitlab.yml
 #   - build_stream_config.yml must contain valid gitlab_host
-#   - /root/.gitlab_root_token must exist on the GitLab host
+#   - build_stream_credentials.yml must hold gitlab_root_token (written by setup_gitlab.yml)
 
 - name: Set_fact for fetch omnia config credentials
   hosts: localhost
@@ -48,6 +48,35 @@
       vars:
         create_oim_group: true
       when: not build_stream_setup_done | default(false) | bool
+
+- name: Stop when the GitLab is customer-managed (external mode)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tags: always
+  tasks:
+    - name: Load build_stream_config.yml
+      ansible.builtin.include_vars:
+        file: "{{ input_project_dir }}/build_stream_config.yml"
+
+    - name: Require an explicit GitLab mode
+      ansible.builtin.assert:
+        that:
+          - gitlab_mode | default('') in ['hosted', 'external']
+        fail_msg: >-
+          sync_gitlab_files.yml requires gitlab_mode to be explicitly set to
+          'hosted' or 'external' in build_stream_config.yml.
+
+    # This playbook reaches the Omnia-installed GitLab over SSH. In external
+    # mode there is no such host: the build_stream execute step pushes changed
+    # CI templates and input files over the GitLab API (unchanged files are skipped).
+    - name: Fail with the external-mode alternative
+      ansible.builtin.fail:
+        msg: >-
+          sync_gitlab_files.yml supports gitlab_mode: hosted only. For an external GitLab
+          run: ansible-playbook build_stream.yml --tags execute
+          (it pushes changed CI templates and input files through the GitLab API).
+      when: (gitlab_mode | default('')) == 'external'
 
 - name: Prepare GitLab host credentials from provision secrets
   hosts: localhost
@@ -88,15 +117,20 @@
         gitlab_external_url_computed: >-
           https://{{ gitlab_host }}{% if gitlab_https_port | int != 443 %}:{{ gitlab_https_port }}{% endif %}
 
-    - name: Read GitLab root token
-      ansible.builtin.slurp:
-        src: "{{ gitlab_root_token_file_path }}"
-      register: _gitlab_token_raw
-      no_log: true
+    # The token comes from the vault-encrypted credentials loaded on localhost,
+    # not from a plaintext file on the GitLab host.
+    - name: Ensure the GitLab root token is in the Build Stream credentials
+      ansible.builtin.assert:
+        that:
+          - hostvars['localhost']['gitlab_root_token'] | default('') | length > 0
+        fail_msg: >-
+          gitlab_root_token is not in build_stream_credentials.yml.
+          Run setup_gitlab.yml (build_stream.yml) first.
+        quiet: true
 
     - name: Set GitLab root token fact
       ansible.builtin.set_fact:
-        gitlab_root_token: "{{ _gitlab_token_raw.content | b64decode | trim }}"
+        gitlab_root_token: "{{ hostvars['localhost']['gitlab_root_token'] }}"
       no_log: true
 
     - name: Search for project by name
@@ -105,7 +139,9 @@
         method: GET
         headers:
           PRIVATE-TOKEN: "{{ gitlab_root_token }}"
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
         status_code: [200]
       register: project_search
       no_log: true

@@ -1,0 +1,41 @@
+{
+  "rows": [
+    {
+      "disk_id": "",
+      "disk_identity": "serial",
+      "disk_type": "boss",
+      "entry": "etcd_disk",
+      "model": null,
+      "node": "192.0.2.11",
+      "purpose": "etcd"
+    },
+    {
+      "disk_id": "SAMPLESERIAL0001",
+      "disk_identity": "serial",
+      "disk_type": "ssd",
+      "entry": "kafka_disk",
+      "model": null,
+      "node": "192.0.2.21",
+      "purpose": "kafka"
+    },
+    {
+      "disk_id": "SAMPLESERIAL0002",
+      "disk_identity": "serial",
+      "disk_type": "hdd",
+      "entry": "kafka_disk",
+      "model": null,
+      "node": "192.0.2.22",
+      "purpose": "kafka"
+    },
+    {
+      "disk_id": "",
+      "disk_identity": "serial",
+      "disk_type": "boss",
+      "enabled": false,
+      "entry": "kafka_disk",
+      "model": null,
+      "node": "192.0.2.23",
+      "purpose": "kafka"
+    }
+  ]
+}

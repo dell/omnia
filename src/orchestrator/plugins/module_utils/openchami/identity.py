@@ -24,10 +24,17 @@ import stat
 from collections.abc import Iterable
 from typing import Any
 
-XNAME_RE = re.compile(r"^x1000c(?P<c>[0-9]+)s(?P<s>[0-9])b(?P<b>[0-9])n0$")
+XNAME_RE = re.compile(r"^x(?P<x>[0-9]{1,4})c(?P<c>[0-7])s(?P<s>[0-9]+)b(?P<b>[0-9]+)n0$")
 MAC_RE = re.compile(r"^[0-9a-f]{12}$")
 SERVICE_TAG_RE = re.compile(r"^[A-Z0-9]+$")
 IDENTITY_LOCK_PATH = "/run/lock/omnia-openchami-identity.lock"
+
+# Sequential XNAME encoding constants (shared with generate_xname_in_mapping_file)
+_SLOTS_PER_CHASSIS = 256
+_CHASSIS_PER_CABINET = 8
+_NODES_PER_CABINET = _SLOTS_PER_CHASSIS * _CHASSIS_PER_CABINET  # 2048
+_CABINET_BASE = 1000
+_CABINET_MAX = 9999
 
 
 class IdentityError(RuntimeError):
@@ -78,6 +85,30 @@ def node_bmc_xname(node_xname: str) -> str:
     return node_xname[:-2]
 
 
+def sequential_xname(index: int) -> str:
+    """Generate a sequential fallback XNAME for the given index.
+
+    The encoding satisfies CSM/HMS xname validation:
+      - cabinet: 1000 + (index // (8 * 256))  -> 1000-9999
+      - chassis: (index // 256) % 8            -> 0-7
+      - slot:    index % 256                   -> 0-255
+      - bmc:     0 (fixed for sequential)
+      - node:    0
+
+    Capacity: (9999 - 1000 + 1) * 8 * 256 = 18,432,000 nodes.
+    """
+    cabinet = _CABINET_BASE + (index // _NODES_PER_CABINET)
+    if cabinet > _CABINET_MAX:
+        raise IdentityError(
+            f"Cannot allocate sequential XNAME: cabinet {cabinet} exceeds "
+            f"the maximum ({_CABINET_MAX}). The deployment requires more "
+            "nodes than the XNAME address space supports."
+        )
+    chassis = (index // _SLOTS_PER_CHASSIS) % _CHASSIS_PER_CABINET
+    slot = index % _SLOTS_PER_CHASSIS
+    return f"x{cabinet}c{chassis}s{slot}b0n0"
+
+
 class SMDIdentityResolver:
     """Use SMD's FRU inventory as the persistent Service Tag registry."""
 
@@ -89,7 +120,17 @@ class SMDIdentityResolver:
         nodes: Iterable[dict[str, Any]],
         check_mode: bool = False,
     ) -> dict[str, Any]:
-        """Resolve XNAMEs and bootstrap missing Service Tag FRU records."""
+        """Resolve XNAMEs and bootstrap missing Service Tag FRU records.
+
+        Args:
+            nodes: PXE mapping rows to resolve. Each node dict may contain
+                an ``XNAME`` key populated by the orchestrator validation
+                step (from discovery location data or sequential fallback).
+                When a new node needs an XNAME and the row's XNAME is
+                valid and free in SMD, it is used; otherwise sequential
+                allocation applies.
+            check_mode: If True, do not persist changes to SMD.
+        """
         if check_mode:
             return self._resolve_nodes(nodes, check_mode=True)
         with self._exclusive_lock():
@@ -182,10 +223,21 @@ class SMDIdentityResolver:
                             "SMD still has node components without Service Tag "
                             "inventory: " + ", ".join(sorted(unclaimed_existing))
                         )
-                    xname = self._allocate_xname(
-                        used_node_xnames,
-                        used_component_xnames,
-                    )
+                    # Try XNAME from PXE mapping row (populated by
+                    # orchestrator validation from discovery or sequential
+                    # fallback) before allocating a new one.
+                    hint = (node.get("XNAME") or "").strip()
+                    if hint and XNAME_RE.fullmatch(hint):
+                        hint_bmc = node_bmc_xname(hint)
+                        if (hint not in used_node_xnames
+                                and hint_bmc not in used_component_xnames
+                                and hint not in claimed_xnames):
+                            xname = hint
+                    if not xname:
+                        xname = self._allocate_xname(
+                            used_node_xnames,
+                            used_component_xnames,
+                        )
                 self._assert_hardware_xname_available(
                     xname,
                     tag,
@@ -472,10 +524,7 @@ class SMDIdentityResolver:
     ) -> str:
         index = 0
         while True:
-            c_index = index // 100
-            s_index = (index // 10) % 10
-            b_index = index % 10
-            candidate = f"x1000c{c_index}s{s_index}b{b_index}n0"
+            candidate = sequential_xname(index)
             if (
                 candidate not in used_node_xnames
                 and node_bmc_xname(candidate) not in used_component_xnames

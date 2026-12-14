@@ -21,12 +21,21 @@ keep validator logic free of inline strings.
 
 # ── discovery_config.yml messages ────────────────────────────────────────────
 
-OME_IP_REQUIRED_MSG = "discovery_config: ome_ip is required."
-OME_IP_LOOPBACK_MSG = (
-    "discovery_config: ome_ip '{}' is a loopback address. "
-    "Provide the actual OME appliance IP."
+DISCOVERY_MECHANISM_INVALID_MSG = (
+    "discovery_config: discovery_mechanism '{}' is not supported. "
+    "Allowed values: {}."
 )
-OME_IP_INVALID_MSG = "discovery_config: ome_ip '{}' is not a valid IPv4 address."
+CONSOLE_IP_REQUIRED_MSG = (
+    "discovery_config: {key} is required when discovery_mechanism is "
+    "'{mechanism}'."
+)
+CONSOLE_IP_LOOPBACK_MSG = (
+    "discovery_config: {key} '{value}' is a loopback address. "
+    "Provide the actual {label} appliance IP."
+)
+CONSOLE_IP_INVALID_MSG = (
+    "discovery_config: {key} '{value}' is not a valid IPv4 address."
+)
 
 # ── Engine messages ──────────────────────────────────────────────────────────
 

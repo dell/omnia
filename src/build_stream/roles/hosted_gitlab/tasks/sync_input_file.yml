@@ -26,8 +26,11 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: gitlab_input_file_check
+  no_log: true
 
 - name: Check if source input file exists
   ansible.builtin.stat:
@@ -69,7 +72,10 @@
           content: "{{ gitlab_input_file_content.content }}"
           commit_message: "Add {{ gitlab_input_repo_dir }}/{{ input_file_name }}"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
+      no_log: true
 
     - name: Update input file in GitLab repository
       when: gitlab_input_file_check.status == 200
@@ -85,4 +91,7 @@
           content: "{{ gitlab_input_file_content.content }}"
           commit_message: "Update {{ gitlab_input_repo_dir }}/{{ input_file_name }}"
         status_code: [200, 201]
-        validate_certs: false
+        validate_certs: true
+        follow_redirects: none
+        ca_path: "{{ gitlab_ca_cert_file }}"
+      no_log: true

@@ -25,12 +25,14 @@ from threading import Event
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+import requests
 
 from cadence_manager import (
     _default_build_stream_config_path,
     _repo_resync_status_path,
     is_pipeline_busy,
     fetch_cadence_catalog_from_gitlab,
+    update_catalog_via_gitlab_api,
     submit_repo_sync_request,
     wait_for_sync_result,
     emit_audit_event,
@@ -98,6 +100,7 @@ class TestGitLabCatalogFetch:
                 "cadence_catalog_rhel.json",
                 "main",
                 target_file,
+                True,
             )
 
     def test_fetch_replaces_local_catalog_after_validation(
@@ -1052,6 +1055,145 @@ class TestCadenceTimerThread:
         assert not thread.is_alive()
 
 
+@pytest.mark.unit
+class TestExternalGitLabAccess:
+    """ER-BSM-003: cadence talks to the external GitLab like the role does."""
+
+    EXTERNAL = {
+        "enabled": True,
+        "gitlab_mode": "external",
+        "gitlab_host": "",
+        "gitlab_external_url": "https://gitlab.example.test",
+        "gitlab_ca_cert_path": "/etc/pki/tls/certs/gitlab-ca.pem",
+        "gitlab_api_token": "glpat-test",
+        "gitlab_project_id": "42",
+    }
+
+    @staticmethod
+    def _thread(config, temp_dir):
+        return CadenceTimerThread(
+            config,
+            temp_dir / "requests",
+            temp_dir / "results",
+            temp_dir / "processing",
+        )
+
+    def test_external_url_token_and_ca_are_used(self, sample_cadence_config, temp_dir):
+        """TC-UT-013-001: URL, token and CA bundle come from external settings."""
+        thread = self._thread({**sample_cadence_config, **self.EXTERNAL}, temp_dir)
+
+        assert thread.gitlab_url == "https://gitlab.example.test"
+        assert thread.gitlab_token == "glpat-test"
+        assert thread.gitlab_verify == "/etc/pki/tls/certs/gitlab-ca.pem"
+        assert thread._gitlab_configuration_complete()  # pylint: disable=protected-access
+
+    def test_external_without_ca_uses_system_trust_store(
+        self, sample_cadence_config, temp_dir
+    ):
+        """TC-UT-013-002: No CA bundle means verification stays on."""
+        config = {**sample_cadence_config, **self.EXTERNAL, "gitlab_ca_cert_path": ""}
+
+        assert self._thread(config, temp_dir).gitlab_verify is True
+
+    def test_hosted_verifies_against_the_hosted_gitlab_ca(
+        self, sample_cadence_config, temp_dir
+    ):
+        """GH-1985: hosted mode verifies against the OIM copy of the hosted GitLab CA."""
+        config = {
+            **sample_cadence_config,
+            "gitlab_host": "10.0.0.5",
+            "gitlab_https_port": 8443,
+            "gitlab_root_token": "root-token",
+            "gitlab_project_id": "42",
+        }
+        thread = self._thread(config, temp_dir)
+
+        assert thread.gitlab_url == "https://10.0.0.5:8443"
+        assert thread.gitlab_token == "root-token"
+        assert thread.gitlab_verify == str(
+            temp_dir / "build_stream" / "ssl" / "gitlab_ca.crt"
+        )
+
+    def test_verification_cannot_be_disabled_by_omission(self, temp_dir):
+        """GH-1985: callers must pass verify; there is no insecure default."""
+        with pytest.raises(TypeError):
+            fetch_cadence_catalog_from_gitlab(  # pylint: disable=no-value-for-parameter
+                "https://gitlab.example.test", "t", "42", "c.json", "main",
+                temp_dir / "catalog.json",
+            )
+        with pytest.raises(TypeError):
+            update_catalog_via_gitlab_api(  # pylint: disable=no-value-for-parameter
+                "https://gitlab.example.test", "t", "42", "c.json", "{}", "1.1",
+                "main",
+            )
+
+    def test_redirect_is_not_followed_with_the_token(self, temp_dir):
+        """GH-1985: a GitLab redirect is refused, so PRIVATE-TOKEN is never resent."""
+        moved = Mock(status_code=302, text="")
+        with patch("cadence_manager.requests.get", return_value=moved) as get:
+            assert fetch_cadence_catalog_from_gitlab(
+                "https://10.0.0.5:443", "t", "42", "c.json", "main",
+                temp_dir / "catalog.json", "/ca/gitlab_ca.crt",
+            ) is False
+        with patch("cadence_manager.requests.put", return_value=moved) as put:
+            assert update_catalog_via_gitlab_api(
+                "https://10.0.0.5:443", "t", "42", "c.json", "{}", "1.1", "main",
+                "/ca/gitlab_ca.crt",
+            ) is False
+
+        assert get.call_args.kwargs["allow_redirects"] is False
+        assert put.call_args.kwargs["allow_redirects"] is False
+        assert not (temp_dir / "catalog.json").exists()
+
+    def test_hosted_ca_mismatch_fails_closed(self, temp_dir):
+        """GH-1985: a certificate that does not chain to the CA sends nothing further."""
+        error = requests.exceptions.SSLError("certificate verify failed")
+        with patch("cadence_manager.requests.get", side_effect=error) as get:
+            assert fetch_cadence_catalog_from_gitlab(
+                "https://10.0.0.5:443", "t", "42", "c.json", "main",
+                temp_dir / "catalog.json", "/ca/gitlab_ca.crt",
+            ) is False
+
+        assert get.call_count == 1
+        assert get.call_args.kwargs["verify"] == "/ca/gitlab_ca.crt"
+        assert not (temp_dir / "catalog.json").exists()
+
+    def test_fetch_passes_verify_to_requests(self, temp_dir):
+        """TC-UT-013-004: The CA bundle reaches the GET request."""
+        response = Mock(status_code=404, text="")
+        with patch("cadence_manager.requests.get", return_value=response) as get:
+            fetch_cadence_catalog_from_gitlab(
+                "https://gitlab.example.test", "t", "42", "c.json", "main",
+                temp_dir / "catalog.json", "/etc/pki/tls/certs/gitlab-ca.pem",
+            )
+
+        assert get.call_args.kwargs["verify"] == "/etc/pki/tls/certs/gitlab-ca.pem"
+
+    def test_update_passes_verify_to_requests(self):
+        """TC-UT-013-005: The CA bundle reaches the PUT request."""
+        response = Mock(status_code=200, text="")
+        with patch("cadence_manager.requests.put", return_value=response) as put:
+            assert update_catalog_via_gitlab_api(
+                "https://gitlab.example.test", "t", "42", "c.json", "{}", "1.1",
+                "main", True,
+            )
+
+        assert put.call_args.kwargs["verify"] is True
+
+    def test_missing_ca_file_is_a_safe_failure(self, temp_dir):
+        """TC-UT-013-006: An unreadable CA file fails closed, never insecure."""
+        with patch("cadence_manager.requests.get", side_effect=OSError("no CA")):
+            assert fetch_cadence_catalog_from_gitlab(
+                "https://gitlab.example.test", "t", "42", "c.json", "main",
+                temp_dir / "catalog.json", "/missing/ca.pem",
+            ) is False
+        with patch("cadence_manager.requests.put", side_effect=OSError("no CA")):
+            assert update_catalog_via_gitlab_api(
+                "https://gitlab.example.test", "t", "42", "c.json", "{}", "1.1",
+                "main", "/missing/ca.pem",
+            ) is False
+
+
 class TestCadenceStateLocation:
     """The cadence state lives inside the build_stream domain folder."""
 
@@ -1101,4 +1243,3 @@ class TestCadenceStateLocation:
         assert thread.state_path == (
             temp_dir / "cadence" / "cadence_schedule.json"
         )
-

@@ -22,7 +22,7 @@ Thin wrapper that loads domain-specific variables from
 Usage (via run_validation.sh or run_validation CLI)::
 
     python3 _run.py fvt_discovery validate verify --marker sanity
-    python3 _run.py fvt_discovery discovery test
+    python3 _run.py fvt_discovery execute test
     python3 _run.py --config
 """
 

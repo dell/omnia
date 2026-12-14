@@ -15,7 +15,7 @@
 """
 Discovery Credentials -- Deploy.
 
-TC_CR_000: Deploy discovery.yml --tags credentials
+DISCOVERY_FVT_CREDENTIALS_E001: Deploy discovery.yml --tags credentials
 """
 
 import pytest
@@ -31,9 +31,9 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 @pytest.mark.deploy
 @pytest.mark.sanity
-@pytest.mark.order(0)
+@pytest.mark.order(30000)
 def test_deploy_credentials(host):
-    """TC_CR_000: Deploy discovery.yml --tags credentials."""
+    """DISCOVERY_FVT_CREDENTIALS_E001: Deploy discovery.yml --tags credentials."""
     tc = TC["deploy_credentials"]
     tl = TestLogger(
         TEST_NAMES["deploy_credentials"], tc["id"]

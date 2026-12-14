@@ -330,6 +330,16 @@
               "default": 1073741824,
               "description": "Maximum size of Kafka log segments (bytes). Default: 1073741824 (1 GB)."
             },
+            "kafka_on_local_disk": {
+              "type": "boolean",
+              "default": false,
+              "description": "Place every Kafka PVC on the Orchestrator Kafka StorageClass (TopoLVM local disks) on nodes labelled omnia.dell.com/kafka-storage=true. false keeps the cluster default StorageClass and today's manifests."
+            },
+            "two_node_opt_in": {
+              "type": "boolean",
+              "default": false,
+              "description": "Allow Kafka on exactly two Kafka-labelled nodes (PoC only, 3 brokers and 3 controllers placed 2 + 1). This topology does not survive the loss of one node."
+            },
             "topic_partitions": {
               "type": "object",
               "description": "Topic partition counts keyed by source name. Only sources with kafka in collection_targets get topics.",

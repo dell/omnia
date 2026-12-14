@@ -15,9 +15,10 @@
 
 set -euo pipefail
 
-# Fixed path: s3cmd reads ~/.s3cfg and the container runs as root. Not taken
-# from the environment, so the secret key cannot be redirected elsewhere.
-readonly S3CFG_FILE="/root/.s3cfg"
+# Fixed path: s3cmd reads ~/.s3cfg and the container runs as the unprivileged
+# bsuser (home /home/bsuser, HOME set in the image). Not taken from the
+# environment, so the secret key cannot be redirected elsewhere.
+readonly S3CFG_FILE="/home/bsuser/.s3cfg"
 MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:-}"
 MINIO_SECRET_KEY="${MINIO_SECRET_KEY:-}"
 MINIO_HOST="${MINIO_HOST:-localhost:9000}"

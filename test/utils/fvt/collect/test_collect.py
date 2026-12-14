@@ -27,6 +27,8 @@ import os
 import time
 
 import pytest
+import yaml
+from omnia_auto import run_on_host
 
 from library.functions import (
     TestLogger,
@@ -39,6 +41,8 @@ from library.functions import (
     load_test_config,
     run_playbook,
     validate_bundle_log_files,
+    validate_bundle_worker_pod_logs,
+    validate_bundle_local_storage_status_files,
     validate_collect_pxe_file,
     validate_metadata_file,
     validate_tar_contents,
@@ -46,6 +50,7 @@ from library.functions import (
 )
 from library.vars import (
     TEST_CASES as TC,
+    PLAYBOOK_UTILS,
     PLAYBOOK_COLLECT,
     PLAYBOOK_WORKDIR,
     COLLECT_PXE_FILE,
@@ -367,7 +372,7 @@ def test_collect_metadata_exists(host):
     output_path = get_collect_output_path(host)
     # Find any metadata.json file in the collect directory tree
     cmd = f"find {output_path} -name 'metadata.json' 2>/dev/null | head -1"
-    result = host.run(cmd)
+    result = run_on_host(host, cmd)
 
     if result.rc == 0 and result.stdout.strip():
         metadata_path = result.stdout.strip()
@@ -396,7 +401,7 @@ def test_collect_metadata_valid(host):
     output_path = get_collect_output_path(host)
     # Find any metadata.json file in the collect directory tree
     cmd = f"find {output_path} -name 'metadata.json' 2>/dev/null | head -1"
-    result = host.run(cmd)
+    result = run_on_host(host, cmd)
 
     if result.rc == 0 and result.stdout.strip():
         metadata_path = result.stdout.strip()
@@ -425,7 +430,7 @@ def test_collect_metadata_sha256(host):
     output_path = get_collect_output_path(host)
     # Find any metadata.json file in the collect directory tree
     cmd = f"find {output_path} -name 'metadata.json' 2>/dev/null | head -1"
-    result = host.run(cmd)
+    result = run_on_host(host, cmd)
 
     if result.rc == 0 and result.stdout.strip():
         metadata_path = result.stdout.strip()
@@ -458,8 +463,23 @@ def test_collect_bundle_contents(host):
         tl.skipped("No log bundle found, skipping content verification")
         pytest.skip("No log bundle found")
 
-    # Expected directories in the bundle (updated to match actual structure)
-    expected_dirs = ["k8s", "slurm"]
+    # Expected directories based on configured functional groups
+    input_path = get_utils_input_path(host)
+    collect_pxe_file = f"{input_path}/collect_pxe.yml"
+    config = {}
+    try:
+        content = run_on_host(host, f"cat {collect_pxe_file}").stdout
+        config = yaml.safe_load(content) or {}
+    except (OSError, yaml.YAMLError, AttributeError):
+        # Fall back to empty config if collect_pxe.yml cannot be read or parsed
+        config = {}
+
+    has_slurm = any(
+        ("slurm" in k or "login" in k)
+        for k, v in config.items()
+        if isinstance(v, list) and len(v) > 0
+    )
+    expected_dirs = ["k8s", "slurm"] if has_slurm else ["k8s"]
 
     result = validate_tar_contents(host, bundle_result["bundle_path"], expected_dirs)
 
@@ -523,6 +543,56 @@ def test_collect_bundle_log_files_content(host):
         f"Log file verification completed: {total_found} files found, {len(result['missing_files'])} missing")
 
 
+@pytest.mark.functional
+@pytest.mark.collect
+@pytest.mark.order(37)
+def test_collect_bundle_worker_pod_logs(host):
+    """Verify log bundle contains worker pod log directories (TC-NFT-005 L1)."""
+    tc = TC["collect_bundle_worker_pod_logs"]
+    tl = TestLogger(tc["title"], tc["id"])
+
+    output_path = get_collect_output_path(host)
+    bundle_result = find_log_bundle(host, output_path)
+
+    if not bundle_result["success"]:
+        tl.skipped("No log bundle found, skipping worker pod logs verification")
+        pytest.skip("No log bundle found")
+
+    result = validate_bundle_worker_pod_logs(host, bundle_result["bundle_path"])
+    if not result["success"]:
+        tl.failed(f"Failed to check worker pod logs in bundle: {result['error']}")
+        pytest.fail(f"Failed to check worker pod logs: {result['error']}")
+
+    pod_count = len(result["found_pod_logs"])
+    container_count = len(result["found_container_logs"])
+    tl.info(f"Found {pod_count} pod logs and {container_count} container logs")
+    tl.passed("Worker pod logs verification completed")
+
+
+@pytest.mark.functional
+@pytest.mark.collect
+@pytest.mark.order(38)
+def test_collect_bundle_local_storage_status_files(host):
+    """Verify log bundle contains per-node local storage status files (TC-NFT-005 L3)."""
+    tc = TC["collect_bundle_local_storage_status"]
+    tl = TestLogger(tc["title"], tc["id"])
+
+    output_path = get_collect_output_path(host)
+    bundle_result = find_log_bundle(host, output_path)
+
+    if not bundle_result["success"]:
+        tl.skipped("No log bundle found, skipping local storage status verification")
+        pytest.skip("No log bundle found")
+
+    result = validate_bundle_local_storage_status_files(host, bundle_result["bundle_path"])
+    if not result["success"]:
+        tl.failed(f"Failed to check local storage status in bundle: {result['error']}")
+        pytest.fail(f"Failed to check local storage status: {result['error']}")
+
+    tl.info(f"Found {len(result['status_files'])} local storage status files in bundle")
+    tl.passed("TC-NFT-005 L3 verification completed")
+
+
 # =============================================================================
 # ENVIRONMENT VARIABLE VERIFICATION
 # =============================================================================
@@ -578,8 +648,8 @@ def test_collect_output_not_writable_fails(host):
 
     output_path = get_collect_output_path(host)
 
-    # Setup: Make output directory read-only
-    host.run(f"chmod 000 {output_path}")
+    # Setup: Make output directory immutable (read-only even for root)
+    run_on_host(host, f"chattr +i {output_path} 2>/dev/null || chmod 000 {output_path}")
 
     try:
         # Execute: Run collection (should fail)
@@ -592,8 +662,8 @@ def test_collect_output_not_writable_fails(host):
 
         assert not result["success"], "Collection should fail when output directory is not writable"
     finally:
-        # Cleanup: Restore permissions
-        host.run(f"chmod 755 {output_path}")
+        # Cleanup: Restore permissions and remove immutable flag
+        run_on_host(host, f"chattr -i {output_path} 2>/dev/null || true; chmod 755 {output_path}")
 
 
 @pytest.mark.functional
@@ -610,16 +680,20 @@ def test_collect_no_nodes_configured_fails(host):
     collect_pxe_file = f"{input_path}/collect_pxe.yml"
     backup_file = f"{collect_pxe_file}.backup"
 
-    host.run(f"cp {collect_pxe_file} {backup_file}")
+    run_on_host(host, f"cp {collect_pxe_file} {backup_file}")
 
     try:
         # Setup: Create collect_pxe.yml with empty functional groups
-        host.run(f"echo '---' > {collect_pxe_file}")
-        host.run(f"echo 'slurm_control_node_x86_64: []' >> {collect_pxe_file}")
-        host.run(f"echo 'slurm_node_x86_64: []' >> {collect_pxe_file}")
+        run_on_host(host, f"echo '---' > {collect_pxe_file}")
+        run_on_host(host, f"echo 'slurm_control_node_x86_64: []' >> {collect_pxe_file}")
+        run_on_host(host, f"echo 'slurm_node_x86_64: []' >> {collect_pxe_file}")
 
-        # Execute: Run collection (should fail)
-        result = run_playbook(playbook=PLAYBOOK_COLLECT, tag="bundle")
+        # Execute: Run collection via utils.yml --tags collect with validation enabled
+        result = run_playbook(
+            playbook=PLAYBOOK_UTILS,
+            tag="collect",
+            extra_vars={"skip_validation": "false"},
+        )
 
         if not result["success"]:
             tl.passed("Collection failed as expected when no nodes are configured")
@@ -629,7 +703,7 @@ def test_collect_no_nodes_configured_fails(host):
         assert not result["success"], "Collection should fail when no nodes are configured"
     finally:
         # Cleanup: Restore original collect_pxe.yml
-        host.run(f"mv {backup_file} {collect_pxe_file}")
+        run_on_host(host, f"mv {backup_file} {collect_pxe_file}")
 
 
 @pytest.mark.functional
@@ -666,7 +740,7 @@ def test_collect_archive_failure_fails(host):
 
     # Setup: Fill disk space to simulate archive failure
     # We'll create a large file to fill the partition
-    host.run(f"dd if=/dev/zero of={output_path}/temp_fill bs=1M count=1000 2>/dev/null || true")
+    run_on_host(host, f"dd if=/dev/zero of={output_path}/temp_fill bs=1M count=1000 2>/dev/null || true")
 
     try:
         # Execute: Run collection (should fail due to disk space)
@@ -682,7 +756,7 @@ def test_collect_archive_failure_fails(host):
         # We check if the playbook handles the error gracefully
     finally:
         # Cleanup: Remove the temporary file
-        host.run(f"rm -f {output_path}/temp_fill 2>/dev/null || true")
+        run_on_host(host, f"rm -f {output_path}/temp_fill 2>/dev/null || true")
 
     # This test is informational - actual disk space failure depends on environment
     # We verify the playbook runs and doesn't crash

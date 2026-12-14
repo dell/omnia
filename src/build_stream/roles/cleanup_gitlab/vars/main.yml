@@ -29,11 +29,24 @@ gitlab_hosted_prereq_packages:
   - podman-docker
 
 # Runner container
-gitlab_runner_image: "docker.io/gitlab/gitlab-runner:v19.5.0"
-gitlab_runner_default_image: "docker.io/library/alpine:3.24.2"
+gitlab_runner_image_registry: "docker.io/gitlab/gitlab-runner"
+gitlab_runner_image_version: "v19.6.2"
+gitlab_runner_image_digest: "sha256:0fa41ece7e48be5c2d3fc59339c172f85b0096dd7712d286045bf9cde116c2de"
+gitlab_runner_image: "{{ gitlab_runner_image_registry }}:{{ gitlab_runner_image_version }}@{{ gitlab_runner_image_digest }}"
+gitlab_runner_default_image_registry: "docker.io/library/alpine"
+gitlab_runner_default_image_version: "3.24.2"
+gitlab_runner_default_image_digest: "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+gitlab_runner_default_image: >-
+  {{ gitlab_runner_default_image_registry }}:{{ gitlab_runner_default_image_version }}@{{ gitlab_runner_default_image_digest }}
 gitlab_runner_helper_image_registry: "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper"
-gitlab_runner_helper_image_version: "v19.5.0"
+gitlab_runner_helper_image_version: "v19.6.2"
+gitlab_runner_helper_image_digests:
+  x86_64-v19.6.2: "sha256:43fe0297f6289a77e2e7b5e941e4d67f0b8b993d90bc380750598d2889b1fec1"
+  arm64-v19.6.2: "sha256:f08e9c7f2d236603e6e2059005661f4ad9f8f6dd2a490b4ace6265ffca5d16eb"
 gitlab_runner_container_name: "gitlab-runner"
+gitlab_runner_network_name: "gitlab_runner_net"
+gitlab_runner_network_quadlet: "gitlab_runner.network"
+gitlab_runner_network_quadlet_path: "{{ quadlet_dir }}/{{ gitlab_runner_network_quadlet }}"
 gitlab_runner_service_name: "gitlab-runner"
 gitlab_runner_systemd_service_file: "/etc/systemd/system/gitlab-runner.service"
 gitlab_runner_config_path: "/srv/gitlab-runner/config"
@@ -120,6 +133,7 @@ gitlab_ca_trust_store_files:
   - "/etc/pki/ca-trust/source/anchors/gitlab-ca.crt"
   - "/usr/local/share/ca-certificates/gitlab-ca.crt"
 gitlab_ca_trust_update_command: update-ca-trust
+gitlab_oim_ca_cert_path: "{{ hostvars['localhost']['oim_shared_path'] }}/build_stream/ssl/gitlab_ca.crt"
 
 # GitLab CI/CD cleanup
 gitlab_cicd_template_directories:
@@ -131,6 +145,7 @@ gitlab_trigger_directories:
   - "/opt/gitlab/triggers"
 gitlab_api_token_files:
   - "/root/.gitlab_root_token"
+  - "/root/.gitlab_trigger_token"
 
 # Debug messages
 cleanup_credentials_invalid_msg: >-
@@ -263,3 +278,15 @@ gitlab_cleanup_find_roots:
   - /var
   - /root
   - /home
+
+# External GitLab: CI/CD variables Omnia normally writes. Listed for manual review only
+# when the setup journal cannot prove which of them Omnia created.
+cleanup_external_variable_review_keys:
+  - GITLAB_API_TOKEN
+  - BSM_API_URL
+  - BSM_API_USERNAME
+  - BSM_API_PASSWORD
+  - BSM_API_CERT
+  - BSM_LOG_TAIL_LINES
+  - BSM_CLIENT_ID
+  - BSM_CLIENT_SECRET

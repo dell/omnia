@@ -16,7 +16,9 @@
 # NOTE: Application code is NOT copied into the image. It is bind-mounted
 # at runtime via Quadlet Volume directives (see build_stream.j2).
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:bc76fa39ddd1482dd56a761b3331e03ba8f0e093ebb525618a56d014b480da88
+ARG WOLFI_TAG=latest
+ARG WOLFI_DIGEST=sha256:bc76fa39ddd1482dd56a761b3331e03ba8f0e093ebb525618a56d014b480da88
+FROM cgr.dev/chainguard/wolfi-base:${WOLFI_TAG}@${WOLFI_DIGEST}
 
 # Metadata - OCI Standard Labels
 LABEL org.opencontainers.image.title="Omnia Build Stream API Server"
@@ -93,9 +95,30 @@ ENV APP_DIR=/opt/omnia/build_stream
 WORKDIR ${APP_DIR}
 RUN mkdir -p /etc/ssl/omnia
 
+# ── Unprivileged runtime user (CWE-250) ─────────────────────
+# Fixed numeric UID/GID: the deploy role (build_stream_container_uid/gid in
+# deploy_bsm/vars/main.yml) grants this GID access to the shared host paths.
+# No login shell and no host account is needed. The application code stays
+# root-owned (read-only for this user); only the home directory and
+# /etc/omnia (target of the omnia.env upload) are writable.
+ARG BS_UID=10001
+ARG BS_GID=10001
+RUN addgroup -g ${BS_GID} -S bsuser && \
+    adduser -S -D -H -u ${BS_UID} -G bsuser -h /home/bsuser -s /sbin/nologin bsuser && \
+    mkdir -p /home/bsuser /etc/omnia && \
+    chown ${BS_UID}:${BS_GID} /home/bsuser /etc/omnia && \
+    chmod 0700 /home/bsuser && \
+    chmod 0750 /etc/omnia
+
 # ── Runtime environment ─────────────────────────────────────
+ENV HOME=/home/bsuser
+ENV PYTHONDONTWRITEBYTECODE=1
 ENV SSL_KEYFILE=/etc/ssl/omnia/bs_key.pem
 ENV SSL_CERTFILE=/etc/ssl/omnia/bs_cert.pem
+# TLS 1.2 suites: forward secrecy and AEAD only. uvicorn's default ("TLSv1")
+# offers only CBC/SHA-1 suites on TLS 1.2. TLS 1.3 suites and the TLS 1.2
+# minimum come from Python's defaults.
+ENV SSL_CIPHERS=ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256
 
 # MinIO S3 configuration — do NOT set defaults here; pass credentials
 # exclusively at runtime via Quadlet Environment directives or --env flags.
@@ -103,8 +126,12 @@ ENV SSL_CERTFILE=/etc/ssl/omnia/bs_cert.pem
 
 EXPOSE 8443
 
+# Drop root before the service starts; everything above ran as root at build time.
+USER ${BS_UID}:${BS_GID}
+
+# Verify the service certificate (its SAN includes localhost) instead of -k.
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD curl -fsk https://localhost:${PORT:-8443}/health || exit 1
+  CMD curl -fsS --cacert "${SSL_CERTFILE}" https://localhost:${PORT:-8443}/health || exit 1
 
 # ── Entrypoint ───────────────────────────────────────────────
-ENTRYPOINT ["/bin/bash", "-c", "/usr/local/bin/init_s3cfg.sh || echo 'WARNING: S3 config init failed' >&2; exec python3 -Xfrozen_modules=off -m uvicorn main:app --host \"${HOST:?HOST env required}\" --port \"${PORT:?PORT env required}\" --ssl-keyfile \"${SSL_KEYFILE}\" --ssl-certfile \"${SSL_CERTFILE}\""]
+ENTRYPOINT ["/bin/bash", "-c", "/usr/local/bin/init_s3cfg.sh || echo 'WARNING: S3 config init failed' >&2; exec python3 -Xfrozen_modules=off -m uvicorn main:app --host \"${HOST:?HOST env required}\" --port \"${PORT:?PORT env required}\" --ssl-keyfile \"${SSL_KEYFILE}\" --ssl-certfile \"${SSL_CERTFILE}\" --ssl-ciphers \"${SSL_CIPHERS}\""]

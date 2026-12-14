@@ -19,7 +19,7 @@ gitlab_ctl_command: "gitlab-ctl"
 gitlab_repo_file_path: "/etc/yum.repos.d/gitlab_gitlab-ce.repo"
 
 # Omnibus package
-gitlab_package_name: "gitlab-ce-19.5.3"
+gitlab_package_name: "gitlab-ce-19.6.3"
 gitlab_package_state: "present"
 gitlab_repo_script_url: "https://packages.gitlab.com/install/repositories/gitlab/gitlab-ce/script.rpm.sh"
 
@@ -89,13 +89,38 @@ gitlab_directories:
 # GitLab files
 gitlab_initial_root_password_path: "/etc/gitlab/initial_root_password"
 gitlab_root_token_file_path: "/root/.gitlab_root_token"
+gitlab_trigger_token_file_path: "/root/.gitlab_trigger_token"
+
+# GitLab NGINX TLS policy: TLS 1.2+, forward-secret AEAD suites only.
+gitlab_nginx_ssl_protocols: "TLSv1.2 TLSv1.3"
+gitlab_nginx_ssl_ciphers:
+  - ECDHE-ECDSA-AES256-GCM-SHA384
+  - ECDHE-RSA-AES256-GCM-SHA384
+  - ECDHE-ECDSA-CHACHA20-POLY1305
+  - ECDHE-RSA-CHACHA20-POLY1305
+  - ECDHE-ECDSA-AES128-GCM-SHA256
+  - ECDHE-RSA-AES128-GCM-SHA256
+gitlab_nginx_hsts_max_age: 63072000
 
 # Runner container
-gitlab_runner_image: "docker.io/gitlab/gitlab-runner:v19.5.2"
-gitlab_runner_default_image: "docker.io/library/alpine:3.24.2"
+gitlab_runner_image_registry: "docker.io/gitlab/gitlab-runner"
+gitlab_runner_image_version: "v19.6.2"
+gitlab_runner_image_digest: "sha256:0fa41ece7e48be5c2d3fc59339c172f85b0096dd7712d286045bf9cde116c2de"
+gitlab_runner_image: "{{ gitlab_runner_image_registry }}:{{ gitlab_runner_image_version }}@{{ gitlab_runner_image_digest }}"
+gitlab_runner_default_image_registry: "docker.io/library/alpine"
+gitlab_runner_default_image_version: "3.24.2"
+gitlab_runner_default_image_digest: "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+gitlab_runner_default_image: >-
+  {{ gitlab_runner_default_image_registry }}:{{ gitlab_runner_default_image_version }}@{{ gitlab_runner_default_image_digest }}
 gitlab_runner_helper_image_registry: "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper"
-gitlab_runner_helper_image_version: "v19.5.2"
+gitlab_runner_helper_image_version: "v19.6.2"
+gitlab_runner_helper_image_digests:
+  x86_64-v19.6.2: "sha256:43fe0297f6289a77e2e7b5e941e4d67f0b8b993d90bc380750598d2889b1fec1"
+  arm64-v19.6.2: "sha256:f08e9c7f2d236603e6e2059005661f4ad9f8f6dd2a490b4ace6265ffca5d16eb"
 gitlab_runner_container_name: "gitlab-runner"
+gitlab_runner_network_name: "gitlab_runner_net"
+gitlab_runner_network_quadlet: "gitlab_runner.network"
+gitlab_runner_network_quadlet_path: "{{ quadlet_dir }}/{{ gitlab_runner_network_quadlet }}"
 gitlab_restart_policy: "always"
 gitlab_runner_description: "Omnia Hosted Runner"
 gitlab_runner_tags: "omnia"
@@ -132,11 +157,20 @@ gitlab_ssh_port: 22
 
 # GitLab certificate defaults
 gitlab_cert_dir: "/root/gitlab-certs"
+# CA that signs the hosted GitLab server certificate. Every hosted GitLab API
+# call verifies against it: gitlab_ca_cert_file on the GitLab host, and the
+# OIM copy (gitlab_oim_ca_cert_path) for the playbook watcher and BSM roles.
+gitlab_ca_cert_file: "{{ gitlab_cert_dir }}/ca.crt"
+gitlab_oim_ca_cert_path: "{{ hostvars['localhost']['oim_shared_path'] }}/build_stream/ssl/gitlab_ca.crt"
+# The server certificate must name the address Build Stream connects to.
+gitlab_cert_san_pattern: "(DNS:|IP Address:){{ gitlab_host | regex_escape }}(,|$)"
+# Re-issue the server certificate when it expires within this window.
+gitlab_cert_renew_before_seconds: 2592000
 gitlab_ssl_dir: "/etc/gitlab/ssl"
 gitlab_cert_validity_days: 825
 gitlab_ca_validity_days: 3650
 gitlab_ca_key_bits: 4096
-gitlab_server_key_bits: 2048
+gitlab_server_key_bits: 3072
 gitlab_ca_subject: "/C=IN/ST=Karnataka/L=Bengaluru/O=Omnia/OU=IT/CN=Omnia Internal CA"
 gitlab_additional_dns_sans: []
 gitlab_additional_ip_sans: []
@@ -364,6 +398,8 @@ gitlab_cert_status_msg: |
   - Server Certificate: {{ 'Exists' if _server_cert_stat.stat.exists else 'Missing' }}
   - Server Key: {{ 'Exists' if _server_key_stat.stat.exists else 'Missing' }}
   - Generation Needed: {{ _certs_need_generation }}
+  - CA Certificate Re-creation Needed: {{ _ca_cert_needs_upgrade }}
+  - Server Certificate Re-issue Needed: {{ _server_cert_needs_reissue }}
   {% if not _certs_need_generation %}
   - Certificates will be reused (idempotent operation)
   {% endif %}
@@ -399,7 +435,7 @@ gitlab_deployment_complete_msg:
   - "Project URL: {{ gitlab_project_url }}"
   - ""
   - "Runner Auth Token: [CONFIGURED]"
-  - "Trigger Token saved to: /root/.gitlab_trigger_token"
+  - "Trigger Token: kept in GitLab only (Settings > CI/CD > Pipeline trigger tokens)"
   - ""
   - "Certificates:"
   - "- CA Certificate: {{ gitlab_cert_dir }}/ca.crt"
@@ -410,7 +446,7 @@ gitlab_deployment_complete_msg:
   - "Service:    {{ gitlab_ctl_command }} (start|stop|status|reconfigure)"
   - "Runner:     {{ gitlab_runner_container_name }}.service (Quadlet systemd service, persists across reboots)"
   - ""
-  - "IMPORTANT: For any new GitLab reconfiguration, run cleanup_gitlab.yml before running gitlab.yml"
+  - "IMPORTANT: For any new GitLab reconfiguration, run cleanup_hosted_gitlab.yml before running gitlab.yml"
   - ""
   - "============================================"
 

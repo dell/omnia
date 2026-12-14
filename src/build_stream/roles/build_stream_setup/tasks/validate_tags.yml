@@ -60,6 +60,13 @@
 
 # Setup runs before every cleanup step (GitLab included), so an invalid flag
 # stops the run before anything is removed.
+- name: Reject unsupported cleanup flag names
+  ansible.builtin.assert:
+    that:
+      - postgres_back is not defined
+    fail_msg: "{{ cleanup_flag_name_invalid_msg }}"
+    quiet: true
+
 - name: Validate cleanup flag values
   ansible.builtin.assert:
     that:

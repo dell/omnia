@@ -95,7 +95,7 @@ in `test_creds.yml` are required. SSH host keys must already be trusted.
 
 | Field | Required | Description | Template value |
 |-------|----------|-------------|----------------|
-| `delete_sinks_volume` | No | Deletes Kafka/VictoriaMetrics/VictoriaLogs PVCs during cleanup. Overrides `cleanup_credentials` and `cleanup_logs` when `true`. | `false` |
+| `delete_sinks_volume` | No | Deletes Kafka/VictoriaMetrics/VictoriaLogs PVCs during cleanup. Overrides `cleanup_credentials` and `cleanup_logs` when `true`. | `true` |
 | `cleanup_credentials` | No | Removes telemetry credential artifacts during cleanup. | `false` |
 | `cleanup_logs` | No | Removes the telemetry log directory during cleanup. | `false` |
 
@@ -114,7 +114,7 @@ automatically skipped.
 
 | Field | Required | Description | Template value |
 |-------|----------|-------------|----------------|
-| `report_path` | Yes | Output directory for JSON and HTML reports; spaces are not allowed. | `/opt/omnia/reports` |
+| `report_path` | Yes | Output directory for JSON and HTML reports; spaces are not allowed. | `/automation` |
 | `report_name` | Yes | Base report name containing only letters, numbers, `_`, or `-`. | `telemetry_test_report` |
 | `report_id` | No | Reserved configuration field. Current report creation takes its ID from the runner's `REPORT_ID` environment variable. | `""` |
 

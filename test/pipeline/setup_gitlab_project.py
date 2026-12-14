@@ -56,8 +56,38 @@ Usage:
     --token glpat-xxxx \\
     --project-name omnia-pipeline \\
     --file /path/to/omnia.env \\
-    --repo-path clusters/cluster1/inputs/omnia.env \\
+    --repo-path clusters/cluster1/inputs/src/main/omnia.env \\
     --commit-message "Update omnia.env for cluster1"
+
+  # Create / refresh the input templates of one or more datasets of a cluster
+  python3 setup_gitlab_project.py --update \\
+    --gitlab-url https://gitlab.example.com \\
+    --token glpat-xxxx \\
+    --project-name omnia-pipeline \\
+    --omnia-src /path/to/omnia/src \\
+    --clusters cluster1 \\
+    --dataset dataset_1,dataset_2
+
+  # Update one file of a dataset: --repo-path is relative to
+  # clusters/<cluster>/inputs/<dataset>/
+  python3 setup_gitlab_project.py --update-file \\
+    --gitlab-url https://gitlab.example.com \\
+    --token glpat-xxxx \\
+    --project-name omnia-pipeline \\
+    --cluster cluster1 \\
+    --dataset dataset_2 \\
+    --file /path/to/omnia.env \\
+    --repo-path src/main/omnia.env
+
+  # Upload a local directory (recursive) into a dataset
+  python3 setup_gitlab_project.py --upload-dir \\
+    --gitlab-url https://gitlab.example.com \\
+    --token glpat-xxxx \\
+    --project-name omnia-pipeline \\
+    --cluster cluster1 \\
+    --dataset dataset_2 \\
+    --dir /path/to/local/orchestrator_inputs/ \\
+    --repo-path src/orchestrator/
 
   # Upload a local directory (recursive) to the repo
   python3 setup_gitlab_project.py --upload-dir \\
@@ -84,6 +114,7 @@ import argparse
 import json
 import os
 import re
+import subprocess  # nosec B404  # ssh-keyscan and ssh-keygen, fixed argument lists
 import sys
 import time
 from pathlib import Path
@@ -113,6 +144,7 @@ _VALID_NAMESPACE_RE = re.compile(
     r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}(?:/[a-zA-Z0-9][a-zA-Z0-9._-]{0,254})*$'
 )
 _VALID_CLUSTER_RE = re.compile(r'^[a-zA-Z][a-zA-Z0-9_-]{0,63}$')
+_VALID_DATASET_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
 
 
 def _validate_url(url):
@@ -187,6 +219,44 @@ def _validate_cluster_name(name):
             "underscores, and be at most 64 characters."
         )
     return name
+
+
+def _validate_dataset_name(name):
+    """Validate a dataset name: it becomes a folder under clusters/<cluster>/inputs/."""
+    name = (name or "").strip()
+    if not _VALID_DATASET_RE.match(name):
+        raise ValueError(
+            f"Invalid dataset name: '{name}'. Use letters, digits, '_', '.' or '-' (at most 64 "
+            "characters), for example dataset_1."
+        )
+    return name
+
+
+def _datasets_of(args):
+    """Return the datasets to write with --create/--update ([""] = no dataset, as before)."""
+    return getattr(args, "dataset_list", None) or [""]
+
+
+def _dataset_repo_path(args, repo_path):
+    """Return the repo path inside clusters/<cluster>/inputs/<dataset>/ when --dataset is given.
+
+    With --dataset, --repo-path is relative to the dataset folder (for example
+    src/main/omnia.env), so the user names the dataset and never types the full path. Without
+    --dataset the repo path is used as given.
+    """
+    if not getattr(args, "dataset", None):
+        return repo_path
+    if not args.cluster:
+        raise ValueError("--dataset needs --cluster (the cluster that owns the dataset)")
+    cluster = _validate_cluster_name(args.cluster)
+    dataset = _validate_dataset_name(args.dataset)
+    if not repo_path:
+        raise ValueError("--dataset needs --repo-path, relative to the dataset folder "
+                         "(for example src/main/omnia.env or test/orchestrator/)")
+    if repo_path.replace("\\", "/").startswith("clusters/"):
+        raise ValueError("With --dataset, --repo-path is relative to the dataset folder "
+                         f"(clusters/{cluster}/inputs/{dataset}/), not a full clusters/... path")
+    return f"clusters/{cluster}/inputs/{dataset}/{repo_path.lstrip('/')}"
 
 
 def _validate_local_path(path, must_exist=True, kind="file"):
@@ -336,9 +406,14 @@ def load_pipeline_config(config_path):
             "dry_run": "DRY_RUN",
             "verbose": "VERBOSE",
             "skip_stages": "SKIP_STAGES",
+            "dataset": "DATASET",
+            "allow_degraded_pxeboot": "ALLOW_DEGRADED_PXEBOOT",
+            "pxeboot_min_nodes": "PXEBOOT_MIN_NODES",
         }
         for cfg_key, var_suffix in var_map.items():
             val = pipeline.get(cfg_key)
+            if isinstance(val, dict):
+                val = ",".join(f"{k}={v}" for k, v in val.items())
             if val is not None:
                 variables[f"{prefix}_{var_suffix}"] = str(val)
 
@@ -375,6 +450,41 @@ def load_pipeline_config(config_path):
                 variables[f"{prefix}_{var_suffix}"] = str(val)
 
     return cluster_names, variables
+
+
+def _scan_host_key(address):
+    """Return the ssh-keyscan lines of an OIM ("" when it does not answer)."""
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{1,253}", address):
+        return ""
+    try:
+        done = subprocess.run(  # nosec B603 B607  # fixed list, address checked above
+            ["ssh-keyscan", "-T", "10", "-t", "ed25519,ecdsa,rsa", address],
+            capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return "\n".join(line for line in done.stdout.splitlines()
+                     if line.strip() and not line.startswith("#"))
+
+
+def store_host_keys(client, project_id, variables):
+    """--scan-host-keys: store each cluster's OIM host key as <CLUSTER>_SSH_KNOWN_HOSTS (File).
+
+    The pipeline jobs refuse to connect to an OIM whose host key is not known.
+    """
+    print("\nStoring the OIM host keys (ssh-keyscan from this machine)")
+    for key, address in variables.items():
+        if not key.endswith("_TARGET_IP") or not address:
+            continue
+        prefix = key[:-len("_TARGET_IP")]
+        lines = _scan_host_key(str(address))
+        if not lines:
+            print(f"  {prefix}: ssh-keyscan found no host key at {address} (is ssh-keyscan "
+                  "installed and port 22 reachable from here?)")
+            continue
+        state = client.set_variable(project_id, f"{prefix}_SSH_KNOWN_HOSTS", lines,
+                                    var_type="file", protected=True)
+        print(f"  {state} {prefix}_SSH_KNOWN_HOSTS (File, protected)")
+        print("    compare with the OIM: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub")
 
 
 def apply_config_variables(client, project_id, variables):
@@ -602,11 +712,11 @@ class GitLabClient:
 # File sourcing - collect files from omnia src/ tree
 # ---------------------------------------------------------------------------
 # Domain input files source mapping:
-#   src/repo_manager/input/        -> clusters/<name>/inputs/repo_manager/
-#   src/image_build_manager/input/  -> clusters/<name>/inputs/image_build_manager/
-#   src/orchestrator/input/         -> clusters/<name>/inputs/orchestrator/
-#   src/main/samples/catalog_rhel.json -> clusters/<name>/catalogs/catalog_rhel.json
-#   src/main/omnia.env              -> clusters/<name>/inputs/omnia.env
+#   src/repo_manager/input/        -> clusters/<name>/inputs/src/repo_manager/
+#   src/image_build_manager/input/  -> clusters/<name>/inputs/src/image_build_manager/
+#   src/orchestrator/input/         -> clusters/<name>/inputs/src/orchestrator/
+#   src/main/samples/catalog_rhel.json -> clusters/<name>/inputs/src/main/catalog_rhel.json
+#   src/main/omnia.env              -> clusters/<name>/inputs/src/main/omnia.env
 
 DOMAIN_INPUT_MAP = {
     "repo_manager": "src/repo_manager/input",
@@ -673,22 +783,29 @@ def _find_omnia_root(omnia_src_path):
     )
 
 
-def collect_input_files(omnia_root, cluster_names):
+def _inputs_root(cluster, dataset=""):
+    """Return the inputs folder of a cluster in the project, or of one dataset of it."""
+    return f"clusters/{cluster}/inputs/{dataset}" if dataset else f"clusters/{cluster}/inputs"
+
+
+def collect_input_files(omnia_root, cluster_names, dataset=""):
     """Collect all input files from omnia src/ for each cluster.
 
-    Returns a list of (local_path, repo_path) tuples.
+    With ``dataset`` the files go to clusters/<cluster>/inputs/<dataset>/ instead of
+    clusters/<cluster>/inputs/. Returns a list of (local_path, repo_path) tuples.
     """
     files = []
     omnia_root = Path(omnia_root)
 
     for cluster in cluster_names:
+        root = _inputs_root(cluster, dataset)
         # Domain input files
         for domain, src_rel in DOMAIN_INPUT_MAP.items():
             src_dir = omnia_root / src_rel
             if src_dir.is_dir():
                 for f in sorted(src_dir.iterdir()):
                     if f.is_file():
-                        repo_path = f"clusters/{cluster}/inputs/{domain}/{f.name}"
+                        repo_path = f"{root}/src/{domain}/{f.name}"
                         files.append((str(f), repo_path))
 
         # Catalog files (all files from src/main/samples/)
@@ -696,17 +813,17 @@ def collect_input_files(omnia_root, cluster_names):
         if samples_dir.is_dir():
             for f in sorted(samples_dir.iterdir()):
                 if f.is_file():
-                    files.append((str(f), f"clusters/{cluster}/catalogs/{f.name}"))
+                    files.append((str(f), f"{root}/src/main/{f.name}"))
 
         # omnia.env template
         omnia_env = omnia_root / "src" / "main" / "omnia.env"
         if omnia_env.exists():
-            files.append((str(omnia_env), f"clusters/{cluster}/inputs/omnia.env"))
+            files.append((str(omnia_env), f"{root}/src/main/omnia.env"))
 
     return files
 
 
-def collect_test_files(omnia_root, cluster_names):
+def collect_test_files(omnia_root, cluster_names, dataset=""):
     """Collect test configuration template files for each domain per cluster.
 
     These are the test_config.yml and test_run_config.yml files that users
@@ -714,7 +831,8 @@ def collect_test_files(omnia_root, cluster_names):
     NOTE: test_creds.yml is excluded — it is set as a CI/CD File Variable.
 
     Returns a list of (local_path, repo_path) tuples.
-    Files are placed at: clusters/<cluster>/inputs/test/<domain>/<file>
+    Files are placed at: clusters/<cluster>/inputs/test/<domain>/<file>, or under
+    clusters/<cluster>/inputs/<dataset>/test/<domain>/<file> with ``dataset``
     """
     files = []
     omnia_root = Path(omnia_root)
@@ -727,7 +845,7 @@ def collect_test_files(omnia_root, cluster_names):
             for fname in info["files"]:
                 src_file = src_dir / fname
                 if src_file.exists():
-                    repo_path = f"clusters/{cluster}/inputs/test/{domain}/{fname}"
+                    repo_path = f"{_inputs_root(cluster, dataset)}/test/{domain}/{fname}"
                     files.append((str(src_file), repo_path))
 
     return files
@@ -745,7 +863,7 @@ def collect_pipeline_files():
         (".gitlab-ci-cluster.yml", ".gitlab-ci-cluster.yml"),
         (".gitlab-ci-build-stream.yml", ".gitlab-ci-build-stream.yml"),
         (".gitlab-ci-utils.yml", ".gitlab-ci-utils.yml"),
-        ("send_email.py", "send_email.py"),
+        ("pipeline_triggers.py", "pipeline_triggers.py"),
         ("pipeline_config.yml", "pipeline_config.yml"),
     ]:
         fpath = script_dir / name
@@ -753,272 +871,6 @@ def collect_pipeline_files():
             files.append((str(fpath), repo_name))
     return files
 
-
-# ---------------------------------------------------------------------------
-# Dynamic cluster trigger job generation
-# ---------------------------------------------------------------------------
-
-def generate_cluster_trigger_job(cluster_name):
-    """Generate a trigger job for a cluster in .gitlab-ci.yml format."""
-    prefix = cluster_name.lower()
-    upper_prefix = cluster_name.upper()
-    return f"""trigger_cluster_{prefix}:
-  stage: trigger
-  trigger:
-    include:
-      - local: .gitlab-ci-cluster.yml
-    strategy: depend
-  variables:
-    CLUSTER: "{prefix}"
-    OMNIA_REPO: "${{{upper_prefix}_OMNIA_REPO}}"
-    OMNIA_BRANCH: "${{{upper_prefix}_OMNIA_BRANCH}}"
-    OMNIA_INSTALL_PATH: "${{{upper_prefix}_OMNIA_INSTALL_PATH}}"
-    BAO_SERVER_URL: "${{{upper_prefix}_BAO_SERVER_URL}}"
-    BAO_AUTH_ROLE: "${{{upper_prefix}_BAO_AUTH_ROLE}}"
-    BAO_DATA_PATH: "${{{upper_prefix}_BAO_DATA_PATH}}"
-    PIPELINE_MODE: "${{{upper_prefix}_PIPELINE_MODE}}"
-    DOMAINS: "${{{upper_prefix}_DOMAINS}}"
-    ENABLE_SETUP: "${{{upper_prefix}_ENABLE_SETUP}}"
-    ENABLE_DISCOVERY: "${{{upper_prefix}_ENABLE_DISCOVERY}}"
-    TEST_MODE: "${{{upper_prefix}_TEST_MODE}}"
-    DRY_RUN: "${{{upper_prefix}_DRY_RUN}}"
-    VERBOSE: "${{{upper_prefix}_VERBOSE}}"
-    REPO_MANAGER_TAGS: "${{{upper_prefix}_REPO_MANAGER_TAGS}}"
-    IMAGE_BUILD_MANAGER_TAGS: "${{{upper_prefix}_IMAGE_BUILD_MANAGER_TAGS}}"
-    ORCHESTRATOR_TAGS: "${{{upper_prefix}_ORCHESTRATOR_TAGS}}"
-    DISCOVERY_TAGS: "${{{upper_prefix}_DISCOVERY_TAGS}}"
-    TELEMETRY_TAGS: "${{{upper_prefix}_TELEMETRY_TAGS}}"
-    TEST_MAIN_CMD: "${{{upper_prefix}_TEST_MAIN_CMD}}"
-    TEST_REPO_MANAGER_CMD: "${{{upper_prefix}_TEST_REPO_MANAGER_CMD}}"
-    TEST_IMAGE_BUILD_MANAGER_CMD: "${{{upper_prefix}_TEST_IMAGE_BUILD_MANAGER_CMD}}"
-    TEST_DISCOVERY_CMD: "${{{upper_prefix}_TEST_DISCOVERY_CMD}}"
-    TEST_ORCHESTRATOR_CMD: "${{{upper_prefix}_TEST_ORCHESTRATOR_CMD}}"
-    TEST_TELEMETRY_CMD: "${{{upper_prefix}_TEST_TELEMETRY_CMD}}"
-    SKIP_STAGES: "${{{upper_prefix}_SKIP_STAGES}}"
-  allow_failure: true
-  rules:
-    - if: '$UTILS_ENABLE == "true"'
-      when: never
-    - if: '$BUILD_STREAM_ENABLE == "true"'
-      when: never
-    - if: '$CLUSTERS =~ /{prefix}/'
-      when: on_success
-"""
-
-
-def generate_cluster_utils_trigger_job(cluster_name):
-    """Generate a utils trigger job for a cluster in .gitlab-ci.yml format."""
-    prefix = cluster_name.lower()
-    upper_prefix = cluster_name.upper()
-    return f"""trigger_cluster_{prefix}_utils:
-  stage: trigger
-  trigger:
-    include:
-      - local: .gitlab-ci-utils.yml
-    strategy: depend
-  variables:
-    CLUSTER: "{prefix}"
-    OMNIA_REPO: "${{{upper_prefix}_OMNIA_REPO}}"
-    OMNIA_BRANCH: "${{{upper_prefix}_OMNIA_BRANCH}}"
-    OMNIA_INSTALL_PATH: "${{{upper_prefix}_OMNIA_INSTALL_PATH}}"
-    BAO_SERVER_URL: "${{{upper_prefix}_BAO_SERVER_URL}}"
-    BAO_AUTH_ROLE: "${{{upper_prefix}_BAO_AUTH_ROLE}}"
-    BAO_DATA_PATH: "${{{upper_prefix}_BAO_DATA_PATH}}"
-    UTILS_MODE: "$UTILS_MODE"
-    UTILS_ENABLE: "$UTILS_ENABLE"
-    TEST_UTILS_CMD: "${{{upper_prefix}_TEST_UTILS_CMD}}"
-    TEST_MODE: "${{{upper_prefix}_TEST_MODE}}"
-    VERBOSE: "${{{upper_prefix}_VERBOSE}}"
-    DRY_RUN: "${{{upper_prefix}_DRY_RUN}}"
-  allow_failure: true
-  rules:
-    - if: '$BUILD_STREAM_ENABLE == "true"'
-      when: never
-    - if: '$UTILS_ENABLE == "true" && $CLUSTERS =~ /{prefix}/'
-      when: on_success
-"""
-
-
-def generate_cluster_build_stream_trigger_job(cluster_name):
-    """Generate a build_stream trigger job for a cluster in .gitlab-ci.yml format."""
-    prefix = cluster_name.lower()
-    upper_prefix = cluster_name.upper()
-    return f"""trigger_cluster_{prefix}_build_stream:
-  stage: trigger
-  trigger:
-    include:
-      - local: .gitlab-ci-build-stream.yml
-    strategy: depend
-  variables:
-    CLUSTER: "{prefix}"
-    OMNIA_REPO: "${{{upper_prefix}_OMNIA_REPO}}"
-    OMNIA_BRANCH: "${{{upper_prefix}_OMNIA_BRANCH}}"
-    OMNIA_INSTALL_PATH: "${{{upper_prefix}_OMNIA_INSTALL_PATH}}"
-    BAO_SERVER_URL: "${{{upper_prefix}_BAO_SERVER_URL}}"
-    BAO_AUTH_ROLE: "${{{upper_prefix}_BAO_AUTH_ROLE}}"
-    BAO_DATA_PATH: "${{{upper_prefix}_BAO_DATA_PATH}}"
-    PIPELINE_MODE: "${{{upper_prefix}_PIPELINE_MODE}}"
-    DOMAINS: "${{{upper_prefix}_DOMAINS}}"
-    ENABLE_SETUP: "${{{upper_prefix}_ENABLE_SETUP}}"
-    ENABLE_DISCOVERY: "${{{upper_prefix}_ENABLE_DISCOVERY}}"
-    TEST_MODE: "${{{upper_prefix}_TEST_MODE}}"
-    DRY_RUN: "${{{upper_prefix}_DRY_RUN}}"
-    VERBOSE: "${{{upper_prefix}_VERBOSE}}"
-    REPO_MANAGER_TAGS: "${{{upper_prefix}_REPO_MANAGER_TAGS}}"
-    IMAGE_BUILD_MANAGER_TAGS: "${{{upper_prefix}_IMAGE_BUILD_MANAGER_TAGS}}"
-    ORCHESTRATOR_TAGS: "${{{upper_prefix}_ORCHESTRATOR_TAGS}}"
-    DISCOVERY_TAGS: "${{{upper_prefix}_DISCOVERY_TAGS}}"
-    BUILD_STREAM_TAGS: "${{{upper_prefix}_BUILD_STREAM_TAGS}}"
-    TEST_MAIN_CMD: "${{{upper_prefix}_TEST_MAIN_CMD}}"
-    TEST_REPO_MANAGER_CMD: "${{{upper_prefix}_TEST_REPO_MANAGER_CMD}}"
-    TEST_IMAGE_BUILD_MANAGER_CMD: "${{{upper_prefix}_TEST_IMAGE_BUILD_MANAGER_CMD}}"
-    TEST_DISCOVERY_CMD: "${{{upper_prefix}_TEST_DISCOVERY_CMD}}"
-    TEST_ORCHESTRATOR_CMD: "${{{upper_prefix}_TEST_ORCHESTRATOR_CMD}}"
-    TEST_BUILD_STREAM_CMD: "${{{upper_prefix}_TEST_BUILD_STREAM_CMD}}"
-    SKIP_STAGES: "${{{upper_prefix}_SKIP_STAGES}}"
-  allow_failure: true
-  rules:
-    - if: '$BUILD_STREAM_ENABLE == "true" && $CLUSTERS =~ /{prefix}/'
-      when: on_success
-"""
-
-
-def generate_cluster_variables(cluster_name):
-    """Generate cluster-level variables for .gitlab-ci.yml."""
-    upper_prefix = cluster_name.upper()
-    return f"""  {upper_prefix}_OMNIA_REPO: ""
-  {upper_prefix}_OMNIA_BRANCH: ""
-  {upper_prefix}_OMNIA_INSTALL_PATH: ""
-  {upper_prefix}_TARGET_IP: ""
-  {upper_prefix}_TARGET_USER: ""
-  {upper_prefix}_TARGET_PASS: ""
-  {upper_prefix}_BAO_SERVER_URL: ""
-  {upper_prefix}_BAO_AUTH_ROLE: ""
-  {upper_prefix}_BAO_DATA_PATH: ""
-  {upper_prefix}_PIPELINE_MODE: "default"
-  {upper_prefix}_DOMAINS: "default"
-  {upper_prefix}_ENABLE_SETUP: "false"
-  {upper_prefix}_ENABLE_DISCOVERY: "false"
-  {upper_prefix}_TEST_MODE: "false"
-  {upper_prefix}_DRY_RUN: "false"
-  {upper_prefix}_VERBOSE: "false"
-  {upper_prefix}_REPO_MANAGER_TAGS: ""
-  {upper_prefix}_IMAGE_BUILD_MANAGER_TAGS: ""
-  {upper_prefix}_ORCHESTRATOR_TAGS: ""
-  {upper_prefix}_DISCOVERY_TAGS: ""
-  {upper_prefix}_TELEMETRY_TAGS: ""
-  {upper_prefix}_BUILD_STREAM_TAGS: ""
-  {upper_prefix}_TEST_MAIN_CMD: "./run_validation.sh fvt_main verify"
-  {upper_prefix}_TEST_REPO_MANAGER_CMD: "./run_validation.sh fvt_repo_manager verify"
-  {upper_prefix}_TEST_IMAGE_BUILD_MANAGER_CMD: "./run_validation.sh fvt_image_build_manager verify"
-  {upper_prefix}_TEST_ORCHESTRATOR_CMD: "./run_validation.sh fvt_orchestrator verify"
-  {upper_prefix}_TEST_DISCOVERY_CMD: "./run_validation.sh fvt_discovery verify"
-  {upper_prefix}_TEST_TELEMETRY_CMD: "./run_validation.sh fvt_telemetry verify"
-  {upper_prefix}_TEST_BUILD_STREAM_CMD: "./run_validation.sh fvt_build_stream test"
-  {upper_prefix}_TEST_UTILS_CMD: "./run_validation.sh fvt_utils verify"
-  {upper_prefix}_SKIP_STAGES: ""
-"""
-
-
-def update_gitlab_ci_yml_with_clusters(clusters):
-    """Replace the trigger jobs section in .gitlab-ci.yml with jobs for the specified clusters.
-
-    Generates trigger jobs for ONLY the clusters in the list.
-    Replaces the entire trigger section — no hardcoded cluster1,
-    no appending, no duplicates.
-    """
-    script_dir = Path(__file__).resolve().parent
-    gitlab_ci_path = script_dir / ".gitlab-ci.yml"
-
-    if not gitlab_ci_path.exists():
-        print(f"WARNING: {gitlab_ci_path} not found. Skipping YAML update.")
-        return False
-
-    with open(gitlab_ci_path, 'r') as f:
-        content = f.read()
-
-    # Find the start of the trigger jobs section.
-    # Look for the comment block that precedes the first trigger job.
-    trigger_marker = "# Child pipeline trigger"
-    marker_pos = content.find(trigger_marker)
-    if marker_pos != -1:
-        # Back up to the start of the comment block (the "# ---..." line above)
-        line_start = content.rfind("\n", 0, marker_pos)
-        # Find the separator line before the comment
-        separator = content.rfind("# ------", 0, marker_pos)
-        if separator != -1:
-            # Include the blank line before the separator
-            cut_pos = content.rfind("\n", 0, separator)
-            if cut_pos != -1:
-                cut_pos += 1  # keep the newline, cut after it
-            else:
-                cut_pos = separator
-        else:
-            cut_pos = line_start + 1 if line_start != -1 else marker_pos
-    else:
-        # Fallback: find the first trigger_cluster_ job definition
-        first_trigger = content.find("\ntrigger_cluster_")
-        if first_trigger != -1:
-            cut_pos = first_trigger + 1  # skip the leading newline
-        else:
-            # No trigger section found — append at end
-            cut_pos = len(content)
-
-    # Keep everything before the trigger section
-    header = content[:cut_pos].rstrip("\n") + "\n\n"
-
-    # Generate cluster deployment trigger jobs
-    cluster_jobs = (
-        "# ---------------------------------------------------------------------------\n"
-        "# Child pipeline trigger — one per cluster.\n"
-        "# Each cluster triggers its own pipeline completely independently.\n"
-        "# If one cluster fails, it does NOT affect the others.\n"
-        "#\n"
-        f"# Auto-generated by setup_gitlab_project.py for clusters: {', '.join(clusters)}\n"
-        "# ---------------------------------------------------------------------------\n"
-    )
-    for cluster in clusters:
-        cluster_jobs += generate_cluster_trigger_job(cluster)
-
-    # Generate utils trigger jobs
-    utils_jobs = (
-        "\n# ---------------------------------------------------------------------------\n"
-        "# Utils Pipeline — Multi-Cluster Support\n"
-        "# ---------------------------------------------------------------------------\n"
-        "# Triggered when UTILS_ENABLE=true to run utils operations\n"
-        "# (log collection, install_os, etc.).\n"
-        "# Each cluster runs its own utils pipeline independently.\n"
-        "# If UTILS_ENABLE=true, the cluster pipeline is skipped.\n"
-        "# ---------------------------------------------------------------------------\n"
-    )
-    for cluster in clusters:
-        utils_jobs += generate_cluster_utils_trigger_job(cluster)
-
-    # Generate build_stream trigger jobs
-    build_stream_jobs = (
-        "\n# ---------------------------------------------------------------------------\n"
-        "# Build Stream Pipeline — Multi-Cluster Support\n"
-        "# ---------------------------------------------------------------------------\n"
-        "# Triggered when BUILD_STREAM_ENABLE=true to run build_stream operations.\n"
-        "# Each cluster runs its own build_stream pipeline independently.\n"
-        "# If BUILD_STREAM_ENABLE=true, cluster and utils pipelines are skipped.\n"
-        "# ---------------------------------------------------------------------------\n"
-    )
-    for cluster in clusters:
-        build_stream_jobs += generate_cluster_build_stream_trigger_job(cluster)
-
-    # Write the updated file
-    new_content = header + cluster_jobs + utils_jobs + build_stream_jobs
-    with open(gitlab_ci_path, 'w') as f:
-        f.write(new_content)
-
-    print(f"  Generated trigger jobs for clusters: {', '.join(clusters)}")
-    return True
-
-
-# ---------------------------------------------------------------------------
-# cluster.env generation
-# ---------------------------------------------------------------------------
 
 def generate_cluster_env(cluster_name, target_ip="", target_user="root"):
     """Generate cluster.env content for a cluster."""
@@ -1091,16 +943,11 @@ def cmd_create(args, client):
 
     project_id = project["id"]
 
-    # Update .gitlab-ci.yml with trigger jobs for the specified clusters BEFORE committing.
-    # This replaces the entire trigger section so only the requested clusters are present.
-    print("\nUpdating .gitlab-ci.yml with cluster trigger jobs...")
-    update_gitlab_ci_yml_with_clusters(cluster_names)
-
     # Collect files
     print("\nCollecting files...")
     pipeline_files = collect_pipeline_files()
-    input_files = collect_input_files(omnia_root, cluster_names)
-    test_files = collect_test_files(omnia_root, cluster_names)
+    input_files = [f for ds in _datasets_of(args) for f in collect_input_files(omnia_root, cluster_names, ds)]
+    test_files = [f for ds in _datasets_of(args) for f in collect_test_files(omnia_root, cluster_names, ds)]
     print(f"  Pipeline files: {len(pipeline_files)}")
     print(f"  Input files:    {len(input_files)}")
     print(f"  Test files:     {len(test_files)}")
@@ -1160,6 +1007,8 @@ def cmd_create(args, client):
     if config_vars:
         # ---- Config-file mode: apply all variables from pipeline_config.yml
         apply_config_variables(client, project_id, config_vars)
+        if getattr(args, "scan_host_keys", False):
+            store_host_keys(client, project_id, config_vars)
 
         # Also set global defaults that aren't in the config file
         global_keys = [
@@ -1269,7 +1118,7 @@ def cmd_create(args, client):
         print(f"     Variables: {', '.join(c.upper() + '_TARGET_PASS' for c in cluster_names)}")
         print(f"  2. Set BAO_SERVER_URL in GitLab CI/CD variables (required for domain credentials)")
         print(f"     Domain credentials are fetched from OpenBao at BAO_DATA_PATH/<domain>")
-    print(f"  {'3' if not config_vars else '1'}. Edit cluster-specific input files in the GitLab repo (clusters/<name>/inputs/)")
+    print(f"  {'3' if not config_vars else '1'}. Edit cluster-specific input files in the GitLab repo (clusters/<name>/inputs/src/ and clusters/<name>/inputs/test/)")
     print(f"  {'4' if not config_vars else '2'}. Trigger pipeline: CI/CD > Pipelines > Run pipeline")
     return True
 
@@ -1325,12 +1174,12 @@ def cmd_update(args, client):
             cluster_names = []
 
         if cluster_names:
-            input_files = collect_input_files(omnia_root, cluster_names)
+            input_files = [f for ds in _datasets_of(args) for f in collect_input_files(omnia_root, cluster_names, ds)]
             for local_path, repo_path in input_files:
                 actions.append(client.build_file_action(project_id, local_path, repo_path))
             print(f"  Input files refreshed for clusters: {', '.join(cluster_names)}")
 
-            test_files = collect_test_files(omnia_root, cluster_names)
+            test_files = [f for ds in _datasets_of(args) for f in collect_test_files(omnia_root, cluster_names, ds)]
             for local_path, repo_path in test_files:
                 actions.append(client.build_file_action(project_id, local_path, repo_path))
             print(f"  Test files refreshed for clusters: {', '.join(cluster_names)} ({len(test_files)} files)")
@@ -1347,16 +1196,6 @@ def cmd_update(args, client):
         except Exception:
             pass
 
-    # Update .gitlab-ci.yml with trigger jobs for the specified clusters BEFORE committing.
-    # This replaces the entire trigger section so only the requested clusters are present.
-    if update_clusters:
-        print("\nUpdating .gitlab-ci.yml with cluster trigger jobs...")
-        update_gitlab_ci_yml_with_clusters(update_clusters)
-        # Add the updated .gitlab-ci.yml to the commit actions
-        gitlab_ci_path = Path(__file__).resolve().parent / ".gitlab-ci.yml"
-        if gitlab_ci_path.exists():
-            actions.append(client.build_file_action(project_id, str(gitlab_ci_path), ".gitlab-ci.yml"))
-            print(f"  Updated .gitlab-ci.yml will be committed")
 
     print(f"  Committing {len(actions)} file updates...")
     client.commit_files(
@@ -1371,6 +1210,8 @@ def cmd_update(args, client):
         print(f"\nApplying variables from config: {args.config}")
         apply_config_variables(client, project_id, config_vars)
         print(f"  {len(config_vars)} variables applied")
+        if getattr(args, "scan_host_keys", False):
+            store_host_keys(client, project_id, config_vars)
     elif args.update_vars:
         print("\nUpdating CI/CD variables (defaults)...")
 
@@ -1544,6 +1385,11 @@ def cmd_update_file(args, client):
         return False
 
     repo_path = args.repo_path
+    try:
+        repo_path = _dataset_repo_path(args, repo_path)
+    except ValueError as e:
+        print(f"ERROR: {e}")
+        return False
 
     # If no repo_path specified, derive it from the local file name
     if not repo_path:
@@ -1626,6 +1472,11 @@ def cmd_upload_dir(args, client):
         return False
 
     repo_dir = args.repo_path
+    try:
+        repo_dir = _dataset_repo_path(args, repo_dir)
+    except ValueError as e:
+        print(f"ERROR: {e}")
+        return False
 
     # Ensure repo_dir ends with /
     if repo_dir and not repo_dir.endswith("/"):
@@ -1738,6 +1589,7 @@ def cmd_delete_dir(args, client):
         return False
 
     try:
+        repo_dir = _dataset_repo_path(args, repo_dir)
         repo_dir = _validate_repo_path(repo_dir)
     except ValueError as e:
         print(f"ERROR: {e}")
@@ -1875,12 +1727,24 @@ def main():
                         help=f"Path to omnia repo root or src/ (default: {default_omnia_src})")
     parser.add_argument("--clusters", default="cluster1",
                         help="Comma-separated cluster names (default: cluster1)")
+    parser.add_argument("--cluster",
+                        help="Cluster that owns the dataset (with --dataset on --update-file, "
+                             "--upload-dir and --delete-dir)")
+    parser.add_argument("--dataset",
+                        help="Dataset name, a folder under clusters/<cluster>/inputs/ (for example "
+                             "dataset_1). With --create/--update the input and test templates go to "
+                             "that dataset. With --update-file, --upload-dir and --delete-dir "
+                             "(needs --cluster) --repo-path is relative to the dataset folder, "
+                             "for example src/main/omnia.env")
 
     # Config file
     parser.add_argument("--config",
                         help="Path to pipeline_config.yml used to set CI/CD variables")
 
     # Update options
+    parser.add_argument("--scan-host-keys", action="store_true",
+                        help="--create/--update with --config: store each cluster's OIM host key "
+                             "(ssh-keyscan) as <CLUSTER>_SSH_KNOWN_HOSTS, which the jobs require")
     parser.add_argument("--update-vars", action="store_true",
                         help="Also update CI/CD variables when using --update")
 
@@ -1920,6 +1784,26 @@ def main():
         args.commit_message = _validate_commit_message(args.commit_message)
         if args.repo_path:
             args.repo_path = _validate_repo_path(args.repo_path)
+        args.dataset_list = [_validate_dataset_name(d) for d in (args.dataset or "").split(",")
+                             if d.strip()]
+        if args.dataset and not args.dataset_list:
+            raise ValueError("--dataset needs a dataset name, for example dataset_1")
+        if args.cluster:
+            if args.create or args.update:
+                raise ValueError("--cluster is not used by --create and --update, name the "
+                                 "clusters with --clusters (for example --clusters cluster1)")
+            if not args.dataset_list:
+                raise ValueError("--cluster is only used together with --dataset")
+        if args.dataset_list and not (args.create or args.update):
+            if len(args.dataset_list) != 1:
+                raise ValueError("--update-file, --upload-dir and --delete-dir take one dataset "
+                                 "name; run the command once per dataset")
+            if not (args.update_file or args.upload_dir or args.delete_dir):
+                raise ValueError("--dataset applies to --create, --update, --update-file, "
+                                 "--upload-dir and --delete-dir")
+            args.dataset = args.dataset_list[0]
+            if not args.cluster:
+                raise ValueError("--dataset needs --cluster (the cluster that owns the dataset)")
     except ValueError as e:
         print(f"ERROR: {e}")
         sys.exit(1)
@@ -1970,7 +1854,7 @@ def main():
         elif args.upload_dir:
             if not args.dir:
                 print("ERROR: --dir is required with --upload-dir")
-                print("  Example: --upload-dir --dir /path/to/local/dir --repo-path clusters/cluster1/inputs/telemetry/")
+                print("  Example: --upload-dir --dir /path/to/local/dir --repo-path clusters/cluster1/inputs/src/telemetry/")
                 sys.exit(1)
             success = cmd_upload_dir(args, client)
         elif args.delete_dir:

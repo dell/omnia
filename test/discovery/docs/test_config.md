@@ -8,13 +8,13 @@
 | `oim_ssh_user` | string | No | `root` | SSH username for remote mode |
 | `oim_ssh_port` | int | No | `22` | SSH port for remote mode |
 | `clone_path` | string | Yes | `/root/omnia` | Repo path on target |
-| `dataset` | string | Yes | `data_set_01` | Dataset folder under `datasets/` |
-| `project_name` | string | Yes | `project_default` | Omnia project name on target |
-| `sync_discovery_input` | bool | No | `true` | Sync dataset input to target |
-| `shared_path` | string | No | `/opt/omnia/discovery` | Domain data path |
-| `report_path` | string | No | `/opt/omnia/reports` | Report output directory |
-| `report_name` | string | No | `discovery_test_report` | Report file name |
-| `report_id` | string | No | `""` | Auto-generated if empty |
+| `discovery_mechanism` | string | No | `ome` | Mechanism under test: `ome` (OpenManage Enterprise), `omrs` (Dell OpenManage Rack Scale (OMRS)) or `magellan` (direct iDRAC Redfish). Passed to `discovery.yml` as `-e discovery_mechanism` and used by the live checks (REST API `/api` for `ome`, `/api/v1` for `omrs`; `magellan` has no console). It also selects the credential fields `setup_env.sh` asks for |
+| `dataset` | string | No | `""` | Dataset folder under `datasets/`. Empty uses `src/discovery/input/` directly |
+| `sync_discovery_input` | bool | No | `false` | Sync discovery input files (`discovery_config.yml`, `network_spec.yml`) to the target |
+| `shared_path` | string | No | (not in the shipped file) | Optional domain data path used for log collection; the project name comes from `OMNIA_PROJECT_NAME` on the target |
+| `report_path` | string | No | `/automation` | Report output directory (no spaces; falls back to `OMNIA_DATA_PATH/reports`) |
+| `report_name` | string | No | `discovery_test_report` | Report file name (letters, numbers, underscores and hyphens only) |
+| `run_id` | string | No | `""` | Run ID; auto-generated from the timestamp if empty |
 
 ## Execution Modes
 

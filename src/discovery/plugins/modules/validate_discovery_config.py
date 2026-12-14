@@ -62,6 +62,15 @@ options:
     description: Directory where the validation log is written.
     required: false
     type: str
+  discovery_mechanism:
+    description:
+      - Effective discovery mechanism (C(ome) or C(omrs)) resolved by the discovery_setup role.
+      - When set it overrides discovery_mechanism from discovery_config.yml before validation,
+        so an extra-vars override such as C(-e discovery_mechanism=omrs) is validated the
+        same way it is executed.
+      - When omitted, discovery_mechanism from discovery_config.yml is used (default C(ome)).
+    required: false
+    type: str
 '''
 
 EXAMPLES = r'''
@@ -141,6 +150,14 @@ def is_vault_encrypted(path: str) -> bool:
     return first_line.startswith(VAULT_HEADER)
 
 
+def _is_contained(child: str, parent: str) -> bool:
+    """Return True if *child* is a path under *parent* (after realpath)."""
+    # Trailing sep ensures '/opt/omnia-evil' is not accepted for '/opt/omnia'
+    parent = os.path.realpath(parent) + os.sep
+    child = os.path.realpath(child)
+    return child.startswith(parent) or child == parent.rstrip(os.sep)
+
+
 def load_vault_yaml(path: str) -> Tuple[Any, Optional[str], bool]:
     """Decrypt a vault file in memory with its sibling ``.<stem>_key`` file.
 
@@ -150,11 +167,35 @@ def load_vault_yaml(path: str) -> Tuple[Any, Optional[str], bool]:
     """
     stem = os.path.splitext(os.path.basename(path))[0]
     key_path = os.path.join(os.path.dirname(path), f".{stem}_key")
-    if not os.path.isfile(key_path):
+
+    # Resolve to real paths to prevent symlink-based traversal
+    real_path = os.path.realpath(path)
+    real_key = os.path.realpath(key_path)
+
+    # Containment check: both resolved paths must stay under the
+    # directory that contains the original vault file.  A symlink
+    # pointing outside that directory is rejected.
+    containing_dir = os.path.realpath(os.path.dirname(path) or ".")
+    if not _is_contained(real_path, containing_dir):
+        return None, (
+            f"Vault file path escapes its containing directory "
+            f"(symlink traversal blocked): {path}"
+        ), True
+    if not _is_contained(real_key, containing_dir):
+        return None, (
+            f"Vault key path escapes its containing directory "
+            f"(symlink traversal blocked): {key_path}"
+        ), True
+
+    if not os.path.isfile(real_key):
         return None, None, False
+
+    # Guard against argument injection: use '=' form so a key_path
+    # starting with '-' is never parsed as a separate flag.
     try:
         result = subprocess.run(
-            ["ansible-vault", "view", path, "--vault-password-file", key_path],
+            ["ansible-vault", "view",
+             f"--vault-password-file={real_key}", "--", real_path],
             capture_output=True, text=True, check=False, timeout=120,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -330,6 +371,7 @@ def run_module() -> None:
         "input_project_dir": {"type": "str", "required": True},
         "schema_dir": {"type": "str", "required": True},
         "log_dir": {"type": "str", "required": False, "default": ""},
+        "discovery_mechanism": {"type": "str", "required": False, "default": ""},
     }
 
     module = AnsibleModule(argument_spec=module_args, supports_check_mode=True)
@@ -337,6 +379,7 @@ def run_module() -> None:
     input_project_dir = module.params["input_project_dir"]
     schema_dir = module.params["schema_dir"]
     log_dir = module.params["log_dir"] or VALIDATION_LOG_PATH
+    discovery_mechanism = module.params["discovery_mechanism"]
     project_name = os.path.basename(input_project_dir)
 
     logger, log_file = create_logger(project_name, log_dir)
@@ -386,6 +429,13 @@ def run_module() -> None:
             invalid_files.append(config_path)
             logger.error(msg)
             continue
+
+        if (
+            vf["schema_file"] == "discovery_config.json"
+            and discovery_mechanism
+            and isinstance(data, dict)
+        ):
+            data = {**data, "discovery_mechanism": discovery_mechanism}
 
         schema = load_json(schema_path)
         if schema is None:

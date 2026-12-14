@@ -8,7 +8,9 @@ Bootstrap role that runs first (always-tagged) in the Discovery playbook and est
 - Sets the credential-skip flag for the `cleanup`, `validate`, and `precheck` routes so those routes never prompt for credentials.
 - Resolves configuration from the environment and the Discovery data path (`DISCOVERY_DATA_PATH`, defaulting to `$OMNIA_DATA_PATH/discovery`), then derives the project input, output, and log paths.
 - Verifies the project input directory, auto-copies the source input templates when the runtime input directory is missing, and ensures the runtime directories exist.
-- Requires `discovery_config.yml` and loads it, then loads the common variables and marks setup complete.
+- Requires `discovery_config.yml` and loads it, then loads the common variables.
+- Resolves the discovery mechanism: `discovery_mechanism` (default `ome`, may be overridden with `-e discovery_mechanism=...`) selects an entry of `discovery_mechanism_profiles` (`vars/common_vars.yml`). It fails with a clear message for an unsupported value, then sets `discovery_console_label`, `discovery_console_ip` and the `discovery_console_*_var` credential and IP key names used by the later roles.
+- Marks setup complete.
 
 ## Variables
 

@@ -21,13 +21,13 @@
 #
 # Usage:
 #   ./build_images.sh                                        # Build (default)
-#   ./build_images.sh build_stream_tag=1.2                   # Custom tag
+#   ./build_images.sh build_stream_tag=1.4                   # Custom tag
 #   ./build_images.sh build_tool=docker                      # Use docker
 #   ./build_images.sh build_tool=docker build_action=push    # Push to registry
 #   ./build_images.sh registry=myregistry.io/myrepo          # Custom registry
 #
 # Parameters:
-#   build_stream_tag=<tag>     Image tag (default: 1.2)
+#   build_stream_tag=<tag>     Image tag (default: 1.4)
 #   build_tool=<tool>          podman | docker (default: podman)
 #   build_action=<action>      load | push (default: load)
 #   registry=<url>             Registry URL (default: docker.io/dellhpcomniaaisolution)
@@ -56,14 +56,14 @@ show_help() {
     echo "  ./build_images.sh [parameters]"
     echo ""
     echo -e "${BLUE}PARAMETERS (key=value format):${NC}"
-    echo "  build_stream_tag=<tag>     Image tag (default: 1.2)"
+    echo "  build_stream_tag=<tag>     Image tag (default: 1.4)"
     echo "  build_tool=<tool>          podman | docker (default: podman)"
     echo "  build_action=<action>      load | push (default: load)"
     echo "  registry=<url>             Registry URL (default: docker.io/dellhpcomniaaisolution)"
     echo ""
     echo -e "${BLUE}EXAMPLES:${NC}"
     echo "  ./build_images.sh"
-    echo "  ./build_images.sh build_stream_tag=1.2"
+    echo "  ./build_images.sh build_stream_tag=1.4"
     echo "  ./build_images.sh build_tool=docker"
     echo "  ./build_images.sh build_tool=docker build_action=push"
     echo "  ./build_images.sh registry=myregistry.io/myrepo"
@@ -84,7 +84,7 @@ show_help() {
 BUILD_TOOL="podman"
 BUILD_ACTION="load"
 OMNIA_DOCKER_REGISTERY="docker.io/dellhpcomniaaisolution"
-BUILD_STREAM_TAG="1.2"
+BUILD_STREAM_TAG="1.4"
 
 # =============================================================================
 # Parse command-line parameters (key=value format)
@@ -178,12 +178,12 @@ if [ "$BUILD_TOOL" = "podman" ]; then
 elif [ "$BUILD_TOOL" = "docker" ]; then
     if [ "$BUILD_ACTION" = "load" ]; then
         docker buildx build --no-cache -t "omnia_build_stream:${BUILD_STREAM_TAG}" \
-            --file "Containerfile" --platform "linux/amd64" --network=host --load .
+            --file "Containerfile" --platform "linux/amd64" --load .
         BUILD_RESULT=$?
     elif [ "$BUILD_ACTION" = "push" ]; then
         docker buildx build --no-cache \
             -t "${OMNIA_DOCKER_REGISTERY}/omnia_build_stream:${BUILD_STREAM_TAG}" \
-            --file "Containerfile" --platform "linux/amd64" --network=host \
+            --file "Containerfile" --platform "linux/amd64" \
             --provenance=true --sbom=true --push .
         BUILD_RESULT=$?
     fi

@@ -13,17 +13,17 @@
 # limitations under the License.
 ---
 
-- name: Run OME discovery pipeline
+- name: Run discovery pipeline ({{ discovery_console_label }})
   block:
-    - name: Verify OME HTTPS endpoint connectivity
+    - name: Verify discovery console HTTPS endpoint connectivity
       ansible.builtin.include_role:
         name: discovery_common
         tasks_from: check_ome_connectivity.yml
 
-    - name: Include OME credential handling
+    - name: Include discovery console credential handling
       ansible.builtin.include_tasks: get_ome_credentials.yml
 
-    - name: Collect server inventory from OME
+    - name: Collect server inventory from the discovery console
       ansible.builtin.include_tasks: collect_inventory.yml
 
     - name: Generate PXE mapping file
@@ -32,11 +32,14 @@
     - name: Generate BMC discovery report
       ansible.builtin.include_tasks: generate_discovery_report.yml
 
+    - name: Publish the canonical PXE mapping link
+      ansible.builtin.include_tasks: publish_pxe_mapping.yml
+
     - name: Write discovery status file (success)
       ansible.builtin.copy:
         content: |
           overall_status: "success"
-          discovery_mechanism: "ome"
+          discovery_mechanism: "{{ discovery_mechanism }}"
           bmc_pxe_mapping_file: "{{ pxe_mapping_output_file | default('') }}"
           servers_discovered: {{ discovered_servers | default([]) | length }}
           timestamp: "{{ ansible_date_time.iso8601 | default('unknown') }}"
@@ -50,7 +53,7 @@
       ansible.builtin.copy:
         content: |
           overall_status: "failed"
-          discovery_mechanism: "ome"
+          discovery_mechanism: "{{ discovery_mechanism }}"
           bmc_pxe_mapping_file: "{{ pxe_mapping_output_file | default('') }}"
           servers_discovered: {{ discovered_servers | default([]) | length }}
           failed_task: "{{ ansible_failed_task.name | default('unknown') }}"
@@ -63,4 +66,7 @@
 
     - name: Re-raise the original failure
       ansible.builtin.fail:
-        msg: "{{ ansible_failed_result.msg | default('OME discovery failed — see discovery_status.yml for details') }}"
+        msg: >-
+          {{ ansible_failed_result.msg
+             | default((discovery_console_label | default('OME'))
+                       ~ ' discovery failed — see discovery_status.yml for details') }}

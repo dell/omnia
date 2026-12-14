@@ -18,6 +18,7 @@ CLEANUP_EXTRA_VARIABLES: tuple[str, ...] = (
     "cleanup_credentials",
     "cleanup_slurm",
     "cleanup_k8s",
+    "delete_sinks_volume",
 )
 
 OPENCHAMI_CLEANUP_CONTAINERS: tuple[str, ...] = (

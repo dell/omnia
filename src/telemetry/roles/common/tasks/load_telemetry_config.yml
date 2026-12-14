@@ -390,7 +390,7 @@
     - name: Build telemetry_registry from package manifest
       vars:
         _images: "{{ _pkg_raw.images | default({}) }}"
-        _reg: "{{ _resolved_container_registry | default('') | trim }}"
+        _reg: "{{ _resolved_container_registry | default('', true) | trim }}"
         # Merge VM + VL images into one dict (downstream expects all under .victoria)
         _all_victoria: "{{ (_images.victoria_metrics | default({})) | combine(_images.victoria_logs | default({})) }}"
       ansible.builtin.set_fact:

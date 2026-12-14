@@ -39,7 +39,6 @@ FVT_TAGS: List[str] = [
     "validate",
     "credentials",
     "execute",
-    "discovery",
     "cleanup",
 ]
 
@@ -63,7 +62,6 @@ SUITES: Dict[str, List[str]] = {
     "validate": ["status"],
     "credentials": [],
     "execute": ["output"],
-    "discovery": ["output"],
     "cleanup": ["status"],
 }
 
@@ -72,8 +70,8 @@ SUITES: Dict[str, List[str]] = {
 # =====================================================================
 # Empty list means:
 # - "fvt_discovery verify" runs ALL verification tests at once
-# - "fvt_discovery test" requires a tag (e.g., "fvt_discovery discovery test")
-# To run full playbook: ./run_validation.sh fvt_discovery discovery test
+# - "fvt_discovery test" (no tag) runs the complete playbook, then verifies every suite
+# To run the full playbook only: ./run_validation.sh fvt_discovery exec
 
 ALL_EXEC_TAGS: List[str] = []
 ALL_EXEC_MARKER: str = ""

@@ -13,8 +13,9 @@
 # limitations under the License.
 ---
 
-# The OME inventory client uses the standard HTTPS endpoint and does not accept
-# a configurable port. Keep the precheck aligned with that runtime contract.
+# The inventory client (OME and OMRS alike) uses the standard HTTPS endpoint
+# and does not accept a configurable port. Keep the precheck aligned with that
+# runtime contract.
 discovery_ome_https_port: 443
 
 discovery_ome_config_path: >-
@@ -22,22 +23,40 @@ discovery_ome_config_path: >-
      if discovery_input_dir is defined
      else 'discovery_config.yml' }}
 
+# Messages are written for the selected discovery mechanism (OME or OMRS);
+# discovery_console_* are resolved by the discovery_setup role.
 discovery_ome_ip_required_msg: |-
-  OME endpoint configuration is incomplete.
-  Required value: ome_ip
+  {{ discovery_console_label | default('OME') }} endpoint configuration is incomplete.
+  Required value: {{ discovery_console_ip_var | default('ome_ip') }}
+  Discovery mechanism: {{ discovery_mechanism | default('ome') }}
   Configuration file: {{ discovery_ome_config_path }}
-  Action: Set ome_ip to the reachable OME appliance IPv4 address.
+  Action: Set {{ discovery_console_ip_var | default('ome_ip') }} to the reachable {{ discovery_console_label | default('OME') }} appliance IPv4 address.
+
+# Same rule as the discovery_config.json schema and the L2 validators: only the
+# selected console address is checked, and it must be a non-loopback IPv4 address.
+discovery_console_ipv4_pattern: "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}\
+  (?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
+discovery_console_loopback_pattern: '^127\.'
+
+discovery_console_ip_invalid_msg: |-
+  {{ discovery_console_label | default('OME') }} endpoint configuration is invalid.
+  Key: {{ discovery_console_ip_var | default('ome_ip') }}
+  Discovery mechanism: {{ discovery_mechanism | default('ome') }}
+  Configuration file: {{ discovery_ome_config_path }}
+  Action: Set {{ discovery_console_ip_var | default('ome_ip') }} to the reachable
+  {{ discovery_console_label | default('OME') }} appliance IPv4 address (not a loopback address such as 127.0.0.1).
 
 discovery_ome_connectivity_failure_msg: |-
-  OME endpoint connectivity check failed.
-  Endpoint: {{ ome_ip | default('not configured') | trim }}:{{ discovery_ome_https_port }}
+  {{ discovery_console_label | default('OME') }} endpoint connectivity check failed.
+  Endpoint: {{ discovery_console_ip | default('not configured') | trim }}:{{ discovery_ome_https_port }}
   Timeout: {{ discovery_ome_connectivity_timeout }} seconds
   Details: {{ discovery_ome_connectivity_result.msg | default('TCP connection was not established') }}
   Configuration file: {{ discovery_ome_config_path }}
-  Action: Verify the OME appliance state, IP address, routing, and firewall access from the OIM host.
+  Action: Verify the {{ discovery_console_label | default('OME') }} appliance state, IP address, routing, and firewall access from the OIM host.
 
 discovery_ome_connectivity_success_status: >-
-  reachable ({{ ome_ip | trim }}:{{ discovery_ome_https_port }})
+  reachable ({{ discovery_console_ip | trim }}:{{ discovery_ome_https_port }})
 
 discovery_ome_connectivity_success_msg: >-
-  OME endpoint connectivity check PASSED: {{ ome_ip | trim }}:{{ discovery_ome_https_port }}
+  {{ discovery_console_label | default('OME') }} endpoint connectivity check PASSED:
+  {{ discovery_console_ip | trim }}:{{ discovery_ome_https_port }}
