@@ -740,15 +740,15 @@ UT_TEST_CASE_IDS = {
     (
         "test_pulp_quadlet_contract.py"
         "::test_pulp_quadlet_drops_capabilities_to_documented_minimum"
-    ): "RM_UT_362",
+    ): "RM_UT_534",
     (
         "test_pulp_quadlet_contract.py"
         "::test_pulp_quadlet_blocks_privilege_escalation"
-    ): "RM_UT_363",
+    ): "RM_UT_535",
     (
         "test_pulp_quadlet_contract.py"
         "::test_pulp_image_is_pinned_by_digest"
-    ): "RM_UT_364",
+    ): "RM_UT_536",
     # ── wget end-of-options hardening (CWE-88) ────────────────────────────
     **_class_cases(
         "test_wget_argument_contract.py",
