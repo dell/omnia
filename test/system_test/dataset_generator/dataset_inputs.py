@@ -33,9 +33,8 @@ from .dataset_edit import has_value
 CREDENTIAL_KEY = re.compile(r"(^|_)(password|passwd|pwd|secret|token|api_?key|private_?key)$",
                             re.IGNORECASE)
 VAULT_MARKER = "$ANSIBLE_VAULT"
-DNS_HOSTNAME = re.compile(r"^nid(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2})$")
-# Valid hostname pattern: alphanumeric, hyphens, and periods; no leading/trailing hyphens
-VALID_HOSTNAME = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9\-\.]*[a-zA-Z0-9])?$")
+# Same rule as HOSTNAME_PATTERN in the orchestrator's pxe_mapping_validator.py (fullmatch)
+HOSTNAME_PATTERN = re.compile(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
 PXE_HOSTNAME_COLUMN = 4
 
 
@@ -85,10 +84,9 @@ def credential_problems(inputs: Dict[str, Any]) -> List[str]:
 def dns_problems(inputs: Dict[str, Any]) -> List[str]:
     """Return the PXE rows whose hostname is not valid while dns_enabled is true.
 
-    The orchestrator (pxe_mapping_validator) accepts both nid001-nid999 format and
-    custom hostnames (e.g., gpu-worker-01, login-server) when dns_enabled is true.
-    This validates that hostnames follow standard hostname rules (alphanumeric,
-    hyphens, and periods; no leading/trailing hyphens).
+    The orchestrator accepts any hostname matching HOSTNAME_PATTERN (lowercase, starts
+    with a letter, letters/digits/hyphens, at most 63 characters) when dns_enabled is true,
+    including nid001-nid999 and custom names such as gpu-worker-01 or login-server.
     """
     orchestrator = inputs.get("orchestrator") or {}
     flag = (orchestrator.get("orchestrator_config") or {}).get("dns_enabled")
@@ -98,10 +96,10 @@ def dns_problems(inputs: Dict[str, Any]) -> List[str]:
     for key, row in (orchestrator.get("pxe_mapping_file") or {}).items():
         cells = next(csv.reader([str(row)]), [])
         name = cells[PXE_HOSTNAME_COLUMN].strip() if len(cells) > PXE_HOSTNAME_COLUMN else ""
-        if name and not VALID_HOSTNAME.match(name):
-            problems.append(f"orchestrator.pxe_mapping_file.{key}: hostname {name!r} is not "
-                            "a valid hostname (must be alphanumeric with hyphens/periods, "
-                            "no leading/trailing hyphens)")
+        if name and not HOSTNAME_PATTERN.fullmatch(name):
+            problems.append(f"orchestrator.pxe_mapping_file.{key}: hostname {name!r} must be "
+                            "lowercase, start with a letter, use only letters, digits and "
+                            "hyphens, end with a letter or digit, and be at most 63 characters")
     return problems
 
 
