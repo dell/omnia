@@ -108,7 +108,8 @@ class _Probe(ChainableUndefined):
 
 
 def _render_first_cp(template=FIRST_CP, source=None, **extra):
-    env = Environment(
+    env = Environment(  # nosec CWE-116 — renders YAML/shell Jinja2 templates, not HTML
+        autoescape=False,
         undefined=_Probe,
         keep_trailing_newline=True,
         trim_blocks=True,
