@@ -141,15 +141,21 @@
   connection: local
   run_once: true
 
+- name: Use canonical PXE mapping column names
+  ansible.builtin.set_fact:
+    pxe_data_for_cidr: "{{ pxe_data_for_cidr | normalize_pxe_mapping }}"
+  no_log: true
+  run_once: true
+
 - name: Determine Calico CIDRs from all K8s node subnets
   ansible.builtin.set_fact:
     calico_cidr: >-
       {%- set kcp_ips = pxe_data_for_cidr.list
           | selectattr('FUNCTIONAL_GROUP_NAME', 'match', '^service_kube_control_plane')
-          | map(attribute='ADMIN_IP') | list -%}
+          | map(attribute='ADMIN_IPV4') | list -%}
       {%- set worker_ips = pxe_data_for_cidr.list
           | selectattr('FUNCTIONAL_GROUP_NAME', 'match', '^service_kube_node')
-          | map(attribute='ADMIN_IP') | list -%}
+          | map(attribute='ADMIN_IPV4') | list -%}
       {%- set all_node_ips = kcp_ips + worker_ips -%}
       {%- set primary_net = (admin_nic_ip + '/' + admin_netmask_bits) | ansible.utils.ipaddr('network/prefix') -%}
       {%- set additional = hostvars['localhost']['network_data']['admin_network']['additional_subnets'] | default([]) -%}
@@ -161,7 +167,7 @@
           {%- endif -%}
         {%- endfor -%}
         {%- for s in additional -%}
-          {%- set subnet_cidr = (s.subnet + '/' + s.netmask_bits) | ansible.utils.ipaddr('network/prefix') -%}
+          {%- set subnet_cidr = (s.ipv4_subnet + '/' + s.ipv4_netmask_bits) | ansible.utils.ipaddr('network/prefix') -%}
           {%- for ip in all_node_ips -%}
             {%- if ip | ansible.utils.ipaddr(subnet_cidr) and subnet_cidr not in found_subnets -%}
               {%- set _ = found_subnets.append(subnet_cidr) -%}

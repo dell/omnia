@@ -16,10 +16,12 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from logging import Logger
 from typing import Any
 
 from ..messages import orchestrator_messages as msg
+from ..network_spec_fields import resolve_admin_network
 
 AddressRange = tuple[ipaddress.IPv4Address, ipaddress.IPv4Address]
 ConfiguredNetwork = tuple[str, ipaddress.IPv4Network]
@@ -49,16 +51,35 @@ def is_valid_ipv6(address: Any) -> bool:
         return False
 
 
+GLOBAL_UNICAST = ipaddress.IPv6Network("2000::/3")
+UNIQUE_LOCAL = ipaddress.IPv6Network("fc00::/7")
+
+
+def is_global_or_ula(address: Any) -> bool:
+    """Return whether a value is a global unicast or unique-local IPv6 address."""
+    try:
+        parsed = ipaddress.IPv6Address(str(address).strip())
+    except (TypeError, ValueError):
+        return False
+    return parsed in GLOBAL_UNICAST or parsed in UNIQUE_LOCAL
+
+
+def _field(config: dict[str, Any], new: str, old: str) -> Any:
+    """Return the canonical field value, falling back to the deprecated name."""
+    value = config.get(new)
+    return config.get(old, "") if value in (None, "") else value
+
+
 def network_from_config(config: dict[str, Any]) -> ipaddress.IPv4Network | None:
     """Return the strict IPv4 network declared by a network entry.
 
-    Reads ``subnet``/``netmask_bits`` keys (admin_network format).
+    Reads ``ipv4_subnet``/``ipv4_netmask_bits`` and falls back to the
+    deprecated ``subnet``/``netmask_bits`` names.
     """
+    subnet = _field(config, "ipv4_subnet", "subnet")
+    netmask = _field(config, "ipv4_netmask_bits", "netmask_bits")
     try:
-        network = ipaddress.ip_network(
-            f"{config.get('subnet', '')}/{config.get('netmask_bits', '')}",
-            strict=True,
-        )
+        network = ipaddress.ip_network(f"{subnet}/{netmask}", strict=True)
     except (TypeError, ValueError):
         return None
     return network if isinstance(network, ipaddress.IPv4Network) else None
@@ -114,7 +135,7 @@ def _validate_network_entry(
         record_error(errors, logger, msg.network_definition_invalid_msg(label))
         return None, None
 
-    router = config.get("router", "")
+    router = _field(config, "ipv4_router", "router")
     try:
         router_in_network = ipaddress.ip_address(router) in network
     except (TypeError, ValueError):
@@ -126,7 +147,7 @@ def _validate_network_entry(
             msg.router_outside_network_msg(label, str(router), str(network)),
         )
 
-    dhcp_range = _address_range(config.get("dynamic_range", ""))
+    dhcp_range = _address_range(_field(config, "ipv4_dynamic_range", "dynamic_range"))
     if dhcp_range is None:
         record_error(errors, logger, msg.dynamic_range_invalid_msg(label))
     elif not all(address in network for address in dhcp_range):
@@ -147,7 +168,7 @@ def _validate_admin_ip(
     logger: Logger | None,
 ) -> None:
     """Validate the primary OIM admin IP against its network and DHCP range."""
-    admin_ip = admin_config.get("primary_oim_admin_ip", "")
+    admin_ip = _field(admin_config, "primary_oim_admin_ipv4", "primary_oim_admin_ip")
     if not is_valid_ipv4(admin_ip):
         record_error(errors, logger, msg.admin_ip_invalid_msg(str(admin_ip)))
         return
@@ -223,12 +244,12 @@ def _validate_admin_bmc_relationships(
 ) -> None:
     """Validate OIM BMC addresses against admin IPs and every DHCP pool."""
     admin_addresses = {
-        str(admin_config.get("primary_oim_admin_ip"))
+        str(_field(admin_config, "primary_oim_admin_ipv4", "primary_oim_admin_ip"))
         for _, admin_config in admin_entries
-        if is_valid_ipv4(admin_config.get("primary_oim_admin_ip"))
+        if is_valid_ipv4(_field(admin_config, "primary_oim_admin_ipv4", "primary_oim_admin_ip"))
     }
     for label, admin_config in admin_entries:
-        bmc_ip = admin_config.get("primary_oim_bmc_ip", "")
+        bmc_ip = _field(admin_config, "primary_oim_bmc_ipv4", "primary_oim_bmc_ip")
         if not bmc_ip or not is_valid_ipv4(bmc_ip):
             continue
 
@@ -337,8 +358,9 @@ def _validate_admin_ipv6_config(
     oim_ipv6 = str(
         admin_config.get("primary_oim_admin_ipv6", "") or ""
     ).strip()
+    ipv6_router = str(admin_config.get("ipv6_router", "") or "").strip()
 
-    ipv6_fields_present = ipv6_subnet or ipv6_netmask or oim_ipv6
+    ipv6_fields_present = ipv6_subnet or ipv6_netmask or oim_ipv6 or ipv6_router
     is_dual_stack = admin_addr_mode == "dual-stack"
 
     # Reject IPv6 fields in ipv4-only mode.
@@ -347,6 +369,7 @@ def _validate_admin_ipv6_config(
             ("ipv6_subnet", ipv6_subnet),
             ("ipv6_netmask_bits", ipv6_netmask),
             ("primary_oim_admin_ipv6", oim_ipv6),
+            ("ipv6_router", ipv6_router),
         ):
             if value:
                 record_error(
@@ -370,30 +393,142 @@ def _validate_admin_ipv6_config(
                 msg.network_spec_ipv6_field_required_dual_stack_msg(field),
             )
 
-    # Validate OIM IPv6 is inside the prefix.
-    if ipv6_subnet and ipv6_netmask and oim_ipv6:
+    for field, value in (
+        ("admin_network.ipv6_subnet", ipv6_subnet),
+        ("admin_network.primary_oim_admin_ipv6", oim_ipv6),
+    ):
+        if value and not is_global_or_ula(value):
+            record_error(
+                errors, logger,
+                msg.network_spec_ipv6_not_global_or_ula_msg(field, value),
+            )
+
+    prefix = None
+    if ipv6_subnet and ipv6_netmask:
         try:
             prefix = ipaddress.IPv6Network(
                 f"{ipv6_subnet}/{ipv6_netmask}", strict=False
             )
-            addr = ipaddress.IPv6Address(oim_ipv6)
-            if addr not in prefix:
-                record_error(
-                    errors, logger,
-                    msg.network_spec_oim_ipv6_outside_prefix_msg(
-                        oim_ipv6, str(prefix)
-                    ),
-                )
         except (ValueError, TypeError):
-            pass  # format errors caught by JSON schema
+            prefix = None  # format errors caught by JSON schema
+
+    # Validate OIM IPv6 is inside the prefix.
+    if prefix and oim_ipv6 and is_valid_ipv6(oim_ipv6):
+        if ipaddress.IPv6Address(oim_ipv6) not in prefix:
+            record_error(
+                errors, logger,
+                msg.network_spec_oim_ipv6_outside_prefix_msg(
+                    oim_ipv6, str(prefix)
+                ),
+            )
+
+    if ipv6_router:
+        _validate_ipv6_router(ipv6_router, oim_ipv6, prefix, errors, logger)
 
 
-def validate(config_data: Any, logger: Logger | None = None) -> list[str]:
+def _prefix_text(prefix: ipaddress.IPv6Network | None) -> str:
+    """Return the admin prefix for messages, or a placeholder when unknown."""
+    return str(prefix) if prefix is not None else "the admin IPv6 prefix"
+
+
+def _validate_ipv6_router(
+    router: str,
+    oim_ipv6: str,
+    prefix: ipaddress.IPv6Network | None,
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Validate the optional IPv6 default route for dual-stack nodes."""
+    try:
+        address = ipaddress.IPv6Address(router)
+    except ValueError:
+        record_error(
+            errors, logger,
+            msg.network_spec_ipv6_router_invalid_msg(router, _prefix_text(prefix)),
+        )
+        return
+    if oim_ipv6 and is_valid_ipv6(oim_ipv6) and address == ipaddress.IPv6Address(oim_ipv6):
+        record_error(errors, logger, msg.network_spec_ipv6_router_equals_oim_msg(router))
+        return
+    if address.is_link_local:
+        return
+    if not is_global_or_ula(router) or (prefix is not None and address not in prefix):
+        record_error(
+            errors, logger,
+            msg.network_spec_ipv6_router_invalid_msg(router, _prefix_text(prefix)),
+        )
+
+
+HOSTNAME_LABEL = r"(?!-)[A-Za-z0-9-]{1,63}(?<!-)"
+
+
+def _is_hostname(value: str) -> bool:
+    """Return whether a value is an RFC 1123 hostname that is not an IP literal."""
+    if not value or len(value) > 253 or is_valid_ipv4(value) or ":" in value:
+        return False
+    return all(re.fullmatch(HOSTNAME_LABEL, label) for label in value.rstrip(".").split("."))
+
+
+def _validate_service_lists(
+    admin_config: dict[str, Any], errors: list[str], logger: Logger | None
+) -> None:
+    """Validate dns (addresses only) and ntp_servers (address or hostname)."""
+    dns = admin_config.get("dns") or []
+    if isinstance(dns, list):
+        for index, value in enumerate(dns):
+            text = str(value).strip()
+            if not (is_valid_ipv4(text) or is_global_or_ula(text)):
+                record_error(errors, logger, msg.network_spec_dns_invalid_msg(index, text))
+
+    ntp_servers = admin_config.get("ntp_servers") or []
+    if isinstance(ntp_servers, list):
+        for index, entry in enumerate(ntp_servers):
+            if not isinstance(entry, dict):
+                continue
+            text = str(entry.get("address", "")).strip()
+            if not (is_valid_ipv4(text) or is_global_or_ula(text) or _is_hostname(text)):
+                record_error(errors, logger, msg.network_spec_ntp_address_invalid_msg(index, text))
+
+
+def _resolve_admin_aliases(
+    admin_config: dict[str, Any],
+    admin_label: str,
+    errors: list[str],
+    warnings: list[str] | None,
+    logger: Logger | None,
+) -> dict[str, Any]:
+    """Map deprecated admin_network names to canonical names and report them."""
+    normalized, deprecated, conflicts = resolve_admin_network(admin_config)
+    prefix = admin_label.rsplit(".admin_network", 1)[0]
+    for label, old, new in deprecated:
+        if any(c[0] == label and c[1] == old for c in conflicts):
+            continue
+        message = msg.network_spec_deprecated_field_msg(f"{prefix}.{label}", old, new)
+        if warnings is not None:
+            warnings.append(message)
+        if logger:
+            logger.warning(message)
+    for label, old, old_value, new, new_value in conflicts:
+        record_error(
+            errors, logger,
+            msg.network_spec_field_alias_conflict_msg(
+                f"{prefix}.{label}", old, old_value, new, new_value
+            ),
+        )
+    return normalized
+
+
+def validate(
+    config_data: Any,
+    logger: Logger | None = None,
+    warnings: list[str] | None = None,
+) -> list[str]:
     """Validate the complete L2 network specification contract.
 
     Args:
         config_data: Parsed ``network_spec.yml`` data.
         logger: Optional validation logger.
+        warnings: Optional list that receives non-blocking deprecation warnings.
 
     Returns:
         Validation error messages, or an empty list for valid input.
@@ -420,11 +555,14 @@ def validate(config_data: Any, logger: Logger | None = None) -> list[str]:
         admin_config = entry.get("admin_network")
         if isinstance(admin_config, dict):
             admin_label = f"Networks[{index}].admin_network"
+            admin_config = _resolve_admin_aliases(
+                admin_config, admin_label, errors, warnings, logger
+            )
             admin_entries.append((admin_label, admin_config))
             primary_network, primary_range = _validate_network_entry(
                 admin_config, admin_label, errors, logger
             )
-            if admin_config.get("netmask_bits") is None:
+            if admin_config.get("ipv4_netmask_bits") is None:
                 record_error(
                     errors, logger, msg.NETWORK_SPEC_NETMASK_REQUIRED_MSG
                 )
@@ -434,6 +572,7 @@ def validate(config_data: Any, logger: Logger | None = None) -> list[str]:
             _validate_admin_ipv6_config(
                 admin_config, admin_label, errors, logger
             )
+            _validate_service_lists(admin_config, errors, logger)
             if primary_network:
                 primary_entry = (admin_label, primary_network)
                 all_admin_networks.append(primary_entry)

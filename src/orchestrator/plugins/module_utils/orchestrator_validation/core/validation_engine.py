@@ -129,18 +129,21 @@ def logic(
 
 
 def logic_network(
-    network_data: dict[str, Any], logger: Logger | None = None
+    network_data: dict[str, Any],
+    logger: Logger | None = None,
+    warnings: list[str] | None = None,
 ) -> list[str]:
     """Dispatch network specification L2 validation.
 
     Args:
         network_data: Parsed ``network_spec.yml`` data.
         logger: Optional validation logger.
+        warnings: Optional list that receives deprecation warnings.
 
     Returns:
         L2 validation errors.
     """
-    return network_spec_validator.validate(network_data, logger)
+    return network_spec_validator.validate(network_data, logger, warnings)
 
 
 def logic_omnia(
@@ -173,10 +176,11 @@ def logic_pxe_mapping(
     config_data: dict[str, Any],
     input_project_dir: str,
     logger: Logger | None = None,
+    warnings: list[str] | None = None,
 ) -> list[str]:
     """Dispatch PXE mapping L2 validation."""
     return pxe_mapping_validator.validate(
-        config_data, input_project_dir, logger
+        config_data, input_project_dir, logger, warnings
     )
 
 

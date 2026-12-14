@@ -19,12 +19,12 @@ nodes:
 {% endif %}
   group: {{ node['FUNCTIONAL_GROUP_NAME'] }}
   bmc_mac: {{ node['BMC_MAC'] }}
-  bmc_ip: {{ node['BMC_IP'] }}
+  bmc_ip: {{ node['BMC_IPV4'] }}
   interfaces:
   - mac_addr: {{ node['ADMIN_MAC'] }}
     ip_addrs:
     - network: management
-      ip_addr: {{ node['ADMIN_IP'] }}
+      ip_addr: {{ node['ADMIN_IPV4'] }}
 {% if node['ADMIN_IPV6'] | default('') | trim | length > 0 %}
     - network: admin_ipv6
       ip_addr: {{ node['ADMIN_IPV6'] | trim }}

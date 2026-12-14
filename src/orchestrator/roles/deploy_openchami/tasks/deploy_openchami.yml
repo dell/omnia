@@ -52,9 +52,9 @@
 
 - name: Set admin network nic and ip from network_spec
   ansible.builtin.set_fact:
-    admin_nic_ip: "{{ network_data.admin_network.primary_oim_admin_ip }}"
+    admin_nic_ip: "{{ network_data.admin_network.primary_oim_admin_ipv4 }}"
     admin_nic: "{{ network_data.admin_network.oim_nic_name }}"
-    admin_netmask_bits: "{{ network_data.admin_network.netmask_bits }}"
+    admin_netmask_bits: "{{ network_data.admin_network.ipv4_netmask_bits }}"
     admin_ipv6: "{{ network_data.admin_network.primary_oim_admin_ipv6 | default('') }}"
     admin_ipv6_subnet: "{{ network_data.admin_network.ipv6_subnet | default('') }}"
     admin_ipv6_netmask_bits: "{{ network_data.admin_network.ipv6_netmask_bits | default('64') }}"
@@ -113,11 +113,11 @@
 - name: Set openchami network configuration facts
   ansible.builtin.set_fact:
     coredhcp_dhcp_pool: >-
-      {{ network_data.admin_network.dynamic_range | split('-') | first }}
-      {{ network_data.admin_network.dynamic_range | split('-') | last }}
+      {{ network_data.admin_network.ipv4_dynamic_range | split('-') | first }}
+      {{ network_data.admin_network.ipv4_dynamic_range | split('-') | last }}
     coredhcp_netmask: >-
-      {{ (admin_nic_ip + '/' + network_data.admin_network.netmask_bits) | ansible.utils.ipaddr('netmask') }}
-    coredhcp_router: "{{ network_data.admin_network.router }}"
+      {{ (admin_nic_ip + '/' + network_data.admin_network.ipv4_netmask_bits) | ansible.utils.ipaddr('netmask') }}
+    coredhcp_router: "{{ network_data.admin_network.ipv4_router }}"
     coredhcp_lease_duration: "{{ default_lease_time }}s"
 
 - name: Set multi-subnet coredhcp facts
@@ -129,7 +129,7 @@
   block:
     - name: Determine admin network gateway
       ansible.builtin.set_fact:
-        admin_gateway: "{{ network_data.admin_network.subnet | ansible.utils.ipmath(1) }}"
+        admin_gateway: "{{ network_data.admin_network.ipv4_subnet | ansible.utils.ipmath(1) }}"
 
     - name: Check existing routes on admin NIC
       ansible.builtin.command: nmcli -g ipv4.routes connection show {{ admin_nic | quote }}
@@ -139,9 +139,9 @@
     - name: Add persistent routes for additional subnets via NetworkManager
       ansible.builtin.command: >-
         nmcli connection modify {{ admin_nic | quote }}
-        +ipv4.routes "{{ item.subnet }}/{{ item.netmask_bits }} {{ admin_gateway }}"
+        +ipv4.routes "{{ item.ipv4_subnet }}/{{ item.ipv4_netmask_bits }} {{ admin_gateway }}"
       loop: "{{ network_data.admin_network.additional_subnets }}"
-      when: (item.subnet + '/' + item.netmask_bits) not in existing_routes.stdout
+      when: (item.ipv4_subnet + '/' + item.ipv4_netmask_bits) not in existing_routes.stdout
       changed_when: true
 
     - name: Apply route changes to admin NIC

@@ -43,3 +43,8 @@
   loop: "{{ Networks }}"
   loop_control:
     label: "{{ item.keys() | list | join(', ') }}"
+
+- name: Resolve deprecated admin_network field names
+  ansible.builtin.set_fact:
+    network_data: "{{ network_data | normalize_network_spec_aliases }}"
+    Networks: "{{ Networks | normalize_network_spec_aliases }}"
