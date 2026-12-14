@@ -77,21 +77,7 @@
 # -------------------------------------------------------------------
 # 4) Pull container image
 # -------------------------------------------------------------------
-- name: Check if omnia_build_stream image is already present locally
-  ansible.builtin.command: podman image exists {{ (build_stream_image_name ~ ':' ~ build_stream_image_tag) | quote }}
-  register: bs_image_local
-  changed_when: false
-  failed_when: bs_image_local.rc not in [0, 1]
-
-- name: Pull omnia_build_stream image from Docker Hub
-  containers.podman.podman_image:
-    name: "{{ build_stream_image_name }}:{{ build_stream_image_tag }}"
-    state: present
-  register: image_pull_result
-  when: bs_image_local.rc != 0
-
 - name: Pull pinned omnia_build_stream image (tag and digest)
-  when: build_stream_image_digest | default('') | length > 0
   block:
     - name: Check pinned omnia_build_stream image is present
       ansible.builtin.command:
@@ -115,12 +101,6 @@
         argv: [podman, tag, "{{ build_stream_image_name }}@{{ build_stream_image_digest }}",
                "{{ build_stream_image_name }}:{{ build_stream_image_tag }}"]
       changed_when: false
-
-- name: Display image pull result
-  ansible.builtin.debug:
-    msg: "{{ build_stream_image_pull_success_msg }}"
-    verbosity: 2
-  when: image_pull_result is succeeded
 
 # -------------------------------------------------------------------
 # 5) Generate SSL certificates (idempotent)
