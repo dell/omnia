@@ -960,6 +960,29 @@ UT_TEST_CASE_IDS = {
             493: "test_restore_does_nothing_when_this_run_saved_nothing",
         },
     ),
+    **_class_cases(
+        "test_fvt_endpoint_helpers.py",
+        "PulpEndpointReachableTest",
+        {
+            460: "test_dual_stack_probes_the_hostname_once_per_family_with_verified_tls",
+            461: "test_ipv4_only_probes_one_family",
+            462: "test_an_ipv6_failure_is_named_although_ipv4_answers",
+            463: "test_explicit_hostname_and_ipv6_win_over_the_environment",
+            464: "test_no_hostname_fails_instead_of_using_an_address",
+        },
+    ),
+    **_class_cases(
+        "test_fvt_endpoint_helpers.py",
+        "IPv6RegistryTest",
+        {
+            465: "test_an_ipv6_registry_is_reachable_over_ipv6",
+            466: "test_an_ipv4_registry_is_still_reachable",
+            467: "test_a_closed_port_is_reported_unreachable",
+            468: "test_the_certificate_check_brackets_an_ipv6_address_and_sends_no_server_name",
+            469: "test_the_certificate_check_sends_the_server_name_for_a_hostname",
+            470: "test_an_ipv4_address_sends_no_server_name",
+        },
+    ),
 }
 
 
