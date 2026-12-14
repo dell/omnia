@@ -285,8 +285,9 @@ class TestMechanismContract:
             (VALIDATION_ROOT / "schema" / "credential_rules.json").read_text("utf-8")
         )
         for profile in _common_vars()["discovery_mechanism_profiles"].values():
-            assert profile["username_var"] in rules
-            assert profile["password_var"] in rules
+            prefix = profile["credential_prefix"]
+            assert f"{prefix}_username" in rules
+            assert f"{prefix}_password" in rules
 
     def test_schema_declares_every_mechanism(self):
         schema = json.loads(
@@ -323,8 +324,9 @@ class TestMechanismContract:
         )
         data = yaml.safe_load(template.read_text("utf-8"))
         for profile in _common_vars()["discovery_mechanism_profiles"].values():
-            assert data[profile["username_var"]] == ""
-            assert data[profile["password_var"]] == ""
+            prefix = profile["credential_prefix"]
+            assert data[f"{prefix}_username"] == ""
+            assert data[f"{prefix}_password"] == ""
 
 
 # ─── Selected console address guard (connectivity check) ─────────────────────

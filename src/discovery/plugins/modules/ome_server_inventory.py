@@ -95,7 +95,12 @@ options:
         type: int
         default: 1000
     verify_ssl:
-        description: Whether to verify SSL certificates
+        description:
+            - Whether to verify SSL certificates for OME/OMRS connections.
+            - "SECURITY WARNING: The default is false for backward compatibility"
+            - "with self-signed certificates common in enterprise OME/OMRS."
+            - "This default will change to true in a future release."
+            - "Set verify_ssl: true in production environments."
         required: false
         type: bool
         default: false
@@ -164,6 +169,20 @@ DISCOVERY_MECHANISMS = {
     "omrs": {"api_prefix": "/api/v1", "label": "OMRS"},
 }
 
+# Allowed OME inventory type identifiers used in the DeviceService endpoint.
+# Only these values may be interpolated into the URL path to prevent injection.
+_ALLOWED_INVENTORY_TYPES = frozenset({
+    "deviceLocation",
+    "serverNetworkInterfaces",
+    "deviceNics",
+    "deviceCapabilities",
+    "serverProcessors",
+    "serverMemory",
+    "deviceSoftware",
+    "deviceFru",
+    "deviceManagement",
+})
+
 
 class OMEClient:
     """Client for the Dell OpenManage Enterprise (OME) and Dell OpenManage Rack Scale (OMRS) REST API."""
@@ -196,7 +215,11 @@ class OMEClient:
         if not verify_ssl:
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
             if module:
-                module.warn("SSL verification disabled — connections are not secure")
+                module.warn(
+                    "SSL verification disabled — connections are not secure. "
+                    "Set verify_ssl: true in production. The default will "
+                    "change to true in a future release."
+                )
             else:
                 logger.warning("SSL verification disabled — connections are not secure")
 
@@ -356,6 +379,11 @@ class OMEClient:
 
     def get_device_inventory(self, device_id, inventory_type):
         """Get specific inventory type for a device."""
+        if inventory_type not in _ALLOWED_INVENTORY_TYPES:
+            raise ValueError(
+                f"Unsupported inventory type '{inventory_type}'; "
+                f"allowed: {sorted(_ALLOWED_INVENTORY_TYPES)}"
+            )
         url = f"{self.api_url}/DeviceService/Devices({device_id})/InventoryDetails('{inventory_type}')"
         try:
             response = self.session.get(url)
