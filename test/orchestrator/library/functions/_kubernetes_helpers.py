@@ -142,6 +142,17 @@ def is_haproxy_endpoint_mode(
         return False
 
 
+SPEAKER_LABEL = "omnia.dell.com/bgp-speaker"
+
+
+def declared_speaker_count(
+    rows: list[Mapping[str, str]], network_spec: Mapping[str, Any]
+) -> int:
+    """Return how many mapped Kubernetes nodes ``k8s_bgp.speakers`` names (by admin IP or hostname)."""
+    declared = {str(entry) for entry in (network_spec.get("k8s_bgp") or {}).get("speakers") or []}
+    return sum(row["ADMIN_IP"] in declared or row.get("HOSTNAME") in declared for row in rows)
+
+
 def parse_endpoint_probe(output: str) -> dict[str, str]:
     """Parse the key=value lines printed by the node endpoint probe."""
     values: dict[str, str] = {}

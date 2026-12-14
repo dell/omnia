@@ -537,6 +537,13 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify every node serves the central HAProxy configuration",
         "component": "Kubernetes HAProxy configuration sync",
     },
+    "kubernetes_cross_rack_pod_networking": {
+        "id": "ORCH_FVT_PXEBOOT_V906",
+        "title": (
+            "Verify pods reach each other across racks with IPIP only between racks (TC-FVT-018)"
+        ),
+        "component": "Kubernetes cross-rack pod networking",
+    },
     "kubernetes_workload": {
         "id": "ORCH_FVT_PXEBOOT_V011",
         "title": "Verify Kubernetes workload scheduling",
@@ -1056,7 +1063,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "hpc_benchmarks_prerequisites": {
         "id": "ORCH_FVT_PXEBOOT_V225",
-        "title": "Verify benchmark prerequisites: script, platform, tools list, mount (NFS export informational)",
+        "title": (
+            "Verify benchmark prerequisites: script, platform, tools list, "
+            "mount (NFS export informational)"
+        ),
         "component": "HPC benchmarks prerequisites",
     },
     "hpc_benchmarks_staging_fingerprint_idempotency": {
@@ -2082,6 +2092,10 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
     "ipoib_artifact_generation_throughput": {
         "id": "ORCH_NFT_016",
         "title": "Measure IPoIB artifact generation throughput at scale",
+    },
+    "metallb_rendered_no_credentials": {
+        "id": "ORCH_NFT_017",
+        "title": "Verify MetalLB rendered resources contain no credentials (TC-NFT-005)",
     },
 }
 

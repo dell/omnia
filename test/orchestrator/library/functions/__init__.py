@@ -250,6 +250,7 @@ from .kubernetes_etcd_pxeboot_func import (
     check_kubernetes_etcd_health,
     check_kubernetes_etcd_topology,
 )
+from .kubernetes_crosssubnet_pxeboot_func import check_kubernetes_cross_rack_pod_networking
 from .kubernetes_endpoint_pxeboot_func import (
     check_kubernetes_api_endpoint,
     check_kubernetes_endpoint_clients,
@@ -337,6 +338,7 @@ from .metadata_service_provision_func import (
     check_metadata_instances,
 )
 from .network_inventory_func import check_network_inventory
+from .metallb_nft_func import check_metallb_rendered_no_credentials
 from .nft_func import (
     check_clean_baseline,
     check_cleanup_idempotency,
@@ -690,6 +692,7 @@ __all__ = [
     "check_kubernetes_version_compatibility",
     "check_kubernetes_virtual_ip",
     "check_kubernetes_api_endpoint",
+    "check_kubernetes_cross_rack_pod_networking",
     "check_kubernetes_endpoint_clients",
     "check_kubernetes_haproxy_central_config",
     "check_kubernetes_haproxy_config_sync",
@@ -705,6 +708,7 @@ __all__ = [
     "check_lifecycle_performance",
     "check_lifecycle_provision_verify",
     "check_log_file_permissions",
+    "check_metallb_rendered_no_credentials",
     "check_metadata_groups",
     "check_metadata_instances",
     "check_minimal_os_additional_packages",
