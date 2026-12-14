@@ -31,7 +31,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import time
@@ -52,6 +51,11 @@ from openchami.identity import XNAME_RE, IdentityError, normalize_service_tag  #
 
 PROG = "apply-playbook"
 ENV_FILE = "/etc/omnia/omnia.env"
+OMNIA_VARIABLES = (
+    "SYSTEM_ADMIN_NIC_IPV4", "OMNIA_DATA_PATH", "OMNIA_PROJECT_NAME", "SYSTEM_HOSTNAME",
+    "SYSTEM_DOMAIN_NAME", "OMNIA_VERSION", "OMNIA_VENV_PATH", "CATALOG_FILE_PATH",
+    "IMAGE_BUILD_MANAGER_DATA_PATH", "REPO_MANAGER_DATA_PATH", "DISCOVERY_DATA_PATH",
+    "ORCHESTRATOR_DATA_PATH", "TELEMETRY_DATA_PATH", "BUILD_STREAM_DATA_PATH")
 OPENCHAMI_CA_CERT = "/etc/pki/ca-trust/source/anchors/openchami.pem"
 OPENCHAMI_PORT = 8443
 VAULT_KEY_NAME = ".orchestrator_credentials_key"
@@ -70,6 +74,8 @@ NOTE_UNVERIFIED = "Path MTU was not verified."
 NOTE_VERIFIED = "Only one path from the changed interface to the probe target was verified."
 
 HOSTNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+DOMAIN_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$")
 PATTERN_RE = re.compile(r"[\s,*?\[\]]")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 ENV_LINE_RE = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
@@ -79,6 +85,11 @@ ENV_REF_RE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
 
 class PreconditionError(Exception):
     """Raised when a usage or precondition check stops the run."""
+
+
+def warn(message: str) -> None:
+    """Report a condition that does not stop the run."""
+    print(f"{PROG}: warning: {message}", flush=True)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -109,8 +120,11 @@ class Settings:
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None,
-                 env_file: str | None = None) -> "Settings":
-        """Build settings; explicit environment values win over the Omnia env file.
+                 env_file: str = ENV_FILE) -> "Settings":
+        """Build settings; like omnia.sh, the Omnia env file is authoritative.
+
+        When the file can be read, the Omnia variables of the caller's environment are
+        dropped first, so a caller cannot redirect the data, project or venv paths.
 
         Args:
             environ: Environment mapping; defaults to the process environment.
@@ -120,14 +134,19 @@ class Settings:
             The resolved settings.
         """
         env = dict(os.environ if environ is None else environ)
-        path = env_file or env.get("OMNIA_ENV_FILE", ENV_FILE)
         try:
-            lines = Path(path).read_text(encoding="utf-8").splitlines()
-        except OSError:
+            lines = Path(env_file).read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
             lines = []
+        except OSError as exc:
+            warn(f"cannot read {env_file} ({exc.strerror}); using the process environment")
+            lines = []
+        if lines:
+            for name in OMNIA_VARIABLES:
+                env.pop(name, None)
         for raw in lines:
             match = ENV_LINE_RE.match(raw.strip())
-            if not match or match.group(1) in env:
+            if not match:
                 continue
             value = match.group(2).strip()
             quoted = ENV_QUOTED_RE.match(value)
@@ -135,6 +154,23 @@ class Settings:
             env[match.group(1)] = ENV_REF_RE.sub(
                 lambda ref: env.get(ref.group(1) or ref.group(2), ""), value)
         return cls(env)
+
+    def validate(self) -> None:
+        """Reject values that could redirect the tool outside the Omnia data tree.
+
+        Raises:
+            PreconditionError: For an unsafe project, host or domain name or a symlinked root.
+        """
+        checks = ((PROJECT_RE, self.project, "OMNIA_PROJECT_NAME"),
+                  (HOSTNAME_RE, self._get("SYSTEM_HOSTNAME", "oim"), "SYSTEM_HOSTNAME"),
+                  (DOMAIN_RE, self._get("SYSTEM_DOMAIN_NAME", "omnia.cluster"),
+                   "SYSTEM_DOMAIN_NAME"))
+        for pattern, value, name in checks:
+            if not pattern.fullmatch(value):
+                raise PreconditionError(f"{name} {value[:100]!r} is not a valid name")
+        for root in (self.orchestrator_data_path, self.venv_path):
+            if Path(root).is_symlink():
+                raise PreconditionError(f"{root} is a symbolic link; Omnia paths must not be")
 
     def _get(self, key: str, default: str) -> str:
         return self.env.get(key) or default
@@ -275,21 +311,50 @@ def check_playbook(path: str, label: str, xname: str) -> Path:
     return resolved
 
 
-def find_ansible_playbook(settings: Settings) -> str:
-    """Locate ansible-playbook in the OIM virtual environment, then on PATH.
+def check_trusted(path: Path, root: Path, what: str) -> Path:
+    """Require a regular file below a root that only root or the caller can write.
+
+    Args:
+        path: The file to check.
+        root: The directory the file must be in.
+        what: Description for the error message.
+
+    Returns:
+        The path.
 
     Raises:
-        PreconditionError: When it is not available.
+        PreconditionError: For a missing file, a symlink, a path outside the root, or a file
+            that is group or world writable or owned by another user.
     """
-    venv_bin = Path(settings.venv_path) / "bin"
-    candidate = venv_bin / "ansible-playbook"
-    if candidate.is_file() and os.access(candidate, os.X_OK):
-        return str(candidate)
-    found = shutil.which("ansible-playbook", path=settings.env.get("PATH"))
-    if found:
-        return found
-    raise PreconditionError("ansible-playbook is not available in the OIM virtual "
-                            f"environment {settings.venv_path}")
+    if path.is_symlink() or not path.is_file():
+        raise PreconditionError(f"{what} {path} does not exist or is not a regular file")
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise PreconditionError(f"{what} {path} is outside {root}")
+    info = path.stat()
+    if info.st_mode & 0o022 or info.st_uid not in (0, os.geteuid()):
+        raise PreconditionError(f"{what} {path} must be owned by root and not be writable "
+                                "by group or others")
+    return path
+
+
+def find_ansible_playbook(settings: Settings) -> str:
+    """Locate ansible-playbook in the OIM virtual environment only.
+
+    Raises:
+        PreconditionError: When it is not available or not trusted.
+    """
+    venv = Path(settings.venv_path)
+    candidate = venv / "bin" / "ansible-playbook"
+    if not candidate.exists():
+        raise PreconditionError(f"ansible-playbook is not available in the OIM virtual "
+                                f"environment {venv}")
+    return str(check_trusted(candidate, venv, "ansible-playbook"))
+
+
+def inventory_nodes(settings: Settings) -> list[Node]:
+    """Read the orchestrator inventory after checking that the file is trusted."""
+    root = Path(settings.orchestrator_data_path)
+    return load_inventory(check_trusted(settings.inventory_path, root, "orchestrator inventory"))
 
 
 def load_inventory(path: Path) -> list[Node]:
@@ -317,11 +382,15 @@ def load_inventory(path: Path) -> list[Node]:
         for hostname, hostvars in ((body or {}).get("hosts") or {}).items():
             hostvars = hostvars or {}
             address, tag = hostvars.get("ansible_host"), hostvars.get("service_tag")
-            if not (address and tag and HOSTNAME_RE.fullmatch(str(hostname))):
+            if not (address and tag):
+                continue
+            if not HOSTNAME_RE.fullmatch(str(hostname)):
+                warn(f"inventory host {str(hostname)[:100]!r} skipped: not a valid host name")
                 continue
             try:
                 tag = normalize_service_tag(tag)
             except IdentityError:
+                warn(f"inventory host {hostname} skipped: invalid service tag")
                 continue
             nodes.append(Node(str(hostname), str(address), str(group), tag))
     return nodes
@@ -337,18 +406,20 @@ def get_access_token(run: Callable[..., Any] = subprocess.run, attempts: int = 3
     command = ["bash", "-lc", "gen_access_token"]
     if os.geteuid() != 0:
         command.insert(0, "sudo")
+    reason = "no attempt"
     for attempt in range(attempts):
         try:
             result = run(command, capture_output=True, text=True, timeout=60, check=False)
             token = result.stdout.strip() if result.returncode == 0 else ""
-        except (OSError, subprocess.SubprocessError):
-            token = ""
+            reason = f"exit status {result.returncode}" if result.returncode else "empty token"
+        except (OSError, subprocess.SubprocessError) as exc:
+            token, reason = "", type(exc).__name__
         if token and token != "null":
             return token
         if attempt + 1 < attempts:
             sleep(delay)
     raise PreconditionError("OpenCHAMI is unreachable: no access token could be issued "
-                            "(check the tokensmith service)")
+                            f"(last attempt: {reason}; check the tokensmith service)")
 
 
 def read_smd_nodes(smd: SMDClient) -> dict[str, str]:
@@ -371,6 +442,7 @@ def read_smd_nodes(smd: SMDClient) -> dict[str, str]:
         try:
             nodes[xname] = normalize_service_tag(serial) if serial else ""
         except IdentityError:
+            warn(f"SMD node {xname} has an unusable serial number")
             nodes[xname] = ""
     return nodes
 
@@ -446,8 +518,13 @@ def build_env(settings: Settings) -> dict[str, str]:
     env = dict(settings.env)
     env["ANSIBLE_CONFIG"] = str(DOMAIN_ROOT / "ansible.cfg")
     env["PATH"] = f"{Path(settings.venv_path) / 'bin'}{os.pathsep}{env.get('PATH', '')}"
-    if settings.vault_key_path.is_file():
-        env["ANSIBLE_VAULT_PASSWORD_FILE"] = str(settings.vault_key_path)
+    key = settings.vault_key_path
+    if key.exists():
+        check_trusted(key, Path(settings.orchestrator_data_path), "Vault key file")
+        if key.stat().st_mode & 0o077:
+            raise PreconditionError(f"Vault key file {key} must not be accessible to group "
+                                    "or others (mode 0600)")
+        env["ANSIBLE_VAULT_PASSWORD_FILE"] = str(key)
     return env
 
 
@@ -474,7 +551,7 @@ def run_ansible(command: list[str], env: dict[str, str], hostname: str,
                 sys.stdout.flush()
                 played = played or bool(recap.match(ANSI_RE.sub("", line)))
         except KeyboardInterrupt:
-            pass
+            warn("interrupted; waiting for ansible-playbook to stop")
         return proc.wait(), played
 
 
@@ -533,9 +610,9 @@ def execute(argv: list[str], settings: Settings, ctx: RunContext) -> int:
         PreconditionError: When a usage error or an unmet precondition stops the run.
     """
     args = parse_args(argv)
+    settings.validate()
     if args.list_hosts:
-        nodes = targetable_nodes(load_inventory(settings.inventory_path),
-                                 load_smd_nodes(settings))
+        nodes = targetable_nodes(inventory_nodes(settings), load_smd_nodes(settings))
         print(format_hosts(nodes))
         return 0
     ctx.xname = args.host_xname[0][:200]
@@ -544,8 +621,8 @@ def execute(argv: list[str], settings: Settings, ctx: RunContext) -> int:
     playbook = check_playbook(args.playbook, "main", xname)
     test = check_playbook(args.test, "test", xname) if args.test else None
     ansible = find_ansible_playbook(settings)
-    node = resolve_node(xname, load_inventory(settings.inventory_path),
-                        load_smd_nodes(settings))
+    env = build_env(settings)
+    node = resolve_node(xname, inventory_nodes(settings), load_smd_nodes(settings))
     ctx.hostname = node.hostname
     commands = [build_command(ansible, settings.inventory_path, node, path)
                 for path in (playbook, test) if path]
@@ -554,7 +631,7 @@ def execute(argv: list[str], settings: Settings, ctx: RunContext) -> int:
               f"{node.admin_address} {node.group}\nWould run:")
         print("\n".join(f"  {shlex.join(command)}" for command in commands))
         return 0
-    return finish(ctx, *play(commands, build_env(settings), node))
+    return finish(ctx, *play(commands, env, node))
 
 
 def reexec_in_venv(settings: Settings, argv: list[str]) -> None:  # pragma: no cover
@@ -566,18 +643,20 @@ def reexec_in_venv(settings: Settings, argv: list[str]) -> None:  # pragma: no c
     raise PreconditionError("PyYAML is not available; run omnia.sh --setup-venv")
 
 
-def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -> int:
+def main(argv: list[str] | None = None, environ: dict[str, str] | None = None,
+         env_file: str = ENV_FILE) -> int:
     """Entry point.
 
     Args:
         argv: Arguments without the program name; defaults to ``sys.argv``.
         environ: Environment mapping; defaults to the process environment.
+        env_file: Omnia environment file; defaults to the installed file.
 
     Returns:
         The exit status.
     """
     argv = sys.argv[1:] if argv is None else argv
-    settings, ctx = Settings.from_env(environ), RunContext()
+    settings, ctx = Settings.from_env(environ, env_file), RunContext()
     try:
         if yaml is None:
             reexec_in_venv(settings, argv)

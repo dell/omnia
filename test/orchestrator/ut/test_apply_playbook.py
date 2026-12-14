@@ -67,7 +67,9 @@ def lab_fixture(tmp_path, monkeypatch):
     (out / "orchestrator_inventory.yml").write_text(INVENTORY, encoding="utf-8")
     vault_dir = tmp_path / "orchestrator" / "input" / "p1"
     vault_dir.mkdir(parents=True)
-    (vault_dir / ".orchestrator_credentials_key").write_text("s3cr3t-key", encoding="utf-8")
+    key = vault_dir / ".orchestrator_credentials_key"
+    key.write_text("s3cr3t-key", encoding="utf-8")
+    key.chmod(0o600)
     venv_bin = tmp_path / "venv" / "bin"
     venv_bin.mkdir(parents=True)
     stub = venv_bin / "ansible-playbook"
@@ -76,17 +78,18 @@ def lab_fixture(tmp_path, monkeypatch):
     log = tmp_path / "stub.log"
     env = {"OMNIA_DATA_PATH": str(tmp_path), "OMNIA_PROJECT_NAME": "p1",
            "OMNIA_VENV_PATH": str(tmp_path / "venv"), "PATH": "/usr/bin:/bin",
-           "STUB_LOG": str(log), "OMNIA_ENV_FILE": str(tmp_path / "none.env")}
+           "STUB_LOG": str(log)}
     smd = {XNAME: "TAG0001", OTHER_XNAME: "TAG0002", "x1000c0s2b0n0": "TAG0099"}
     monkeypatch.setattr(ap, "load_smd_nodes", lambda settings: smd)
     for name in ("main", "test", "fail", "unreach", "noplay"):
         (tmp_path / f"{name}.yml").write_text("- hosts: all\n", encoding="utf-8")
-    return SimpleNamespace(root=tmp_path, env=env, log=log, smd=smd)
+    return SimpleNamespace(root=tmp_path, env=env, log=log, smd=smd, key=key,
+                           env_file=str(tmp_path / "none.env"))
 
 
 def invoke(lab, capsys, *argv):
     """Run the tool and return the exit status and the standard output lines."""
-    status = ap.main(list(argv), lab.env)
+    status = ap.main(list(argv), lab.env, lab.env_file)
     return status, capsys.readouterr().out.splitlines()
 
 
@@ -263,7 +266,7 @@ def test_access_token_retries_and_rejects_null():
         runs.append(command)
         return SimpleNamespace(returncode=0, stdout="null\n")
 
-    with pytest.raises(ap.PreconditionError, match="unreachable"):
+    with pytest.raises(ap.PreconditionError, match="unreachable.*empty token"):
         ap.get_access_token(run=fake_run, attempts=3, sleep=lambda _s: None)
     assert len(runs) == 3
     good = SimpleNamespace(returncode=0, stdout="tok\n")
@@ -290,15 +293,93 @@ def test_smd_nodes_take_service_tag_from_hardware_inventory():
     assert ap.read_smd_nodes(smd) == {XNAME: "TAG0001"}
 
 
-def test_environment_file_never_overrides_explicit_values(tmp_path):
-    """ORCH_UT_520: explicit variables win and ${VAR} references are expanded."""
+def test_environment_file_is_authoritative_for_omnia_variables(tmp_path):
+    """ORCH_UT_520: like omnia.sh, the env file wins and the caller cannot redirect paths."""
     env_file = tmp_path / "omnia.env"
     env_file.write_text(textwrap.dedent("""\
         OMNIA_DATA_PATH=/data/omnia
         export SYSTEM_HOSTNAME="head"   # quoted
         SYSTEM_DOMAIN_NAME=lab.test
-        ORCHESTRATOR_DATA_PATH=${OMNIA_DATA_PATH}/orch
         """), encoding="utf-8")
-    settings = ap.Settings.from_env({"SYSTEM_DOMAIN_NAME": "explicit.test"}, str(env_file))
-    assert settings.openchami_url == "https://head.explicit.test:8443"
-    assert settings.orchestrator_data_path == "/data/omnia/orch"
+    caller = {"OMNIA_DATA_PATH": "/evil", "ORCHESTRATOR_DATA_PATH": "/evil/o",
+              "SYSTEM_DOMAIN_NAME": "evil.test", "OMNIA_ENV_FILE": "/evil/env", "HOME": "/h"}
+    settings = ap.Settings.from_env(caller, str(env_file))
+    assert settings.openchami_url == "https://head.lab.test:8443"
+    assert settings.orchestrator_data_path == "/data/omnia/orchestrator"
+    assert settings.env["HOME"] == "/h"
+
+
+def test_ansible_playbook_is_taken_from_the_venv_only(lab, capsys):
+    """ORCH_UT_521: an ansible-playbook found on PATH is not used."""
+    stub = lab.root / "venv" / "bin" / "ansible-playbook"
+    elsewhere = lab.root / "elsewhere"
+    elsewhere.mkdir()
+    stub.rename(elsewhere / "ansible-playbook")
+    lab.env["PATH"] = f"{elsewhere}:/usr/bin"
+    status, out = invoke(lab, capsys, "--host-xname", XNAME, "--playbook", pb(lab, "main"))
+    assert status == 1 and "OIM virtual environment" in out[0] and not calls(lab)
+
+
+def test_symlinked_inventory_is_rejected(lab, capsys):
+    """ORCH_UT_522: the inventory must be a regular file, not a symbolic link."""
+    inventory = lab.root / "orchestrator" / "output" / "p1" / "orchestrator_inventory.yml"
+    real = lab.root / "real.yml"
+    inventory.rename(real)
+    inventory.symlink_to(real)
+    status, out = invoke(lab, capsys, "--list-hosts")
+    assert status == 1 and "not a regular file" in out[0]
+
+
+def test_writable_inputs_and_unsafe_names_are_rejected(lab, capsys):
+    """ORCH_UT_523: group-writable inventory, a symlinked venv and a bad project name fail."""
+    inventory = lab.root / "orchestrator" / "output" / "p1" / "orchestrator_inventory.yml"
+    inventory.chmod(0o664)
+    assert invoke(lab, capsys, "--list-hosts")[0] == 1
+    inventory.chmod(0o644)
+    (lab.root / "venv2").symlink_to(lab.root / "venv")
+    linked = dict_lab(lab, OMNIA_VENV_PATH=str(lab.root / "venv2"))
+    status, out = invoke(linked, capsys, "--list-hosts")
+    assert status == 1 and "symbolic link" in out[0]
+    status, out = invoke(dict_lab(lab, OMNIA_PROJECT_NAME="../x"), capsys, "--list-hosts")
+    assert status == 1 and "OMNIA_PROJECT_NAME" in out[0]
+
+
+def dict_lab(lab, **changes):
+    """Return a copy of the lab with changed environment variables."""
+    return SimpleNamespace(**{**vars(lab), "env": {**lab.env, **changes}})
+
+
+def test_vault_key_must_be_private(lab, capsys):
+    """ORCH_UT_524: a Vault key readable by group or others stops the run."""
+    lab.key.chmod(0o644)
+    status, out = invoke(lab, capsys, "--host-xname", XNAME, "--playbook", pb(lab, "main"))
+    assert status == 1 and "0600" in out[0] and not calls(lab)
+
+
+def test_token_never_appears_in_openchami_errors(monkeypatch):
+    """ORCH_UT_525: an OpenCHAMI error that echoes the token is scrubbed."""
+    def refuse(*_args, **_kwargs):
+        raise ap.OpenChamiError("rejected bearer TOK123")
+
+    monkeypatch.setattr(ap, "get_access_token", lambda: "TOK123")
+    monkeypatch.setattr(ap, "OpenChamiClient", refuse)
+    with pytest.raises(ap.PreconditionError) as caught:
+        ap.load_smd_nodes(ap.Settings({"SYSTEM_HOSTNAME": "oim", "SYSTEM_DOMAIN_NAME": "x.test"}))
+    assert "TOK123" not in str(caught.value) and "***" in str(caught.value)
+
+
+def test_inventory_host_with_pattern_characters_is_skipped_and_reported(lab, capsys):
+    """ORCH_UT_526: a host name that could widen --limit is never targetable."""
+    inventory = lab.root / "orchestrator" / "output" / "p1" / "orchestrator_inventory.yml"
+    inventory.write_text(INVENTORY + "        'nid0003:nid0001': {ansible_host: 192.0.2.13,"
+                         " service_tag: TAG0099}\n", encoding="utf-8")
+    status, out = invoke(lab, capsys, "--list-hosts")
+    assert status == 0 and "warning" in out[0] and "nid0003:nid0001" in out[0]
+    assert "nid0003" not in "\n".join(out[1:])
+
+
+def test_flag_with_equals_sign_is_rejected_by_name(lab, capsys):
+    """ORCH_UT_527: an unsupported flag in --flag=value form is named without its value."""
+    status, out = invoke(lab, capsys, "--host-xname", XNAME, "--playbook", pb(lab, "main"),
+                         "--extra-vars=password=hunter2")
+    assert status == 1 and "--extra-vars" in out[0] and "hunter2" not in "\n".join(out)
