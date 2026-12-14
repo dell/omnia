@@ -71,12 +71,12 @@ the feature flags derived by the latest catalog-backed lifecycle phase.
 | `ADMIN_MAC` | string | Yes | Unique admin NIC MAC address |
 | `ADMIN_IPV4` | string | Yes | Admin network IPv4 address (deprecated name: `ADMIN_IP`) |
 | `BMC_MAC` | string | Yes | Unique BMC/iDRAC MAC address used for existing-node identity evidence and discovery |
-| `BMC_IPV4` | string | Yes | Unique BMC/iDRAC IPv4 address (deprecated name: `BMC_IP`) |
+| `BMC_IPV4` | string | Conditional | Unique BMC/iDRAC IPv4 address (deprecated name: `BMC_IP`). Each node needs at least one of `BMC_IPV4` and `BMC_IPV6`. Required for SMD RedfishEndpoint registration, `bmc_group_data.csv` (Telemetry) and the Build Stream restart path; a node with an empty `BMC_IPV4` is limited as described under `BMC_IPV6` |
 | `IB_NIC_NAME` | string | No | InfiniBand NIC FQDD |
 | `IB_IPV4` | string | No | InfiniBand IPv4 address (deprecated name: `IB_IP`) |
 | `IB_IPV6` | string | No | InfiniBand IPv6 address |
 | `ADMIN_IPV6` | string | Dual-stack only | Node admin IPv6 address. Required on every row when `admin_addr_mode` is `dual-stack`, inside the admin `ipv6_subnet` (or the matching additional subnet's prefix), unique, not the OIM, router, iDRAC or IB address. Must be empty in `ipv4-only`. |
-| `BMC_IPV6` | string | No | iDRAC IPv6 address (global unicast or unique-local, unique). Used first by the PXE boot utility and the Slurm hardware discovery; not stored in SMD. A node with only `BMC_IPV6` is left out of `bmc_group_data.csv`. |
+| `BMC_IPV6` | string | No | iDRAC IPv6 address (global unicast or unique-local, unique). Used first by the PXE boot utility, which falls back to `BMC_IPV4` when both are set; not stored in SMD. The Slurm hardware discovery does not use it in this release. A node with only `BMC_IPV6` (empty `BMC_IPV4`) is reached over IPv6 by the PXE boot utility with no fallback, is not registered as a RedfishEndpoint in SMD, is left out of `bmc_group_data.csv` (Telemetry), and is not supported by the Build Stream restart path; validation passes with a notice naming the node. |
 
 Canonical header (ER-ORCH-013 FR-1.2):
 
@@ -91,7 +91,8 @@ trailing `XNAME` column (Discovery) is accepted. The old names `ADMIN_IP`,
 `BMC_IP` and `IB_IP` are accepted for this release with a deprecation warning; a
 header that carries an old and a new name for the same column fails validation.
 `PARENT_SERVICE_TAG` and the IB values are optional. `SERVICE_TAG`, `ADMIN_MAC`,
-`ADMIN_IPV4`, `BMC_MAC` and `BMC_IPV4` must be populated and unique. Users do not
+`ADMIN_IPV4` and `BMC_MAC` must be populated and unique, and every node needs at
+least one of `BMC_IPV4` and `BMC_IPV6`; each family is unique across the file. Users do not
 supply XNAME; Omnia resolves the permanent Service Tag-to-XNAME mapping from SMD
 Hardware Inventory. User-owned and Discovery-generated mappings are accepted;
 Discovery may place a `service_kube_node` and its Slurm nodes in the same

@@ -94,8 +94,8 @@
 #   non-cluster names to (also written as nameserver lines on Kubernetes
 #   service nodes). Each entry is an IPv4 address or an IPv6 address (global
 #   unicast or unique-local). Hostnames are rejected: a DNS server cannot be
-#   found by name, and CoreDNS forward and resolv.conf accept addresses only
-#  . Link-local IPv6 is rejected. Each server must answer a DNS query
+#   found by name, and CoreDNS forward and resolv.conf accept addresses only.
+#   Link-local IPv6 is rejected. Each server must answer a DNS query
 #   before any change. Example:
 #     dns: ["10.40.7.1", "fd00:40:7::53"]
 # - ntp_servers: Upstream time sources for the OIM time service (chrony).
@@ -173,14 +173,14 @@
 #   subnet's ipv6_subnet), unique, not the OIM or an IB address. Required for
 #   every node in dual-stack; must be empty in ipv4-only.
 # - BMC_IPV6: optional iDRAC IPv6 (global unicast or unique-local, unique, not
-#   an admin address). When set, the PXE boot utility and the Slurm hardware
-#   discovery reach the iDRAC over IPv6 first: a TCP connect to port 443
-#   without credentials picks the family; if IPv6 does not connect (or the
-#   first Redfish request gets no HTTP answer) and BMC_IPV4 is set, IPv4 is
-#   used for that node. An HTTP error never switches family, and a boot or
-#   power request is never resent on the other family. Every other BMC
-#   use stays on BMC_IPV4. Not stored in SMD. The OIM needs an IPv6 path to
-#   the BMC network.
+#   an admin address). When set, the PXE boot utility reaches the iDRAC over
+#   IPv6 first (the Slurm hardware discovery does not use it in this release):
+#   a TCP connect to port 443 without credentials picks the family; if IPv6
+#   does not connect (or the Lifecycle Controller probe gets no HTTP answer)
+#   and BMC_IPV4 is set, IPv4 is used for that node. An HTTP error never
+#   switches family, and a boot or power request is never resent on the other
+#   family. Every other BMC use stays on BMC_IPV4. Not stored in SMD. The OIM
+#   needs an IPv6 path to the BMC network.
 # - Old headers ADMIN_IP and BMC_IP are accepted for one release.
 #
 # -----------------------------------------------------------------------------
