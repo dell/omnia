@@ -144,6 +144,17 @@ the test removes again.
 The "domain endpoint override takes precedence" scenario of TC-FVT-006 belongs to
 the repo_manager suite (`pulp_server_hostname` precedence).
 
+Notes for running it:
+
+- `omnia.sh --setup-venv` upgrades pip in the Omnia venv. When the package index is
+  not reachable from the OIM, run the suite with `PIP_NO_INDEX=1` so that step finds the
+  installed versions instead of waiting for the network.
+- `omnia-cli` lets an exported identity variable win over the installed file, and a
+  login shell exports them from `/etc/profile.d/omnia-env.sh`; the test that edits the
+  installed file therefore removes them from the `omnia-cli` environment.
+- Use `--order-scope=module` so the two suites do not interleave their lab-state
+  fixtures.
+
 ```bash
 ./run_validation.sh fvt_main setup test --suite identity --marker functional
 ```

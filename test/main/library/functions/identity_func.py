@@ -29,17 +29,19 @@ import shlex
 from typing import Dict, List, Optional
 
 from library.functions import run_on_host
-from library.functions.omnia_main_func import _resolve_clone_path, run_omnia_cli_cmd
+from library.functions.omnia_main_func import _resolve_clone_path
 from library.functions.podman_ipv6_func import (
     HOSTS_FILE,
     STATE_DIR,
     admin_interface,
     read_env_value,
 )
-from library.vars.common_vars import PROFILE_DROP_IN, SYSTEM_ENV_FILE
+from library.vars.common_vars import OMNIA_CLI_PATH, PROFILE_DROP_IN, SYSTEM_ENV_FILE
 
 HOSTS_MARKER = "# Omnia OIM dual-stack hostname"
 FOREIGN_INTERFACE = "omniafvt0"
+IDENTITY_VARIABLES = ("SYSTEM_HOSTNAME", "SYSTEM_DOMAIN_NAME", "SYSTEM_ADMIN_NIC_IPV4",
+                      "SYSTEM_ADMIN_NIC_IPV6", "SYSTEM_OIM_HOSTNAME")
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
 IDENTITY_PAGES = {
     "omnia-env.md": ("SYSTEM_ADMIN_NIC_IPV6", "SYSTEM_OIM_HOSTNAME", "2000::/3", "fc00::/7",
@@ -190,8 +192,18 @@ def credential_keys_exported(host) -> List[str]:
 
 
 def cli_status(host) -> Dict[str, object]:
-    """Run ``omnia-cli status``, which loads and validates the installed environment."""
-    return run_omnia_cli_cmd(host, "omnia_cli_status")
+    """Run ``omnia-cli status`` on the installed environment alone.
+
+    ``omnia-cli`` lets a value exported by the caller win over the installed file, and a
+    login shell on the OIM exports the identity from the profile drop-in, so the identity
+    variables are removed from the command's environment.
+    """
+    unset = " ".join(f"-u {name}" for name in IDENTITY_VARIABLES)
+    command = (f"cd {shlex.quote(_resolve_clone_path())} && env {unset} "
+               f"bash {shlex.quote(OMNIA_CLI_PATH)} status 2>&1")
+    result = _sh(host, command)
+    return {"success": result.rc == 0, "command": command, "rc": result.rc,
+            "output": result.stdout.strip(), "error": result.stderr.strip()}
 
 
 def page_text(host, page: str) -> str:

@@ -34,7 +34,6 @@ IDENTITY_LOG_MSGS: Dict[str, str] = {
     "disagreeing": "Two disagreeing operator entries both named; /etc/hosts unchanged",
     "errors_together": "Both errors reported with the count ({count})",
     "pages": "Customer pages document the contract and every setup error",
-    "flag_only": "Flag-only network prompted, named the missing subnet and was repaired",
     "skipped": "Skipped: {reason}",
 }
 

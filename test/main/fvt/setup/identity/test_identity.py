@@ -117,7 +117,9 @@ def _admin_ipv4(host):
 
 
 def prepare(host, ipv6, *, hosts=None):
-    """Declare *ipv6* (None removes it), enable the Podman IPv6 network, reset /etc/hosts."""
+    """Restore name and domain, declare *ipv6* (None removes it), enable Podman IPv6, reset hosts."""
+    for key in ("SYSTEM_HOSTNAME", "SYSTEM_DOMAIN_NAME"):
+        set_env_value(host, key, read_env_value(host, key, f"{STATE_DIR}/omnia.env"))
     set_env_value(host, "SYSTEM_ADMIN_NIC_IPV6", ipv6)
     set_network(host, [PODMAN_IPV6_SUBNET], True)
     reset_hosts(host, hosts)
