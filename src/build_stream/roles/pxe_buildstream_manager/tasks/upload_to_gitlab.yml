@@ -55,16 +55,31 @@
       ansible.builtin.set_fact:
         gitlab_external_url_computed: "https://{{ gitlab_host }}{% if gitlab_https_port != 443 %}:{{ gitlab_https_port }}{% endif %}"
 
+    - name: Check the hosted GitLab CA is present on the OIM
+      ansible.builtin.stat:
+        path: "{{ gitlab_hosted_ca_cert_path }}"
+      register: _gitlab_hosted_ca_stat
+      delegate_to: localhost
+      run_once: true
+
+    - name: Fail when the hosted GitLab CA is missing
+      ansible.builtin.fail:
+        msg: "{{ gitlab_hosted_ca_missing_msg }}"
+      when: not _gitlab_hosted_ca_stat.stat.exists
+
     - name: Get root user API token
       ansible.builtin.shell: |
         gitlab-rails runner "
-          token = User.find_by_username('root').personal_access_tokens.create(
-            scopes: [:api, :write_repository],
-            name: 'omnia-automation',
-            expires_at: {{ gitlab_root_token_expiry_days }}.days.from_now
+          user = User.find_by_username('root')
+          token = user.personal_access_tokens.create(
+            scopes: [:api],
+            name: '{{ gitlab_upload_token_name }}',
+            expires_at: {{ gitlab_upload_token_expiry_days }}.days.from_now
           )
           token.set_token('omnia-' + SecureRandom.hex(20))
           token.save!
+          user.personal_access_tokens.active.where(name: '{{ gitlab_upload_token_name }}')
+            .where.not(id: token.id).each(&:revoke!)
           puts token.token
         "
       delegate_to: "{{ gitlab_host | default('localhost', true) }}"
@@ -75,8 +90,7 @@
     - name: Set root API token fact
       ansible.builtin.set_fact:
         gitlab_upload_token: "{{ root_token_output.stdout | trim }}"
-        gitlab_upload_validate_certs: false  # NOSONAR - Hosted GitLab uses a self-signed certificate Omnia generated
-        gitlab_upload_ca_path: ""
+        gitlab_upload_ca_path: "{{ gitlab_hosted_ca_cert_path }}"
       no_log: true
 
     - name: Check if project exists
@@ -87,7 +101,9 @@
             method: GET
             headers:
               PRIVATE-TOKEN: "{{ gitlab_upload_token }}"
-            validate_certs: "{{ gitlab_upload_validate_certs }}"
+            validate_certs: true
+            follow_redirects: none
+            ca_path: "{{ gitlab_upload_ca_path }}"
             status_code: "{{ gitlab_default_status_codes.project_search }}"
           register: project_search
           no_log: true
@@ -116,7 +132,9 @@
               initialize_with_readme: true
               default_branch: "{{ gitlab_default_branch }}"
             status_code: "{{ gitlab_default_status_codes.project_create }}"
-            validate_certs: "{{ gitlab_upload_validate_certs }}"
+            validate_certs: true
+            follow_redirects: none
+            ca_path: "{{ gitlab_upload_ca_path }}"
           register: new_project
           no_log: true
       rescue:
@@ -158,7 +176,6 @@
       ansible.builtin.set_fact:
         gitlab_external_url_computed: "{{ gitlab_external_url | trim | regex_replace('/+$', '') }}"
         gitlab_upload_token: "{{ gitlab_api_token }}"
-        gitlab_upload_validate_certs: true
         gitlab_upload_ca_path: "{{ gitlab_ca_cert_path | default('', true) | trim }}"
       no_log: true
 
@@ -174,6 +191,7 @@
               PRIVATE-TOKEN: "{{ gitlab_upload_token }}"
             ca_path: "{{ gitlab_upload_ca_path | default(omit, true) }}"
             validate_certs: true
+            follow_redirects: none
             status_code: [200, 404]
           register: external_project_lookup
           no_log: true
@@ -238,7 +256,8 @@
         headers:
           PRIVATE-TOKEN: "{{ gitlab_upload_token }}"
         status_code: [200, 404]
-        validate_certs: "{{ gitlab_upload_validate_certs }}"
+        validate_certs: true
+        follow_redirects: none
         ca_path: "{{ gitlab_upload_ca_path | default(omit, true) }}"
       register: failed_nodes_check
       no_log: true
@@ -262,7 +281,8 @@
           content: "{{ failed_nodes_content.content }}"
           commit_message: "Add failed_nodes.json for job {{ bsm_job_id }}"
         status_code: [200, 201]
-        validate_certs: "{{ gitlab_upload_validate_certs }}"
+        validate_certs: true
+        follow_redirects: none
         ca_path: "{{ gitlab_upload_ca_path | default(omit, true) }}"
       when: failed_nodes_check.failed or failed_nodes_check.status == 404
       register: gitlab_create_result
@@ -282,7 +302,8 @@
           content: "{{ failed_nodes_content.content }}"
           commit_message: "Update failed_nodes.json for job {{ bsm_job_id }}"
         status_code: [200, 201]
-        validate_certs: "{{ gitlab_upload_validate_certs }}"
+        validate_certs: true
+        follow_redirects: none
         ca_path: "{{ gitlab_upload_ca_path | default(omit, true) }}"
       when: not failed_nodes_check.failed and failed_nodes_check.status == 200
       register: gitlab_update_result

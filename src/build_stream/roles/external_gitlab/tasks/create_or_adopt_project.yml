@@ -19,6 +19,7 @@
     headers: "{{ _egl_headers }}"
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
+    follow_redirects: none
     status_code: [200, 404]
   register: _egl_project_lookup
   retries: 3
@@ -43,6 +44,7 @@
         headers: "{{ _egl_headers }}"
         ca_path: "{{ _egl_ca | default(omit, true) }}"
         validate_certs: true
+        follow_redirects: none
         body_format: json
         body:
           name: "{{ gitlab_project_name }}"
@@ -82,6 +84,7 @@
     headers: "{{ _egl_headers }}"
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
+    follow_redirects: none
     body_format: json
     body:
       build_timeout: "{{ gitlab_project_ci_timeout | default(9000) }}"
@@ -105,6 +108,7 @@
     headers: "{{ _egl_headers }}"
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
+    follow_redirects: none
     status_code: [200, 404]
   register: _egl_branch_protection
   no_log: true
@@ -119,6 +123,7 @@
         headers: "{{ _egl_headers }}"
         ca_path: "{{ _egl_ca | default(omit, true) }}"
         validate_certs: true
+        follow_redirects: none
         body_format: json
         body:
           name: "{{ _egl_branch }}"
