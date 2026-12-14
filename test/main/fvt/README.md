@@ -97,6 +97,7 @@ declares `SYSTEM_ADMIN_NIC_IPV6`; the tests skip when none is declared.
 | MAIN_FVT_PODMAN_V019 | `test_no_router_advertisement_daemon` | podman_ipv6/ | sanity | Read-only: no radvd, dnsmasq-ra or rtadvd running |
 | MAIN_FVT_PODMAN_V020 | `test_env_has_no_subnet_override_key` | podman_ipv6/ | sanity | Read-only: omnia.env has no Podman subnet override key |
 | MAIN_FVT_PODMAN_V021 | `test_declared_ipv6_is_valid` | podman_ipv6/ | sanity | Read-only: declared admin IPv6 is global/unique-local and outside fd00:88::/64 (skipped when none declared) |
+| MAIN_FVT_PODMAN_V022 | `test_flag_only_network_is_prompted_and_repaired` | podman_ipv6/ | deploy, functional | TC-FVT-010: Flag-only network (`ipv6_enabled`, no IPv6 subnet): the note names it, a `n` leaves it, a `y` adds the subnet |
 
 The "domain precheck fails" scenario of TC-FVT-010 and the "domain outputs match
 the IPv4-only release" scenario of TC-FVT-013 belong to the repo_manager,
@@ -104,6 +105,58 @@ image_build_manager and orchestrator suites.
 
 ```bash
 ./run_validation.sh fvt_main setup test --suite podman_ipv6 --marker functional
+```
+
+---
+
+## setup/identity (ER-MAIN-002 FR-1.1, FR-1.2, FR-2.1, FR-2.2, FR-4.1)
+
+Stories `ER-MAIN-002-oim-dual-stack-identity-contract-oim-identity-and-self-resolution`
+and the documentation Story (dell/omnia#5958). Each test runs the real
+`omnia.sh --setup-venv --deps-only` (or `omnia-cli`) after changing the installed
+`omnia.env`, `/etc/hosts` or the Podman network file; the module fixture saves
+those first and restores them afterwards. Setup failures are checked before any
+change (the Podman network and `/etc/hosts` stay byte-identical). Run it on a lab
+OIM (ENV-01) that declares `SYSTEM_ADMIN_NIC_IPV6`; the IPv6 cases skip when none
+is declared. Two cases move an address to a dummy interface (`omniafvt0`), which
+the test removes again.
+
+| TC ID | Test | Suite | Markers | ER test case and description |
+|-------|------|-------|---------|------------------------------|
+| MAIN_FVT_IDENTITY_V001 | `test_valid_address_passes` | identity/ | deploy, functional | TC-FVT-001: Valid admin IPv6 passes, also written in a non-canonical form; shown as verified |
+| MAIN_FVT_IDENTITY_V002 | `test_address_on_another_interface_rejected` | identity/ | deploy, regression | TC-FVT-002: Address on another interface fails naming the admin interface |
+| MAIN_FVT_IDENTITY_V003 | `test_rejected_classes` | identity/ | deploy, regression | TC-FVT-002: Link-local, loopback, IPv4-mapped, site-local and reserved addresses fail with the accepted classes |
+| MAIN_FVT_IDENTITY_V004 | `test_malformed_address_rejected` | identity/ | deploy, regression | TC-FVT-003: Malformed value fails naming the variable and the value |
+| MAIN_FVT_IDENTITY_V005 | `test_canonical_name_derived` | identity/ | deploy, functional | TC-FVT-004: `<hostname>.<domain>` derived and shown as FQDN |
+| MAIN_FVT_IDENTITY_V006 | `test_invalid_domain_label_rejected` | identity/ | deploy, regression | TC-FVT-004: Domain `omnia_test` fails as an invalid DNS label |
+| MAIN_FVT_IDENTITY_V007 | `test_hostname_mismatch_blocks_setup` | identity/ | deploy, regression | TC-FVT-005: A hostname that differs from the host fails with the existing error |
+| MAIN_FVT_IDENTITY_V008 | `test_every_run_receives_the_identity` | identity/ | functional | TC-FVT-006: `omnia.sh` and `omnia-cli` export the same name, IPv4 and IPv6 |
+| MAIN_FVT_IDENTITY_V009 | `test_contract_carries_no_credentials` | identity/ | functional | TC-FVT-006: No credential-like variable in the contract |
+| MAIN_FVT_IDENTITY_V010 | `test_edited_environment_stops_omnia_cli` | identity/ | deploy, regression | TC-FVT-007: IPv6 moved off the admin interface stops `omnia-cli` with the setup error |
+| MAIN_FVT_IDENTITY_V011 | `test_managed_entries_resolve_and_are_idempotent` | identity/ | deploy, functional | TC-FVT-008: One marked line per family, resolved by the OIM; a rerun adds none |
+| MAIN_FVT_IDENTITY_V012 | `test_matching_operator_line_kept` | identity/ | deploy, functional | TC-FVT-008: Matching operator lines (IPv4, other IPv6 spelling, zero-padded with alias) kept; only the other family added |
+| MAIN_FVT_IDENTITY_V013 | `test_conflicting_operator_line_stops_setup` | identity/ | deploy, regression | TC-FVT-009: Wrong address and canonical name only as a later alias stop setup, `/etc/hosts` unchanged |
+| MAIN_FVT_IDENTITY_V014 | `test_ipv6_removed_leaves_the_ipv4_entry` | identity/ | deploy, functional | TC-FVT-009: IPv6 removed: only the IPv4 managed entry remains |
+| MAIN_FVT_IDENTITY_V015 | `test_two_disagreeing_lines_are_both_named` | identity/ | deploy, regression | TC-FVT-019: Both disagreeing lines named, `/etc/hosts` unchanged |
+| MAIN_FVT_IDENTITY_V016 | `test_several_errors_are_reported_together` | identity/ | deploy, regression | TC-FVT-018: Invalid IPv6 and invalid domain reported in one run with the error count |
+| MAIN_FVT_IDENTITY_V017 | `test_customer_pages_document_the_contract` | identity/ | functional | TC-FVT-015: `omnia-env.md`, `omnia-setup.md` and `omnia-cli.md` document the contract and every setup error |
+
+The "domain endpoint override takes precedence" scenario of TC-FVT-006 belongs to
+the repo_manager suite (`pulp_server_hostname` precedence).
+
+Notes for running it:
+
+- `omnia.sh --setup-venv` upgrades pip in the Omnia venv. When the package index is
+  not reachable from the OIM, run the suite with `PIP_NO_INDEX=1` so that step finds the
+  installed versions instead of waiting for the network.
+- `omnia-cli` lets an exported identity variable win over the installed file, and a
+  login shell exports them from `/etc/profile.d/omnia-env.sh`; the test that edits the
+  installed file therefore removes them from the `omnia-cli` environment.
+- Use `--order-scope=module` so the two suites do not interleave their lab-state
+  fixtures.
+
+```bash
+./run_validation.sh fvt_main setup test --suite identity --marker functional
 ```
 
 ---
