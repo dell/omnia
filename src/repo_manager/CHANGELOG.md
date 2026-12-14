@@ -5,6 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Catalog image entries carry an optional `digest` (`sha256:<64 hex>`) next to
+  `tag` (multi-arch manifest list / OCI index digest, or the x86_64 manifest
+  for single-arch images).
+- Documented the image digest update procedure in the Catalog Operations Guide.
+- Catalog input lines accept a `digest=` override on image entries.
+
+### Changed
+- Catalog validation warns on images without a digest and rejects malformed
+  digests; the schema allows `digest` on image packages only.
+- `catalog_add` drops an image's old digest when its tag changes without a new
+  digest.
+- Pulp mirroring verifies pinned image digests: images are still synced by
+  tag, reused only when the pinned digest is served for the target
+  architecture, and reported as failed when the tag no longer serves the
+  pinned digest. The distribution is not published on a mismatch.
+- `pulp_mirror_index.json` records the digest of pinned images; a changed
+  digest for the same tag re-mirrors that image.
+- Catalog resolution rejects one image `name:tag` pinned to different digests.
+- A pinned image whose sync does not contain its catalog digest is removed
+  from Pulp in the same run: the repository version of that sync is destroyed
+  (earlier tags of the image are kept), a failed new tag is removed from the
+  image remote, and an image whose first sync failed is deleted. The image is
+  reported `Failed`, orphan cleanup runs after the group
+  finishes, and the failed images are listed at the end of the run.
+- A malformed image digest fails the image before any download.
+- A pinned image is ready only when its tag in Pulp points to the pinned
+  digest; a tag that moved upstream while the old manifest is still stored
+  is now reported as a digest mismatch.
+- A failed pinned tag is always removed from the image remote, so syncing
+  another tag of the same image cannot publish it unverified.
+
+### Upgrade notes
+- Image entries mirrored before digests were recorded have no digest in
+  `pulp_mirror_index.json`, so each pinned image is mirrored once more on the
+  first run after upgrading.
+
+### Removed
+- Digest-only image mirroring. Pulp remotes filter by tag only, so a
+  digest-only remote mirrored every upstream tag; image entries without a
+  `tag` are now reported as failed before any Pulp object is created.
+
 ## [2.3.0] - 2026-09-05
 
 ### Added

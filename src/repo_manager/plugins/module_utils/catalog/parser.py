@@ -22,7 +22,7 @@ Parses the INI-like input format:
   [group_key | type=baseos, description=..., os=rhel, os_version=10.0]
   pkg_key, rpm, name, reponame
   pkg_key, tarball, name, url
-  pkg_key, image, image_path, registry, tag
+  pkg_key, image, image_path, registry, tag[, digest=sha256:<hex>]
   pkg_key, git, name, url, version
   pkg_key, manifest, name, url
   pkg_key, pip_module, name
@@ -95,7 +95,7 @@ def _build_package_entry(pkg_type, fields, defaults, overrides):
         image_path = fields[2] if len(fields) > 2 else fields[0]
         registry = fields[3] if len(fields) > 3 else ''
         tag = fields[4] if len(fields) > 4 else 'latest'
-        return {
+        entry = {
             "name": image_path,
             "packagetype": "image",
             "tag": tag,
@@ -104,6 +104,9 @@ def _build_package_entry(pkg_type, fields, defaults, overrides):
                 "registry": registry
             }]
         }
+        if overrides.get('digest'):
+            entry["digest"] = overrides['digest']
+        return entry
     elif pkg_type == 'git':
         # fields: [pkg_key, git, name, url, version, ...]
         name = fields[2] if len(fields) > 2 else fields[0]
