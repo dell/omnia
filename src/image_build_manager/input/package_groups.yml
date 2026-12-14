@@ -46,7 +46,7 @@
 # when running in config mode. For multi-OS support, each OS project directory
 # will have its own package_groups.yml with the appropriate os/os_version.
 os: "rhel"
-os_version: "10.0"
+os_version: "10.2"
 
 # --- Base OS packages (installed in every image) ---
 base_packages:
@@ -97,53 +97,328 @@ functional_groups:
 
   slurm_node_x86_64:
     packages:
-      # slurm_custom common
-      - munge
-      - firewalld
-      - python3-firewall
-      - pmix
       - apptainer
-      - iscsi-initiator-utils
+      - authselect
+      - autoconf
+      - automake
+      - bash-completion
+      - binutils
+      - binutils-devel
+      - bzip2
+      - clustershell
+      - cmake
+      - cuda-toolkit
+      - datacenter-gpu-manager-4-cuda13
       - device-mapper-multipath
-      - sg3_utils
-      - lsscsi
-      # slurm_node role-specific
-      - slurm-slurmd
-      - slurm-pam_slurm
+      - dmidecode
+      - doca-ofed
+      - emacs
+      - file
+      - firewalld
+      - fping
+      - gcc
+      - gcc-c++
+      - gcc-gfortran
+      - gdb
+      - gdb-gdbserver
+      - hwloc
+      - hwloc-libs
+      - iperf3
+      - ipmitool
+      - iscsi-initiator-utils
       - kernel-devel
       - kernel-headers
-      # openldap
-      - openldap
-      - openldap-clients
-      - sssd
-      - sssd-ldap
-      - oddjob
+      - kernel-tools
+      - kexec-tools
+      - libcurl
+      - libtool
+      - lldb
+      - lldb-devel
+      - lshw
+      - lsscsi
+      - ltrace
+      - make
+      - man-db
+      - man-pages
+      - munge
+      - munge-devel
+      - nss-pam-ldapd
+      - nvhpc
+      - nvidia-driver-580.159.04
+      - nvidia-driver-cuda-580.159.04
       - oddjob-mkhomedir
+      - openldap-clients
+      - openssh
+      - openssh-clients
+      - openssh-server
+      - openssl-devel
+      - openssl-libs
+      - ovis-ldms
+      - papi-devel
+      - papi-libs
+      - pciutils
+      - perf
+      - pmix
+      - pmix-devel
+      - python3-cython
+      - python3-devel
+      - python3-firewall
+      - rsync
+      - sg3_utils
+      - slurm-pam_slurm
+      - slurm-slurmd
+      - sssd
+      - strace
+      - tar
+      - tcpdump
+      - traceroute
+      - valgrind
+      - valgrind-devel
+      - vim-enhanced
+      - which
+      - zsh
 
   slurm_control_node_x86_64:
     packages:
-      # slurm_custom common
-      - munge
-      - firewalld
-      - python3-firewall
-      - pmix
       - apptainer
-      - iscsi-initiator-utils
+      - authselect
+      - autoconf
+      - automake
+      - bash-completion
+      - binutils
+      - binutils-devel
+      - bzip2
+      - clustershell
+      - cmake
       - device-mapper-multipath
-      - sg3_utils
+      - dmidecode
+      - doca-ofed
+      - emacs
+      - file
+      - firewalld
+      - fping
+      - gcc
+      - gcc-c++
+      - gcc-gfortran
+      - gdb
+      - gdb-gdbserver
+      - hwloc
+      - hwloc-libs
+      - iperf3
+      - ipmitool
+      - iscsi-initiator-utils
+      - kernel-tools
+      - kexec-tools
+      - libcurl
+      - libtool
+      - lldb
+      - lldb-devel
+      - lshw
       - lsscsi
-      # slurm_control_node role-specific
+      - ltrace
+      - make
+      - man-db
+      - man-pages
+      - mariadb-server
+      - munge
+      - nss-pam-ldapd
+      - oddjob-mkhomedir
+      - openldap-clients
+      - openssh
+      - openssh-clients
+      - openssh-server
+      - openssl-devel
+      - openssl-libs
+      - ovis-ldms
+      - papi-devel
+      - papi-libs
+      - pciutils
+      - perf
+      - pmix
+      - python3-PyMySQL
+      - python3-cython
+      - python3-devel
+      - python3-firewall
+      - rsync
+      - sg3_utils
       - slurm-slurmctld
       - slurm-slurmdbd
-      - python3-PyMySQL
-      - mariadb-server
-      # openldap
-      - openldap
-      - openldap-clients
       - sssd
-      - sssd-ldap
-      - oddjob
+      - strace
+      - tar
+      - tcpdump
+      - traceroute
+      - valgrind
+      - valgrind-devel
+      - vim-enhanced
+      - which
+      - zsh
+
+  fg_gpu_x86_64:
+    packages:
+      - apptainer
+      - authselect
+      - autoconf
+      - automake
+      - bash-completion
+      - binutils
+      - binutils-devel
+      - bzip2
+      - clustershell
+      - cmake
+      - cuda-toolkit
+      - datacenter-gpu-manager-4-cuda13
+      - device-mapper-multipath
+      - dmidecode
+      - doca-ofed
+      - emacs
+      - file
+      - firewalld
+      - fping
+      - gcc
+      - gcc-c++
+      - gcc-gfortran
+      - gdb
+      - gdb-gdbserver
+      - hwloc
+      - hwloc-libs
+      - iperf3
+      - ipmitool
+      - iscsi-initiator-utils
+      - kernel-devel
+      - kernel-headers
+      - kernel-tools
+      - kexec-tools
+      - libcurl
+      - libtool
+      - lldb
+      - lldb-devel
+      - lshw
+      - lsscsi
+      - ltrace
+      - make
+      - man-db
+      - man-pages
+      - munge
+      - munge-devel
+      - nss-pam-ldapd
+      - nvhpc
+      - nvidia-driver-580.159.04
+      - nvidia-driver-cuda-580.159.04
       - oddjob-mkhomedir
+      - openldap-clients
+      - openssh
+      - openssh-clients
+      - openssh-server
+      - openssl-devel
+      - openssl-libs
+      - ovis-ldms
+      - papi-devel
+      - papi-libs
+      - pciutils
+      - perf
+      - pmix
+      - pmix-devel
+      - python3-cython
+      - python3-devel
+      - python3-firewall
+      - rsync
+      - sg3_utils
+      - slurm-pam_slurm
+      - slurm-slurmd
+      - sssd
+      - strace
+      - tar
+      - tcpdump
+      - traceroute
+      - valgrind
+      - valgrind-devel
+      - vim-enhanced
+      - which
+      - zsh
+
+  fg_slurmnode_x86_64:
+    packages:
+      - apptainer
+      - authselect
+      - autoconf
+      - automake
+      - bash-completion
+      - binutils
+      - binutils-devel
+      - bzip2
+      - clustershell
+      - cmake
+      - cuda-toolkit
+      - datacenter-gpu-manager-4-cuda13
+      - device-mapper-multipath
+      - dmidecode
+      - doca-ofed
+      - emacs
+      - file
+      - firewalld
+      - fping
+      - gcc
+      - gcc-c++
+      - gcc-gfortran
+      - gdb
+      - gdb-gdbserver
+      - hwloc
+      - hwloc-libs
+      - iperf3
+      - ipmitool
+      - iscsi-initiator-utils
+      - kernel-devel
+      - kernel-headers
+      - kernel-tools
+      - kexec-tools
+      - libcurl
+      - libtool
+      - lldb
+      - lldb-devel
+      - lshw
+      - lsscsi
+      - ltrace
+      - make
+      - man-db
+      - man-pages
+      - munge
+      - munge-devel
+      - nss-pam-ldapd
+      - nvhpc
+      - nvidia-driver-580.159.04
+      - nvidia-driver-cuda-580.159.04
+      - oddjob-mkhomedir
+      - openldap-clients
+      - openssh
+      - openssh-clients
+      - openssh-server
+      - openssl-devel
+      - openssl-libs
+      - ovis-ldms
+      - papi-devel
+      - papi-libs
+      - pciutils
+      - perf
+      - pmix
+      - pmix-devel
+      - python3-cython
+      - python3-devel
+      - python3-firewall
+      - rsync
+      - sg3_utils
+      - slurm-pam_slurm
+      - slurm-slurmd
+      - sssd
+      - strace
+      - tar
+      - tcpdump
+      - traceroute
+      - valgrind
+      - valgrind-devel
+      - vim-enhanced
+      - which
+      - zsh
 
   login_node_x86_64:
     packages:

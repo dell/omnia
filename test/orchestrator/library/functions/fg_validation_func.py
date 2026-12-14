@@ -53,6 +53,19 @@ from .project_func import (
     resolve_target_project_name,
 )
 
+DEFAULT_FUNCTIONAL_ALLOW_LIST = frozenset({
+    "slurmd -V",
+    "slurmd --version",
+    "munge -V",
+    "munge --version",
+    "systemctl is-active slurmd",
+    "systemctl is-active munge",
+    "systemctl status slurmd",
+    "systemctl status munge",
+    "pmix_info -V",
+    "pmix_info --version",
+})
+
 FG_PREFIX = "fg_"
 STAGES = ("packages", "services", "cloud_init", "functional")
 STAGE_RESULTS = (
@@ -921,5 +934,184 @@ def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
             ("Pulp dependency", "none (isolated RPM queries)"),
         ]
         return runtime_result(True, summary, fields)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def parse_daemon_version(output: str) -> Optional[str]:
+    """Extract version string from daemon version command output."""
+    if not output:
+        return None
+    match = re.search(r"\b(\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9_.]+)?)\b", output)
+    return match.group(1) if match else None
+
+
+def compare_daemon_version(observed: str, expected: Optional[str]) -> bool:
+    """Compare observed daemon version against expected package version."""
+    if not expected:
+        return True
+    if observed == expected:
+        return True
+    clean_expected = expected.split("-")[0]
+    clean_observed = observed.split("-")[0]
+    return clean_observed == clean_expected
+
+
+def _check_node_functional(
+    host,
+    row: Dict[str, str],
+    expected_packages: Dict[str, Optional[str]],
+    allow_list: Optional[Set[str]] = None,
+    command_override: Optional[str] = None,
+) -> Tuple[bool, str, Dict[str, Any]]:
+    """Execute allowlisted daemon check and verify version matches expected package version."""
+    active_allow_list = allow_list if allow_list is not None else DEFAULT_FUNCTIONAL_ALLOW_LIST
+    cmd = command_override or "slurmd -V"
+
+    if cmd not in active_allow_list:
+        finding = f"Command '{cmd}' is not in functional allow-list"
+        return False, f"✗ {finding}", {"result": "failed", "findings": [finding]}
+
+    cmd_res = remote_command(host, row, cmd)
+    if cmd_res.rc != 0:
+        finding = (
+            f"Functional check command '{cmd}' failed (rc={cmd_res.rc}): "
+            f"{redact_secrets(cmd_res.stderr or cmd_res.stdout)}"
+        )
+        return False, f"✗ {finding}", {"result": "failed", "findings": [finding]}
+
+    observed_version = parse_daemon_version(cmd_res.stdout)
+    if not observed_version:
+        finding = (
+            f"Unable to parse daemon version from '{cmd}' output: "
+            f"{redact_secrets(cmd_res.stdout)}"
+        )
+        return False, f"✗ {finding}", {"result": "failed", "findings": [finding]}
+
+    expected_ver = (
+        expected_packages.get("slurm-slurmd")
+        or expected_packages.get("slurm")
+        or expected_packages.get("slurm_slurmd")
+    )
+
+    if expected_ver and not compare_daemon_version(observed_version, expected_ver):
+        finding = f"Version mismatch: expected {expected_ver}, observed {observed_version}"
+        return False, f"✗ {finding}", {"result": "failed", "findings": [finding]}
+
+    return True, f"✓ functional daemon version {observed_version} verified", {
+        "result": "passed",
+        "findings": [],
+        "observed_version": observed_version,
+    }
+
+
+def is_reference_slurm_node_group(group_name: str) -> bool:
+    """Return True if group represents a reference Slurm node FG."""
+    if not is_flexible_group_name(group_name):
+        return False
+    lower = group_name.lower()
+    return "slurm" in lower and "node" in lower and "control" not in lower
+
+
+def check_fg_reference_slurm_node(host) -> Dict[str, Any]:
+    """TC-FVT-012: Reference Slurm node FG validation and daemon check."""
+    summary = "Reference Slurm node flexible group end-to-end validation"
+    try:
+        context = load_runtime_context(host)
+        all_rows = context.get("rows", [])
+        custom_ref = os.getenv("OMNIA_REFERENCE_SLURM_FG", "").strip()
+
+        if custom_ref:
+            rows = [r for r in all_rows if r.get("EXPECTED_FUNCTIONAL_GROUP") == custom_ref]
+        else:
+            rows = [
+                r
+                for r in all_rows
+                if is_reference_slurm_node_group(r.get("EXPECTED_FUNCTIONAL_GROUP", ""))
+            ]
+
+        if not rows:
+            return _skip(summary, "No reference Slurm flexible group nodes in scope")
+
+        catalog = _resolve_catalog(host)
+        package_groups = _resolve_package_groups(host)
+        build_status = _resolve_build_status(host)
+        image_build_config = _resolve_image_build_config(host)
+        functional_groups_source = (
+            image_build_config.get("functional_groups_source") if image_build_config else None
+        )
+
+        aggregator = ValidationResultAggregator()
+        fields: List[Tuple[str, Any]] = [("Reference Slurm nodes", len(rows))]
+        failures: List[str] = []
+
+        for row in rows:
+            hostname = row["HOSTNAME"]
+            fg = row["EXPECTED_FUNCTIONAL_GROUP"]
+
+            # Stage 1: packages
+            pkg_ok, pkg_detail = _check_node_packages(
+                host, row, catalog, package_groups, build_status, functional_groups_source
+            )
+            fields.append((f"  {hostname} packages", pkg_detail))
+
+            # Stage 2 & 3: services and cloud-init
+            svc_ci_ok, svc_ci_fields = _check_node_services_and_ci(host, row)
+            fields.extend(svc_ci_fields)
+
+            # Stage 4: functional check
+            derivation = derive_expected_packages(
+                fg, catalog, package_groups, build_status, functional_groups_source
+            )
+            exp_pkgs = (
+                derivation.get("packages", {})
+                if derivation.get("status") == "passed"
+                else {}
+            )
+            func_ok, func_detail, func_stage = _check_node_functional(host, row, exp_pkgs)
+            fields.append((f"  {hostname} functional", func_detail))
+
+            node_ok = pkg_ok and svc_ci_ok and func_ok
+            if not node_ok:
+                node_fails = []
+                if not pkg_ok:
+                    node_fails.append(f"packages: {pkg_detail}")
+                if not svc_ci_ok:
+                    node_fails.append("services/cloud-init failed")
+                if not func_ok:
+                    node_fails.append(f"functional: {func_detail}")
+                failures.append(f"{hostname} ({', '.join(node_fails)})")
+
+            record = NodeValidationRecord(
+                hostname=hostname,
+                service_tag=row.get("SERVICE_TAG", ""),
+                functional_group=fg,
+                stages={
+                    "packages": {
+                        "result": "passed" if pkg_ok else "failed",
+                        "findings": [pkg_detail] if not pkg_ok else [],
+                    },
+                    "services": {
+                        "result": "passed" if svc_ci_ok else "failed",
+                        "findings": [] if svc_ci_ok else ["Service verification failed"],
+                    },
+                    "cloud_init": {
+                        "result": "passed" if svc_ci_ok else "failed",
+                        "findings": [] if svc_ci_ok else ["Cloud-init verification failed"],
+                    },
+                    "functional": func_stage,
+                },
+            )
+            aggregator.add_node_record(record)
+
+        report = aggregator.to_report_dict()
+        fields.append(("Overall status", report.get("overall_status")))
+
+        return runtime_result(
+            not failures,
+            summary,
+            fields,
+            "; ".join(failures) if failures else "",
+        )
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)
