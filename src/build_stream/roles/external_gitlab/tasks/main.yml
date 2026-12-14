@@ -24,8 +24,21 @@
     - name: Create or adopt the GitLab project
       ansible.builtin.include_tasks: create_or_adopt_project.yml
 
+    - name: Deploy an Omnia-managed Runner on the OIM
+      ansible.builtin.include_role:
+        name: oim_gitlab_runner
+      vars:
+        oim_runner_gitlab_url: "{{ _egl_url }}"
+        oim_runner_ca_path: "{{ _egl_ca }}"
+        oim_runner_project_id: "{{ _egl_project_id }}"
+        oim_runner_api_token: "{{ gitlab_api_token }}"
+        oim_runner_journal_path: "{{ _egl_journal_path }}"
+        oim_runner_run_id: "{{ _egl_run_id }}"
+      when: _egl_runner_mode == 'oim'
+
     - name: Verify an operator-provided runner is online
       ansible.builtin.include_tasks: verify_runner.yml
+      when: _egl_runner_mode == 'external'
 
     - name: Create the omnia-ci project access token
       ansible.builtin.include_tasks: create_project_access_token.yml

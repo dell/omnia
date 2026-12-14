@@ -13,6 +13,28 @@
 # limitations under the License.
 ---
 # One compensating action for _egl_item (an entry from the journal rollback plan).
+- name: Remove the OIM Runner service created in this run
+  when:
+    - _egl_item.type == 'runner'
+    - _egl_item.placement | default('') == 'oim'
+  block:
+    - name: Stop the OIM Runner service
+      ansible.builtin.systemd_service:
+        name: gitlab-runner.service
+        enabled: false
+        state: stopped
+      failed_when: false
+
+    - name: Remove the OIM Runner Quadlet
+      ansible.builtin.file:
+        path: /etc/containers/systemd/gitlab-runner.container
+        state: absent
+
+    - name: Remove the OIM Runner configuration
+      ansible.builtin.file:
+        path: /srv/gitlab-runner/config
+        state: absent
+
 - name: Select the compensating API call
   ansible.builtin.set_fact:
     _egl_comp_path: "{{ _egl_comp_paths[_egl_item.type] | default('') }}"
@@ -22,6 +44,7 @@
       trigger: "/projects/{{ _egl_project_id }}/triggers/{{ _egl_item.id | default('') }}"
       access_token: "/projects/{{ _egl_project_id }}/access_tokens/{{ _egl_item.token_id | default('') }}"
       branch_protection: "/projects/{{ _egl_project_id }}/protected_branches/{{ _egl_item.name | default('') | urlencode }}"
+      runner: "/runners/{{ _egl_item.runner_id | default('') }}"
       project: "/projects/{{ _egl_item.id | default('') }}"
 
 - name: "Compensate {{ _egl_item.type }}"  # noqa name[template]
@@ -37,6 +60,67 @@
   failed_when: false
   no_log: true
   when: _egl_comp_path | length > 0
+
+- name: Permanently remove a project scheduled for deletion by compensation
+  when:
+    - _egl_item.type == 'project'
+    - (_egl_comp_result.status | default(0)) in [200, 202, 204]
+  block:
+    - name: Read the deletion-scheduled project
+      ansible.builtin.uri:
+        url: "{{ _egl_url }}/api/v4/projects/{{ _egl_item.id }}"
+        method: GET
+        headers: "{{ _egl_headers }}"
+        ca_path: "{{ _egl_ca | default(omit, true) }}"
+        validate_certs: true
+        follow_redirects: none
+        status_code: [200, 404]
+      register: _egl_comp_project_lookup
+      no_log: true
+
+    - name: Permanently remove the deletion-scheduled project
+      ansible.builtin.uri:
+        url: >-
+          {{ _egl_url }}/api/v4/projects/{{ _egl_item.id }}?permanently_remove=true&full_path={{
+          _egl_comp_project_lookup.json.path_with_namespace | urlencode | replace('/', '%2F') }}
+        method: DELETE
+        headers: "{{ _egl_headers }}"
+        ca_path: "{{ _egl_ca | default(omit, true) }}"
+        validate_certs: true
+        follow_redirects: none
+        status_code: [200, 202, 204, 404]
+      register: _egl_comp_permanent_result
+      failed_when: false
+      no_log: true
+      when: _egl_comp_project_lookup.status == 200
+
+    - name: Use the permanent project removal result
+      ansible.builtin.set_fact:
+        _egl_comp_result: >-
+          {{ _egl_comp_permanent_result
+             if _egl_comp_project_lookup.status == 200
+             else _egl_comp_project_lookup }}
+
+    - name: Wait until the compensated project is absent
+      ansible.builtin.uri:
+        url: "{{ _egl_url }}/api/v4/projects/{{ _egl_item.id }}"
+        method: GET
+        headers: "{{ _egl_headers }}"
+        ca_path: "{{ _egl_ca | default(omit, true) }}"
+        validate_certs: true
+        follow_redirects: none
+        status_code: [200, 404]
+      register: _egl_comp_project_absent
+      retries: 12
+      delay: 5
+      until: _egl_comp_project_absent.status == 404
+      failed_when: false
+      no_log: true
+
+    - name: Mark project compensation failed when deletion is incomplete
+      ansible.builtin.set_fact:
+        _egl_comp_result: {status: 500}
+      when: _egl_comp_project_absent.status != 404
 
 - name: Record the compensation result
   ansible.builtin.set_fact:

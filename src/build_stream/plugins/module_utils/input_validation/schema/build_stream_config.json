@@ -24,6 +24,11 @@
             "enum": ["hosted", "external"],
             "description": "GitLab deployment mode: hosted (Omnia installs GitLab in a container on the OIM) or external (customer-managed GitLab)"
         },
+        "gitlab_runner_mode": {
+            "type": "string",
+            "enum": ["gitlab_host", "external", "oim"],
+            "description": "Runner lifecycle and placement: GitLab host, externally managed, or Omnia-managed on OIM"
+        },
         "gitlab_host": {
             "type": "string",
             "description": "Target host IPv4 address for GitLab deployment (hosted mode)"
@@ -67,6 +72,11 @@
             "minimum": 1,
             "maximum": 65535,
             "description": "HTTPS port for GitLab"
+        },
+        "gitlab_host_key_fingerprint": {
+            "type": "string",
+            "pattern": "^$|^SHA256:[A-Za-z0-9+/]{43}$",
+            "description": "Optional pinned SHA256 fingerprint for the hosted GitLab SSH host key"
         },
         "gitlab_min_storage_gb": {
             "type": "integer",
@@ -298,6 +308,9 @@
             "then": {
                 "required": ["gitlab_external_url", "gitlab_project_namespace"],
                 "properties": {
+                    "gitlab_runner_mode": {
+                        "enum": ["external", "oim"]
+                    },
                     "gitlab_external_url": {
                         "minLength": 1,
                         "pattern": "^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$"
@@ -305,6 +318,22 @@
                     "gitlab_project_namespace": {
                         "minLength": 1,
                         "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*$"
+                    }
+                }
+            }
+        },
+        {
+            "if": {
+                "properties": {
+                    "enable_build_stream": {"const": true},
+                    "gitlab_mode": {"const": "hosted"}
+                },
+                "required": ["enable_build_stream", "gitlab_mode"]
+            },
+            "then": {
+                "properties": {
+                    "gitlab_runner_mode": {
+                        "enum": ["gitlab_host"]
                     }
                 }
             }

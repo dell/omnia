@@ -28,7 +28,8 @@ must be supplied before running `build_stream.yml`.
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `gitlab_mode` | enum | **Mandatory** | `""` (must be set) | `hosted` (Omnia deploys GitLab CE and a runner on `gitlab_host`) \| `external` (Omnia configures a customer-managed GitLab CE/EE 17.x-19.x; no install, no runner deployment). Existing deployments must add `gitlab_mode: "hosted"`. |
+| `gitlab_mode` | enum | **Mandatory** | `""` (must be set) | GitLab server lifecycle: `hosted` (Omnia deploys GitLab CE) \| `external` (Omnia configures a customer-managed GitLab CE/EE 17.x-19.x). Existing deployments must add `gitlab_mode: "hosted"`. |
+| `gitlab_runner_mode` | enum | Optional | Derived: `gitlab_host` for hosted, `external` for external | Runner lifecycle and placement: `gitlab_host` \| `external` \| `oim`. POC combinations are hosted/gitlab_host, external/external, and external/oim. |
 | `gitlab_host` | string (IP) | **Mandatory** when `hosted` | `""` | IP of the target host where GitLab CE will be deployed. Must be reachable from OIM. Ignored (warning) when `external`. |
 | `gitlab_external_url` | string (HTTPS URL) | **Mandatory** when `external` | `""` | Base URL of the customer-managed GitLab, e.g. `https://gitlab.example.com`. |
 | `gitlab_project_namespace` | string | **Mandatory** when `external` | `""` | Group path for the project, e.g. `infra/omnia-builds`. The token user needs Owner or Maintainer on it. |

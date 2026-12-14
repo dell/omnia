@@ -169,6 +169,9 @@
           build_stream_host: "{{ build_stream_host_ip | default('') }}"
           build_stream_port: {{ build_stream_port | default(8010) }}
           gitlab_mode: "{{ gitlab_mode | default('') }}"
+          gitlab_runner_mode: >-
+            {{ gitlab_runner_mode
+              | default('gitlab_host' if gitlab_mode | default('') == 'hosted' else 'external', true) }}
           gitlab_host: "{{ gitlab_host | default('') }}"
           gitlab_https_port: {{ gitlab_https_port | default(443) }}
           gitlab_url: "{{ (gitlab_external_url | default(''))

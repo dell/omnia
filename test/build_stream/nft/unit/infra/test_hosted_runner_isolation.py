@@ -63,9 +63,13 @@ def test_helper_image_is_resolved_from_architecture_and_digest_map():
 
 def test_registration_sets_executor_network_mode():
     """Registration passes --docker-network-mode so job and helper containers join the network."""
-    command = _task("Register GitLab runner with authentication token")["containers.podman.podman_container"]["command"]
-    index = command.index("--docker-network-mode")
-    assert command[index + 1] == "{{ gitlab_runner_network_name }}"
+    registration_block = _task("Register GitLab Runner using a transient tmpfs token file")
+    registration = next(
+        task for task in registration_block["block"]
+        if task.get("name") == "Register GitLab Runner with authentication token"
+    )
+    command = registration["containers.podman.podman_container"]["command"]
+    assert "--docker-network-mode {{ gitlab_runner_network_name | quote }}" in command[1]
 
 
 def test_existing_config_is_reconciled_for_every_managed_field():
@@ -80,9 +84,11 @@ def test_existing_config_is_reconciled_for_every_managed_field():
 
 def test_runner_restarts_when_quadlet_or_config_changes():
     """A reconciled config or a changed Quadlet restarts the runner service."""
+    condition = _task("Set runner restart condition")["ansible.builtin.set_fact"]["_runner_should_restart"]
+    assert "gitlab_runner_config_reconciled.changed" in condition
+    assert "runner_quadlet_deployed.changed" in condition
     state = _task("Enable and start GitLab runner service via quadlet")["ansible.builtin.systemd_service"]["state"]
-    assert "gitlab_runner_config_reconciled.changed" in state
-    assert "runner_quadlet_deployed.changed" in state
+    assert "_runner_should_restart" in state
 
 
 def test_cleanup_removes_helper_image_for_every_architecture():

@@ -269,7 +269,7 @@ def check_external_project(host: Any) -> Dict[str, Any]:
 
 
 def check_external_runner(host: Any) -> Dict[str, Any]:
-    """Verify an operator-provided runner is online and Omnia recorded it as user_provided."""
+    """Verify the online Runner and its ownership journal match the configured lifecycle."""
     connection, failure = _connection(host, "external_runner")
     if failure:
         return failure
@@ -285,8 +285,10 @@ def check_external_runner(host: Any) -> Dict[str, Any]:
     entries = [item for item in journal["data"].get("resources", [])
                if isinstance(item, dict) and item.get("type") == "runner"]
     actions = {str(item.get("action")) for item in entries}
+    runner_mode = str(connection["config"].get("gitlab_runner_mode") or "external").strip().lower()
+    expected_actions = {"created", "managed"} if runner_mode == "oim" else {"user_provided"}
     probes.append(("Journal runner entry", ", ".join(sorted(actions)) or "NONE",
-                   actions == {"user_provided"}))
+                   bool(actions) and actions.issubset(expected_actions)))
     return summarize_probes("external_runner", probes)
 
 
@@ -518,7 +520,8 @@ def check_external_ci_resources_removed(host: Any) -> Dict[str, Any]:
     if not project.get("id"):
         return summarize_probes("external_cleanup_ci_resources_removed", [(
             "Omnia project resources",
-            "project permanently deleted; omnia-ci token, trigger and CI/CD variables removed with it",
+            "project permanently deleted; omnia-ci token, trigger and CI/CD variables "
+            "removed with it",
             True)])
     if marked:
         return summarize_probes("external_cleanup_ci_resources_removed", [(
