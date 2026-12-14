@@ -402,3 +402,69 @@ class TestTCFVT012ReferenceSlurmNodeFunctionalCheck:
 
         ver = fetch_slurm_version_from_custom_url(pmix_url)
         assert ver == "25.05.2"
+
+    def test_reference_slurm_node_handles_failed_derivation_propagates_finding(self, monkeypatch):
+        """GIVEN package derivation status is failed with finding reason,
+        THEN functional stage records failed with the finding preserved."""
+        from library.functions import fg_validation_func
+
+        mock_host = MagicMock()
+        monkeypatch.setattr(
+            fg_validation_func,
+            "load_runtime_context",
+            lambda host: {
+                "rows": [
+                    {
+                        "HOSTNAME": "node1",
+                        "SERVICE_TAG": "TAG1",
+                        "EXPECTED_FUNCTIONAL_GROUP": "fg_slurmnode_rhel_10_2_x86_64",
+                    }
+                ]
+            },
+        )
+        monkeypatch.setattr(
+            fg_validation_func,
+            "_check_node_packages",
+            lambda *args: (True, "packages ok"),
+        )
+        monkeypatch.setattr(
+            fg_validation_func,
+            "_check_node_services_and_ci_stages",
+            lambda *args: (
+                True,
+                {"result": "passed", "findings": []},
+                True,
+                {"result": "passed", "findings": []},
+                [],
+            ),
+        )
+        monkeypatch.setattr(
+            fg_validation_func,
+            "derive_expected_packages",
+            lambda *args: {
+                "status": "failed",
+                "packages": {},
+                "finding": "definition missing or unreadable in catalog",
+            },
+        )
+
+        recorded_nodes = []
+        monkeypatch.setattr(
+            fg_validation_func.ValidationResultAggregator,
+            "add_node_record",
+            lambda self, record: recorded_nodes.append(record),
+        )
+
+        res = check_fg_reference_slurm_node(mock_host)
+        assert res["success"] is False
+        assert any(
+            k == "  node1 functional" and "functional check failed" in v
+            for k, v in res["details"]["fields"]
+        )
+        assert len(recorded_nodes) == 1
+        func_stage = recorded_nodes[0].stages["functional"]
+        assert func_stage["result"] == "failed"
+        assert any(
+            "definition missing or unreadable in catalog" in f
+            for f in func_stage["findings"]
+        )

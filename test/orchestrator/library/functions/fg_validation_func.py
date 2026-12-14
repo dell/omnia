@@ -1252,7 +1252,7 @@ def check_fg_reference_slurm_node(host) -> Dict[str, Any]:
                 func_stage = {
                     "result": "failed",
                     "findings": [
-                        f"Package derivation failed for {fg}: {derivation.get('detail', '')}"
+                        f"Package derivation failed for {fg}: {derivation.get('finding', '')}"
                     ],
                 }
             else:
