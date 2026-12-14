@@ -40,13 +40,13 @@ import re
 from typing import Any, Dict, List, Tuple
 
 try:
-    from ansible.module_utils.csv_sanitizer import sanitize_csv_value
+    from ansible.module_utils.discovery_csv_sanitizer import sanitize_csv_value
 except ImportError:
     # Fallback for direct imports outside Ansible (e.g. unit tests).
     import importlib.util as _ilu
     import pathlib as _pl
-    _san_path = _pl.Path(__file__).with_name("csv_sanitizer.py")
-    _san_spec = _ilu.spec_from_file_location("csv_sanitizer", str(_san_path))
+    _san_path = _pl.Path(__file__).with_name("discovery_csv_sanitizer.py")
+    _san_spec = _ilu.spec_from_file_location("discovery_csv_sanitizer", str(_san_path))
     _san_mod = _ilu.module_from_spec(_san_spec)
     _san_spec.loader.exec_module(_san_mod)
     sanitize_csv_value = _san_mod.sanitize_csv_value
@@ -58,9 +58,11 @@ REQUIRED_COLUMNS = [
     "RANGE",
 ]
 
-# Same pattern as generate_pxe_mapping.py: <prefix>_rhel_<major>_<minor>_<arch>
+# Functional group name pattern: <prefix>_rhel_<major>_<minor>_<arch>
 # The prefix must start with [A-Za-z0-9] to block CSV formula injection
 # characters (=, +, -, @, \t, \r) per CWE-1236.
+# Allows alphanumeric, underscore, and hyphen in the prefix (the previous
+# permissive .+ pattern accepted any character including formula triggers).
 _FUNCTIONAL_GROUP_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]*_rhel_\d+_\d+_(x86_64|aarch64)$')
 # Orchestrator GROUP_NAME pattern: grp0-grp100 or SU[A-Z]?[1-9][0-9]?|100
 _GROUP_NAME_RE = re.compile(r'^(?:grp(?:[0-9]|[1-9][0-9]|100)|[Ss][Uu][A-Za-z]?(?:0*[1-9][0-9]?|100))$')

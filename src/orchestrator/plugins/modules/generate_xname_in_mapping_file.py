@@ -24,13 +24,13 @@ import csv
 import re
 from ansible.module_utils.basic import AnsibleModule
 try:
-    from ansible.module_utils.csv_sanitizer import check_csv_injection
+    from ansible.module_utils.orchestrator_csv_sanitizer import check_csv_injection
 except ImportError:
     # Fallback for direct imports outside Ansible (e.g. unit tests).
     import importlib.util as _ilu
     import pathlib as _pl
-    _san_path = _pl.Path(__file__).resolve().parent.parent / "module_utils" / "csv_sanitizer.py"
-    _san_spec = _ilu.spec_from_file_location("csv_sanitizer", str(_san_path))
+    _san_path = _pl.Path(__file__).resolve().parent.parent / "module_utils" / "orchestrator_csv_sanitizer.py"
+    _san_spec = _ilu.spec_from_file_location("orchestrator_csv_sanitizer", str(_san_path))
     _san_mod = _ilu.module_from_spec(_san_spec)
     _san_spec.loader.exec_module(_san_mod)
     check_csv_injection = _san_mod.check_csv_injection

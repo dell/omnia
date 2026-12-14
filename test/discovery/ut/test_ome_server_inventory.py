@@ -222,7 +222,7 @@ class TestInventoryLookups:
     def test_device_inventory_wraps_a_list(self):
         client = make_client()
         client.session.get.return_value = Reply(200, [{"A": 1}])
-        assert client.get_device_inventory(7, "x") == {"InventoryInfo": [{"A": 1}]}
+        assert client.get_device_inventory(7, "deviceNics") == {"InventoryInfo": [{"A": 1}]}
 
     @pytest.mark.parametrize("reply", [Reply(404), RuntimeError("boom")])
     def test_device_inventory_failure_returns_nothing(self, reply):
@@ -231,7 +231,7 @@ class TestInventoryLookups:
             client.session.get.side_effect = reply
         else:
             client.session.get.return_value = reply
-        assert client.get_device_inventory(7, "x") == {}
+        assert client.get_device_inventory(7, "deviceNics") == {}
 
     def test_management_info(self):
         client = make_client()

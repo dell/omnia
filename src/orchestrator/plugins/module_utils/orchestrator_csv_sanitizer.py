@@ -20,10 +20,15 @@ CWE-1236: Excel and LibreOffice evaluate cells starting with ``=``, ``+``,
 ``-``, ``@``, a tab (``\\t``), or a carriage return (``\\r``) as formulas.
 ``csv.DictWriter`` quoting does **not** prevent this.
 
-The Orchestrator reads and rewrites CSV files, so a ``'`` prefix would
-corrupt values on the next read.  Instead this module **rejects** rows
-that contain formula-injection characters, forcing the operator to fix
-the input.
+Policy: **reject** (fail_json with error).  The Orchestrator reads and
+rewrites CSV files, so a ``'`` prefix would corrupt values on the next
+read.  Instead this module rejects rows that contain formula-injection
+characters, forcing the operator to fix the input.  A legitimate value
+starting with ``-`` or ``@`` must be corrected in the source data.
+
+Contrast with the Discovery domain (``discovery_csv_sanitizer``), which
+**sanitizes** (prefixes with ``'``) because Discovery CSV files are
+write-only outputs never re-read by the pipeline.
 """
 
 # Characters that trigger formula evaluation in Excel / LibreOffice

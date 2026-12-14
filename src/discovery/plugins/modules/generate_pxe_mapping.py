@@ -22,13 +22,13 @@ import re
 
 from ansible.module_utils.basic import AnsibleModule
 try:
-    from ansible.module_utils.csv_sanitizer import sanitize_csv_value as _sanitize_csv_value
+    from ansible.module_utils.discovery_csv_sanitizer import sanitize_csv_value as _sanitize_csv_value
 except ImportError:
     # Fallback for direct imports outside Ansible (e.g. unit tests).
     import importlib.util as _ilu
     import pathlib as _pl
-    _san_path = _pl.Path(__file__).resolve().parent.parent / "module_utils" / "csv_sanitizer.py"
-    _san_spec = _ilu.spec_from_file_location("csv_sanitizer", str(_san_path))
+    _san_path = _pl.Path(__file__).resolve().parent.parent / "module_utils" / "discovery_csv_sanitizer.py"
+    _san_spec = _ilu.spec_from_file_location("discovery_csv_sanitizer", str(_san_path))
     _san_mod = _ilu.module_from_spec(_san_spec)
     _san_spec.loader.exec_module(_san_mod)
     _sanitize_csv_value = _san_mod.sanitize_csv_value

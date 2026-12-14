@@ -20,6 +20,14 @@ CWE-1236: Excel and LibreOffice evaluate cells starting with ``=``, ``+``,
 ``-``, ``@``, a tab (``\\t``), or a carriage return (``\\r``) as formulas.
 ``csv.DictWriter`` quoting does **not** prevent this.
 
+Policy: **sanitize** (prefix with ``'``).  Discovery CSV files are write-only
+outputs consumed by downstream tools and human review; a ``'`` prefix is safe
+because these files are never re-read as input by the pipeline.  A legitimate
+value starting with ``-`` or ``@`` will appear as ``'-value`` in the CSV.
+
+Contrast with the Orchestrator domain (``orchestrator_csv_sanitizer``), which
+**rejects** dangerous values because it reads and rewrites CSV files.
+
 This module provides a single helper used by every Discovery CSV writer:
 - ``generate_pxe_mapping.py``
 - ``inventory_expander.py``

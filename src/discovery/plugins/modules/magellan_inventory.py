@@ -19,6 +19,7 @@ import concurrent.futures
 import logging
 import re
 import time
+import warnings
 import urllib3
 from ansible.module_utils.basic import AnsibleModule
 
@@ -252,8 +253,17 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
     auth = (bmc_username, bmc_password)  # noqa: S105 — credentials from Ansible Vault, never logged
     base_url = f"https://{bmc_ip}"
     session = requests.Session()
-    if not verify_ssl:
-        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+    # Scope the InsecureRequestWarning suppression to this function only.
+    # warnings.catch_warnings is thread-safe from Python 3.11+ (each thread
+    # gets its own filter stack).  On earlier versions the worst case is a
+    # benign warning leak, not a security issue.
+    warn_ctx = warnings.catch_warnings() if not verify_ssl else None
+    if warn_ctx is not None:
+        warn_ctx.__enter__()
+        warnings.filterwarnings(
+            "ignore", category=urllib3.exceptions.InsecureRequestWarning,
+        )
 
     info = {
         "service_tag": "",
@@ -463,6 +473,8 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
     # skipped downstream when location data is missing for any server.
 
     session.close()
+    if warn_ctx is not None:
+        warn_ctx.__exit__(None, None, None)
     return info
 
 
@@ -513,6 +525,13 @@ def main():
     manager_ethernet_interfaces_endpoint = module.params["manager_ethernet_interfaces_endpoint"]
     if module.check_mode:
         module.exit_json(changed=False, servers=[])
+
+    if not verify_ssl:
+        module.warn(
+            "SSL verification disabled for iDRAC connections — connections "
+            "are not secure. Set verify_ssl: true in production. The default "
+            "will change to true in a future release."
+        )
 
     servers = []
     failed_servers = []

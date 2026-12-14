@@ -150,6 +150,14 @@ def is_vault_encrypted(path: str) -> bool:
     return first_line.startswith(VAULT_HEADER)
 
 
+def _is_contained(child: str, parent: str) -> bool:
+    """Return True if *child* is a path under *parent* (after realpath)."""
+    # Trailing sep ensures '/opt/omnia-evil' is not accepted for '/opt/omnia'
+    parent = os.path.realpath(parent) + os.sep
+    child = os.path.realpath(child)
+    return child.startswith(parent) or child == parent.rstrip(os.sep)
+
+
 def load_vault_yaml(path: str) -> Tuple[Any, Optional[str], bool]:
     """Decrypt a vault file in memory with its sibling ``.<stem>_key`` file.
 
@@ -163,6 +171,21 @@ def load_vault_yaml(path: str) -> Tuple[Any, Optional[str], bool]:
     # Resolve to real paths to prevent symlink-based traversal
     real_path = os.path.realpath(path)
     real_key = os.path.realpath(key_path)
+
+    # Containment check: both resolved paths must stay under the
+    # directory that contains the original vault file.  A symlink
+    # pointing outside that directory is rejected.
+    containing_dir = os.path.realpath(os.path.dirname(path) or ".")
+    if not _is_contained(real_path, containing_dir):
+        return None, (
+            f"Vault file path escapes its containing directory "
+            f"(symlink traversal blocked): {path}"
+        ), True
+    if not _is_contained(real_key, containing_dir):
+        return None, (
+            f"Vault key path escapes its containing directory "
+            f"(symlink traversal blocked): {key_path}"
+        ), True
 
     if not os.path.isfile(real_key):
         return None, None, False
