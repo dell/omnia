@@ -36,6 +36,7 @@ src/orchestrator/
 +-- plugins/modules/        Ansible modules
 +-- plugins/module_utils/   Shared validation and OpenCHAMI clients
 +-- plugins/action/         Controller-side action plugins
++-- tools/                  Operator tools (apply-playbook host runner)
 +-- input/                  Project input templates
 +-- samples/                Upstream contract examples
 +-- containers/             Orchestrator-owned container sources
