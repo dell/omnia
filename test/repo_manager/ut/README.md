@@ -30,6 +30,20 @@ they are not permission to weaken the required invariant.
 The `cleanup` and `cleanup_repos` FVT suites are separate, destructive and
 explicitly excluded from aggregate FVT execution.
 
+## ER-REPO-001 unit test case map
+
+The hostname contract tests (`test_endpoint_hostname_contract.py`) implement the unit cases of the
+ER test plan for the Story `ER-REPO-001-pulp-dual-stack-endpoint-hostname-contract-and-field-names`.
+Each class names its ER test case in its docstring; `test_er_repo_001_case_map.py` keeps this table,
+the docstrings and the classes in agreement.
+
+| ER test case | Component | Test classes |
+|--------------|-----------|--------------|
+| TC-UT-002 | read_endpoint_config | `TestValidateEndpoint`, `TestEndpointSchema`, `TestHostnameFallbackFromEnvironment` |
+| TC-UT-003 | pulp_endpoint_authority | `TestPlaybookContracts`, `TestHostnameFallbackFromEnvironment` |
+| TC-UT-006 | generate_local_repo_access | `TestStatusModule` |
+| TC-UT-007 | URL/host validator | `TestUrlAndFirewallContracts` |
+
 ## Test cases
 
 ### Cleanup contract (`test_cleanup_contract.py`) -- 27 tests

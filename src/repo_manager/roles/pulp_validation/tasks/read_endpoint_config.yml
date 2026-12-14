@@ -71,10 +71,16 @@
          lookup('ansible.builtin.env', 'SYSTEM_ADMIN_NIC_IPV4')
          | default('', true), true) }}
 
+# The OIM canonical name is SYSTEM_OIM_HOSTNAME when omnia.sh or omnia-cli exported it, else
+# SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME from omnia.env (ER-MAIN-002), so a direct
+# ansible-playbook run that only sourced omnia.env resolves the same name.
 - name: Resolve system hostname and IPv6 fallbacks from environment
   ansible.builtin.set_fact:
     _env_oim_hostname: >-
-      {{ lookup('ansible.builtin.env', 'SYSTEM_OIM_HOSTNAME') | default('', true) }}
+      {%- set oim = lookup('ansible.builtin.env', 'SYSTEM_OIM_HOSTNAME') | default('', true) -%}
+      {%- set short = lookup('ansible.builtin.env', 'SYSTEM_HOSTNAME') | default('', true) -%}
+      {%- set domain = lookup('ansible.builtin.env', 'SYSTEM_DOMAIN_NAME') | default('', true) -%}
+      {{ oim if oim | length > 0 else (short ~ '.' ~ domain if short | length > 0 and domain | length > 0 else '') }}
     _env_admin_ipv6: >-
       {{ lookup('ansible.builtin.env', 'SYSTEM_ADMIN_NIC_IPV6') | default('', true) }}
 
