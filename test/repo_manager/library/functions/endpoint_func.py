@@ -66,15 +66,23 @@ def tracked_files() -> Dict[str, str]:
 
 
 def save_state(host) -> None:
-    """Copy the tracked files into a private directory, once per suite."""
-    if _sh(host, f"test -e {STATE_DIR}/.saved").rc == 0:
-        return
-    parts = [f"mkdir -p {STATE_DIR}", f"chmod 700 {STATE_DIR}"]
-    parts += [f"cp -a {shlex.quote(path)} {STATE_DIR}/{name}" for name, path in
-              tracked_files().items()]
+    """Copy the tracked files into a new private directory; stop if one already exists.
+
+    A directory left by an interrupted run is never reused as "the state before the test" and
+    is never deleted here: restoring it could overwrite newer files, so the run stops and says so.
+    """
+    if _sh(host, f"mkdir -m 700 {STATE_DIR}").rc != 0:
+        raise RuntimeError(
+            f"{STATE_DIR} already exists or cannot be created: an earlier run was probably "
+            "interrupted. Compare its files with the current omnia.env, /etc/hosts, the "
+            "endpoint and Repo Manager inputs and repo_status.yml, restore what is needed by "
+            "hand and remove the directory, then run the suite again.")
+    parts = [f"cp -a {shlex.quote(path)} {STATE_DIR}/{name}" for name, path in
+             tracked_files().items()]
     parts.append(f"touch {STATE_DIR}/.saved")
     result = _sh(host, " && ".join(parts))
     if result.rc != 0:
+        _sh(host, f"rm -rf {STATE_DIR}")
         raise RuntimeError(f"state could not be saved: {result.stderr}")
 
 

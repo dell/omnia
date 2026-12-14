@@ -80,10 +80,12 @@ DEPRECATION = "pulp_server_ip in repo_manager_endpoint_config.yml is deprecated"
 
 @pytest.fixture(scope="module", autouse=True)
 def lab_state(host):
-    """Save the target state before the suite and restore it afterwards."""
+    """Save the target state before the suite and restore it afterwards, even on an error."""
     save_state(host)
-    yield
-    restore_state(host)
+    try:
+        yield
+    finally:
+        restore_state(host)
 
 
 @pytest.fixture(name="identity")
