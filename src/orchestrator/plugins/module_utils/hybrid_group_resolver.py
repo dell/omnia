@@ -35,7 +35,10 @@ from typing import Any
 
 import yaml
 
-from .orchestrator_validation.messages import orchestrator_messages as msg
+if __package__:
+    from .orchestrator_validation.messages import orchestrator_messages as msg
+else:
+    from orchestrator_validation.messages import orchestrator_messages as msg
 
 MAX_FLEXIBLE_GROUPS = 10
 FLEXIBLE_GROUP_PREFIX = "fg_"
