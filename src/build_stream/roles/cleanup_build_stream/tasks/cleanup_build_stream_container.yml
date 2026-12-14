@@ -30,9 +30,22 @@
     state: stopped
   failed_when: false
   loop: "{{ build_stream_services }}"
-  when:
-    - item in ansible_facts.services
-    - ansible_facts.services[item].state == 'running'
+  when: item in ansible_facts.services
+  # Do not gate this on ansible_facts.services[item].state == 'running':
+  # service_facts only sets state=running when the systemd SUB state is
+  # literally "running". A oneshot unit with RemainAfterExit=yes (for example
+  # omnia_build_stream-network.service, a Podman Quadlet .network unit) stays
+  # SUB=exited while ACTIVE=active, so service_facts reports it as
+  # state=stopped even though it is active; status is not a usable substitute
+  # either, since a second pass in service_facts overwrites it with the
+  # list-unit-files enablement state (static/enabled/disabled), never
+  # "active". Filtering on either field silently skips such a unit here, its
+  # quadlet file is then removed next without it ever having been stopped,
+  # and the unit is orphaned (LoadState=not-found while it stays active),
+  # which a later explicit "stop" task can no longer clear. state: stopped is
+  # already idempotent and failed_when: false already tolerates a unit that
+  # does not exist, so every name service_facts actually returned is stopped
+  # unconditionally.
 
 - name: Get omnia_build_stream container files
   ansible.builtin.find:
