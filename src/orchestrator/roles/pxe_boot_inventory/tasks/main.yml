@@ -54,6 +54,11 @@
             path: "{{ pxeboot_inventory_source }}"
           register: _pxeboot_csv
           no_log: true
+
+        - name: Use canonical PXE mapping column names
+          ansible.builtin.set_fact:
+            _pxeboot_csv: "{{ _pxeboot_csv | normalize_pxe_mapping }}"
+          no_log: true
       rescue:
         - name: Report PXE inventory CSV read failure
           ansible.builtin.fail:
@@ -78,12 +83,12 @@
     - name: Validate PXE inventory node addresses
       ansible.builtin.assert:
         that:
-          - item.BMC_IP | default('') | trim | length > 0
-          - item.ADMIN_IP | default('') | trim | length > 0
-          - "'/' not in (item.BMC_IP | trim)"
-          - "'/' not in (item.ADMIN_IP | trim)"
-          - (item.BMC_IP | trim | ansible.utils.ipv4('address')) is not false
-          - (item.ADMIN_IP | trim | ansible.utils.ipv4('address')) is not false
+          - item.BMC_IPV4 | default('') | trim | length > 0
+          - item.ADMIN_IPV4 | default('') | trim | length > 0
+          - "'/' not in (item.BMC_IPV4 | trim)"
+          - "'/' not in (item.ADMIN_IPV4 | trim)"
+          - (item.BMC_IPV4 | trim | ansible.utils.ipv4('address')) is not false
+          - (item.ADMIN_IPV4 | trim | ansible.utils.ipv4('address')) is not false
         fail_msg: "{{ pxe_boot_inventory_invalid_address_msg }}"
         quiet: true
       loop: "{{ _pxeboot_csv.list }}"
@@ -108,8 +113,8 @@
     - name: Validate PXE inventory addresses are unique
       ansible.builtin.assert:
         that:
-          - (_pxeboot_csv.list | map(attribute='BMC_IP') | map('trim') | list | unique | length) == (_pxeboot_csv.list | length)
-          - (_pxeboot_csv.list | map(attribute='ADMIN_IP') | map('trim') | list | unique | length) == (_pxeboot_csv.list | length)
+          - (_pxeboot_csv.list | map(attribute='BMC_IPV4') | map('trim') | list | unique | length) == (_pxeboot_csv.list | length)
+          - (_pxeboot_csv.list | map(attribute='ADMIN_IPV4') | map('trim') | list | unique | length) == (_pxeboot_csv.list | length)
         fail_msg: "{{ pxe_boot_inventory_duplicate_address_msg }}"
         quiet: true
 
@@ -272,31 +277,31 @@
 
     - name: Build BMC host group from named CSV fields
       ansible.builtin.add_host:
-        hostname: "{{ item.BMC_IP | trim }}"
+        hostname: "{{ item.BMC_IPV4 | trim }}"
         groups: bmc
-        admin_ip: "{{ item.ADMIN_IP | trim }}"
+        admin_ip: "{{ item.ADMIN_IPV4 | trim }}"
         xname: "{{ item.XNAME | default('') | trim }}"
         hostname_node: "{{ item.HOSTNAME | default('') | trim }}"
         service_tag: "{{ item.SERVICE_TAG | default('') | trim }}"
       loop: "{{ pxeboot_effective_nodes }}"
       loop_control:
-        label: "{{ item.BMC_IP | trim }}"
+        label: "{{ item.BMC_IPV4 | trim }}"
 
     - name: Build parallel node-registration host group
       ansible.builtin.add_host:
-        hostname: "{{ item.ADMIN_IP | trim }}"
+        hostname: "{{ item.ADMIN_IPV4 | trim }}"
         groups: node_registration_targets
         ansible_user: "{{ pxe_boot_inventory_ssh_user }}"
         ansible_python_interpreter: "{{ pxe_boot_inventory_python }}"
         ansible_ssh_timeout: "{{ pxe_boot_inventory_ssh_timeout }}"
         ansible_ssh_retries: "{{ pxe_boot_inventory_ssh_retries }}"
-        bmc_ip: "{{ item.BMC_IP | trim }}"
+        bmc_ip: "{{ item.BMC_IPV4 | trim }}"
         xname: "{{ item.XNAME | default('') | trim }}"
         hostname_node: "{{ item.HOSTNAME | default('') | trim }}"
         service_tag: "{{ item.SERVICE_TAG | default('') | trim }}"
       loop: "{{ pxeboot_effective_nodes }}"
       loop_control:
-        label: "{{ item.ADMIN_IP | trim }}"
+        label: "{{ item.ADMIN_IPV4 | trim }}"
 
     - name: Validate BMC group has hosts
       ansible.builtin.fail:
@@ -313,6 +318,6 @@
       ansible.builtin.set_fact:
         target_node_admin_ips: >-
           {{ pxeboot_effective_nodes
-             | map(attribute='ADMIN_IP') | map('trim') | list }}
+             | map(attribute='ADMIN_IPV4') | map('trim') | list }}
         cacheable: true
       when: enable_node_registration | default(true) | bool

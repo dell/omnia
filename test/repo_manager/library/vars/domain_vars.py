@@ -47,6 +47,7 @@ FVT_TAGS: List[str] = [
     "catalog_delete",
     "catalog_validate",
     "user_registry",
+    "local_registry",
     "endpoint",
 ]
 
@@ -84,6 +85,7 @@ SUITES: Dict[str, List[str]] = {
     "catalog_delete": ["delete"],
     "catalog_validate": ["validate"],
     "user_registry": ["validation"],
+    "local_registry": ["lifecycle"],
     "endpoint": ["contract"],
 }
 
@@ -120,6 +122,8 @@ EXCLUDE_TAGS: List[str] = [
     "catalog_add",
     "catalog_delete",
     "catalog_validate",
+    # Creates and removes a throwaway registry container and edits the Repo Manager input.
+    "local_registry",
     # Rewrites the installed environment, the inputs and /etc/hosts (restored afterwards).
     "endpoint",
 ]

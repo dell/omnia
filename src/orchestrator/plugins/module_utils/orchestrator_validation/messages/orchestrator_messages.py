@@ -31,7 +31,7 @@ NETWORK_SPEC_ADMIN_REQUIRED_MSG = (
     "network_spec: At least one 'admin_network' entry is required in Networks."
 )
 NETWORK_SPEC_NETMASK_REQUIRED_MSG = (
-    "network_spec: admin_network.netmask_bits is required."
+    "network_spec: admin_network.ipv4_netmask_bits is required."
 )
 OMNIA_CONFIG_EMPTY_MSG = (
     "omnia_config.yml: File is empty or not a valid YAML object."
@@ -492,33 +492,33 @@ def network_entry_type_msg(label: str) -> str:
 def network_definition_invalid_msg(label: str) -> str:
     """Return the invalid network address/prefix error message."""
     return (
-        f"network_spec: {label}.subnet/netmask_bits must define an IPv4 "
+        f"network_spec: {label}.ipv4_subnet/ipv4_netmask_bits must define an IPv4 "
         "network address."
     )
 
 
 def router_outside_network_msg(label: str, router: str, network: str) -> str:
     """Return the router subnet-membership error message."""
-    return f"network_spec: {label}.router '{router}' is outside {network}."
+    return f"network_spec: {label}.ipv4_router '{router}' is outside {network}."
 
 
 def dynamic_range_invalid_msg(label: str) -> str:
     """Return the invalid DHCP range error message."""
     return (
-        f"network_spec: {label}.dynamic_range must be an ordered IPv4 "
+        f"network_spec: {label}.ipv4_dynamic_range must be an ordered IPv4 "
         "start_ip-end_ip range."
     )
 
 
 def dynamic_range_outside_network_msg(label: str, network: str) -> str:
     """Return the DHCP range subnet-membership error message."""
-    return f"network_spec: {label}.dynamic_range is outside {network}."
+    return f"network_spec: {label}.ipv4_dynamic_range is outside {network}."
 
 
 def admin_ip_invalid_msg(address: str) -> str:
     """Return the invalid primary admin IP error message."""
     return (
-        "network_spec: admin_network.primary_oim_admin_ip "
+        "network_spec: admin_network.primary_oim_admin_ipv4 "
         f"'{address}' is not a valid IPv4 address."
     )
 
@@ -526,7 +526,7 @@ def admin_ip_invalid_msg(address: str) -> str:
 def admin_ip_outside_network_msg(address: str, network: str) -> str:
     """Return the primary admin IP subnet-membership error message."""
     return (
-        "network_spec: admin_network.primary_oim_admin_ip "
+        "network_spec: admin_network.primary_oim_admin_ipv4 "
         f"'{address}' is outside {network}."
     )
 
@@ -534,16 +534,16 @@ def admin_ip_outside_network_msg(address: str, network: str) -> str:
 def admin_ip_in_dynamic_range_msg() -> str:
     """Return the primary admin IP DHCP-range error message."""
     return (
-        "network_spec: admin_network.primary_oim_admin_ip must not be inside "
-        "dynamic_range."
+        "network_spec: admin_network.primary_oim_admin_ipv4 must not be inside "
+        "ipv4_dynamic_range."
     )
 
 
 def admin_bmc_ip_same_msg(label: str, address: str) -> str:
     """Return the duplicate OIM admin/BMC address error message."""
     return (
-        f"network_spec: {label}.primary_oim_bmc_ip '{address}' must differ "
-        "from primary_oim_admin_ip."
+        f"network_spec: {label}.primary_oim_bmc_ipv4 '{address}' must differ "
+        "from primary_oim_admin_ipv4."
     )
 
 
@@ -552,8 +552,8 @@ def bmc_ip_in_dynamic_range_msg(
 ) -> str:
     """Return the OIM BMC address DHCP-range error message."""
     return (
-        f"network_spec: {label}.primary_oim_bmc_ip '{address}' must not be "
-        f"inside {range_label}.dynamic_range."
+        f"network_spec: {label}.primary_oim_bmc_ipv4 '{address}' must not be "
+        f"inside {range_label}.ipv4_dynamic_range."
     )
 
 
@@ -658,6 +658,14 @@ def pxe_mapping_admin_ipv6_equals_oim_msg(
     )
 
 
+def pxe_mapping_admin_ipv6_equals_router_msg(value: str, row: int) -> str:
+    """Return an ADMIN_IPV6 that collides with the admin ipv6_router."""
+    return (
+        f"orchestrator_config: ADMIN_IPV6 '{value}' at mapping row {row} "
+        "equals admin_network.ipv6_router; the node needs its own address."
+    )
+
+
 def pxe_mapping_admin_ipv6_in_ipv4_only_msg(row: int) -> str:
     """Return an ADMIN_IPV6 set when admin_addr_mode is ipv4-only."""
     return (
@@ -677,14 +685,116 @@ def pxe_mapping_admin_ipv6_not_global_or_ula_msg(
     )
 
 
-def pxe_mapping_admin_ipv6_required_msg(
-    hostname: str, row: int
-) -> str:
-    """Return an error for empty ADMIN_IPV6 when ipv6_node_policy is require-all."""
+def pxe_mapping_admin_ipv6_required_msg(rows: list[tuple[int, str]]) -> str:
+    """Return an error listing every row without ADMIN_IPV6 in dual-stack."""
+    listed = ", ".join(f"row {row} ({hostname})" for row, hostname in rows)
     return (
-        f"orchestrator_config: ADMIN_IPV6 is empty for node '{hostname}' "
-        f"at mapping row {row}; ipv6_node_policy is 'require-all' and "
-        "every node must have an IPv6 address."
+        "orchestrator_config: admin_addr_mode is 'dual-stack', so every "
+        f"mapping row needs ADMIN_IPV6; it is empty for {listed}."
+    )
+
+
+def pxe_mapping_header_conflict_msg(text: str) -> str:
+    """Return the error for a header that mixes old and new column names."""
+    return f"orchestrator_config: {text}"
+
+
+def pxe_mapping_deprecated_columns_msg(columns: list[tuple[str, str]]) -> str:
+    """Return the warning for deprecated mapping column names."""
+    pairs = ", ".join(f"{old} (use {new})" for old, new in columns)
+    return (
+        "pxe_mapping_file.csv uses deprecated column names: "
+        f"{pairs}. The old names are accepted for this release only."
+    )
+
+
+def pxe_mapping_bmc_address_required_msg(hostname: str, row: int) -> str:
+    """Return the error for a row without any BMC address."""
+    return (
+        f"orchestrator_config: Mapping row {row} ({hostname}) has neither "
+        "BMC_IPV4 nor BMC_IPV6; set at least one."
+    )
+
+
+def pxe_mapping_bmc_ipv6_only_notice_msg(hostname: str, row: int) -> str:
+    """Return the notice for a row whose BMC has only an IPv6 address."""
+    return (
+        f"pxe_mapping_file.csv row {row} ({hostname}) has BMC_IPV6 but no "
+        "BMC_IPV4: only the PXE boot utility and the Slurm hardware "
+        "discovery target this iDRAC; it is left out of bmc_group_data.csv."
+    )
+
+
+def pxe_mapping_bmc_ipv6_collision_msg(
+    value: str, row: int, other: str
+) -> str:
+    """Return the error for a BMC_IPV6 equal to an admin or router address."""
+    return (
+        f"orchestrator_config: BMC_IPV6 '{value}' at mapping row {row} "
+        f"equals {other}; the iDRAC needs its own address."
+    )
+
+
+def network_spec_deprecated_field_msg(label: str, old: str, new: str) -> str:
+    """Return the warning for a deprecated network_spec field name."""
+    return (
+        f"network_spec: {label}.{old} is deprecated; use {label}.{new}. "
+        "The old name is accepted for this release only."
+    )
+
+
+def network_spec_field_alias_conflict_msg(
+    label: str, old: str, old_value: Any, new: str, new_value: Any
+) -> str:
+    """Return the error for an old and a new field name with different values."""
+    return (
+        f"network_spec: {label}.{old} ('{old_value}') and {label}.{new} "
+        f"('{new_value}') are both set with different values; set only "
+        f"{new}."
+    )
+
+
+def network_spec_ipv6_router_invalid_msg(value: str, prefix: str) -> str:
+    """Return the error for an ipv6_router outside the admin prefix."""
+    return (
+        f"network_spec: admin_network.ipv6_router '{value}' must be a "
+        f"link-local address or a global unicast or unique-local address "
+        f"inside {prefix}."
+    )
+
+
+def network_spec_ipv6_router_equals_oim_msg(value: str) -> str:
+    """Return the error for an ipv6_router equal to the OIM admin IPv6."""
+    return (
+        f"network_spec: admin_network.ipv6_router '{value}' equals "
+        "primary_oim_admin_ipv6; the router must be a separate host."
+    )
+
+
+def network_spec_ipv6_not_global_or_ula_msg(field: str, value: str) -> str:
+    """Return the error for an IPv6 value outside 2000::/3 and fc00::/7."""
+    return (
+        f"network_spec: {field} '{value}' must be a global unicast "
+        "(2000::/3) or unique-local (fc00::/7) IPv6 address."
+    )
+
+
+def network_spec_dns_invalid_msg(index: int, value: str) -> str:
+    """Return the error for a DNS server that is not an IPv4 or IPv6 address."""
+    return (
+        f"network_spec: admin_network.dns[{index}] '{value}' must be an IPv4 "
+        "address or a global unicast or unique-local IPv6 address. Hostnames "
+        "are not accepted: CoreDNS forwarders and resolv.conf nameservers "
+        "take addresses only."
+    )
+
+
+def network_spec_ntp_address_invalid_msg(index: int, value: str) -> str:
+    """Return the error for an NTP server address of an unaccepted form."""
+    return (
+        f"network_spec: admin_network.ntp_servers[{index}].address '{value}' "
+        "must be an IPv4 address, a global unicast or unique-local IPv6 "
+        "address, or a hostname."
     )
 
 
@@ -732,7 +842,7 @@ def subnet_overlap_msg(label: str) -> str:
 def dynamic_range_overlap_msg(label: str) -> str:
     """Return the overlapping DHCP range error message."""
     return (
-        f"network_spec: {label}.dynamic_range overlaps another configured "
+        f"network_spec: {label}.ipv4_dynamic_range overlaps another configured "
         "DHCP range."
     )
 

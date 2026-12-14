@@ -15,7 +15,6 @@
 
 from __future__ import annotations
 
-import csv
 import ipaddress
 import os
 import subprocess
@@ -27,12 +26,8 @@ import yaml
 
 from ..messages import orchestrator_messages as msg
 from .network_spec_validator import record_error
-from .pxe_mapping_validator import (
-    CANONICAL_HEADERS,
-    LEGACY_HEADERS,
-    read_mapping,
-    resolve_mapping_path,
-)
+from ..network_spec_fields import normalize_networks
+from .pxe_mapping_validator import mapping_dict_rows, resolve_mapping_path
 
 
 AddressRange = tuple[ipaddress.IPv4Address, ipaddress.IPv4Address]
@@ -83,22 +78,7 @@ def load_pxe_mapping_rows(input_project_dir: str) -> list[dict[str, str]]:
     if not os.path.isfile(mapping_path):
         return []
 
-    try:
-        raw_header, normalized_fields, numbered_rows = read_mapping(
-            mapping_path
-        )
-        if raw_header == list(LEGACY_HEADERS):
-            normalized_fields = list(CANONICAL_HEADERS)
-            numbered_rows = [
-                (n, vals + [""]) for n, vals in numbered_rows
-            ]
-        return [
-            dict(zip(normalized_fields, values))
-            for _, values in numbered_rows
-            if len(values) == len(normalized_fields)
-        ]
-    except (csv.Error, OSError, UnicodeError):
-        return []
+    return mapping_dict_rows(mapping_path) or []
 
 
 def selected_workloads(rows: list[dict[str, str]]) -> set[str]:
@@ -160,15 +140,25 @@ def _network_range(network: ipaddress.IPv4Network) -> AddressRange:
     return network.network_address, network.broadcast_address
 
 
+def _normalized_network_spec(input_project_dir: str) -> Any:
+    """Load network_spec.yml with canonical and deprecated admin_network names filled."""
+    data = load_project_yaml(input_project_dir, "network_spec.yml")
+    if isinstance(data, dict) and isinstance(data.get("Networks"), list):
+        try:
+            data = {**data, "Networks": normalize_networks(data["Networks"], keep_deprecated=True)}
+        except ValueError:
+            pass  # the network_spec validator reports the conflicting names
+    return data
+
+
 def _network_from_entry(entry: Any) -> ipaddress.IPv4Network | None:
     """Return an IPv4 network declared by a network-spec entry."""
     if not isinstance(entry, dict):
         return None
     try:
-        network = ipaddress.ip_network(
-            f"{entry.get('subnet', '')}/{entry.get('netmask_bits', '')}",
-            strict=False,
-        )
+        subnet = entry.get("ipv4_subnet") or entry.get("subnet", "")
+        netmask = entry.get("ipv4_netmask_bits") or entry.get("netmask_bits", "")
+        network = ipaddress.ip_network(f"{subnet}/{netmask}", strict=False)
     except (TypeError, ValueError):
         return None
     return network if isinstance(network, ipaddress.IPv4Network) else None
@@ -178,7 +168,7 @@ def _network_context(
     input_project_dir: str,
 ) -> tuple[list[ipaddress.IPv4Network], list[AddressRange], dict[str, set[str]]]:
     """Load physical networks, DHCP pools, and fixed OIM addresses."""
-    data = load_project_yaml(input_project_dir, "network_spec.yml")
+    data = _normalized_network_spec(input_project_dir)
     physical_networks: list[ipaddress.IPv4Network] = []
     dhcp_ranges: list[AddressRange] = []
     fixed_addresses: dict[str, set[str]] = {
@@ -261,8 +251,8 @@ def _mapping_addresses(
 ) -> dict[str, set[str]]:
     """Return valid mapped IPv4 addresses grouped by CSV field."""
     addresses: dict[str, set[str]] = {
-        "ADMIN_IP": set(),
-        "BMC_IP": set(),
+        "ADMIN_IPV4": set(),
+        "BMC_IPV4": set(),
         "IB_IPV4": set(),
     }
     for row in rows:

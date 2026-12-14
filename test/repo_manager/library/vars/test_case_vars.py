@@ -473,6 +473,31 @@ TEST_CASES = {
         "id": "RM_FVT_REPO_SYNC_V007",
         "title": "Verify Slurm user-repo URL and policy are preserved",
     },
+    # ── Local user registry (ER-REPO-001 FR-2.4) ──
+    "local_registry_created": {
+        "id": "RM_FVT_LOCAL_REGISTRY_V001",
+        "title": "Verify a created registry answers over verified TLS by name and address",
+    },
+    "local_registry_image": {
+        "id": "RM_FVT_LOCAL_REGISTRY_V002",
+        "title": "Verify an image is pushed and listed by name and by address",
+    },
+    "local_registry_configured": {
+        "id": "RM_FVT_LOCAL_REGISTRY_V003",
+        "title": "Verify Repo Manager accepts the registry by hostname and bracketed IPv6",
+    },
+    "local_registry_checks": {
+        "id": "RM_FVT_LOCAL_REGISTRY_V004",
+        "title": "Verify the existing user-registry checks pass against the registry",
+    },
+    "local_registry_sync": {
+        "id": "RM_FVT_LOCAL_REGISTRY_V005",
+        "title": "Verify Pulp syncs the image from the registry",
+    },
+    "local_registry_removed": {
+        "id": "RM_FVT_LOCAL_REGISTRY_V006",
+        "title": "Verify removing the registry leaves nothing behind",
+    },
     # ── Endpoint hostname contract (ER-REPO-001 FR-2.1 to FR-2.4, FR-6.1) ──
     "endpoint_urls_use_hostname": {
         "id": "RM_FVT_ENDPOINT_V001",
