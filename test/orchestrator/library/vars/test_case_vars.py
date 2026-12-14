@@ -544,7 +544,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "kubernetes_worker_join_file_permissions": {
         "id": "ORCH_FVT_PXEBOOT_V526",
-        "title": "Verify worker join scripts absent from NFS and RAM configs exist with 600 permissions",
+        "title": (
+            "Verify worker join scripts absent from NFS and RAM configs exist "
+            "with 600 permissions"
+        ),
         "component": "Kubernetes worker join file permissions",
     },
     "kubernetes_cp_join_file_permissions": {
@@ -1056,7 +1059,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "hpc_benchmarks_prerequisites": {
         "id": "ORCH_FVT_PXEBOOT_V225",
-        "title": "Verify benchmark prerequisites: script, platform, tools list, mount (NFS export informational)",
+        "title": (
+            "Verify benchmark prerequisites: script, platform, tools list, "
+            "mount (NFS export informational)"
+        ),
         "component": "HPC benchmarks prerequisites",
     },
     "hpc_benchmarks_staging_fingerprint_idempotency": {
