@@ -33,6 +33,19 @@
     discovery_mode: "{{ (slurm_cluster[0].node_discovery_mode | default('heterogeneous')) | lower }}"
     groups_with_specs: "{{ slurm_cluster[0].node_hardware_defaults | default({}) | list }}"
 
+- name: Read the PXE mapping for iDRAC IPv6 addresses
+  community.general.read_csv:
+    path: "{{ hostvars['localhost']['pxe_mapping_file_path'] }}"
+  register: _slurm_bmc_mapping
+  when: hostvars['localhost']['pxe_mapping_file_path'] | default('') | length > 0
+
+- name: Build the iDRAC IPv6 map (hostname to BMC_IPV6)
+  ansible.builtin.set_fact:
+    bmc_ipv6_map: >-
+      {{ _slurm_bmc_mapping.list | default([]) | normalize_pxe_mapping
+         | selectattr('BMC_IPV6', 'defined') | rejectattr('BMC_IPV6', 'equalto', '')
+         | items2dict(key_name='HOSTNAME', value_name='BMC_IPV6') }}
+
 - name: DEBUG - Show discovery configuration
   ansible.builtin.debug:
     msg:
@@ -115,6 +128,7 @@
   bulk_discover_node_specs:
     groups: "{{ sample_idrac_groups }}"
     bmc_ip_map: "{{ bmc_ip_map }}"
+    bmc_ipv6_map: "{{ bmc_ipv6_map | default({}) }}"
     bmc_username: "{{ bmc_username }}"
     bmc_password: "{{ bmc_password }}"
     max_parallel: "{{ bulk_idrac_max_parallel }}"
@@ -163,6 +177,7 @@
   bulk_discover_node_specs:
     nodes: "{{ cmpt_list }}"
     bmc_ip_map: "{{ bmc_ip_map }}"
+    bmc_ipv6_map: "{{ bmc_ipv6_map | default({}) }}"
     bmc_username: "{{ bmc_username }}"
     bmc_password: "{{ bmc_password }}"
     max_parallel: "{{ bulk_idrac_max_parallel }}"

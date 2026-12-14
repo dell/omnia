@@ -65,6 +65,7 @@ Usage in playbook (homogeneous group):
 """
 import json
 import re
+import socket
 import ssl
 import urllib.error
 import urllib.request
@@ -98,6 +99,14 @@ options:
       - Mapping of each hostname to its iDRAC IP address or resolvable hostname.
     type: dict
     required: true
+  bmc_ipv6_map:
+    description:
+      - Mapping of each hostname to its iDRAC IPv6 address (C(BMC_IPV6)).
+      - A node with both addresses is reached over IPv6 when a TCP connect to port 443 succeeds within O(connect_timeout), otherwise over IPv4.
+      - If the first Redfish request over IPv6 gets no HTTP answer, it is repeated once over IPv4 and the node keeps that family.
+      - An HTTP error status never switches the family.
+    type: dict
+    default: {}
   bmc_username:
     description:
       - Username used to authenticate to the iDRAC Redfish API.
@@ -115,7 +124,7 @@ options:
     default: 20
   connect_timeout:
     description:
-      - Timeout, in seconds, for each Redfish request.
+      - Timeout, in seconds, for each Redfish request and for the TCP connect that selects the address family.
     type: int
     default: 60
   defaults:
@@ -174,6 +183,14 @@ node_params:
 gpu_params:
   description: Mapping of hostnames to Redfish GPU records for hosts with detected GPUs.
   type: dict
+  returned: always
+bmc_endpoint_report:
+  description:
+    - One entry per queried node with the address family used and whether IPv4 was used as a fallback.
+    - Each entry has C(hostname), C(family) (C(ipv6) or C(ipv4)), C(fallback) (boolean), C(result) (C(ok), C(unreachable) or C(http_error)) and C(http_status) (integer or null).
+    - Neither an address nor a credential is included.
+  type: list
+  elements: dict
   returned: always
 failed_nodes:
   description: Hostnames that could not be discovered in heterogeneous mode.
@@ -282,12 +299,52 @@ def _create_ssl_context():
     return ctx
 
 
+def _authority(host):
+    """Return ``host`` as a URL authority, bracketing an IPv6 literal."""
+    host = str(host)
+    return f"[{host}]" if ":" in host and not host.startswith("[") else host
+
+
+def _tcp_connects(address, timeout, port=443):
+    """Return True when a TCP connection to ``address`` opens within ``timeout``.
+
+    No data is sent, so no credential reaches the iDRAC.
+    """
+    try:
+        with socket.create_connection((address, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _select_endpoint(bmc_ipv4, bmc_ipv6, timeout):
+    """Choose the iDRAC address of a node (ER-ORCH-013 FR-1.5).
+
+    Returns (address, family, fallback). A node with both addresses uses IPv6
+    when a TCP connect to port 443 succeeds and IPv4 otherwise (fallback).
+    """
+    if bmc_ipv6 and bmc_ipv4:
+        if _tcp_connects(bmc_ipv6, timeout):
+            return bmc_ipv6, "ipv6", False
+        return bmc_ipv4, "ipv4", True
+    if bmc_ipv6:
+        return bmc_ipv6, "ipv6", False
+    return bmc_ipv4, "ipv4", False
+
+
+def _http_status(error):
+    """Return the HTTP status in a ``_redfish_get`` error, or None when nothing answered."""
+    match = re.match(r"HTTP (\d{3})", str(error))
+    return int(match.group(1)) if match else None
+
+
 def _redfish_get(bmc_ip, path, username, password, timeout):
     """Perform a Redfish GET request and return parsed JSON.
 
-    Returns (success, json_data_or_error_string).
+    Returns (success, json_data_or_error_string). An error that starts with
+    ``HTTP <status>`` means the iDRAC answered.
     """
-    url = f"https://{bmc_ip}{path}"
+    url = f"https://{_authority(bmc_ip)}{path}"
     headers = {
         "Accept": "application/json",
         "Content-Type": "application/json",
@@ -307,6 +364,8 @@ def _redfish_get(bmc_ip, path, username, password, timeout):
         try:
             data = json.loads(resp.read().decode())
             return (True, data)
+        except ValueError:
+            return (False, f"HTTP {getattr(resp, 'status', 200)}: invalid JSON response")
         finally:
             resp.close()
     except urllib.error.HTTPError as exc:
@@ -378,8 +437,12 @@ def _detect_gpus_from_pcie(bmc_ip, username, password, timeout):
 # ─── Per-node discovery ────────────────────────────────────────────────────
 
 def _discover_single_node(hostname, bmc_ip, username, password,
-                          timeout, defaults, validation_failures):
+                          timeout, defaults, validation_failures,
+                          bmc_ipv6="", report=None):
     """Discover hardware specs for a single node via iDRAC Redfish.
+
+    ``bmc_ip`` is the BMC_IPV4 address and ``bmc_ipv6`` the optional BMC_IPV6
+    address. When ``report`` is a list, one endpoint entry is appended to it.
 
     Returns (hostname, node_params_dict, gpu_list, error_string_or_None).
     """
@@ -412,12 +475,17 @@ def _discover_single_node(hostname, bmc_ip, username, password,
         2, hostname, validation_failures
     )
 
+    # ── Step 0: Choose the address family ──
+    address, family, fallback = _select_endpoint(bmc_ip, bmc_ipv6, timeout)
+
     # ── Step 1: Read Processors ──
-    ok, proc_data = _redfish_get(
-        bmc_ip,
-        "/redfish/v1/Systems/System.Embedded.1/Processors?$expand=*($levels=1)",
-        username, password, timeout,
-    )
+    proc_path = "/redfish/v1/Systems/System.Embedded.1/Processors?$expand=*($levels=1)"
+    ok, proc_data = _redfish_get(address, proc_path, username, password, timeout)
+    if not ok and family == "ipv6" and bmc_ip and _http_status(proc_data) is None:
+        # No HTTP answer over IPv6: repeat once over IPv4 and keep that family.
+        address, family, fallback = bmc_ip, "ipv4", True
+        ok, proc_data = _redfish_get(address, proc_path, username, password, timeout)
+    first_error = None if ok else proc_data
 
     proc_ok = ok
     if ok:
@@ -430,16 +498,27 @@ def _discover_single_node(hostname, bmc_ip, username, password,
 
     # ── Step 2: GPU fallback via PCIe devices ──
     if not gpus:
-        gpus = _detect_gpus_from_pcie(bmc_ip, username, password, timeout)
+        gpus = _detect_gpus_from_pcie(address, username, password, timeout)
 
     # ── Step 3: Read System info for memory ──
     ok, sys_data = _redfish_get(
-        bmc_ip,
+        address,
         "/redfish/v1/Systems/System.Embedded.1",
         username, password, timeout,
     )
 
     sys_ok = ok
+
+    if report is not None:
+        if proc_ok or sys_ok:
+            outcome, status = "ok", 200
+        else:
+            status = _http_status(first_error)
+            outcome = "http_error" if status else "unreachable"
+        report.append({
+            "hostname": hostname, "family": family, "fallback": fallback,
+            "result": outcome, "http_status": status,
+        })
     if ok:
         total_gib = (sys_data
                      .get("MemorySummary", {})
@@ -460,7 +539,7 @@ def _discover_single_node(hostname, bmc_ip, username, password,
             "ThreadsPerCore": default_threads,
             "RealMemory": default_memory,
         }
-        return (hostname, node_params, [], f"iDRAC unreachable at {bmc_ip}")
+        return (hostname, node_params, [], f"iDRAC unreachable at {address}")
 
     # ── Step 4: Build node_params ──
     sockets = max(len(cpus), 1)
@@ -529,7 +608,8 @@ def _discover_single_node(hostname, bmc_ip, username, password,
 # ─── Per-group discovery (homogeneous) ────────────────────────────────────
 
 def _discover_group(group_name, group_nodes, bmc_ip_map, username,
-                    password, timeout, defaults, validation_failures):
+                    password, timeout, defaults, validation_failures,
+                    bmc_ipv6_map=None, report=None):
     """Discover hardware specs for a homogeneous group via iDRAC Redfish.
 
     Tries each node in the group sequentially until one iDRAC responds,
@@ -551,13 +631,14 @@ def _discover_group(group_name, group_nodes, bmc_ip_map, username,
     all_failed = True
 
     for hostname in group_nodes:
-        bmc_ip = bmc_ip_map.get(hostname)
-        if not bmc_ip:
+        bmc_ip = bmc_ip_map.get(hostname) or ""
+        bmc_ipv6 = (bmc_ipv6_map or {}).get(hostname) or ""
+        if not bmc_ip and not bmc_ipv6:
             continue
         attempted_any = True
         _, params, gpus, error = _discover_single_node(
             hostname, bmc_ip, username, password, timeout, defaults,
-            validation_failures,
+            validation_failures, bmc_ipv6, report,
         )
         if error is None:
             sample_hostname = hostname
@@ -634,6 +715,7 @@ def run_module():
             "type": "dict", "required": False, "default": None,
         },
         "bmc_ip_map": {"type": "dict", "required": True},
+        "bmc_ipv6_map": {"type": "dict", "required": False, "default": {}},
         "bmc_username": {"type": "str", "required": True, "no_log": True},
         "bmc_password": {"type": "str", "required": True, "no_log": True},
         "max_parallel": {
@@ -657,6 +739,7 @@ def run_module():
     nodes = module.params["nodes"]
     groups = module.params["groups"]
     bmc_ip_map = module.params["bmc_ip_map"]
+    bmc_ipv6_map = module.params["bmc_ipv6_map"] or {}
     bmc_username = module.params["bmc_username"]
     bmc_password = module.params["bmc_password"]
     max_parallel = module.params["max_parallel"]
@@ -667,19 +750,21 @@ def run_module():
     if groups is not None:
         _run_group_discovery(
             module, groups, bmc_ip_map, bmc_username, bmc_password,
-            max_parallel, connect_timeout, defaults,
+            max_parallel, connect_timeout, defaults, bmc_ipv6_map,
         )
     else:
         _run_node_discovery(
             module, nodes or [], bmc_ip_map, bmc_username, bmc_password,
-            max_parallel, connect_timeout, defaults,
+            max_parallel, connect_timeout, defaults, bmc_ipv6_map,
         )
 
 
 def _run_node_discovery(module, nodes, bmc_ip_map, bmc_username,
                         bmc_password, max_parallel, connect_timeout,
-                        defaults):
+                        defaults, bmc_ipv6_map=None):
     """Heterogeneous mode: discover every node individually in parallel."""
+    bmc_ipv6_map = bmc_ipv6_map or {}
+    endpoint_report = []
     result = {
         "changed": False,
         "node_params": [],
@@ -687,13 +772,14 @@ def _run_node_discovery(module, nodes, bmc_ip_map, bmc_username,
         "failed_nodes": [],
         "total_nodes": len(nodes),
         "discovered_count": 0,
+        "bmc_endpoint_report": [],
     }
 
     if module.check_mode or not nodes:
         module.exit_json(**result)
 
     # Validate that all nodes have BMC IPs
-    missing_bmc = [n for n in nodes if n not in bmc_ip_map]
+    missing_bmc = [n for n in nodes if n not in bmc_ip_map and n not in bmc_ipv6_map]
     if missing_bmc:
         module.warn(
             f"No BMC IP found for {len(missing_bmc)} node(s): "
@@ -707,14 +793,16 @@ def _run_node_discovery(module, nodes, bmc_ip_map, bmc_username,
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {}
         for hostname in nodes:
-            bmc_ip = bmc_ip_map.get(hostname)
-            if not bmc_ip:
+            bmc_ip = bmc_ip_map.get(hostname) or ""
+            bmc_ipv6 = bmc_ipv6_map.get(hostname) or ""
+            if not bmc_ip and not bmc_ipv6:
                 result["failed_nodes"].append(hostname)
                 continue
             future = pool.submit(
                 _discover_single_node,
                 hostname, bmc_ip, bmc_username, bmc_password,
                 connect_timeout, defaults, validation_failures,
+                bmc_ipv6, endpoint_report,
             )
             futures[future] = hostname
 
@@ -758,14 +846,16 @@ def _run_node_discovery(module, nodes, bmc_ip_map, bmc_username,
     # Add validation failures to result
     result["validation_failures"] = validation_failures
     result["validation_failed"] = len(validation_failures) > 0
+    result["bmc_endpoint_report"] = sorted(endpoint_report, key=lambda e: e["hostname"])
 
     module.exit_json(**result)
 
 
 def _run_group_discovery(module, groups, bmc_ip_map, bmc_username,
                          bmc_password, max_parallel, connect_timeout,
-                         defaults):
+                         defaults, bmc_ipv6_map=None):
     """Homogeneous mode: discover one sample per group in parallel."""
+    endpoint_report = []
     all_nodes = [h for hosts in groups.values() for h in hosts]
     result = {
         "changed": False,
@@ -777,6 +867,7 @@ def _run_group_discovery(module, groups, bmc_ip_map, bmc_username,
         "total_groups": len(groups),
         "discovered_count": 0,
         "group_sample_nodes": {},
+        "bmc_endpoint_report": [],
     }
 
     if module.check_mode or not groups:
@@ -792,7 +883,7 @@ def _run_group_discovery(module, groups, bmc_ip_map, bmc_username,
                 _discover_group,
                 group_name, group_nodes, bmc_ip_map,
                 bmc_username, bmc_password, connect_timeout, defaults,
-                validation_failures,
+                validation_failures, bmc_ipv6_map, endpoint_report,
             )
             futures[future] = group_name
 
@@ -843,6 +934,7 @@ def _run_group_discovery(module, groups, bmc_ip_map, bmc_username,
     # Add validation failures to result
     result["validation_failures"] = validation_failures
     result["validation_failed"] = len(validation_failures) > 0
+    result["bmc_endpoint_report"] = sorted(endpoint_report, key=lambda e: e["hostname"])
 
     module.exit_json(**result)
 
