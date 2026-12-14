@@ -19,6 +19,7 @@ commands that keep their state in a JSON file, so no node or network is needed. 
 tests are skipped when ansible-playbook is not installed.
 """
 
+import configparser
 import json
 import os
 import shutil
@@ -158,6 +159,13 @@ def test_playbooks_use_fqcn_and_hardcode_their_values(playbook):
     assert len(modules) == len(tasks)
     assert all(key.startswith("ansible.builtin.") for key in modules)
     assert ("mtu_value: 9000" in text) or ("mtu_payload_bytes: 8972" in text)
+
+
+def test_direct_run_configuration_verifies_ssh_host_keys():
+    """ORCH_UT_542: running the playbooks directly keeps SSH host-key checking enabled."""
+    config = configparser.ConfigParser()
+    config.read(PLAYBOOKS / "ansible.cfg", encoding="utf-8")
+    assert config["defaults"].getboolean("host_key_checking") is True
 
 
 @needs_ansible
