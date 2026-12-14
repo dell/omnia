@@ -44,6 +44,8 @@ HA_CONTROL_PLANE_REQUIRED_MSG = (
     "omnia_config.yml service_k8s_cluster: PXE mapping must contain at least one "
     "service_kube_control_plane functional group with a valid ADMIN_IP."
 )
+IB_IPV6_PEER_UNREACHABLE_MSG = "Peer unreachable"
+IB_IPV6_PRIVACY_NOT_DISABLED_MSG = "Privacy not disabled"
 
 
 def required_file_not_found_msg(path: str) -> str:
