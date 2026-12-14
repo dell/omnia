@@ -498,4 +498,61 @@ TEST_CASES = {
         "id": "RM_FVT_LOCAL_REGISTRY_V006",
         "title": "Verify removing the registry leaves nothing behind",
     },
+    # ── Endpoint hostname contract (ER-REPO-001 FR-2.1 to FR-2.4, FR-6.1) ──
+    "endpoint_urls_use_hostname": {
+        "id": "RM_FVT_ENDPOINT_V001",
+        "title": "Verify every published URL uses the OIM hostname (dual-stack)",
+    },
+    "endpoint_alias_missing_from_certificate": {
+        "id": "RM_FVT_ENDPOINT_V002",
+        "title": "Verify an alias the Pulp certificate lacks stops the run",
+    },
+    "endpoint_fields_published": {
+        "id": "RM_FVT_ENDPOINT_V003",
+        "title": "Verify the repo_manager section carries the hostname and IPv6",
+    },
+    "endpoint_ipv4_only_hostname_urls": {
+        "id": "RM_FVT_ENDPOINT_V004",
+        "title": "Verify IPv4-only uses hostname URLs and an empty IPv6",
+    },
+    "endpoint_no_hostname_fails": {
+        "id": "RM_FVT_ENDPOINT_V005",
+        "title": "Verify a run with no hostname fails before any change",
+    },
+    "endpoint_hostname_resolves_elsewhere": {
+        "id": "RM_FVT_ENDPOINT_V006",
+        "title": "Verify a hostname that resolves elsewhere fails naming the addresses",
+    },
+    "endpoint_invalid_ipv6": {
+        "id": "RM_FVT_ENDPOINT_V007",
+        "title": "Verify an invalid explicit IPv6 names the field and the classes",
+    },
+    "endpoint_explicit_ipv6_accepted": {
+        "id": "RM_FVT_ENDPOINT_V008",
+        "title": "Verify an explicit IPv6 on the admin interface replaces the OIM IPv6",
+    },
+    "endpoint_unbracketed_url": {
+        "id": "RM_FVT_ENDPOINT_V009",
+        "title": "Verify an unbracketed IPv6 repository URL is rejected",
+    },
+    "endpoint_ipv6_registry_host": {
+        "id": "RM_FVT_ENDPOINT_V010",
+        "title": "Verify a bracketed IPv6 registry keeps its brackets in the host",
+    },
+    "endpoint_new_name_accepted": {
+        "id": "RM_FVT_ENDPOINT_V011",
+        "title": "Verify pulp_server_ipv4 is accepted without a warning",
+    },
+    "endpoint_old_name_warns": {
+        "id": "RM_FVT_ENDPOINT_V012",
+        "title": "Verify pulp_server_ip is accepted with a deprecation warning",
+    },
+    "endpoint_both_names_fail": {
+        "id": "RM_FVT_ENDPOINT_V013",
+        "title": "Verify both names with different values fail naming both",
+    },
+    "endpoint_url_form_changes": {
+        "id": "RM_FVT_ENDPOINT_V014",
+        "title": "Verify IP-based URLs are replaced by hostname URLs that answer 200",
+    },
 }

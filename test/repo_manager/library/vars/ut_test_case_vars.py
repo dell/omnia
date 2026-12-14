@@ -1058,6 +1058,16 @@ UT_TEST_CASE_IDS = {
         },
     ),
     **_class_cases(
+        "test_endpoint_state_helpers.py",
+        "SavedStateTest",
+        {
+            490: "test_a_fresh_save_creates_a_private_directory_and_restore_removes_it",
+            491: "test_a_stale_directory_stops_the_run_and_is_never_used_or_deleted",
+            492: "test_a_failed_copy_removes_only_the_directory_it_just_created",
+            493: "test_restore_does_nothing_when_this_run_saved_nothing",
+        },
+    ),
+    **_class_cases(
         "test_fvt_endpoint_helpers.py",
         "PulpEndpointReachableTest",
         {
