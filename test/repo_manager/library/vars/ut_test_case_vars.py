@@ -834,6 +834,67 @@ UT_TEST_CASE_IDS = {
         },
     ),
     **_class_cases(
+        "test_precheck_certificate.py",
+        "TestPrecheckStageContract",
+        {
+            420: "test_precheck_play_runs_before_credentials_and_deploy",
+            421: "test_check_resolves_the_endpoint_then_reads_the_certificate",
+            422: "test_check_is_included_from_the_role_with_the_tag_condition",
+            423: "test_check_runs_before_the_rest_of_the_precheck_tasks",
+            424: "test_tag_condition_selects_only_deploying_runs",
+        },
+    ),
+    **_class_cases(
+        "test_precheck_certificate.py",
+        "TestPrecheckStageBehaviour",
+        {
+            425: "test_prepare_stops_in_the_precheck_stage_before_anything_changes",
+            426: "test_precheck_without_a_certificate_does_not_stop",
+            427: "test_a_complete_certificate_does_not_stop",
+        },
+    ),
+    **_class_cases(
+        "test_url_form_verification.py",
+        "TestUrlFormDetection",
+        {
+            428: "test_only_repository_and_file_repository_urls_are_published_urls",
+            429: "test_ip_to_hostname_is_a_form_change",
+            430: "test_same_authority_is_not_a_form_change",
+            431: "test_port_change_is_a_form_change",
+            432: "test_no_previous_file_is_not_a_form_change",
+            433: "test_unreadable_or_url_less_previous_file_is_not_a_form_change",
+        },
+    ),
+    **_class_cases(
+        "test_url_form_verification.py",
+        "TestUrlVerification",
+        {
+            434: "test_all_urls_answering_200_pass",
+            435: "test_a_url_that_does_not_answer_200_is_reported_with_its_reason",
+            436: "test_the_failure_message_limits_the_listed_urls",
+        },
+    ),
+    **_class_cases(
+        "test_url_form_verification.py",
+        "TestUrlFetchOverTls",
+        {
+            437: "test_a_published_url_answers_200",
+            438: "test_a_missing_url_answers_404",
+            439: "test_a_name_the_certificate_lacks_fails_verification",
+            440: "test_an_unreachable_port_is_reported_without_a_status",
+        },
+    ),
+    **_class_cases(
+        "test_url_form_verification.py",
+        "TestModuleFlow",
+        {
+            441: "test_form_change_with_every_url_answering_writes_the_file",
+            442: "test_a_failed_verification_fails_the_module_and_writes_nothing",
+            443: "test_check_mode_does_not_request_any_url",
+            444: "test_a_fail_closed_status_is_not_verified",
+        },
+    ),
+    **_class_cases(
         "test_endpoint_hostname_contract.py",
         "TestCertificateStopRule",
         {
