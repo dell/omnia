@@ -27,7 +27,8 @@ def _module_cases(file_name, cases):
 
 # Every sequence is explicit so formatting or reordering cannot renumber a
 # published case. TEL_UT_093-TEL_UT_139 are the cleanup sink UTs registered in
-# test_case_vars.TEST_CASES, so add new cases from TEL_UT_140 onward.
+# test_case_vars.TEST_CASES, so add new cases from TEL_UT_140 onward
+# (TEL_UT_210 is the next free sequence after the registered cases).
 UT_TEST_CASE_IDS = {
     **_module_cases(
         "test_ome_func.py",
@@ -258,6 +259,34 @@ UT_TEST_CASE_IDS = {
             200: "test_role_defaults_keep_the_switch_off",
             201: "test_module_passes_and_returns_the_topology",
             202: "test_module_fails_listing_every_failing_node",
+        },
+    ),
+    **_module_cases(
+        "test_feed_prerequisites.py",
+        {
+            210: "test_ome_get_classifies_the_outcome",
+            211: "test_ome_power_monitoring_state",
+            212: "test_ome_power_monitoring_reports_missing_power_service",
+            213: "test_add_ome_monitored_devices_posts_every_device_id",
+            214: "test_add_ome_monitored_devices_reports_failures",
+            215: "test_parse_ome_timestamp_accepts_the_ome_formats",
+            216: "test_ome_alert_forwarding_is_expected_only_for_new_alerts",
+            217: "test_ome_alert_state_uses_the_oldest_sync_history_entry",
+            218: "test_ome_alert_state_stays_expected_when_the_api_fails",
+            219: "test_telemetry_is_not_expected_without_a_power_service",
+            220: "test_telemetry_is_not_expected_without_monitored_devices",
+            221: "test_telemetry_is_expected_when_devices_are_monitored",
+            222: "test_telemetry_is_expected_when_ome_cannot_be_queried",
+            223: "test_auto_add_enables_the_feed_and_skips_a_just_enabled_failure",
+            224: "test_auto_add_failure_keeps_the_telemetry_skip_reason",
+            225: "test_other_topics_are_always_expected",
+            226: "test_alerts_are_not_expected_without_a_new_alert",
+            227: "test_alerts_are_expected_when_a_new_alert_exists",
+            228: "test_parse_transceiver_hits",
+            229: "test_default_metrics_need_only_the_common_labels",
+            230: "test_transceiver_metrics_skip_when_the_collector_has_no_support",
+            231: "test_transceiver_metrics_fail_when_support_exists_or_is_unknown",
+            232: "test_transceiver_metrics_pass_without_probing_the_collector",
         },
     ),
 }

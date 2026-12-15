@@ -73,6 +73,8 @@ from ..vars.sfm_vars import (
     SFM_REMOTE_WRITE_URL,
     SFM_SECURE_SHELL_OPTION,
     SFM_SHELL_PROMPT_SUFFIXES,
+    SFM_TELEGRAF_POD_PREFIX,
+    SFM_TRANSCEIVER_KEYWORD,
     SFM_SHELL_PROBE_OUTPUT,
     SFM_SSH_AUTH_TIMEOUT_SECONDS,
     SFM_SSH_BANNER_TIMEOUT_SECONDS,
@@ -1224,6 +1226,86 @@ def _prepare_remote_write_health(context, export):
         raise SfmApiError(
             SFM_ERROR_MSGS["health_prerequisite_failed"].format(error=exc)
         ) from exc
+
+
+def parse_transceiver_hits(output):
+    """Return the transceiver reference count printed by the collector probe.
+
+    Args:
+        output: Standard output of the ``count_collector_keyword`` command.
+
+    Returns:
+        Number of files or plugins that mention transceivers, or ``None`` when
+        the output has no number (the probe did not run).
+    """
+    for line in reversed(str(output).splitlines()):
+        line = line.strip()
+        if line.isdigit():
+            return int(line)
+    return None
+
+
+def detect_sfm_transceiver_support(context):
+    """Report whether the SFM telegraf collector can produce transceiver metrics.
+
+    The SFM telegraf pod collects switch telemetry through gNMI subscriptions
+    and execd plugins. A build whose collector config and plugins never mention
+    transceivers cannot produce the ``transceiver_dom_*`` metrics, whatever the
+    switch optics report.
+
+    Args:
+        context: SFM context with SSH values (``load_sfm_context``).
+
+    Returns:
+        dict with ``supported`` (True, False, or None when it cannot be
+        determined), ``hits``, ``image``, ``pod`` and ``error``.
+    """
+    result = {
+        "supported": None, "hits": None, "image": "unknown", "pod": "",
+        "error": "",
+    }
+    namespace = SFM_NAMESPACE_TEMPLATE.format(
+        instance_id=context["instance_id"],
+    )
+    try:
+        with _SfmSecureShell(context) as shell:
+            pod_result = shell.run(SFM_CMD_TEMPLATES["get_telegraf_pod"].format(
+                namespace=namespace, pod_prefix=SFM_TELEGRAF_POD_PREFIX,
+            ))
+            pod = pod_result["stdout"].strip().splitlines()
+            pod = pod[-1].strip() if pod else ""
+            if pod_result["rc"] != 0 or not pod.startswith("pod/"):
+                result["error"] = SFM_ERROR_MSGS["telegraf_pod_missing"].format(
+                    namespace=namespace,
+                )
+                return result
+            result["pod"] = pod
+            image_result = shell.run(SFM_CMD_TEMPLATES["get_pod_image"].format(
+                pod=pod, namespace=namespace,
+            ))
+            if image_result["rc"] == 0 and image_result["stdout"].strip():
+                result["image"] = image_result["stdout"].strip().splitlines()[-1]
+            hits_result = shell.run(
+                SFM_CMD_TEMPLATES["count_collector_keyword"].format(
+                    namespace=namespace, pod=pod.split("/", 1)[1],
+                    keyword=SFM_TRANSCEIVER_KEYWORD,
+                )
+            )
+            hits = parse_transceiver_hits(hits_result["stdout"])
+            if hits_result["rc"] == 0 and hits is not None:
+                result["hits"] = hits
+                result["supported"] = hits > 0
+            else:
+                result["error"] = hits_result["stdout"][-200:]
+    except (
+        OSError,
+        EOFError,
+        ValueError,
+        paramiko.SSHException,
+        _SfmAutomationError,
+    ) as exc:
+        result["error"] = str(exc)
+    return result
 
 
 def configure_sfm_switch(host):

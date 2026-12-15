@@ -345,6 +345,22 @@ SFM_METRIC_IDENTITY_LABELS = (
     "type",
     "vendor",
 )
+# Default SFM switch metrics that every SFM build collects (interface counters
+# and CPU). They only carry the labels common to the whole telegraf feed.
+SFM_DEFAULT_METRICS = (
+    "ifcounters_in_octets",
+    "ifcounters_out_octets",
+    "cpu_cpu_state_idle_avg",
+)
+SFM_DEFAULT_METRIC_IDENTITY_LABELS = (
+    "instance",
+    "job",
+    "switch_id",
+)
+# The transceiver (DOM) metrics only exist when the SFM telegraf collector has
+# a transceiver subscription or plugin; builds without it cannot produce them.
+SFM_TRANSCEIVER_KEYWORD = "transceiver"
+SFM_TELEGRAF_POD_PREFIX = "sfm-telegraf"
 SFM_TIMESTAMP_QUERY_TEMPLATE = "timestamp({selector})"
 SFM_MAX_METRIC_AGE_SECONDS = 300
 SFM_METRIC_RANGE_WINDOW_SECONDS = 900
@@ -362,6 +378,19 @@ SFM_CMD_TEMPLATES = {
     "shell_probe": "printf '%s\\n' 'omnia-sfm-shell-ready'",
     "read_file_base64": "base64 -w0 {path} 2>/dev/null",
     "get_pods_json": "kubectl get pods -n {namespace} -o json",
+    "get_telegraf_pod": (
+        "kubectl get pods -n {namespace} -o name | grep {pod_prefix} | head -1"
+    ),
+    "get_pod_image": (
+        "kubectl get {pod} -n {namespace} "
+        "-o jsonpath='{{.spec.containers[0].image}}'"
+    ),
+    "count_collector_keyword": (
+        "kubectl exec -n {namespace} {pod} -- sh -c "
+        "\"(grep -rIil {keyword} /etc/telegraf /opt/telegraf/conf "
+        "2>/dev/null; ls /opt/telegraf/external-plugins 2>/dev/null "
+        "| grep -i {keyword}) | wc -l\""
+    ),
     "read_pod_hosts": (
         "kubectl exec -n {namespace} {pod} -c {container} -- "
         "cat /etc/hosts"

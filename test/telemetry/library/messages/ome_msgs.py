@@ -115,10 +115,39 @@ OME_LOG_MSGS: Dict[str, str] = {
 
     # Kafka topics
     "ome_topics_found": "All {count} OME Kafka topics found",
+    "ome_topics_found_partial": (
+        "{count} OME Kafka topics found; {excused} not expected yet"
+    ),
     "ome_topics_missing": "OME Kafka topics missing: {missing}",
     "ome_topics_checking": (
         "Waiting up to {timeout}s for OME Kafka topics via REST proxy"
     ),
+
+    # Feed prerequisites (data OME only sends when its own source has data)
+    "ome_feed_no_power_service": (
+        "OME {version} has no PowerService (Power Manager) API, so it cannot "
+        "send telemetry to {topic}"
+    ),
+    "ome_feed_no_monitored_devices": (
+        "OME has no devices in power monitoring (PowerService/MonitoredDevices "
+        "is empty), so it has no telemetry to forward to {topic}. Add the "
+        "devices with POST /api/PowerService/Actions/PowerService.AddDevices "
+        "or set ome_auto_add_monitored_devices: true in test_config.yml"
+    ),
+    "ome_feed_devices_added": (
+        "Added {count} device(s) to OME power monitoring. OME gathers metrics "
+        "every few minutes and forwards telemetry on its hourly schedule, so "
+        "'{topic}' can take up to an hour to receive its first data"
+    ),
+    "ome_feed_add_failed": (
+        "Could not add devices to OME power monitoring: {error}"
+    ),
+    "ome_feed_no_new_alert": (
+        "OME raised no alert since it started forwarding (newest alert: "
+        "{newest}). Alerts are forwarded only when OME raises them, so "
+        "'{topic}' has no data to verify"
+    ),
+    "ome_feed_not_expected": "'{topic}' is not expected yet: {reason}",
 
     # Kafka data verification
     "ome_data_verifying": (

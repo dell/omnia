@@ -45,10 +45,13 @@ import pytest
 
 from library.functions import (
     TestLogger,
+    add_ome_monitored_devices,
     configure_ome_kafka_and_wait,
     convert_certs_to_pfx,
     get_kafka_external_bootstrap,
+    get_ome_alert_forwarding_state,
     get_ome_kafka_forwarder_config,
+    get_ome_power_monitoring,
     get_ome_pipeline_context,
     load_telemetry_config_from_target,
     load_test_config,
@@ -100,10 +103,16 @@ from library.vars import (
 from library.vars import (
     TEST_CASES as TC,
 )
+from library.vars.ome_vars import (
+    OME_ALERTS_TOPIC_SUFFIX,
+    OME_TELEMETRY_TOPIC_SUFFIX,
+)
 
 # Module-level state for test dependencies
 _ome_certs_uploaded = None  # None=not run, True=success, False=failed
 _ome_certs_error = ""
+_ome_feed_reasons = {}  # topic suffix -> why it is not expected ("" = expected)
+_ome_devices_added = 0  # devices this run added to OME power monitoring
 
 
 def _skip_with_log(test_log, message, details=None):
@@ -161,6 +170,100 @@ def _skip_if_configure_ome_false(test_log=None):
         _skip_with_log(
             test_log,
             "configure_ome=false in test_config.yml",
+        )
+
+
+def _ome_telemetry_reason(host, topic):
+    """Return why ``ome.telemetry`` is not expected to carry data, or ``""``.
+
+    OME only forwards telemetry for devices in power monitoring (the
+    ``PowerService`` of Power Manager). Versions without that API cannot send
+    telemetry at all. With ``ome_auto_add_monitored_devices`` the devices are
+    added here (opt-in, it changes the OME configuration). When OME cannot be
+    queried the topic stays expected, so a real gap is still reported.
+    """
+    global _ome_devices_added  # pylint: disable=global-statement
+    ome_ip, ome_user, ome_secret = _get_ome_credentials()
+    if not ome_ip or not ome_secret:
+        return ""
+    monitoring = get_ome_power_monitoring(host, ome_ip, ome_user, ome_secret)
+    if monitoring["state"] == "unsupported":
+        return OME_LOG_MSGS["ome_feed_no_power_service"].format(
+            version=monitoring["version"], topic=topic,
+        )
+    if monitoring["state"] != "none":
+        return ""
+    if not load_test_config().get("ome_auto_add_monitored_devices", False):
+        return OME_LOG_MSGS["ome_feed_no_monitored_devices"].format(
+            topic=topic,
+        )
+    added = add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret)
+    if not added["success"]:
+        return (
+            OME_LOG_MSGS["ome_feed_no_monitored_devices"].format(topic=topic)
+            + ". " + OME_LOG_MSGS["ome_feed_add_failed"].format(
+                error=added["error"],
+            )
+        )
+    _ome_devices_added = added["added"]
+    return ""
+
+
+def _ome_alerts_reason(host, topic):
+    """Return why ``ome.alerts`` is not expected to carry data, or ``""``.
+
+    OME forwards an alert only when it raises it after forwarding started, so
+    a topic stays empty until a new alert exists.
+    """
+    ome_ip, ome_user, ome_secret = _get_ome_credentials()
+    if not ome_ip or not ome_secret:
+        return ""
+    state = get_ome_alert_forwarding_state(host, ome_ip, ome_user, ome_secret)
+    if state["expected"]:
+        return ""
+    return OME_LOG_MSGS["ome_feed_no_new_alert"].format(
+        newest=state["newest_alert"], topic=topic,
+    )
+
+
+def _ome_feed_reason(host, topic):
+    """Return why ``topic`` is not expected to carry data yet, or ``""``.
+
+    The answer is cached for the session, so the OME API is queried once per
+    topic family and the tests of one topic agree with each other.
+    """
+    suffix = topic.rsplit(".", maxsplit=1)[-1]
+    if suffix not in (OME_TELEMETRY_TOPIC_SUFFIX, OME_ALERTS_TOPIC_SUFFIX):
+        return ""
+    if suffix not in _ome_feed_reasons:
+        probe = (
+            _ome_telemetry_reason if suffix == OME_TELEMETRY_TOPIC_SUFFIX
+            else _ome_alerts_reason
+        )
+        _ome_feed_reasons[suffix] = probe(host, topic)
+    return _ome_feed_reasons[suffix]
+
+
+def _skip_if_ome_feed_not_expected(host, topic, test_log=None):
+    """Skip when OME has no data of this kind to send (see ``_ome_feed_reason``)."""
+    reason = _ome_feed_reason(host, topic)
+    if reason:
+        _skip_with_log(test_log, reason)
+
+
+def _skip_if_feed_just_enabled(topic, test_log=None):
+    """Skip a failed data check when this run only just enabled the feed.
+
+    Telemetry is forwarded on an hourly schedule, so devices added to power
+    monitoring by this run cannot have produced data within the test timeout.
+    """
+    suffix = topic.rsplit(".", maxsplit=1)[-1]
+    if suffix == OME_TELEMETRY_TOPIC_SUFFIX and _ome_devices_added:
+        _skip_with_log(
+            test_log,
+            OME_LOG_MSGS["ome_feed_devices_added"].format(
+                count=_ome_devices_added, topic=topic,
+            ),
         )
 
 
@@ -824,21 +927,44 @@ def test_ome_kafka_topics(host):
     missing = result.get("missing_topics", [])
     expected = result.get("expected_topics", context["expected_topics"])
 
+    # OME creates ome.telemetry and ome.alerts only when it has such data to
+    # send; a topic missing for that reason is not a failure of the pipeline.
+    excused = {
+        topic: reason for topic in missing
+        if (reason := _ome_feed_reason(host, topic))
+    }
+    missing = [topic for topic in missing if topic not in excused]
+    success = result["success"] or (bool(excused) and not missing)
+
     details = [
         f"Kafka bridge IP  : {result.get('bridge_ip')}:{result.get('port')}",
         f"Topics found     : {len(found)}/{len(expected)}",
+        f"Not expected yet : {len(excused)}",
         f"Checks           : {result.get('attempts', 0)} over "
         f"{result.get('elapsed_seconds', 0)}s",
         "",
         "Topic verification:",
     ]
     for topic in expected:
-        exists = topic in found
-        mark = "\u2713" if exists else "\u2717"
-        state = "exists" if exists else "MISSING"
-        details.append(f"  {mark} '{topic}': {state}")
+        if topic in found:
+            details.append(f"  \u2713 '{topic}': exists")
+        elif topic in excused:
+            details.append(
+                "  - " + OME_LOG_MSGS["ome_feed_not_expected"].format(
+                    topic=topic, reason=excused[topic],
+                )
+            )
+        else:
+            details.append(f"  \u2717 '{topic}': MISSING")
 
-    if result["success"]:
+    if success and excused:
+        tl.passed(
+            OME_LOG_MSGS["ome_topics_found_partial"].format(
+                count=len(found), excused=len(excused),
+            ),
+            "\n".join(details),
+        )
+    elif success:
         tl.passed(
             OME_LOG_MSGS["ome_topics_found"].format(count=len(found)),
             "\n".join(details),
@@ -849,7 +975,7 @@ def test_ome_kafka_topics(host):
             "\n".join(details),
         )
 
-    assert result["success"], OME_ASSERT_MSGS["ome_topics_missing"].format(
+    assert success, OME_ASSERT_MSGS["ome_topics_missing"].format(
         missing=", ".join(missing),
     )
 
@@ -876,6 +1002,7 @@ def _verify_topic_data(host, test_log, topic, channel):
     _skip_if_configure_ome_false(tl)
     _skip_if_certs_not_uploaded(tl)
     topic = f"{context['identifier']}.{topic.rsplit('.', maxsplit=1)[-1]}"
+    _skip_if_ome_feed_not_expected(host, topic, tl)
 
     tl.check(OME_LOG_MSGS["ome_data_verifying"].format(
         topic=topic,
@@ -899,6 +1026,7 @@ def _verify_topic_data(host, test_log, topic, channel):
             "\n".join(details),
         )
     else:
+        _skip_if_feed_just_enabled(topic, tl)
         tl.failed(
             OME_LOG_MSGS["ome_data_missing"].format(topic=topic),
             "\n".join(details),
@@ -1100,6 +1228,7 @@ def _verify_victoria_metric_topic(host, test_log, topic):
     _skip_if_ome_bridge_disabled(host, "metrics", test_log=tl)
     _skip_if_configure_ome_false(tl)
     _skip_if_certs_not_uploaded(tl)
+    _skip_if_ome_feed_not_expected(host, topic, tl)
     # Note: Sink enablement check is done in verify_ome_metrics_in_victoria()
 
     tl.check(
@@ -1122,6 +1251,7 @@ def _verify_victoria_metric_topic(host, test_log, topic):
             result["details"],
         )
     else:
+        _skip_if_feed_just_enabled(topic, tl)
         tl.failed(
             OME_LOG_MSGS["ome_vm_data_missing"].format(topic=topic),
             result.get("details") or result["error"],
@@ -1184,6 +1314,7 @@ def _verify_victoria_log_topic(host, test_log, topic):
     _skip_if_ome_bridge_disabled(host, "logs", test_log=tl)
     _skip_if_configure_ome_false(tl)
     _skip_if_certs_not_uploaded(tl)
+    _skip_if_ome_feed_not_expected(host, topic, tl)
     # Note: Sink enablement check is done in verify_ome_logs_in_victoria()
 
     tl.check(
