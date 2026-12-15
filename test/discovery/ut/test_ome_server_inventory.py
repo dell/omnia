@@ -848,3 +848,21 @@ class TestExtractIdracManagement:
         info = self._info()
         inventory._extract_idrac_management(mgmt, info)
         assert info["bmc_ipv6"] == "2001:db8::1"
+
+    def test_bracketed_ipv6_stripped(self):
+        """OME wraps IPv6 in brackets (e.g. '[fd00::13]'); brackets must be stripped."""
+        mgmt = [{"ManagementType": 2, "NetworkAddress": "[fd00:10:43:1::13]",
+                  "MacAddress": "EC:2A:72:3B:A8:52", "InstrumentationName": "nid0004"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["bmc_ipv6"] == "fd00:10:43:1::13"
+        assert info["idrac_mac"] == "EC:2A:72:3B:A8:52"
+
+    def test_ipv6_only_hostname_fallback(self):
+        """When only IPv6 management exists, hostname is extracted from that entry."""
+        mgmt = [{"ManagementType": 2, "NetworkAddress": "[fd00:10:43:1::13]",
+                  "MacAddress": "EC:2A", "InstrumentationName": "nid0004"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["idrac_hostname"] == "nid0004"
+        assert info["idrac_ip"] == ""

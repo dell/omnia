@@ -628,6 +628,11 @@ def _extract_idrac_management(mgmt_list, info):
         if not net_addr:
             continue
 
+        # OME wraps IPv6 addresses in brackets (e.g. "[fd00::13]").
+        # Strip them so downstream validation and storage get a plain address.
+        if net_addr.startswith("[") and net_addr.endswith("]"):
+            net_addr = net_addr[1:-1]
+
         # Determine whether the address is IPv4 or IPv6.
         is_ipv6 = ":" in net_addr
 
@@ -640,9 +645,8 @@ def _extract_idrac_management(mgmt_list, info):
                 info["idrac_mac"] = mgmt.get("MacAddress", "")
                 info["idrac_link_status"] = "Up"
 
-        # Hostname: the first IPv4 iDRAC management entry with a hostname
-        # overrides the device-level DeviceName (original behaviour).
-        # Guarded by idrac_ip check so only the first IPv4 entry wins.
+        # Hostname: prefer the IPv4 iDRAC entry (original behaviour), but
+        # fall back to an IPv6 entry when no IPv4 management address exists.
         if not is_ipv6 and info["idrac_ip"] == net_addr:
             mgmt_hostname = (
                 mgmt.get("InstrumentationName")
@@ -651,6 +655,15 @@ def _extract_idrac_management(mgmt_list, info):
             )
             if mgmt_hostname:
                 info["idrac_hostname"] = mgmt_hostname
+        elif is_ipv6 and not info["idrac_ip"] and not info.get("_hostname_from_mgmt"):
+            mgmt_hostname = (
+                mgmt.get("InstrumentationName")
+                or mgmt.get("DnsName")
+                or ""
+            )
+            if mgmt_hostname:
+                info["idrac_hostname"] = mgmt_hostname
+                info["_hostname_from_mgmt"] = True
 
         # MAC: fill from IPv6 entry if IPv4 entry didn't have one.
         if not info["idrac_mac"]:
