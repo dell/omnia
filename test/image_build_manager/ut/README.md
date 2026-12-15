@@ -7,7 +7,7 @@ Manager.
 ## Test identification
 
 Each unit-test method has a stable ID in the range `IMGBM_UT_001` through
-`IMGBM_UT_154`. The centralized mapping is maintained in
+`IMGBM_UT_180`. The centralized mapping is maintained in
 `library/vars/ut_test_case_vars.py`; pytest method names remain descriptive
 and unchanged.
 
@@ -37,8 +37,12 @@ and unchanged.
 | `IMGBM_UT_159`–`160` | `test_input_validation_fail_closed.py` | Standalone `build_image_x86_64.yml` and `build_image_aarch64.yml` accept every tag their plays and roles define |
 | `IMGBM_UT_161` | `test_input_validation_fail_closed.py` | Empty values written by the credential template are placeholders, not validation errors |
 | `IMGBM_UT_162`–`164` | `test_runner_lifecycle_safety.py` | catalog_reuse E2E suite is skipped unless selected explicitly with `--suite catalog_reuse` |
+| `IMGBM_UT_183`–`192`, `201` | `test_oci_boot_ready.py` | OCI boot-ready layer-listing merge: whiteout and opaque directories, excluded absolute, parent, rescue and debug names, and multiple complete boot sets (ER-BSM-004 TC-UT-010, FR-1.5) |
+| `IMGBM_UT_193`–`200` | `test_oci_boot_ready_check.py` | `oci_boot_ready_check` module with fake regctl: manifest-order layer listing, regctl and timeout failures, blob-reader kill on timeout, and complete or missing boot-set reporting |
+| `IMGBM_UT_202`–`219` | `test_external_oci_registry.py` | Optional `external_oci_registry` (Harbor) schema and semantic rules, field-level limits for `ca_cert_path`, `tag_policy`, `retry_count`, and `timeout_seconds`, the boolean cleanup flag and its not-retained warning, Vault credential keys, `build_status.yml` `oci` section, and the credential-safe wiring of the precheck and push tasks |
 | `IMGBM_UT_165`–`169` | `test_external_contract_live_source.py` | V022 is decided by the live file: it skips when every repository host is this OIM and runs for another server, a pinned host, `REQUIRE_EXTERNAL_REPO=1` or a file without hosts |
 | `IMGBM_UT_170`–`173` | `test_external_hosts.py` | A repository host is this OIM by name, address or an alias that resolves to it; other and unresolvable names are external; slow DNS is cut off |
+| `IMGBM_UT_174`–`180` | `test_oim_image_pinning.py` | MinIO, registry and Image Thrillhouse pulled by tag+digest: quadlet `Image=` lines, check/pull/re-tag order (run with a fake podman), registry and MinIO restart rule, an already running MinIO with a tag-only quadlet pinned and restarted once, Thrillhouse digest equal to every catalog, local-image digest gate |
 
 The runner resolves each ID from the test file, class, and method portion of
 the pytest node ID and displays it in the summary and generated reports.

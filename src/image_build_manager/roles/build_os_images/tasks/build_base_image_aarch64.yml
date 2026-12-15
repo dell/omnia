@@ -111,6 +111,15 @@
   connection: local
   loop: "{{ _base_image_versions }}"
 
+- name: Check the base image tags present in the local registry
+  ansible.builtin.shell: |
+    /usr/local/bin/regctl tag ls \
+      {{ registry_host }}:5000/{{ host_name }}/{{ rhel_arch_base_image_name }} \
+      2>/dev/null
+  changed_when: false
+  failed_when: false
+  register: _base_local_tags
+
 - name: Determine which base image versions need rebuild
   ansible.builtin.set_fact:
     _base_versions_to_build: >-
@@ -124,7 +133,8 @@
       {% for ver in _base_image_versions -%}
         {% set cur_hash = _base_pkg_hashes[ver] -%}
         {% set prev_hash = prev_map.get(ver, '') -%}
-        {% if (force_rebuild | default(false) | bool) or prev_hash != cur_hash -%}
+        {% if (force_rebuild | default(false) | bool) or prev_hash != cur_hash
+               or ver not in (_base_local_tags.stdout_lines | default([])) -%}
           {% set _ = result.append(ver) -%}
         {% endif -%}
       {% endfor -%}
@@ -140,7 +150,8 @@
       {% for ver in _base_image_versions -%}
         {% set cur_hash = _base_pkg_hashes[ver] -%}
         {% set prev_hash = prev_map.get(ver, '') -%}
-        {% if not (force_rebuild | default(false) | bool) and prev_hash == cur_hash -%}
+        {% if not (force_rebuild | default(false) | bool) and prev_hash == cur_hash
+               and ver in (_base_local_tags.stdout_lines | default([])) -%}
           {% set _ = cached.append(ver) -%}
         {% endif -%}
       {% endfor -%}

@@ -26,7 +26,7 @@ DOCUMENTATION = r'''
 module: existing_cluster_mode_guard
 short_description: Fail closed when an existing cluster was initialized in a different mode
 description:
-  - Reads the C(.cluster_initialized) marker of each mapped Kubernetes node from the shared Kubernetes mount.
+  - Reads the C(cluster_state/cluster_initialized_<node_ip>) marker of each mapped Kubernetes node from the shared Kubernetes mount.
   - Compares the recorded advertisement mode and node-name layout with the values derived for this run.
   - Fails before any change is made when an initialized node differs.
   - A node with neither a marker nor cluster state is new and never conflicts.

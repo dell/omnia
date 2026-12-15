@@ -1230,6 +1230,14 @@ def local_storage_disabled_etcd_msg(entry: str, node: str) -> str:
     )
 
 
+def local_storage_disabled_hardware_msg(entry: str, node: str) -> str:
+    """Return an error when slot or target_id is set on an enabled: false override."""
+    return (
+        f"storage_config.yml: in local_storage entry '{entry}', node '{node}' specifies "
+        "slot or target_id with enabled: false; hardware fields are not allowed when disabled."
+    )
+
+
 def local_storage_range_not_disabled_msg(entry: str, node: str) -> str:
     """Return an IP range used in a node_overrides entry that is not enabled: false."""
     return (

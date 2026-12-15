@@ -94,6 +94,23 @@
     - (_cleanup_kafka_disk_entries | default([]) | length) > 0
     - not (delete_sinks_volume | default(Delete_sinks_volume | default(false)) | bool)
 
+- name: Display etcd local storage data notice
+  ansible.builtin.debug:
+    msg:
+      - "================================================================================"
+      - "NOTICE: Etcd local storage data was NOT removed from control-plane disks"
+      - "================================================================================"
+      - "Control-plane nodes still have their etcd and local storage volumes"
+      - "(omnia-etcd-vg) on the dedicated disks."
+      - ""
+      - "On reprovision, existing volumes will be automatically wiped and recreated."
+      - "If you want to preserve the data, do not reprovision these nodes from scratch."
+      - "================================================================================"
+  when:
+    - cleanup_execution_order is defined
+    - '"k8s" in cleanup_execution_order'
+    - (_cleanup_etcd_disk_entries | default([]) | length) > 0
+
 - name: Display manual cleanup warning for Slurm NFS share
   ansible.builtin.debug:
     msg:

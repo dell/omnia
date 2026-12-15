@@ -7,10 +7,14 @@ node registration.
 
 - Loads the generated functional-group configuration and classification rules.
 - Reads mapping rows after their permanent SMD XNAMEs have been resolved.
-- Adds a `kube_vip_group` entry whenever the mapped cluster has Kubernetes
-  groups. Its `ansible_host` is the cluster virtual IP, or blank (`""`) when no
-  floating VIP exists (multi-subnet clusters use a node-local HAProxy API
-  endpoint), so consumers pick a `service_kube_control_plane_*` host.
+- Adds a `kube_vip_group` entry only when the mapped Kubernetes cluster has a
+  floating VIP (all Kubernetes nodes in one admin subnet). Multi-subnet clusters
+  use a node-local HAProxy API endpoint, have no VIP and get no `kube_vip_group`,
+  so consumers pick a `service_kube_control_plane_*` host.
+- Derives the API endpoint mode itself when `k8s_api_endpoint_mode` is not set
+  (`validate_provisioning.yml` can run alone): more than one admin subnet
+  holding Kubernetes nodes means `haproxy`. A leftover `virtual_ip_address` in
+  `omnia_config.yml` is then not published.
 - Renders `orchestrator_inventory.yml` and `bmc_group_data.csv`.
 - Copies the generated artifacts to the project output directory on localhost.
 

@@ -86,15 +86,14 @@ def test_multi_subnet_cluster_run_as_flat_and_layout_mismatch_are_blocked():
     assert conflicts == ["192.0.2.11: node-name layout is 'hostname' but 'ipv4' is derived"]
 
 
-def test_markers_are_read_from_the_per_node_share_layout(tmp_path):
-    """ORCH_UT_416: The guard reads <mount>/<ip>/kubernetes/.cluster_initialized."""
-    node = tmp_path / "192.0.2.11" / "kubernetes"
-    node.mkdir(parents=True)
-    (node / ".cluster_initialized").write_text(FLAT_MARKER, encoding="utf-8")
-    (tmp_path / "192.0.2.12" / "kubernetes").mkdir(parents=True)
+def test_markers_are_read_from_the_cluster_state_directory(tmp_path):
+    """ORCH_UT_416: The guard reads <mount>/cluster_state/cluster_initialized_<ip>."""
+    state_dir = tmp_path / "cluster_state"
+    state_dir.mkdir()
+    (state_dir / "cluster_initialized_192.0.2.11").write_text(FLAT_MARKER, encoding="utf-8")
     markers = guard.read_markers(str(tmp_path), ["192.0.2.11", "192.0.2.12", "192.0.2.13"])
     assert markers == {"192.0.2.11": FLAT_MARKER, "192.0.2.12": None, "192.0.2.13": None}
-    assert guard.marker_path("/m", "192.0.2.11") == "/m/192.0.2.11/kubernetes/.cluster_initialized"
+    assert guard.marker_path("/m", "192.0.2.11") == "/m/cluster_state/cluster_initialized_192.0.2.11"
 
 
 def test_guard_runs_before_anything_is_published():

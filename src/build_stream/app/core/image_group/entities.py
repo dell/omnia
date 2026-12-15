@@ -87,6 +87,8 @@ class Image:
         role: Functional role name (e.g., slurm_node).
         image_name: Generated image file name (e.g., slurm_node.img).
         manifest_path: Path to the sidecar JSON manifest (optional).
+        oci_image_name: OCI image reference of the image, read from the
+            composite-id ``build_status.yml``; None when it has no OCI image.
         created_at: Creation timestamp.
     """
 
@@ -95,6 +97,7 @@ class Image:
     role: str
     image_name: str
     manifest_path: Optional[str] = None
+    oci_image_name: Optional[str] = None
     created_at: datetime = field(
         default_factory=lambda: datetime.now(timezone.utc)
     )

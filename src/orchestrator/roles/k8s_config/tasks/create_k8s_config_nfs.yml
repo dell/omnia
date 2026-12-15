@@ -504,10 +504,15 @@
          | map(attribute='tag') | first | default('3.4.9-alpine') }}
   when: not _k8s_pkg_json_stat.stat.exists
 
-- name: Compose kube-vip image reference from package and tag
+- name: Compose kube-vip image reference from package, tag and catalog digest
   ansible.builtin.set_fact:
-    kube_vip_image: "{{ kube_vip_package }}:{{ kube_vip_tag }}"
-    haproxy_image: "{{ haproxy_package | default('docker.io/library/haproxy', true) }}:{{ haproxy_tag | default('3.4.9-alpine', true) }}"
+    kube_vip_image: >-
+      {{ (hostvars['localhost']['catalog_image_refs'] | default({}))
+         .get(kube_vip_package ~ ':' ~ kube_vip_tag, kube_vip_package ~ ':' ~ kube_vip_tag) }}
+    haproxy_image: >-
+      {%- set _hp = (haproxy_package | default('docker.io/library/haproxy', true)) ~ ':'
+                    ~ (haproxy_tag | default('3.4.9-alpine', true)) -%}
+      {{ (hostvars['localhost']['catalog_image_refs'] | default({})).get(_hp, _hp) }}
 
 - name: Copy pulp webserver certificate to target host
   ansible.builtin.copy:
@@ -578,6 +583,27 @@
     mode: "{{ file_mode }}"
   when: k8s_api_endpoint_mode == 'haproxy'
 
+- name: Pin Calico and MetalLB manifest images by tag and digest
+  pin_manifest_images:
+    path: "{{ item }}"
+    image_refs: "{{ hostvars['localhost']['catalog_image_refs'] | default({}) }}"
+    pull_policy: IfNotPresent
+    # Calico's manifest uses quay.io while the catalog lists docker.io; nodes pull
+    # both through the Pulp mirror, which serves the catalog digest.
+    match_across_registries: true
+  loop:
+    - "{{ k8s_client_mount_path }}/calico/{{ calico_package }}.yml"
+    - "{{ k8s_client_mount_path }}/metallb/{{ metallb_package }}.yml"
+
+# Multi-subnet mode installs the rendered FRR-K8s manifest instead of metallb-native.
+- name: Pin the rendered MetalLB FRR-K8s manifest images by tag and digest
+  pin_manifest_images:
+    path: "{{ k8s_client_mount_path }}/metallb/{{ metallb_frr_package }}.yml"
+    image_refs: "{{ hostvars['localhost']['catalog_image_refs'] | default({}) }}"
+    pull_policy: IfNotPresent
+    match_across_registries: true
+  when: k8s_api_endpoint_mode == 'haproxy'
+
 # multus
 # - name: Download multus manifest
 #   ansible.builtin.get_url:
@@ -625,6 +651,31 @@
   retries: "{{ k8s_nfs_download_retries }}"
   delay: "{{ k8s_nfs_download_delay }}"
   until: nfs_client_provisioner_download is succeeded
+
+- name: Read nfs-subdir-external-provisioner chart default image
+  ansible.builtin.command:
+    argv:
+      - tar
+      - -xOzf
+      - "{{ k8s_client_mount_path }}/nfs-client-provisioner/{{ nfs_subdir_external_provisioner_pkg }}.tar.gz"
+      - nfs-subdir-external-provisioner/values.yaml
+  register: _nfs_chart_values
+  changed_when: false
+  failed_when: false
+
+- name: Pin nfs-subdir-external-provisioner image tag by catalog digest
+  vars:
+    _nfs_chart_image: >-
+      {{ ((_nfs_chart_values.stdout | default('') | from_yaml) or {}).get('image', {})
+         if _nfs_chart_values.rc | default(1) == 0 else {} }}
+    _nfs_chart_key: >-
+      {{ _nfs_chart_image.get('repository', '') ~ ':' ~ _nfs_chart_image.get('tag', '') }}
+    _nfs_chart_ref: >-
+      {{ (hostvars['localhost']['catalog_image_refs'] | default({})).get(_nfs_chart_key, '') }}
+  ansible.builtin.set_fact:
+    nfs_provisioner_image_tag: >-
+      {{ _nfs_chart_ref[(_nfs_chart_image.get('repository', '') | length) + 1:]
+         if '@' in _nfs_chart_ref else '' }}
 
 # whereabouts
 # - name: Get whereabouts plugin git folder
