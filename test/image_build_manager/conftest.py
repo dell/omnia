@@ -97,7 +97,7 @@ _FVT_SCENARIO_ORDER = {
 _FVT_SUITE_ORDER = {
     "precheck": {"": 0, "connectivity": 1},
     "validate": {"": 0, "status": 1, "contract": 2, "contract_cleanup": 3,
-                 "contract_orchestrator": 4},
+                 "contract_orchestrator": 4, "dual_stack": 5},
     "prepare": {"": 0, "container": 1, "s3": 2},
     "build": {
         "": 0,

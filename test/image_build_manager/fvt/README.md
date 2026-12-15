@@ -34,7 +34,7 @@ verification suites in this order:
 | Phase | Suite order |
 |-------|-------------|
 | precheck | `connectivity` |
-| validate | `status` |
+| validate | `status` → `dual_stack` (deploy-marked; run with `validate exec --suite dual_stack`) |
 | prepare | `container` → `s3` |
 | build | `aarch64` → `s3` → `registry` → `naming` → `image_verification` |
 
@@ -93,6 +93,35 @@ Run the registry cases against a live Harbor endpoint by setting those variables
 | IMGBM_FVT_BUILD_V027 | `test_rejected_secret_fails_without_leak` | sanity | A rejected secret fails with the auth error class and never appears in output (NFR-3). | Auth error for the host; secret absent. |
 | IMGBM_FVT_BUILD_V028 | `test_session_configuration_removed_after_run` | sanity | The temporary regctl configuration is removed after the run (TC-FVT-012). | `PROBE_REMOVED exists=False`. |
 | IMGBM_FVT_BUILD_V029 | `test_harbor_project_check_accepts_configured_ca` | sanity | The Harbor project API accepts the configured CA, not only the Registry V2 endpoint. | `PROBE_PROJECT accessible=True`. |
+
+### Dual-stack validate suite (ER-IMG-001, Story 1925)
+
+The `validate/dual_stack` suite owns its execution (it is in `SUITE_EXEC_OWNERS`, so the validate
+playbook does not run). Every test runs the real task files of the roles, copied by name from their
+YAML, and the real modules of the collection through `ansible-playbook` on this host. Nothing is
+deployed: inputs are variables, output goes to a temporary directory, and for the Podman cases a
+stand-in `podman` presents the chosen network. The tests are `deploy`-marked, so an untagged `verify`
+skips them:
+
+```bash
+./run_validation.sh fvt_image_build_manager validate exec --suite dual_stack
+```
+
+| TC ID | Test | ER case | Validation | Pass criteria |
+|-------|------|---------|------------|---------------|
+| IMGBM_FVT_VALIDATE_V027 | `test_podman_network_without_ipv6_stops_the_run_with_the_fix` (4 cases) | TC-FVT-002 | The Podman precheck against a network with no subnet, the flag only, a subnet, and IPv4-only. | No subnet and flag-only stop with the fix; a subnet and IPv4-only pass. |
+| IMGBM_FVT_VALIDATE_V028 | `test_failing_ipv6_exposure_names_the_address_and_port` (2 cases) | TC-FVT-002, 016 | The per-family health tasks where IPv4 answers 200 and IPv6 does not (a stand-in listener, and the lab MinIO with an unassigned IPv6). | The run fails naming `[address]:port` and the IPv4 endpoint that answers. |
+| IMGBM_FVT_VALIDATE_V029 | `test_environment_check_is_not_wider_than_er_main_002` | TC-FVT-016 | Compares the module with `omnia.sh` on eight addresses, then runs link-local and off-interface values. | Both reject the same classes; link-local and off-interface fail with the accepted classes and the same-NIC message. Creates and removes a dummy interface. |
+| IMGBM_FVT_VALIDATE_V030 | `test_bracketed_ipv6_endpoint_is_accepted_and_recorded` | TC-FVT-003 | Runs the S3 endpoint checks and renders `build_status.yml`. | `https://[fd00::200]:9021` is recorded unchanged and a reachable bracketed endpoint passes. |
+| IMGBM_FVT_VALIDATE_V031 | `test_unbracketed_ipv6_endpoint_is_rejected_with_the_fix` (2 cases) | TC-FVT-003 | Runs the S3 endpoint checks with an unbracketed literal. | Fails naming the value and saying IPv6 literals must be enclosed in brackets. |
+| IMGBM_FVT_VALIDATE_V032 | `test_endpoint_url_is_the_hostname_in_every_stack_mode` (2 cases) | TC-FVT-008 | Renders `build_status.yml` for local MinIO. | `endpoint_url` is `http://<hostname>:9000` and never the IPv4 address. |
+| IMGBM_FVT_VALIDATE_V033 | `test_no_hostname_stops_before_any_status_is_written` | TC-FVT-008 | Runs the environment check and the render with no OIM name. | Fails naming `SYSTEM_HOSTNAME` and `SYSTEM_DOMAIN_NAME`; no status file is written. |
+| IMGBM_FVT_VALIDATE_V034 | `test_local_minio_records_an_empty_boot_endpoint` | TC-FVT-009 | Renders the status and the Orchestrator boot service from it. | `boot_endpoint_url` is empty and the PXE `root=live:` URL uses the endpoint hostname. |
+| IMGBM_FVT_VALIDATE_V035 | `test_ipv6_s3_without_a_boot_endpoint_records_it_empty` | TC-FVT-018 | Renders the status for an IPv6-literal S3. | `boot_endpoint_url` is empty. |
+| IMGBM_FVT_VALIDATE_V036 | `test_ipv6_s3_with_an_ipv4_boot_endpoint_records_both_unchanged` | TC-FVT-018 | Renders the status with both values. | Both are recorded unchanged. |
+| IMGBM_FVT_VALIDATE_V037 | `test_an_unused_boot_endpoint_is_ignored_with_a_warning_and_a_pause` | TC-FVT-018 | MinIO with a configured boot endpoint. | The warning names the value, the run pauses about 10 s, and the record is empty. |
+| IMGBM_FVT_VALIDATE_V038 | `test_an_ipv6_boot_endpoint_is_rejected_as_ipv4_only` (2 cases) | TC-FVT-018 | An IPv6 `boot_endpoint_url`, bracketed or not. | Fails saying it must be reachable over IPv4. |
+| IMGBM_FVT_VALIDATE_V039 | `test_orchestrator_and_node_scenarios_need_the_lab` (2 cases) | TC-FVT-009, 018 | Documents the cases that need Orchestrator (ER-ORCH-013) or a PXE-booting node. | Reported as skipped with the reason. |
 
 ## Prepare test cases
 
@@ -298,6 +327,9 @@ Run from `test/image_build_manager/`:
 ./run_validation.sh fvt_image_build_manager validate test
 ./run_validation.sh fvt_image_build_manager prepare test
 ./run_validation.sh fvt_image_build_manager build test
+
+# Dual-stack cases of ER-IMG-001 (no deployment; one case creates a dummy interface briefly)
+./run_validation.sh fvt_image_build_manager validate exec --suite dual_stack
 
 # Verify the existing non-cleanup deployment without running a playbook
 ./run_validation.sh fvt_image_build_manager verify
