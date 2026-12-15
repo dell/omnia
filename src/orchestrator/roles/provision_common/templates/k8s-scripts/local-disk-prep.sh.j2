@@ -372,15 +372,30 @@ if [ -n "$ROW_DISK_ID" ]; then
 elif [ -n "$ROW_SLOT" ]; then
     # ── Priority 2: Hardware PCIe Slot + SCSI Target ID Resolution ──
     echo "$(ts) [STEP] Resolving disk by PCIe Slot $ROW_SLOT and Target ID $ROW_TARGET_ID"
-    # Map physical slot to PCIe BDF via SMBIOS Type 9 (dmidecode) or lspci
+    # Map physical slot to PCIe BDF via SMBIOS Type 9 (dmidecode)
     SLOT_BDF=$(dmidecode -t slot 2>/dev/null | awk -v s="$ROW_SLOT" '
-        $1 == "ID:" && $2 == s { f=1 }
-        f && /Bus Address:/ { print $3; exit }
-        $0 ~ "PCIe Slot " s { f=1 }
-        f && /Bus Address:/ { print $3; exit }
+        BEGIN { found = 0 }
+        /^Handle / { found = 0 }
+        /^[ \t]*ID:[ \t]*/ { if ($2 == s) found = 1 }
+        /^[ \t]*Designation:[ \t]*PCIe Slot[ \t]+/ { if ($NF == s) found = 1 }
+        /^[ \t]*Bus Address:[ \t]*/ {
+            if (found && $3 != "" && $3 != "None") {
+                print $3
+                exit
+            }
+        }
     ')
+    # Fallback to lspci if dmidecode designation is empty or controller is integrated
     if [ -z "$SLOT_BDF" ]; then
-        SLOT_BDF=$(lspci -v 2>/dev/null | grep -B 1 -E "SL${ROW_SLOT}|Slot ${ROW_SLOT}" | awk '{print $1; exit}')
+        SLOT_BDF=$(lspci -v 2>/dev/null | awk -v s="$ROW_SLOT" '
+            /^[0-9a-fA-F]{2,4}:/ { cur_bdf = $1 }
+            /DeviceName:/ && $0 ~ ("(\\bSL" s "\\b|\\bSlot[ \t]+" s "\\b)") {
+                if (cur_bdf != "") { print cur_bdf; exit }
+            }
+            /Physical Slot:/ && $NF ~ ("^" s "(-|$)") {
+                if (cur_bdf != "") { print cur_bdf; exit }
+            }
+        ')
     fi
     [ -n "$SLOT_BDF" ] || fail "node $NODE: cannot map Slot $ROW_SLOT to a PCIe address; no disk changed." "Check hardware slot."
 
@@ -389,7 +404,7 @@ elif [ -n "$ROW_SLOT" ]; then
         real_sysfs=$(readlink -f "/sys/block/${d##*/}" 2>/dev/null || true)
         if [[ "$real_sysfs" == *"$SLOT_BDF"* ]]; then
             scsi_target=$(echo "$real_sysfs" | grep -o -E 'target[0-9]+:[0-9]+:[0-9]+' | cut -d: -f3 || true)
-            if [ -z "$scsi_target" ] || [ "$scsi_target" = "$ROW_TARGET_ID" ]; then
+            if [ -n "$scsi_target" ] && [ "$scsi_target" = "$ROW_TARGET_ID" ]; then
                 MATCHES+=("$d")
             fi
         fi

@@ -192,7 +192,7 @@ def test_bad_node_range_is_rejected(value):
 
 
 def test_build_map_rows_includes_slot_and_target_id():
-    """ORCH_UT_493: Map rows include slot and target_id from node_overrides."""
+    """ORCH_UT_521: Map rows include slot and target_id from node_overrides."""
     local_storage = [
         {
             "name": "kafka_disk",
@@ -219,7 +219,7 @@ def test_build_map_rows_includes_slot_and_target_id():
 
 
 def test_build_map_rows_defaults_target_id_to_zero_when_omitted():
-    """ORCH_UT_494: When slot is specified without target_id, target_id defaults to 0."""
+    """ORCH_UT_522: When slot is specified without target_id, target_id defaults to 0."""
     local_storage = [
         {
             "name": "kafka_disk",
@@ -239,7 +239,7 @@ def test_build_map_rows_defaults_target_id_to_zero_when_omitted():
 
 
 def test_disabled_node_override_rejects_slot_and_target_id():
-    """ORCH_UT_495: A node_overrides entry with enabled: false rejects slot and target_id."""
+    """ORCH_UT_523: A node_overrides entry with enabled: false rejects slot and target_id."""
     invalid_storage = {
         "local_storage": [
             {
@@ -260,7 +260,7 @@ def test_disabled_node_override_rejects_slot_and_target_id():
 
 
 def test_build_map_rows_computes_equal_percentage_split_for_extra_mounts():
-    """ORCH_UT_496: Multiple extra mounts without percentages are split equally with etcd."""
+    """ORCH_UT_524: Multiple extra mounts without percentages are split equally with etcd."""
     local_storage = [
         {
             "name": "etcd_disk",
@@ -284,7 +284,7 @@ def test_build_map_rows_computes_equal_percentage_split_for_extra_mounts():
 
 
 def test_build_map_rows_honors_explicit_percentages_for_extra_mounts():
-    """ORCH_UT_497: Explicit percentages on extra mounts subtract from etcd 100% share."""
+    """ORCH_UT_525: Explicit percentages on extra mounts subtract from etcd 100% share."""
     local_storage = [
         {
             "name": "etcd_disk",
@@ -293,8 +293,17 @@ def test_build_map_rows_honors_explicit_percentages_for_extra_mounts():
             "fs_type": "xfs",
             "functional_group_prefix": ["service_kube_control_plane"],
             "extra_mounts": [
-                {"name": "extra_lv1", "mount_point": "/mnt/extra1", "percentage": 20},
-                {"name": "extra_lv2", "mount_point": "/mnt/extra2", "percentage": 30, "fs_type": "ext4"},
+                {
+                    "name": "extra_lv1",
+                    "mount_point": "/mnt/extra1",
+                    "percentage": 20,
+                },
+                {
+                    "name": "extra_lv2",
+                    "mount_point": "/mnt/extra2",
+                    "percentage": 30,
+                    "fs_type": "ext4",
+                },
             ],
         }
     ]
@@ -308,7 +317,7 @@ def test_build_map_rows_honors_explicit_percentages_for_extra_mounts():
 
 
 def test_storage_validator_rejects_mixed_percentages_and_duplicate_names():
-    """ORCH_UT_498: Validator enforces all-or-nothing percentages and unique extra mount names."""
+    """ORCH_UT_526: Validator enforces all-or-nothing percentages and unique extra mount names."""
     mixed_config = {
         "local_storage": [
             {
@@ -327,7 +336,7 @@ def test_storage_validator_rejects_mixed_percentages_and_duplicate_names():
         "mounts": [{"name": "nfs_k8s", "mount_point": "/opt/omnia/k8s_mount"}],
     }
     errors = storage_config_validator.validate(mixed_config, {}, {}, "/tmp")
-    assert any("either all extra_mounts must specify a percentage, or all must omit it" in err for err in errors)
+    assert any("either all extra_mounts must specify a percentage" in err for err in errors)
 
     dup_name_config = {
         "local_storage": [

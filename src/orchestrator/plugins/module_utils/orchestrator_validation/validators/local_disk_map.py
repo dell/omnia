@@ -281,7 +281,8 @@ def build_map_rows(
             }
             if row_slot is not None:
                 row_dict["slot"] = int(row_slot) if str(row_slot).isdigit() else str(row_slot)
-                row_dict["target_id"] = int(row_target_id) if row_target_id is not None and str(row_target_id).isdigit() else 0
+                tgt_is_digit = row_target_id is not None and str(row_target_id).isdigit()
+                row_dict["target_id"] = int(row_target_id) if tgt_is_digit else 0
             if purpose == "etcd":
                 etcd_mount, etcd_fs, etcd_pct, extra_mounts = _compute_etcd_mounts(entry)
                 row_dict["etcd_mount_point"] = etcd_mount

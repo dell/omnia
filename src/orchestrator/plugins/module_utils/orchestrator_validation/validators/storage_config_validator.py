@@ -491,8 +491,7 @@ def _check_local_storage_disabled(
                 record_error(
                     errors,
                     logger,
-                    f"In local_storage entry '{entry_name}', node '{node}' specifies slot or target_id "
-                    "with enabled: false. Hardware fields are not allowed when disabled.",
+                    msg.local_storage_disabled_hardware_msg(entry_name, node),
                 )
         try:
             bounds = parse_node_range(node)
