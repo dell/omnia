@@ -57,6 +57,22 @@ class CleanupS3FailedError(CleanupDomainError):
         super().__init__(self.message)
 
 
+class CleanupSubmissionFailedError(CleanupDomainError):
+    """Raised when a configured playbook queue rejects the cleanup request.
+
+    Nothing has been removed or transitioned, so the cleanup can be retried.
+    """
+
+    def __init__(self, image_group_id: str) -> None:
+        self.image_group_id = image_group_id
+        self.message = (
+            f"The cleanup request for Image Group '{image_group_id}' could not "
+            f"be queued. No artifacts were removed and no state was changed; "
+            f"retry the cleanup."
+        )
+        super().__init__(self.message)
+
+
 class CleanupNfsFailedError(CleanupDomainError):
     """Raised when NFS artifact removal fails."""
 
