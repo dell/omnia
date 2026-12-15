@@ -4,11 +4,10 @@
 ---
 all:
   children:
-{# kube_vip_group is always written for Kubernetes clusters so consumers see
-   one layout. ansible_host is blank when there is no floating VIP
-   (multi-subnet, node-local HAProxy API endpoint); consumers then pick a
-   reachable service_kube_control_plane_* host. #}
-{% if inventory_kube_vip_group | default(inventory_kube_vip | length > 0) | bool %}
+{# kube_vip_group is written only when the cluster has a floating VIP (single admin subnet).
+   Multi-subnet clusters use the node-local HAProxy API endpoint and have no VIP, so the group
+   is left out; consumers then pick a reachable service_kube_control_plane_* host. #}
+{% if inventory_kube_vip | default('') | length > 0 %}
     kube_vip_group:
       hosts:
         kube-vip:

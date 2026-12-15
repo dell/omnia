@@ -204,3 +204,59 @@ def test_fallback_haproxy_image_tag_matches_the_catalogs() -> None:
         assert package["packagetype"] == "image"
         catalog_tags.add(package["tag"])
     assert catalog_tags == fallback_tags
+
+
+GENERATE_INVENTORIES = ORCHESTRATOR_ROOT / "roles" / "generate_inventories"
+INVENTORY_TEMPLATE = GENERATE_INVENTORIES / "templates" / "nodes" / "orchestrator_inventory.yml.j2"
+
+
+def _render_inventory(kube_vip: str) -> dict[str, Any]:
+    """Render the orchestrator inventory for one control plane and one worker."""
+    nodes = [
+        {"value": {"FUNCTIONAL_GROUP_NAME": group, "XNAME": xname, "HOSTNAME": host,
+                   "ADMIN_IP": ip, "BMC_IP": "10.41.0.1", "SERVICE_TAG": tag, "GROUP_NAME": "grp0"}}
+        for group, xname, host, ip, tag in (
+            ("service_kube_control_plane_first_rhel_10_2_x86_64", "x1", "cp1", "10.40.1.112", "T1"),
+            ("service_kube_node_rhel_10_2_x86_64", "x2", "w1", "10.40.2.114", "T2"),
+        )
+    ]
+    rendered = _render(INVENTORY_TEMPLATE, mapping_nodes_var=nodes, inventory_kube_vip=kube_vip)
+    return yaml.safe_load(rendered)["all"]["children"]
+
+
+def test_inventory_has_no_kube_vip_group_without_a_floating_vip() -> None:
+    """ORCH_UT_520: a multi-subnet (HAProxy) cluster has no VIP, so no kube_vip_group is written."""
+    children = _render_inventory("")
+    assert "kube_vip_group" not in children
+    assert "service_kube_control_plane_first_rhel_10_2_x86_64" in children
+    assert "service_kube_node_rhel_10_2_x86_64" in children
+
+
+def test_inventory_keeps_kube_vip_group_with_the_vip_for_a_flat_cluster() -> None:
+    """ORCH_UT_521: a single-subnet cluster still publishes its VIP in kube_vip_group."""
+    children = _render_inventory("10.40.2.10")
+    assert children["kube_vip_group"]["hosts"]["kube-vip"]["ansible_host"] == "10.40.2.10"
+
+
+def test_inventory_derives_the_endpoint_mode_when_no_earlier_play_set_it() -> None:
+    """ORCH_UT_522: validate_provisioning.yml runs alone, so the mode is derived here."""
+    tasks_file = GENERATE_INVENTORIES / "tasks" / "main.yml"
+    tasks = yaml.safe_load(tasks_file.read_text(encoding="utf-8"))
+    by_name = {task["name"]: task for task in tasks}
+    required = [
+        "Load the admin network from network_spec.yml",
+        "Resolve Kubernetes API endpoint mode from the node placement",
+        "Set kube_vip fact from the deployed cluster entry",
+    ]
+    missing = [name for name in required if name not in by_name]
+    assert not missing, f"generate_inventories/tasks/main.yml no longer has task(s): {missing}"
+    resolve = by_name["Resolve Kubernetes API endpoint mode from the node placement"]
+    expression = resolve["ansible.builtin.set_fact"]["k8s_api_endpoint_mode"]
+    assert "'haproxy' if used | length > 1 else 'vip'" in expression
+    assert "k8s_api_endpoint_mode is not defined" in resolve["when"]
+    names = [task["name"] for task in tasks]
+    assert names.index("Load the admin network from network_spec.yml") < names.index(
+        "Resolve Kubernetes API endpoint mode from the node placement"
+    ) < names.index("Set kube_vip fact from the deployed cluster entry")
+    vip = by_name["Set kube_vip fact from the deployed cluster entry"]
+    assert "k8s_api_endpoint_mode | default('vip') != 'haproxy'" in vip["when"]
