@@ -260,6 +260,16 @@ UT_TEST_CASE_IDS = {
             202: "test_module_fails_listing_every_failing_node",
         },
     ),
+    **_module_cases(
+        "test_sfm_feed_prerequisites.py",
+        {
+            228: "test_parse_transceiver_hits",
+            229: "test_default_metrics_need_only_the_common_labels",
+            230: "test_transceiver_metrics_skip_when_the_collector_has_no_support",
+            231: "test_transceiver_metrics_fail_when_support_exists_or_is_unknown",
+            232: "test_transceiver_metrics_pass_without_probing_the_collector",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
