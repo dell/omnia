@@ -33,7 +33,9 @@
     headers:
       PRIVATE-TOKEN: "{{ gitlab_root_token }}"
     status_code: [200, 404]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   register: gitlab_example_catalog_check
   no_log: true
 
@@ -68,7 +70,9 @@
       content: "{{ gitlab_example_catalog_content.content }}"
       commit_message: "Add sample: {{ catalog_file_relative_path }}"
     status_code: [200, 201]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   no_log: true
 
 - name: Update sample file in GitLab repository
@@ -89,5 +93,7 @@
       content: "{{ gitlab_example_catalog_content.content }}"
       commit_message: "Update sample: {{ catalog_file_relative_path }}"
     status_code: [200, 201]
-    validate_certs: false
+    validate_certs: true
+    follow_redirects: none
+    ca_path: "{{ gitlab_ca_cert_file }}"
   no_log: true

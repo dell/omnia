@@ -27,6 +27,7 @@ import os
 import time
 
 import pytest
+import yaml
 from omnia_auto import run_on_host
 
 from library.functions import (
@@ -469,8 +470,9 @@ def test_collect_bundle_contents(host):
     try:
         content = run_on_host(host, f"cat {collect_pxe_file}").stdout
         config = yaml.safe_load(content) or {}
-    except Exception:
-        pass
+    except (OSError, yaml.YAMLError, AttributeError):
+        # Fall back to empty config if collect_pxe.yml cannot be read or parsed
+        config = {}
 
     has_slurm = any(
         ("slurm" in k or "login" in k)
