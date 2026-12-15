@@ -168,29 +168,24 @@ def read_real_network_spec(host) -> Dict[str, Any]:
 
 
 def read_real_pxe_mapping(host) -> Dict[str, Any]:
-    """Read the real PXE mapping CSV from the target host's output directory.
+    """Read the real PXE mapping CSV via the symlink (latest run) from the
+    target host's output directory.
 
     Returns dict with keys: success, headers (list), rows (list of dicts),
     path (str), error.
     """
     from .discovery_func import _get_output_path, run_on_host
-    from ..vars.common_vars import build_cmd
+    from ..vars.common_vars import build_cmd, PXE_MAPPING_SYMLINK
 
     result: Dict[str, Any] = {
         "success": False, "headers": [], "rows": [], "path": "", "error": "",
     }
     output_path = _get_output_path(host)
-    cmd = build_cmd("find_csv", path=output_path, pattern="bmc_pxe_mapping_file_*.csv")
-    find_result = run_on_host(host, cmd)
-    files = [f for f in find_result.stdout.strip().split("\n") if f.strip()]
-    if not files:
-        result["error"] = "No PXE mapping files found in output directory"
-        return result
-    pxe_path = files[0].strip()
-    result["path"] = pxe_path
-    cmd_result = run_on_host(host, build_cmd("cat_file", path=pxe_path))
+    symlink_path = f"{output_path}/{PXE_MAPPING_SYMLINK}"
+    result["path"] = symlink_path
+    cmd_result = run_on_host(host, build_cmd("cat_file", path=symlink_path))
     if cmd_result.rc != 0 or not cmd_result.stdout.strip():
-        result["error"] = f"Could not read PXE mapping: {pxe_path}"
+        result["error"] = f"Could not read PXE mapping via symlink: {symlink_path}"
         return result
     lines = cmd_result.stdout.strip().split("\n")
     if not lines:
