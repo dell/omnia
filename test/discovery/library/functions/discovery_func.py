@@ -2005,8 +2005,13 @@ def check_magellan_admin_inventory_validated(host) -> Dict[str, Any]:
     headers = inventory.get("headers", [])
 
     # Check required columns exist
-    required = {"SERVICE_TAG", "GROUP_NAME", "FUNCTIONAL_GROUP_NAME", "BMC_IPV4"}
-    missing = required - set(headers)
+    # Accept both legacy BMC_IP and canonical BMC_IPV4 (admin_inventory.csv
+    # still uses BMC_IP; the rename applies to PXE mapping output only).
+    required_base = {"SERVICE_TAG", "GROUP_NAME", "FUNCTIONAL_GROUP_NAME"}
+    has_bmc_col = "BMC_IPV4" in headers or "BMC_IP" in headers
+    missing = required_base - set(headers)
+    if not has_bmc_col:
+        missing.add("BMC_IPV4")
     if missing:
         result["error"] = f"Missing required columns: {', '.join(sorted(missing))}"
         return result

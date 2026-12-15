@@ -20,21 +20,14 @@ Magellan stays an IPv4 range discovery (Pod Lead decision 2026-12-11).
 BMC_IPV6 is present in the canonical header but always empty for
 Magellan rows, even when the iDRAC has an IPv6 address.
 
-Test Cases (mapped to ER test plan):
+Test Cases (mapped to ER test plan, 1 test per TC):
 - DISCOVERY_FVT_VALIDATE_V011: TC-FVT-014 -- Magellan leaves BMC_IPV6
-  empty for every row in the generated PXE mapping.
+  empty for every row, BMC_IPV4 populated for every row.
 - DISCOVERY_FVT_VALIDATE_V012: TC-FVT-014 -- PXE mapping header includes
-  ADMIN_IPV6 and BMC_IPV6 in the canonical order
-  (..., IB_IPV6, ADMIN_IPV6, BMC_IPV6, XNAME).
-
-Skip behaviour:
-- These tests run against a generated PXE mapping CSV. If the mapping
-  file is unavailable (no Magellan run), the test is SKIPPED.
+  ADMIN_IPV6 and BMC_IPV6 in canonical order with 15 columns.
 """
 
 import csv
-import os
-import tempfile
 
 import pytest
 
@@ -115,118 +108,79 @@ def magellan_pxe_csv(tmp_path):
 # TC-FVT-014 / V011: Magellan BMC_IPV6 empty (FR-1.3 / AC-001)
 # =====================================================================
 
-
 @pytest.mark.functional
 @pytest.mark.order(20227)
-def test_magellan_bmc_ipv6_empty_basic(magellan_pxe_csv):
-    """DISCOVERY_FVT_VALIDATE_V011a: BMC_IPV6 is empty for all Magellan rows."""
+def test_magellan_bmc_ipv6_empty(magellan_pxe_csv):
+    """DISCOVERY_FVT_VALIDATE_V011: BMC_IPV6 empty for all rows, BMC_IPV4 populated."""
     tc = TC["magellan_bmc_ipv6_empty"]
     tl = TestLogger(TEST_NAMES["magellan_bmc_ipv6_empty"], tc["id"])
+
+    failures = []
+
+    # Check BMC_IPV6 empty via library helper
     result = check_magellan_bmc_ipv6_empty(magellan_pxe_csv)
+    if not result["success"]:
+        failures.append(f"BMC_IPV6 not empty: {result['error']}")
 
-    if result["success"]:
-        tl.passed(LOG["magellan_bmc_ipv6_empty_ok"].format(service_tag="all"))
-    else:
-        tl.failed(
-            LOG["magellan_bmc_ipv6_empty_failed"].format(
-                service_tag="batch", value=result["details"]
-            ),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20228)
-def test_magellan_bmc_ipv6_empty_per_row(magellan_pxe_csv):
-    """DISCOVERY_FVT_VALIDATE_V011b: Each row individually has empty BMC_IPV6."""
-    tc = TC["magellan_bmc_ipv6_empty"]
-    tl = TestLogger(TEST_NAMES["magellan_bmc_ipv6_empty"], tc["id"])
-
+    # Check BMC_IPV4 populated per row
     with open(magellan_pxe_csv, "r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
-            svc_tag = row.get("SERVICE_TAG", "?")
-            bmc_ipv6 = row.get("BMC_IPV6", "").strip()
-            assert bmc_ipv6 == "", (
-                f"BMC_IPV6 is not empty for {svc_tag}: '{bmc_ipv6}'"
-            )
-
-    tl.passed(LOG["magellan_bmc_ipv6_empty_ok"].format(service_tag="per-row"))
-
-
-@pytest.mark.functional
-@pytest.mark.order(20229)
-def test_magellan_bmc_ipv4_still_populated(magellan_pxe_csv):
-    """DISCOVERY_FVT_VALIDATE_V011c: BMC_IP (IPv4) is populated for every row."""
-    tc = TC["magellan_bmc_ipv6_empty"]
-    tl = TestLogger(TEST_NAMES["magellan_bmc_ipv6_empty"], tc["id"])
-
-    with open(magellan_pxe_csv, "r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
+            svc = row.get("SERVICE_TAG", "?")
             bmc_ip = row.get("BMC_IPV4", "").strip()
-            assert bmc_ip, f"BMC_IP is empty for {row.get('SERVICE_TAG', '?')}"
+            if not bmc_ip:
+                failures.append(f"{svc}: BMC_IPV4 is empty")
 
-    tl.passed("BMC_IP populated for every Magellan row")
+    if failures:
+        msg = "; ".join(failures)
+        tl.failed(msg)
+        assert False, msg
+    else:
+        tl.passed(LOG["magellan_bmc_ipv6_empty_ok"].format(service_tag="all"))
 
 
 # =====================================================================
 # TC-FVT-014 / V012: Canonical header layout (FR-3.3 / AC-005)
 # =====================================================================
 
-
 @pytest.mark.functional
 @pytest.mark.order(20230)
-def test_canonical_header_has_ipv6_columns(magellan_pxe_csv):
-    """DISCOVERY_FVT_VALIDATE_V012a: Header includes ADMIN_IPV6 and BMC_IPV6."""
+def test_canonical_header_layout(magellan_pxe_csv):
+    """DISCOVERY_FVT_VALIDATE_V012: header has ADMIN_IPV6/BMC_IPV6 in order, 15 columns."""
     tc = TC["magellan_canonical_header_layout"]
     tl = TestLogger(TEST_NAMES["magellan_canonical_header_layout"], tc["id"])
+
+    failures = []
+
+    # Check via library helper
     result = check_canonical_header_layout(magellan_pxe_csv)
+    if not result["success"]:
+        failures.append(f"Header layout: {result['error']}")
 
-    if result["success"]:
-        tl.passed(LOG["magellan_header_layout_ok"])
+    # Check column order and count
+    with open(magellan_pxe_csv, "r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, [])
+
+    if len(header) != 15:
+        failures.append(f"Expected 15 columns, got {len(header)}")
+
+    idx_ib = header.index("IB_IPV6") if "IB_IPV6" in header else -1
+    if idx_ib >= 0:
+        if idx_ib + 3 >= len(header):
+            failures.append("Not enough columns after IB_IPV6")
+        elif (header[idx_ib + 1] != "ADMIN_IPV6" or
+              header[idx_ib + 2] != "BMC_IPV6" or
+              header[idx_ib + 3] != "XNAME"):
+            failures.append(
+                f"Order wrong: expected IB_IPV6->ADMIN_IPV6->BMC_IPV6->XNAME, "
+                f"got {header[idx_ib:idx_ib+4]}")
     else:
-        tl.failed(
-            LOG["magellan_header_layout_failed"].format(
-                headers=result["details"]
-            ),
-            result["details"],
-        )
+        failures.append("IB_IPV6 not in header")
 
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20231)
-def test_canonical_header_column_order(magellan_pxe_csv):
-    """DISCOVERY_FVT_VALIDATE_V012b: Columns in order IB_IPV6, ADMIN_IPV6, BMC_IPV6, XNAME."""
-    tc = TC["magellan_canonical_header_layout"]
-    tl = TestLogger(TEST_NAMES["magellan_canonical_header_layout"], tc["id"])
-
-    with open(magellan_pxe_csv, "r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.reader(f)
-        header = next(reader, [])
-
-    idx_ib = header.index("IB_IPV6")
-    assert header[idx_ib + 1] == "ADMIN_IPV6", "ADMIN_IPV6 must follow IB_IPV6"
-    assert header[idx_ib + 2] == "BMC_IPV6", "BMC_IPV6 must follow ADMIN_IPV6"
-    assert header[idx_ib + 3] == "XNAME", "XNAME must follow BMC_IPV6"
-
-    tl.passed("Column order: IB_IPV6 -> ADMIN_IPV6 -> BMC_IPV6 -> XNAME")
-
-
-@pytest.mark.functional
-@pytest.mark.order(20232)
-def test_canonical_header_total_count(magellan_pxe_csv):
-    """DISCOVERY_FVT_VALIDATE_V012c: Header has exactly 15 columns."""
-    tc = TC["magellan_canonical_header_layout"]
-    tl = TestLogger(TEST_NAMES["magellan_canonical_header_layout"], tc["id"])
-
-    with open(magellan_pxe_csv, "r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.reader(f)
-        header = next(reader, [])
-
-    assert len(header) == 15, f"Expected 15 columns, got {len(header)}: {header}"
-    tl.passed(f"Header has {len(header)} columns (canonical + XNAME)")
+    if failures:
+        msg = "; ".join(failures)
+        tl.failed(msg)
+        assert False, msg
+    else:
+        tl.passed(LOG["magellan_header_layout_ok"])

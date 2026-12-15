@@ -13,28 +13,19 @@
 # limitations under the License.
 
 """
-Discovery Validate — OMRS Console Address Validation Tests.
+Discovery Validate -- OMRS Console Address Validation Tests.
 
 Verifies ER-DISC-001 Story #2 (FR-1.2 / AC-001) acceptance criteria
 by running the production L2 validators against crafted OMRS inputs
 and verifying URL bracketing for the OMRS /api/v1 prefix.
 
-Test Cases (mapped to ER test plan):
-- DISCOVERY_FVT_VALIDATE_V008: TC-FVT-013 — OMRS console address accepts
-  hostname, IPv4, IPv6 (global unicast and unique-local).
-- DISCOVERY_FVT_VALIDATE_V009: TC-FVT-013 — Invalid OMRS console address
-  (link-local, loopback, multicast, invalid string) rejected before any
-  connection.
-- DISCOVERY_FVT_VALIDATE_V010: TC-FVT-013 — OMRS IPv6 URL uses brackets
-  with /api/v1 prefix; IPv4 and hostname URLs have no brackets.
-
-Skip behaviour:
-- IPv6 console address tests that need a live OMRS connection are SKIPPED
-  when the dual-stack lab is unavailable (the validator still runs; only
-  the reachability proof is deferred).
-- IPv4 console address tests always PASS on any environment.
-- URL bracketing tests always PASS — they test OMEClient construction, not
-  live connectivity.
+Test Cases (mapped to ER test plan, 1 test per TC):
+- DISCOVERY_FVT_VALIDATE_V008: TC-FVT-013 -- OMRS console address accepts
+  hostname, IPv4, IPv6.
+- DISCOVERY_FVT_VALIDATE_V009: TC-FVT-013 -- Invalid OMRS console address
+  rejected before connection.
+- DISCOVERY_FVT_VALIDATE_V010: TC-FVT-013 -- OMRS IPv6 URL uses brackets
+  with /api/v1 prefix.
 """
 
 import pytest
@@ -58,90 +49,30 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 @pytest.mark.functional
 @pytest.mark.order(20215)
-def test_omrs_console_ipv4_accepted(host):
-    """DISCOVERY_FVT_VALIDATE_V008a: IPv4 address accepted as omrs_ip."""
+def test_omrs_console_address_accepted(host):
+    """DISCOVERY_FVT_VALIDATE_V008: IPv4, hostname, IPv6 all accepted for omrs_ip."""
     tc = TC["omrs_console_address_accepted"]
     tl = TestLogger(TEST_NAMES["omrs_console_address_accepted"], tc["id"])
-    value = "192.168.1.101"
-    result = check_console_address_accepted(value, mechanism="omrs")
 
-    if result["success"]:
-        tl.passed(LOG["omrs_address_accepted_ok"].format(value=value))
+    cases = [
+        ("192.168.1.101", "IPv4"),
+        ("omrs.omnia.test", "hostname"),
+        ("fd00::101", "ULA IPv6"),
+        ("2600:1f18::2", "global IPv6"),
+    ]
+    failures = []
+    for value, label in cases:
+        result = check_console_address_accepted(value, mechanism="omrs")
+        if not result["success"]:
+            failures.append(f"{label} '{value}': {result['error']}")
+
+    if failures:
+        msg = "; ".join(failures)
+        tl.failed(msg)
+        assert False, msg
     else:
-        tl.failed(
-            LOG["omrs_address_accepted_failed"].format(
-                value=value, errors=result["details"]
-            ),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20216)
-def test_omrs_console_hostname_accepted(host):
-    """DISCOVERY_FVT_VALIDATE_V008b: Hostname accepted as omrs_ip."""
-    tc = TC["omrs_console_address_accepted"]
-    tl = TestLogger(TEST_NAMES["omrs_console_address_accepted"], tc["id"])
-    value = "omrs.omnia.test"
-    result = check_console_address_accepted(value, mechanism="omrs")
-
-    if result["success"]:
-        tl.passed(LOG["omrs_address_accepted_ok"].format(value=value))
-    else:
-        tl.failed(
-            LOG["omrs_address_accepted_failed"].format(
-                value=value, errors=result["details"]
-            ),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20217)
-def test_omrs_console_ipv6_ula_accepted(host):
-    """DISCOVERY_FVT_VALIDATE_V008c: ULA IPv6 accepted as omrs_ip."""
-    tc = TC["omrs_console_address_accepted"]
-    tl = TestLogger(TEST_NAMES["omrs_console_address_accepted"], tc["id"])
-    value = "fd00::101"
-    result = check_console_address_accepted(value, mechanism="omrs")
-
-    if result["success"]:
-        tl.passed(LOG["omrs_address_accepted_ok"].format(value=value))
-    else:
-        tl.failed(
-            LOG["omrs_address_accepted_failed"].format(
-                value=value, errors=result["details"]
-            ),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20218)
-def test_omrs_console_ipv6_global_accepted(host):
-    """DISCOVERY_FVT_VALIDATE_V008d: Global unicast IPv6 accepted as omrs_ip."""
-    tc = TC["omrs_console_address_accepted"]
-    tl = TestLogger(TEST_NAMES["omrs_console_address_accepted"], tc["id"])
-    value = "2600:1f18::2"
-    result = check_console_address_accepted(value, mechanism="omrs")
-
-    if result["success"]:
-        tl.passed(LOG["omrs_address_accepted_ok"].format(value=value))
-    else:
-        tl.failed(
-            LOG["omrs_address_accepted_failed"].format(
-                value=value, errors=result["details"]
-            ),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
+        tl.passed(LOG["omrs_address_accepted_ok"].format(
+            value=", ".join(v for v, _ in cases)))
 
 
 # =====================================================================
@@ -150,142 +81,35 @@ def test_omrs_console_ipv6_global_accepted(host):
 
 @pytest.mark.functional
 @pytest.mark.order(20219)
-def test_omrs_console_link_local_rejected(host):
-    """DISCOVERY_FVT_VALIDATE_V009a: Link-local IPv6 rejected for omrs_ip."""
+def test_omrs_console_address_invalid_rejected(host):
+    """DISCOVERY_FVT_VALIDATE_V009: link-local, loopback, multicast, invalid rejected for omrs_ip."""
     tc = TC["omrs_console_address_invalid_rejected"]
     tl = TestLogger(
         TEST_NAMES["omrs_console_address_invalid_rejected"], tc["id"]
     )
-    value = "fe80::101"
-    result = check_console_address_rejected(
-        value, expected_keyword="link-local", mechanism="omrs"
-    )
 
-    if result["success"]:
-        tl.passed(
-            LOG["omrs_address_invalid_ok"].format(
-                value=value, errors=result["details"]
-            ),
+    cases = [
+        ("fe80::101", "link-local"),
+        ("127.0.0.1", "loopback"),
+        ("::1", "loopback"),
+        ("ff02::2", "multicast"),
+        ("not a host", "not a valid"),
+    ]
+    failures = []
+    for value, keyword in cases:
+        result = check_console_address_rejected(
+            value, expected_keyword=keyword, mechanism="omrs"
         )
+        if not result["success"]:
+            failures.append(f"'{value}' not rejected: {result['error']}")
+
+    if failures:
+        msg = "; ".join(failures)
+        tl.failed(msg)
+        assert False, msg
     else:
-        tl.failed(
-            LOG["omrs_address_invalid_failed"].format(value=value),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20220)
-def test_omrs_console_loopback_ipv4_rejected(host):
-    """DISCOVERY_FVT_VALIDATE_V009b: Loopback IPv4 rejected for omrs_ip."""
-    tc = TC["omrs_console_address_invalid_rejected"]
-    tl = TestLogger(
-        TEST_NAMES["omrs_console_address_invalid_rejected"], tc["id"]
-    )
-    value = "127.0.0.1"
-    result = check_console_address_rejected(
-        value, expected_keyword="loopback", mechanism="omrs"
-    )
-
-    if result["success"]:
-        tl.passed(
-            LOG["omrs_address_invalid_ok"].format(
-                value=value, errors=result["details"]
-            ),
-        )
-    else:
-        tl.failed(
-            LOG["omrs_address_invalid_failed"].format(value=value),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20221)
-def test_omrs_console_loopback_ipv6_rejected(host):
-    """DISCOVERY_FVT_VALIDATE_V009c: Loopback IPv6 rejected for omrs_ip."""
-    tc = TC["omrs_console_address_invalid_rejected"]
-    tl = TestLogger(
-        TEST_NAMES["omrs_console_address_invalid_rejected"], tc["id"]
-    )
-    value = "::1"
-    result = check_console_address_rejected(
-        value, expected_keyword="loopback", mechanism="omrs"
-    )
-
-    if result["success"]:
-        tl.passed(
-            LOG["omrs_address_invalid_ok"].format(
-                value=value, errors=result["details"]
-            ),
-        )
-    else:
-        tl.failed(
-            LOG["omrs_address_invalid_failed"].format(value=value),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20222)
-def test_omrs_console_multicast_rejected(host):
-    """DISCOVERY_FVT_VALIDATE_V009d: Multicast IPv6 rejected for omrs_ip."""
-    tc = TC["omrs_console_address_invalid_rejected"]
-    tl = TestLogger(
-        TEST_NAMES["omrs_console_address_invalid_rejected"], tc["id"]
-    )
-    value = "ff02::2"
-    result = check_console_address_rejected(
-        value, expected_keyword="multicast", mechanism="omrs"
-    )
-
-    if result["success"]:
-        tl.passed(
-            LOG["omrs_address_invalid_ok"].format(
-                value=value, errors=result["details"]
-            ),
-        )
-    else:
-        tl.failed(
-            LOG["omrs_address_invalid_failed"].format(value=value),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20223)
-def test_omrs_console_invalid_string_rejected(host):
-    """DISCOVERY_FVT_VALIDATE_V009e: Invalid string rejected for omrs_ip."""
-    tc = TC["omrs_console_address_invalid_rejected"]
-    tl = TestLogger(
-        TEST_NAMES["omrs_console_address_invalid_rejected"], tc["id"]
-    )
-    value = "not a host"
-    result = check_console_address_rejected(
-        value, expected_keyword="not a valid", mechanism="omrs"
-    )
-
-    if result["success"]:
-        tl.passed(
-            LOG["omrs_address_invalid_ok"].format(
-                value=value, errors=result["details"]
-            ),
-        )
-    else:
-        tl.failed(
-            LOG["omrs_address_invalid_failed"].format(value=value),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
+        tl.passed(LOG["omrs_address_invalid_ok"].format(
+            value="all invalid addresses", errors="all rejected"))
 
 
 # =====================================================================
@@ -294,74 +118,28 @@ def test_omrs_console_invalid_string_rejected(host):
 
 @pytest.mark.functional
 @pytest.mark.order(20224)
-def test_omrs_ipv6_url_brackets(host):
-    """DISCOVERY_FVT_VALIDATE_V010a: OMRS IPv6 URL uses brackets with /api/v1."""
+def test_omrs_ipv6_url_bracketing(host):
+    """DISCOVERY_FVT_VALIDATE_V010: IPv6 bracketed, IPv4/hostname not bracketed."""
     tc = TC["omrs_ipv6_url_bracketed"]
     tl = TestLogger(TEST_NAMES["omrs_ipv6_url_bracketed"], tc["id"])
-    result = check_omrs_ipv6_url_bracketed(
-        ip="fd00::101",
-        expected_base="https://[fd00::101]",
-        expected_api="https://[fd00::101]/api/v1",
-    )
 
-    if result["success"]:
-        tl.passed(
-            LOG["omrs_ipv6_url_ok"].format(url=result["details"])
+    cases = [
+        ("fd00::101", "https://[fd00::101]", "https://[fd00::101]/api/v1"),
+        ("192.168.1.101", "https://192.168.1.101", "https://192.168.1.101/api/v1"),
+        ("omrs.omnia.test", "https://omrs.omnia.test", "https://omrs.omnia.test/api/v1"),
+    ]
+    failures = []
+    for ip, exp_base, exp_api in cases:
+        result = check_omrs_ipv6_url_bracketed(
+            ip=ip, expected_base=exp_base, expected_api=exp_api
         )
+        if not result["success"]:
+            failures.append(f"'{ip}': {result['error']}")
+
+    if failures:
+        msg = "; ".join(failures)
+        tl.failed(msg)
+        assert False, msg
     else:
-        tl.failed(
-            LOG["omrs_ipv6_url_failed"].format(url=result["details"]),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20225)
-def test_omrs_ipv4_url_no_brackets(host):
-    """DISCOVERY_FVT_VALIDATE_V010b: OMRS IPv4 URL has no brackets."""
-    tc = TC["omrs_ipv6_url_bracketed"]
-    tl = TestLogger(TEST_NAMES["omrs_ipv6_url_bracketed"], tc["id"])
-    result = check_omrs_ipv6_url_bracketed(
-        ip="192.168.1.101",
-        expected_base="https://192.168.1.101",
-        expected_api="https://192.168.1.101/api/v1",
-    )
-
-    if result["success"]:
-        tl.passed(
-            LOG["omrs_ipv6_url_ok"].format(url=result["details"])
-        )
-    else:
-        tl.failed(
-            LOG["omrs_ipv6_url_failed"].format(url=result["details"]),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
-
-
-@pytest.mark.functional
-@pytest.mark.order(20226)
-def test_omrs_hostname_url_no_brackets(host):
-    """DISCOVERY_FVT_VALIDATE_V010c: OMRS hostname URL has no brackets."""
-    tc = TC["omrs_ipv6_url_bracketed"]
-    tl = TestLogger(TEST_NAMES["omrs_ipv6_url_bracketed"], tc["id"])
-    result = check_omrs_ipv6_url_bracketed(
-        ip="omrs.omnia.test",
-        expected_base="https://omrs.omnia.test",
-        expected_api="https://omrs.omnia.test/api/v1",
-    )
-
-    if result["success"]:
-        tl.passed(
-            LOG["omrs_ipv6_url_ok"].format(url=result["details"])
-        )
-    else:
-        tl.failed(
-            LOG["omrs_ipv6_url_failed"].format(url=result["details"]),
-            result["details"],
-        )
-
-    assert result["success"], result["error"]
+        tl.passed(LOG["omrs_ipv6_url_ok"].format(
+            url="all 3 URL forms correct"))
