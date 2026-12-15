@@ -243,6 +243,13 @@ def test_inventory_derives_the_endpoint_mode_when_no_earlier_play_set_it() -> No
     tasks_file = GENERATE_INVENTORIES / "tasks" / "main.yml"
     tasks = yaml.safe_load(tasks_file.read_text(encoding="utf-8"))
     by_name = {task["name"]: task for task in tasks}
+    required = [
+        "Load the admin network from network_spec.yml",
+        "Resolve Kubernetes API endpoint mode from the node placement",
+        "Set kube_vip fact from the deployed cluster entry",
+    ]
+    missing = [name for name in required if name not in by_name]
+    assert not missing, f"generate_inventories/tasks/main.yml no longer has task(s): {missing}"
     resolve = by_name["Resolve Kubernetes API endpoint mode from the node placement"]
     expression = resolve["ansible.builtin.set_fact"]["k8s_api_endpoint_mode"]
     assert "'haproxy' if used | length > 1 else 'vip'" in expression
