@@ -336,6 +336,7 @@ UT_TEST_CASE_IDS = {
         {
             150: "test_registry_image_pin_is_aligned_across_lifecycle",
             151: "test_registry_deploy_reconciles_pin_changes_for_active_service",
+            220: "test_domain_cleanup_removes_the_run_guard_directory",
         },
     ),
     **_module_cases(
