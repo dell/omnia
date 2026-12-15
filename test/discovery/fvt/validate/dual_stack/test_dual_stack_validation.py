@@ -133,8 +133,7 @@ def test_invalid_prefix_rejected(host):
         pytest.skip(result["details"])
 
     if result["success"]:
-        tl.passed(LOG["prefix_length_invalid_ok"].format(
-            value=result["details"], errors="validated"))
+        tl.passed(f"IPv6 prefix config valid: {result['details']}")
     else:
         tl.failed(result["error"])
 

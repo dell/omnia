@@ -245,9 +245,13 @@ def check_real_network_spec_validation(host) -> Dict[str, Any]:
 def check_real_network_spec_prefix(host) -> Dict[str, Any]:
     """V007: Read the real network_spec.yml and validate IPv6 prefix config.
 
-    If not dual-stack, skip. If dual-stack, verify ipv6_netmask_bits is
-    valid and primary_oim_admin_ipv6 is within the prefix.
+    If not dual-stack, skip. If dual-stack, verify:
+    - ipv6_subnet is a valid IPv6 network address
+    - ipv6_netmask_bits is in the valid range (48-124)
+    - primary_oim_admin_ipv6 is within the prefix (if set)
     """
+    import ipaddress as _ipa
+
     ns = read_real_network_spec(host)
     if not ns["success"]:
         return {"success": False, "details": "", "error": ns["error"]}
@@ -259,8 +263,61 @@ def check_real_network_spec_prefix(host) -> Dict[str, Any]:
             "details": f"addr_mode={addr_mode} — prefix validation not applicable",
             "error": "",
         }
-    # Validate the real prefix config
-    return check_dual_stack_network_spec_valid(admin)
+    failures = []
+    details_parts = []
+
+    # Check ipv6_subnet
+    ipv6_subnet = (admin.get("ipv6_subnet") or "").strip()
+    if not ipv6_subnet:
+        failures.append("ipv6_subnet is empty in dual-stack mode")
+    else:
+        try:
+            _ipa.ip_address(ipv6_subnet)
+            details_parts.append(f"ipv6_subnet={ipv6_subnet}")
+        except ValueError:
+            failures.append(f"ipv6_subnet='{ipv6_subnet}' is not a valid IPv6 address")
+
+    # Check ipv6_netmask_bits
+    ipv6_bits = admin.get("ipv6_netmask_bits", "")
+    if ipv6_bits:
+        try:
+            bits = int(ipv6_bits)
+            if 48 <= bits <= 124:
+                details_parts.append(f"ipv6_netmask_bits={bits}")
+            else:
+                failures.append(
+                    f"ipv6_netmask_bits={bits} outside valid range 48-124"
+                )
+        except (ValueError, TypeError):
+            failures.append(f"ipv6_netmask_bits='{ipv6_bits}' is not a valid integer")
+    else:
+        failures.append("ipv6_netmask_bits is empty in dual-stack mode")
+
+    # Check primary_oim_admin_ipv6 is within prefix (if set)
+    admin_ipv6 = (admin.get("primary_oim_admin_ipv6") or "").strip()
+    if admin_ipv6 and ipv6_subnet and ipv6_bits:
+        try:
+            network = _ipa.ip_network(f"{ipv6_subnet}/{ipv6_bits}", strict=False)
+            addr = _ipa.ip_address(admin_ipv6)
+            if addr in network:
+                details_parts.append(f"primary_oim_admin_ipv6={admin_ipv6} in {network}")
+            else:
+                failures.append(
+                    f"primary_oim_admin_ipv6={admin_ipv6} not in {network}"
+                )
+        except ValueError as exc:
+            failures.append(f"prefix check error: {exc}")
+    elif admin_ipv6:
+        details_parts.append(f"primary_oim_admin_ipv6={admin_ipv6} (prefix check skipped)")
+
+    if failures:
+        msg = "; ".join(failures)
+        return {"success": False, "details": msg, "error": msg}
+    return {
+        "success": True,
+        "details": "; ".join(details_parts) if details_parts else "dual-stack prefix config valid",
+        "error": "",
+    }
 
 
 def check_real_omrs_console_address(host) -> Dict[str, Any]:
