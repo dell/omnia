@@ -8,14 +8,20 @@
     - tag: image tag (if using tag)
     - digest: image digest (if using digest)
     - pull_ref: complete reference for crictl pull (package:tag or package@digest)
+    - pinned_ref: package:tag@digest, pulled after pull_ref to verify the digest
 #}
 {% if additional_images_dict is defined and additional_images_dict[role_name] is defined and additional_images_dict[role_name] | length > 0 %}
         - |
           echo "Pulling additional_packages.json images for {{ role_name }}..."
           ADDITIONAL_IMAGES=({% for image in additional_images_dict[role_name] %}"{{ image.pull_ref }}"{% if not loop.last %} {% endif %}{% endfor %})
+          PINNED_IMAGES=({% for image in additional_images_dict[role_name] if image.pinned_ref is defined %}"{{ image.pinned_ref }}"{% if not loop.last %} {% endif %}{% endfor %})
           for img in "${ADDITIONAL_IMAGES[@]}"; do
             echo "Pulling $img..."
             crictl pull "$img" || echo "Failed to pull $img"
+          done
+          for img in "${PINNED_IMAGES[@]}"; do
+            echo "Verifying pinned image $img..."
+            crictl pull "$img" || echo "WARNING: pinned digest not available for $img"
           done
           echo "Completed pulling additional images for {{ role_name }}."
 {% endif %}

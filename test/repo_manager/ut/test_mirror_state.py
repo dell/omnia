@@ -322,5 +322,68 @@ class RpmTaskSelectionTests(unittest.TestCase):
         )
 
 
+def _image(composite_hash, status, digest=None):
+    entry = dict(_package(composite_hash, status),
+                 package_name="registry.k8s.io/pause", type="image", version="3.10")
+    if digest:
+        entry["digest"] = digest
+    return entry
+
+
+class ImageDigestMirrorTests(unittest.TestCase):
+    """A pinned image digest is part of the persisted mirror identity."""
+
+    DIGEST_A = "sha256:" + "a" * 64
+    DIGEST_B = "sha256:" + "b" * 64
+
+    def _changes(self, existing, current):
+        mirror_data = mirror_status._empty_mirror_index()
+        mirror_data["MirrorIndex"]["packages"] = {"img": existing}
+        return mirror_status.detect_package_changes(
+            {"x86_64": {"img": current}}, mirror_data, "x86_64", LOGGER
+        )
+
+    def test_repinned_image_digest_is_re_mirrored(self):
+        """A new digest for the same tag, or a first digest, is re-mirrored."""
+        for old_digest in (self.DIGEST_A, None):
+            with self.subTest(old_digest=old_digest):
+                result = self._changes(
+                    _image("img", "mirrored", old_digest),
+                    _image("img", "pending", self.DIGEST_B),
+                )
+                self.assertEqual(
+                    [item["hash"] for item in result["re_mirror"]], ["img"])
+                self.assertEqual(result["skip"], [])
+
+    def test_unchanged_image_digest_is_skipped(self):
+        """A mirrored image with the same digest is not scheduled again."""
+        result = self._changes(
+            _image("img", "mirrored", self.DIGEST_A),
+            _image("img", "pending", self.DIGEST_A),
+        )
+        self.assertEqual([item["hash"] for item in result["skip"]], ["img"])
+
+    def test_status_update_keeps_recorded_digest(self):
+        """Status updates without a digest keep it; an empty digest clears it."""
+        mirror_data = mirror_status._empty_mirror_index()
+        args = ("registry.k8s.io/pause", "image", "3.10", "x86_64", "img",
+                "group", ["catalog"])
+        mirror_status.update_mirror_index_entry(
+            mirror_data, *args, "pending", digest=self.DIGEST_A)
+        entry = mirror_data["MirrorIndex"]["packages"]["img"]
+        self.assertEqual(entry["digest"], self.DIGEST_A)
+        mirror_status.update_mirror_index_entry(mirror_data, *args, "mirrored")
+        self.assertEqual(entry["digest"], self.DIGEST_A)
+        mirror_status.update_mirror_index_entry(
+            mirror_data, *args, "pending", digest="")
+        self.assertNotIn("digest", entry)
+
+    def test_digest_field_is_ignored_for_non_images(self):
+        """Only image entries compare digests."""
+        existing = _package("pkg", "mirrored")
+        current = dict(_package("pkg", "pending"), digest=self.DIGEST_A)
+        self.assertFalse(mirror_status.image_digest_changed(existing, current))
+
+
 if __name__ == "__main__":
     unittest.main()

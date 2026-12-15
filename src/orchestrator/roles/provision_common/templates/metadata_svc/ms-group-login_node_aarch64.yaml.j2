@@ -254,7 +254,6 @@
         - mkdir -p {{ slurm_slurmd_spool_dir_effective }}
         - chmod {{ file_mode_755 }} {{ slurm_slurmd_spool_dir_effective }}
         - chown -R {{ slurm_user }}:{{ slurm_user }} {{ slurm_slurmd_spool_dir_effective }}
-        - setenforce 0
         - systemctl enable firewalld
         - systemctl start firewalld
         - firewall-cmd --permanent --add-service=ssh
@@ -338,7 +337,6 @@
         - firewall-cmd --permanent --add-port={{ ldap_ssl_port }}/tcp
         - firewall-cmd --reload
 
-        - setenforce 0
         - authselect select sssd with-mkhomedir --force
         - sudo systemctl enable --now oddjobd.service
         - sudo systemctl enable --now sssd

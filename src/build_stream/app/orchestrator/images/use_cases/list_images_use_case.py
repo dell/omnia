@@ -64,7 +64,11 @@ class ListImagesUseCase:
         group_responses = []
         for ig in image_groups:
             images = [
-                ImageResponse(role=img.role, image_name=img.image_name)
+                ImageResponse(
+                    role=img.role,
+                    image_name=img.image_name,
+                    oci_image_name=img.oci_image_name,
+                )
                 for img in ig.images
             ]
             group_responses.append(

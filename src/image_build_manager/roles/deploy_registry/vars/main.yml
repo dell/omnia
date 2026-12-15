@@ -23,6 +23,7 @@ registry_port: 5000
 registry_storage_dir: "{{ shared_path }}/registry/data"
 registry_image: "docker.io/library/registry"
 registry_tag: "3.1.2"
+registry_digest: "sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c"
 
 # Retry and delay settings
 max_retries: 10
@@ -35,6 +36,9 @@ download_retries: 5
 download_delay: 10
 
 # regctl
-regctl_url: "https://github.com/regclient/regclient/releases/latest/download/regctl-linux-amd64"
+# Pinned release and SHA256 (Req-SEC-C-3); bump both together
+regctl_version: "v0.11.7"
+regctl_url: "https://github.com/regclient/regclient/releases/download/{{ regctl_version }}/regctl-linux-amd64"
+regctl_sha256: "3737fbbdd791e04e7a831640b681f3397a376498e80e2ad9b1b2d27296f239bc"
 regctl_dest: "/usr/local/bin/regctl"
 file_perm_rwx: "0755"
