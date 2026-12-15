@@ -279,6 +279,7 @@ from .kubernetes_runtime_pxeboot_func import (
 )
 from .kafka_local_disk_pxeboot_func import (
     check_kubernetes_kafka_disk_status,
+    check_kubernetes_kafka_hardware_resolution,
     check_kubernetes_kafka_node_label,
 )
 from .topolvm_storageclass_pxeboot_func import (
@@ -699,6 +700,7 @@ __all__ = [
     "check_kubernetes_workload_scheduling",
     "check_kubernetes_kafka_disk_status",
     "check_kubernetes_kafka_node_label",
+    "check_kubernetes_kafka_hardware_resolution",
     "check_topolvm_installed_when_kafka_declared",
     "check_topolvm_capacity_per_node",
     "check_kafka_storageclass_properties",

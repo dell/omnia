@@ -28,6 +28,7 @@ if str(SOURCE_PLUGIN_ROOT) not in sys.path:
 
 from module_utils.orchestrator_validation.validators import (  # noqa: E402
     local_disk_map,
+    storage_config_validator,
 )
 
 KUBE_NODE_GROUP = "service_kube_node_x86_64"
@@ -188,3 +189,163 @@ def test_bad_node_range_is_rejected(value):
     """ORCH_UT_481: Reversed, oversized (>256) and non-IP ranges are refused."""
     with pytest.raises(ValueError):
         local_disk_map.parse_node_range(value)
+
+
+def test_build_map_rows_includes_slot_and_target_id():
+    """ORCH_UT_493: Map rows include slot and target_id from node_overrides."""
+    local_storage = [
+        {
+            "name": "kafka_disk",
+            "purpose": "kafka",
+            "disk_type": "ssd",
+            "volume_group": "omnia-kafka-vg",
+            "functional_group_prefix": ["service_kube_node"],
+            "node_overrides": [
+                {"node": "10.60.0.11", "slot": 8, "target_id": 0},
+                {"node": "10.60.0.13", "slot": 2, "target_id": 0},
+            ],
+        }
+    ]
+    rows = local_disk_map.build_map_rows(local_storage, NODE_GROUPS, KNOWN_GROUPS)
+    by_node = {(r["node"], r["entry"]): r for r in rows}
+
+    row_11 = by_node[("10.60.0.11", "kafka_disk")]
+    assert row_11["slot"] == 8
+    assert row_11["target_id"] == 0
+
+    row_13 = by_node[("10.60.0.13", "kafka_disk")]
+    assert row_13["slot"] == 2
+    assert row_13["target_id"] == 0
+
+
+def test_build_map_rows_defaults_target_id_to_zero_when_omitted():
+    """ORCH_UT_494: When slot is specified without target_id, target_id defaults to 0."""
+    local_storage = [
+        {
+            "name": "kafka_disk",
+            "purpose": "kafka",
+            "disk_type": "ssd",
+            "volume_group": "omnia-kafka-vg",
+            "functional_group_prefix": ["service_kube_node"],
+            "node_overrides": [
+                {"node": "10.60.0.11", "slot": 8}
+            ],
+        }
+    ]
+    rows = local_disk_map.build_map_rows(local_storage, NODE_GROUPS, KNOWN_GROUPS)
+    row_11 = next(r for r in rows if r["node"] == "10.60.0.11")
+    assert row_11["slot"] == 8
+    assert row_11["target_id"] == 0
+
+
+def test_disabled_node_override_rejects_slot_and_target_id():
+    """ORCH_UT_495: A node_overrides entry with enabled: false rejects slot and target_id."""
+    invalid_storage = {
+        "local_storage": [
+            {
+                "name": "kafka_disk",
+                "purpose": "kafka",
+                "disk_type": "ssd",
+                "volume_group": "omnia-kafka-vg",
+                "functional_group_prefix": ["service_kube_node"],
+                "node_overrides": [
+                    {"node": "10.60.0.11", "enabled": False, "slot": 8}
+                ],
+            }
+        ],
+        "mounts": [{"name": "nfs_k8s", "mount_point": "/opt/omnia/k8s_mount"}],
+    }
+    errors = storage_config_validator.validate(invalid_storage, {}, {}, "/tmp")
+    assert any("specifies slot or target_id with enabled: false" in err for err in errors)
+
+
+def test_build_map_rows_computes_equal_percentage_split_for_extra_mounts():
+    """ORCH_UT_496: Multiple extra mounts without percentages are split equally with etcd."""
+    local_storage = [
+        {
+            "name": "etcd_disk",
+            "purpose": "etcd",
+            "disk_type": "boss",
+            "fs_type": "ext4",
+            "functional_group_prefix": ["service_kube_control_plane"],
+            "extra_mounts": [
+                {"mount_point": "/mnt/extra1"},
+                {"mount_point": "/mnt/extra2"},
+            ],
+        }
+    ]
+    rows = local_disk_map.build_map_rows(local_storage, NODE_GROUPS, KNOWN_GROUPS)
+    row = next(r for r in rows if r["node"] == "10.60.0.2")
+    assert row["etcd_percentage"] == 34
+    assert len(row["extra_mounts"]) == 2
+    assert row["extra_mounts"][0]["percentage"] == 33
+    assert row["extra_mounts"][1]["percentage"] == 33
+    assert row["extra_mounts"][0]["fs_type"] == "ext4"
+
+
+def test_build_map_rows_honors_explicit_percentages_for_extra_mounts():
+    """ORCH_UT_497: Explicit percentages on extra mounts subtract from etcd 100% share."""
+    local_storage = [
+        {
+            "name": "etcd_disk",
+            "purpose": "etcd",
+            "disk_type": "boss",
+            "fs_type": "xfs",
+            "functional_group_prefix": ["service_kube_control_plane"],
+            "extra_mounts": [
+                {"name": "extra_lv1", "mount_point": "/mnt/extra1", "percentage": 20},
+                {"name": "extra_lv2", "mount_point": "/mnt/extra2", "percentage": 30, "fs_type": "ext4"},
+            ],
+        }
+    ]
+    rows = local_disk_map.build_map_rows(local_storage, NODE_GROUPS, KNOWN_GROUPS)
+    row = next(r for r in rows if r["node"] == "10.60.0.2")
+    assert row["etcd_percentage"] == 50
+    assert row["extra_mounts"][0]["percentage"] == 20
+    assert row["extra_mounts"][0]["fs_type"] == "xfs"
+    assert row["extra_mounts"][1]["percentage"] == 30
+    assert row["extra_mounts"][1]["fs_type"] == "ext4"
+
+
+def test_storage_validator_rejects_mixed_percentages_and_duplicate_names():
+    """ORCH_UT_498: Validator enforces all-or-nothing percentages and unique extra mount names."""
+    mixed_config = {
+        "local_storage": [
+            {
+                "name": "etcd_disk",
+                "purpose": "etcd",
+                "functional_group_prefix": ["service_kube_control_plane"],
+                "disk_type": "boss",
+                "fs_type": "ext4",
+                "mount_options": "noatime",
+                "extra_mounts": [
+                    {"name": "extra_lv1", "mount_point": "/mnt/scratch", "percentage": 30},
+                    {"name": "extra_lv2", "mount_point": "/opt/logs"},
+                ],
+            }
+        ],
+        "mounts": [{"name": "nfs_k8s", "mount_point": "/opt/omnia/k8s_mount"}],
+    }
+    errors = storage_config_validator.validate(mixed_config, {}, {}, "/tmp")
+    assert any("either all extra_mounts must specify a percentage, or all must omit it" in err for err in errors)
+
+    dup_name_config = {
+        "local_storage": [
+            {
+                "name": "etcd_disk",
+                "purpose": "etcd",
+                "functional_group_prefix": ["service_kube_control_plane"],
+                "disk_type": "boss",
+                "fs_type": "ext4",
+                "mount_options": "noatime",
+                "extra_mounts": [
+                    {"name": "extra_lv1", "mount_point": "/mnt/scratch", "percentage": 30},
+                    {"name": "extra_lv1", "mount_point": "/opt/logs", "percentage": 30},
+                ],
+            }
+        ],
+        "mounts": [{"name": "nfs_k8s", "mount_point": "/opt/omnia/k8s_mount"}],
+    }
+    dup_errors = storage_config_validator.validate(dup_name_config, {}, {}, "/tmp")
+    assert any("Duplicate name 'extra_lv1'" in err for err in dup_errors)
+

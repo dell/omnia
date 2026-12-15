@@ -653,6 +653,16 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify per-node Kafka disk status file exists and reports valid result",
         "component": "Kafka disk status file",
     },
+    "kafka_hardware_slot_resolution": {
+        "id": "ORCH_FVT_PXEBOOT_V632",
+        "title": "Verify Kafka disk resolution via PCIe slot and SCSI target ID",
+        "component": "Kafka hardware slot resolution",
+    },
+    "kubernetes_local_etcd_extra_mounts": {
+        "id": "ORCH_FVT_PXEBOOT_V633",
+        "title": "Verify local etcd volume group and extra mount points on control planes",
+        "component": "Kubernetes local etcd multi-mount",
+    },
     # ── TopoLVM / Kafka StorageClass — ER-ORCH-011 Story 4 ──────────────────
     "topolvm_installed_when_kafka_declared": {
         "id": "ORCH_FVT_PXEBOOT_V640",

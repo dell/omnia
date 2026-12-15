@@ -966,6 +966,12 @@ PXEBOOT_COMMANDS: dict[str, str] = {
     "kafka_error_log": (
         "grep -m 1 'ERROR node=%s' /var/log/local-disk-prep.log 2>/dev/null || true"
     ),
+    "kafka_slot_resolution_log": (
+        "grep -m 1 'Resolving disk by PCIe Slot' /var/log/local-disk-prep.log 2>/dev/null || true"
+    ),
+    "etcd_extra_mounts_check": (
+        "df -h /var/lib/etcd %s 2>/dev/null"
+    ),
     # ── TopoLVM / Kafka StorageClass — ER-ORCH-011 Story 4 ──────────────────
     # Return all StorageClass objects as JSON (run on the control plane)
     "topolvm_storageclasses": (
