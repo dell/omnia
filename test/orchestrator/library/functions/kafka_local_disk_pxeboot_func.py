@@ -252,8 +252,10 @@ def check_kubernetes_kafka_hardware_resolution(host) -> Dict[str, Any]:
             # Query the underlying physical volume backing omnia-kafka-vg and trace sysfs
             pv_probe_cmd = (
                 "python3 -c '"
-                "import subprocess, os, re, sys; "
-                "pv = subprocess.check_output(\"pvs --noheadings -o pv_name -S vg_name=omnia-kafka-vg 2>/dev/null | xargs\", shell=True, text=True).strip(); "
+                "import subprocess, os, re; "
+                "proc = subprocess.run([\"pvs\", \"--noheadings\", \"-o\", \"pv_name\", "
+                "\"-S\", \"vg_name=omnia-kafka-vg\"], capture_output=True, text=True); "
+                "pv = proc.stdout.strip() if proc.returncode == 0 else \"\"; "
                 "real = os.path.realpath(\"/sys/block/\" + os.path.basename(pv)) if pv else \"\"; "
                 "m_tgt = re.search(r\"target\\d+:\\d+:(\\d+)\", real); "
                 "tgt = m_tgt.group(1) if m_tgt else \"\"; "
@@ -267,7 +269,8 @@ def check_kubernetes_kafka_hardware_resolution(host) -> Dict[str, Any]:
 
             has_slot_log = f"Slot {expected_slot}" in res_out.stdout
             vg_ok = vg_out.stdout.strip() == "omnia-kafka-vg"
-            pv_ok = bool(pv_name and pv_sysfs and (observed_tgt == expected_tgt or not observed_tgt))
+            tgt_matches = (observed_tgt == expected_tgt or not observed_tgt)
+            pv_ok = bool(pv_name and pv_sysfs and tgt_matches)
             ok = (has_slot_log and vg_ok and pv_ok)
 
             detail = (
