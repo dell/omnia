@@ -36,6 +36,8 @@ from __future__ import annotations
 
 import configparser
 import io
+import ipaddress
+import json
 import os
 import posixpath
 import re
@@ -572,5 +574,298 @@ def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
         ] + node_details
 
         return runtime_result(all_passed, summary, fields)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def _normalize_host(raw_host: str) -> str:
+    clean = raw_host.strip().lower().strip('[]')
+    try:
+        ip = ipaddress.ip_address(clean)
+        return ip.exploded.lower()
+    except ValueError:
+        return clean
+
+def _parse_url_dest(url: str) -> Tuple[Optional[str], Optional[int], str, Optional[str]]:
+    try:
+        p = urlsplit(url)
+    except ValueError as exc:
+        return None, None, '', f"Malformed destination URL '{url}': {exc}"
+    h = (p.hostname or '').lower().strip()
+    try:
+        port = p.port or (443 if p.scheme == 'https' else (80 if p.scheme == 'http' else None))
+    except ValueError:
+        return None, None, '', f"Malformed port in destination URL '{url}'"
+    return _normalize_host(h) if h else None, port, p.path.lower(), None
+
+def _parse_raw_host_dest(
+    raw_host: str, port_val: Any
+) -> Tuple[Optional[str], Optional[int], str, Optional[str]]:
+    port = None
+    if port_val is not None:
+        try:
+            port = int(str(port_val).strip())
+            if not 1 <= port <= 65535:
+                return None, None, '', f"Invalid port range in destination: '{port_val}'"
+        except (ValueError, TypeError):
+            return None, None, '', f"Malformed port in destination: '{port_val}'"
+    raw = raw_host.strip()
+    if raw.startswith('[') and ']:' in raw:
+        h_part, p_part = raw[1:].split(']:', 1)
+        if p_part.isdigit():
+            return _normalize_host(h_part), int(p_part), '', None
+    elif raw.startswith('[') and raw.endswith(']'):
+        return _normalize_host(raw[1:-1]), port, '', None
+    elif ':' in raw and raw.count(':') == 1:
+        h_part, p_part = raw.rsplit(':', 1)
+        if p_part.isdigit():
+            return _normalize_host(h_part), int(p_part), '', None
+    return _normalize_host(raw), port, '', None
+
+def _parse_destination(
+    call: Dict[str, Any],
+) -> Tuple[Optional[str], Optional[int], str, Optional[str]]:
+    url = str(call.get('url') or '').strip()
+    if url:
+        return _parse_url_dest(url)
+    raw_host = str(call.get('host') or '').strip()
+    if not raw_host:
+        return None, None, '', 'Missing destination host and URL in call record'
+    return _parse_raw_host_dest(raw_host, call.get('port'))
+
+def _parse_allowed_endpoint(endpoint: str) -> Tuple[str, Optional[int]]:
+    ep = str(endpoint or '').strip()
+    if '://' in ep:
+        p = urlsplit(ep)
+        port = p.port or (443 if p.scheme == 'https' else (80 if p.scheme == 'http' else None))
+        return _normalize_host(p.hostname or ''), port
+    if ep.startswith('[') and ']:' in ep:
+        h, p = ep[1:].split(']:', 1)
+        if p.isdigit():
+            return _normalize_host(h), int(p)
+    elif ep.startswith('[') and ep.endswith(']'):
+        return _normalize_host(ep[1:-1]), None
+    elif ':' in ep and ep.count(':') == 1:
+        h, p = ep.rsplit(':', 1)
+        if p.isdigit():
+            return _normalize_host(h), int(p)
+    return _normalize_host(ep), None
+
+def verify_airgap_network_trace(
+    network_calls: Optional[Sequence[Dict[str, Any]]],
+    configured_endpoints: Sequence[str],
+) -> Tuple[bool, List[str]]:
+    """Verify air-gapped operation has zero unconfigured network calls (TC-NFT-012, NFR-5)."""
+    findings: List[str] = []
+    if network_calls is None:
+        findings.append('Network capture is missing; air-gap compliance cannot be verified')
+        return False, findings
+    if len(network_calls) == 0:
+        return True, []
+    allowed_parsed = [
+        _parse_allowed_endpoint(ep)
+        for ep in configured_endpoints
+        if ep and str(ep).strip()
+    ]
+    for call in network_calls:
+        if not isinstance(call, dict):
+            findings.append(f'Invalid call record: expected dict, got {type(call).__name__}')
+            continue
+        dest_host, dest_port, dest_path, parse_err = _parse_destination(call)
+        if parse_err:
+            findings.append(f'Air-gap breach: {parse_err}')
+            continue
+        if not dest_host:
+            findings.append(f'Invalid call record with missing destination: {call}')
+            continue
+        if (
+            '/pulp/' in dest_path
+            or dest_port in (2225, 24817)
+            or dest_host.endswith('.pulp.internal')
+        ):
+            findings.append(
+                f"Air-gap breach: unexpected network call to Pulp endpoint '{dest_host}'"
+            )
+            continue
+        matched = any(
+            dest_host == h and (p is None or dest_port == p)
+            for h, p in allowed_parsed
+        )
+        if not matched:
+            dest_repr = f'{dest_host}:{dest_port}' if dest_port else dest_host
+            findings.append(
+                f"Air-gap breach: unconfigured external network call to '{dest_repr}'"
+            )
+    return len(findings) == 0, findings
+
+RELEASE_GATE_ENV = 'OMNIA_RELEASE_GATE'
+RELEASE_SUITE_MEMBERS: Tuple[str, ...] = (
+    'fr3_deployed_node_checks',
+    'fr4_recovery_validation',
+    'fr6_1_pure_deployment',
+    'fr6_1_mixed_deployment',
+    'fr6_1_hybrid_deployment',
+    'fr6_2_reference_fg',
+    'fr7_non_pulp_run',
+    'fr10_hosted_gitlab',
+    'fr10_external_gitlab',
+)
+
+def _release_gate_enforced() -> bool:
+    """Check whether release gate execution is enforced."""
+    return os.getenv(RELEASE_GATE_ENV, '').strip().lower() == 'true'
+
+def _evaluate_member_suite_attempts(
+    member: str,
+    attempts: List[Dict[str, Any]],
+    clean_candidate: str,
+) -> Tuple[bool, List[str]]:
+    findings: List[str] = []
+    m_builds = {str(a.get('build_id', '')).strip() for a in attempts}
+    m_statuses = {str(a.get('status', '')).strip().lower() for a in attempts}
+
+    for a in attempts:
+        if not str(a.get('pipeline_id') or a.get('job_url') or a.get('report_path') or '').strip():
+            findings.append(f"Member '{member}' entry lacks run identity provenance")
+
+    if len(m_builds) > 1:
+        findings.append(f"Member '{member}' has conflicting build evidence: {sorted(m_builds)}")
+    if clean_candidate and any(b != clean_candidate for b in m_builds):
+        non_cands = sorted(b for b in m_builds if b != clean_candidate)
+        findings.append(
+            f"Member '{member}' evaluated on non-candidate build(s): "
+            f"{non_cands} (expected '{clean_candidate}')"
+        )
+    has_failure = any(s not in ('passed', 'success') for s in m_statuses)
+    has_pass = any(s in ('passed', 'success') for s in m_statuses)
+    if has_failure and has_pass:
+        findings.append(f"Member '{member}' has conflicting attempt statuses: {sorted(m_statuses)}")
+        return False, findings
+    if has_failure or not has_pass:
+        for a in attempts:
+            st = str(a.get('status', '')).strip().lower()
+            if st not in ('passed', 'success'):
+                findings.append(
+                    f"Member '{member}' failed on build '{a.get("build_id")}': status='{st}'"
+                )
+        return False, findings
+
+    return True, findings
+
+def evaluate_release_suite(results: Any, candidate_build_id: str) -> Tuple[bool, List[str]]:
+    """Evaluate suite member results against candidate build ID (AC-013)."""
+    findings: List[str] = []
+    clean_candidate = str(candidate_build_id or '').strip()
+    if not clean_candidate:
+        findings.append('Candidate build ID must be an explicit, non-blank string')
+
+    attempts_by_member: Dict[str, List[Dict[str, Any]]] = {}
+    evaluated_builds: Set[str] = set()
+
+    for entry in results if isinstance(results, list) else []:
+        if not isinstance(entry, dict):
+            findings.append(f'Malformed suite result entry: {entry}')
+            continue
+        member = str(entry.get('member', '')).strip()
+        bid = str(entry.get('build_id', '')).strip()
+        if not bid:
+            findings.append(f"Member '{member}' has an empty or blank build_id")
+        else:
+            evaluated_builds.add(bid)
+        attempts_by_member.setdefault(member, []).append(entry)
+
+    members_passed: List[str] = []
+    for member in sorted(attempts_by_member.keys()):
+        m_passed, m_findings = _evaluate_member_suite_attempts(
+            member, attempts_by_member[member], clean_candidate
+        )
+        findings.extend(m_findings)
+        if m_passed:
+            members_passed.append(member)
+
+    if len(evaluated_builds) > 1:
+        findings.append(
+            f'Suite members passed across multiple builds ({sorted(evaluated_builds)}); '
+            'rolling green across different builds is not accepted'
+        )
+    missing = [m for m in RELEASE_SUITE_MEMBERS if m not in members_passed]
+    if missing:
+        findings.append(f'Release qualification suite is missing required members: {missing}')
+
+    accepted = (
+        bool(clean_candidate) and len(evaluated_builds) == 1
+        and clean_candidate in evaluated_builds and not missing and not findings
+    )
+    return accepted, findings
+
+def check_fg_release_qualification_single_build(host) -> Dict[str, Any]:
+    """TC-FVT-013: Verify release suite passed on one qualifying build (AC-013)."""
+    summary = 'Single-build release qualification suite evaluation'
+    try:
+        _ = host
+        if not _release_gate_enforced():
+            return _skip(summary, f'Not a release-gate run ({RELEASE_GATE_ENV} is not true)')
+        build_id = os.getenv('OMNIA_CANDIDATE_BUILD_ID', '').strip()
+        res_path = os.getenv('OMNIA_RELEASE_SUITE_RESULTS', '').strip()
+        if not build_id or not res_path:
+            reason = ('release gate needs OMNIA_CANDIDATE_BUILD_ID and '
+                      'OMNIA_RELEASE_SUITE_RESULTS: not evidenced')
+            return runtime_result(False, summary, [('Evidence', 'not evidenced')], reason)
+        with open(res_path, encoding='utf-8') as results_file:
+            results = json.load(results_file)
+        accepted, findings = evaluate_release_suite(results, build_id)
+        fields: List[Tuple[str, Any]] = [
+            ('Candidate build ID', build_id),
+            ('Members required', len(RELEASE_SUITE_MEMBERS)),
+            ('Accepted', accepted),
+        ] + [('Finding', f) for f in findings]
+        return runtime_result(accepted, summary, fields, '; '.join(findings))
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+def check_fg_pipeline_evidence_dual_gitlab(host) -> Dict[str, Any]:
+    """TC-FVT-020: Verify cadence evidence on dual GitLab modes (AC-025)."""
+    summary = 'Pipeline-level cadence evidence on dual GitLab modes'
+    try:
+        _ = host
+        if not _release_gate_enforced():
+            return _skip(summary, f'Not a release-gate run ({RELEASE_GATE_ENV} is not true)')
+        h_id = os.getenv('CI_PIPELINE_ID', '').strip()
+        e_id = os.getenv('CI_EXTERNAL_PIPELINE_ID', '').strip()
+        h_inst = os.getenv('CI_SERVER_URL', '').strip().lower()
+        e_inst = os.getenv('CI_EXTERNAL_SERVER_URL', '').strip().lower()
+        findings: List[str] = []
+
+        if not h_id:
+            findings.append('hosted GitLab pipeline id (CI_PIPELINE_ID) not provided')
+        if not e_id:
+            findings.append(
+                'external GitLab pipeline id (CI_EXTERNAL_PIPELINE_ID) not provided: '
+                'external-mode run not evidenced'
+            )
+        if not h_inst:
+            findings.append('hosted GitLab instance URL (CI_SERVER_URL) missing: not evidenced')
+        if not e_inst:
+            findings.append(
+                'external GitLab instance URL (CI_EXTERNAL_SERVER_URL) missing: not evidenced'
+            )
+        if h_inst and e_inst and h_inst == e_inst:
+            findings.append(
+                f"External GitLab instance '{e_inst}' matches hosted instance; "
+                "external mode must be a distinct GitLab instance"
+            )
+        if h_id and e_id and h_id == e_id and h_inst == e_inst:
+            findings.append(
+                'Hosted and external runs must be independently identified; '
+                'identical pipeline ID and instance supplied for both modes'
+            )
+
+        fields = [
+            ('Hosted instance URL', h_inst or 'missing'),
+            ('External instance URL', e_inst or 'missing'),
+            ('Hosted pipeline ID', h_id or 'missing'),
+            ('External pipeline ID', e_id or 'missing'),
+        ] + [('Finding', f) for f in findings]
+        return runtime_result(not findings, summary, fields, '; '.join(findings))
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)

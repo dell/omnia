@@ -1998,6 +1998,14 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify flexible group validation after ER-ORCH-009 recovery",
         "component": "FG recovery validation",
     },
+    "fg_release_qualification_single_build": {
+        "id": "ORCH_FVT_PXEBOOT_V730", "component": "FG single-build release qualification",
+        "title": "Verify minimum release suite passes on a single qualifying build",
+    },
+    "fg_pipeline_evidence_dual_gitlab": {
+        "id": "ORCH_FVT_PXEBOOT_V731", "component": "FG dual GitLab pipeline evidence",
+        "title": "Verify pipeline-level evidence on both hosted and external GitLab modes",
+    },
 }
 
 CLEANUP_TEST_CASES: dict[str, dict[str, str]] = {
