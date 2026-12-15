@@ -91,7 +91,7 @@ def test_pxe_mapping_columns(host):
     if result["success"]:
         tl.passed(LOG["pxe_mapping_columns_ok"].format(
             columns="FUNCTIONAL_GROUP_NAME, SERVICE_TAG, HOSTNAME, "
-                    "ADMIN_MAC, ADMIN_IP, BMC_IP"
+                    "ADMIN_MAC, ADMIN_IPV4, BMC_IPV4"
         ), result["details"])
     else:
         tl.failed(LOG["pxe_mapping_columns_missing"].format(

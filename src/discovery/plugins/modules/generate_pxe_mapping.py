@@ -89,6 +89,28 @@ options:
         required: false
         type: str
         default: ""
+    admin_addr_mode:
+        description: >
+            Admin address mode. "dual-stack" enables ADMIN_IPV6 derivation;
+            "ipv4-only" (default) leaves ADMIN_IPV6 empty.
+        required: false
+        type: str
+        default: "ipv4-only"
+    admin_ipv6_subnet:
+        description: >
+            Admin IPv6 subnet (e.g. fd00::) used to derive ADMIN_IPV6 from
+            BMC IP last two octets.  Only used when admin_addr_mode is
+            "dual-stack".
+        required: false
+        type: str
+        default: ""
+    primary_oim_admin_ipv6:
+        description: >
+            OIM admin IPv6 address (e.g. fd00::150).  ADMIN_IPV6 values that
+            collide with this address are cleared.
+        required: false
+        type: str
+        default: ""
     os_type:
         description: Target OS type used to inject OS identity into unversioned functional groups
         required: false
@@ -486,6 +508,126 @@ def generate_hostname(prefix: str, number: int, padding: int) -> str:
     return f"{prefix}{str(number).zfill(padding)}"
 
 
+def _validate_bmc_ipv6(raw_addr: str) -> str:
+    """Validate a BMC IPv6 address: accept global unicast or unique-local only.
+
+    Returns the normalised address string, or empty string if invalid
+    (link-local, loopback, multicast, malformed).
+
+    Python's ``is_global`` misclassifies multicast as global and
+    documentation-range (2001:db8::/32) as non-global, so we check the
+    2000::/3 and fc00::/7 ranges explicitly.
+    """
+    try:
+        addr = ipaddress.IPv6Address(raw_addr)
+    except (ipaddress.AddressValueError, ValueError):
+        return ""
+    # Reject link-local, loopback, multicast, unspecified first.
+    if addr.is_link_local or addr.is_loopback or addr.is_multicast or addr.is_unspecified:
+        return ""
+    # Accept global unicast (2000::/3) or unique-local (fc00::/7).
+    _GLOBAL_UNICAST = ipaddress.IPv6Network("2000::/3")
+    _UNIQUE_LOCAL = ipaddress.IPv6Network("fc00::/7")
+    if addr in _GLOBAL_UNICAST or addr in _UNIQUE_LOCAL:
+        return str(addr)
+    return ""
+
+
+def _resolve_admin_ipv6_collisions(rows, primary_oim_admin_ipv6,
+                                   is_dual_stack, module):
+    """Detect and clear ADMIN_IPV6 collisions; return derivation status dict.
+
+    Collision rules (FR-3.1):
+    1. Two rows with the same ADMIN_IPV6 → both cleared ("skipped: collision")
+    2. ADMIN_IPV6 equals primary_oim_admin_ipv6 → cleared ("skipped: collision with OIM")
+    3. ADMIN_IPV6 equals any row's IB_IPV6 → cleared ("skipped: collision with IB_IPV6")
+    4. Missing BMC_IP → empty ("skipped: no BMC IP")
+    5. ipv4-only mode → empty ("not requested")
+    """
+    status = {}
+
+    if not is_dual_stack:
+        for row in rows:
+            status[row["SERVICE_TAG"]] = "not requested"
+        return status
+
+    # Collect all IB_IPV6 values for cross-collision check.
+    ib_ipv6_set = {row["IB_IPV6"] for row in rows if row["IB_IPV6"]}
+
+    # First pass: assign initial status.
+    for row in rows:
+        svc = row["SERVICE_TAG"]
+        if not row["BMC_IPV4"]:
+            row["ADMIN_IPV6"] = ""
+            status[svc] = "skipped: no BMC IP"
+        elif not row["ADMIN_IPV6"]:
+            status[svc] = "skipped: derivation failed"
+        else:
+            status[svc] = "derived"
+
+    # Check OIM collision.
+    if primary_oim_admin_ipv6:
+        for row in rows:
+            if row["ADMIN_IPV6"] and row["ADMIN_IPV6"] == primary_oim_admin_ipv6:
+                svc = row["SERVICE_TAG"]
+                module.warn(
+                    f"ADMIN_IPV6 '{row['ADMIN_IPV6']}' for {svc} "
+                    f"collides with primary_oim_admin_ipv6; clearing"
+                )
+                row["ADMIN_IPV6"] = ""
+                status[svc] = "skipped: collision with OIM"
+
+    # Check IB_IPV6 collision.
+    for row in rows:
+        if row["ADMIN_IPV6"] and row["ADMIN_IPV6"] in ib_ipv6_set:
+            svc = row["SERVICE_TAG"]
+            module.warn(
+                f"ADMIN_IPV6 '{row['ADMIN_IPV6']}' for {svc} "
+                f"collides with an IB_IPV6 value; clearing"
+            )
+            row["ADMIN_IPV6"] = ""
+            status[svc] = "skipped: collision with IB_IPV6"
+
+    # Check node-to-node collision (two rows produce the same ADMIN_IPV6).
+    seen: dict[str, list[int]] = {}
+    for idx, row in enumerate(rows):
+        val = row["ADMIN_IPV6"]
+        if val:
+            seen.setdefault(val, []).append(idx)
+    for val, indices in seen.items():
+        if len(indices) > 1:
+            tags = [rows[i]["SERVICE_TAG"] for i in indices]
+            module.warn(
+                f"ADMIN_IPV6 '{val}' collision among {tags}; clearing all"
+            )
+            for i in indices:
+                rows[i]["ADMIN_IPV6"] = ""
+                status[rows[i]["SERVICE_TAG"]] = "skipped: collision"
+
+    return status
+
+
+def _resolve_bmc_ipv6_duplicates(rows, module):
+    """Clear duplicate BMC_IPV6 values across the file (FR-3.3).
+
+    If two rows have the same BMC_IPV6, both are cleared and a warning
+    is emitted.
+    """
+    seen: dict[str, list[int]] = {}
+    for idx, row in enumerate(rows):
+        val = row["BMC_IPV6"]
+        if val:
+            seen.setdefault(val, []).append(idx)
+    for val, indices in seen.items():
+        if len(indices) > 1:
+            tags = [rows[i]["SERVICE_TAG"] for i in indices]
+            module.warn(
+                f"BMC_IPV6 '{val}' duplicate among {tags}; clearing all"
+            )
+            for i in indices:
+                rows[i]["BMC_IPV6"] = ""
+
+
 def main() -> None:
     """Main function for the Ansible module."""
     module_args = {
@@ -499,6 +641,9 @@ def main() -> None:
         "ib_subnet": {"type": "str", "required": False, "default": ""},
         "ipv6_subnet": {"type": "str", "required": False, "default": ""},
         "admin_subnet": {"type": "str", "required": False, "default": ""},
+        "admin_addr_mode": {"type": "str", "required": False, "default": "ipv4-only"},
+        "admin_ipv6_subnet": {"type": "str", "required": False, "default": ""},
+        "primary_oim_admin_ipv6": {"type": "str", "required": False, "default": ""},
         "os_type": {"type": "str", "required": False, "default": "rhel"},
         "os_version": {"type": "str", "required": False, "default": "10_0"},
         "omit_invalid_groups": {"type": "bool", "required": False, "default": False},
@@ -524,8 +669,16 @@ def main() -> None:
     os_version = module.params['os_version'] or "10_0"
     omit_invalid_groups = module.params['omit_invalid_groups']
     discovery_mechanism = module.params['discovery_mechanism']
+    admin_addr_mode = module.params['admin_addr_mode'] or "ipv4-only"
+    admin_ipv6_subnet = module.params['admin_ipv6_subnet'] or ""
+    primary_oim_admin_ipv6 = module.params['primary_oim_admin_ipv6'] or ""
+    is_dual_stack = admin_addr_mode == "dual-stack"
 
-    # CSV headers as specified
+    # CSV headers matching the orchestrator's CANONICAL_HEADERS + trailing XNAME.
+    # ADMIN_IPV6 and BMC_IPV6 are present in the canonical layout per FR-3.1
+    # and FR-3.3 of ER-DISC-001.  BMC_IPV6 stays empty for Magellan (FR-1.3,
+    # Pod Lead decision 2026-12-11); OME/OMRS populate it via FR-3.3.
+    # ADMIN_IPV6 is derived in dual-stack mode (FR-3.1, Story #4).
     headers = [
         "FUNCTIONAL_GROUP_NAME",
         "GROUP_NAME",
@@ -533,12 +686,14 @@ def main() -> None:
         "PARENT_SERVICE_TAG",
         "HOSTNAME",
         "ADMIN_MAC",
-        "ADMIN_IP",
+        "ADMIN_IPV4",
         "BMC_MAC",
-        "BMC_IP",
+        "BMC_IPV4",
         "IB_NIC_NAME",
         "IB_IPV4",
         "IB_IPV6",
+        "ADMIN_IPV6",
+        "BMC_IPV6",
         "XNAME"
     ]
 
@@ -549,6 +704,8 @@ def main() -> None:
             server_count=len(servers),
             rejected_servers=[],
             omitted_servers=[],
+            pxe_mapping_rows=[],
+            admin_ipv6_status={},
         )
 
     try:
@@ -633,6 +790,21 @@ def main() -> None:
             if row_num is not None and rack_num is not None and uslot_num is not None:
                 xname = construct_xname(row_num, rack_num, uslot_num)
 
+            # FR-3.1: Derive ADMIN_IPV6 in dual-stack mode using the same
+            # formula as IB_IPV6: admin_ipv6_subnet + (octet3 * 256 + octet4).
+            # In ipv4-only mode the column stays empty.
+            admin_ipv6 = ""
+            if is_dual_stack and bmc_ip:
+                admin_ipv6 = calculate_ib_ipv6(admin_ipv6_subnet, bmc_ip)
+
+            # FR-3.3: BMC_IPV6 from OME/OMRS console inventory.
+            # Magellan leaves it empty (FR-1.3, Story #3).
+            bmc_ipv6 = ""
+            if discovery_mechanism != "magellan":
+                raw_bmc_ipv6 = server.get('bmc_ipv6', '').strip()
+                if raw_bmc_ipv6:
+                    bmc_ipv6 = _validate_bmc_ipv6(raw_bmc_ipv6)
+
             row = {
                 "FUNCTIONAL_GROUP_NAME": _sanitize_csv_value(resolved_functional_group),
                 "GROUP_NAME": _sanitize_csv_value(resolved_group_name),
@@ -640,15 +812,26 @@ def main() -> None:
                 "PARENT_SERVICE_TAG": "",
                 "HOSTNAME": _sanitize_csv_value(hostname),
                 "ADMIN_MAC": _sanitize_csv_value(server.get('first_nic_mac', '')),
-                "ADMIN_IP": _sanitize_csv_value(admin_ip),
+                "ADMIN_IPV4": _sanitize_csv_value(admin_ip),
                 "BMC_MAC": _sanitize_csv_value(server.get('idrac_mac', '')),
-                "BMC_IP": _sanitize_csv_value(bmc_ip),
+                "BMC_IPV4": _sanitize_csv_value(bmc_ip),
                 "IB_NIC_NAME": _sanitize_csv_value(ib_nic_name),
                 "IB_IPV4": _sanitize_csv_value(ib_ipv4),
                 "IB_IPV6": _sanitize_csv_value(ib_ipv6),
+                "ADMIN_IPV6": _sanitize_csv_value(admin_ipv6),
+                "BMC_IPV6": _sanitize_csv_value(bmc_ipv6),
                 "XNAME": _sanitize_csv_value(xname)
             }
             rows.append(row)
+
+        # FR-3.1 post-pass: detect ADMIN_IPV6 collisions and record
+        # derivation status per service tag.
+        admin_ipv6_status = _resolve_admin_ipv6_collisions(
+            rows, primary_oim_admin_ipv6, is_dual_stack, module,
+        )
+
+        # FR-3.3 post-pass: detect BMC_IPV6 duplicates across the file.
+        _resolve_bmc_ipv6_duplicates(rows, module)
 
         # Build SU -> service_kube_node service tag map
         su_kube_node_map = {}
@@ -716,6 +899,8 @@ def main() -> None:
             server_count=len(rows),
             rejected_servers=rejected_servers,
             omitted_servers=omitted_servers,
+            pxe_mapping_rows=rows,
+            admin_ipv6_status=admin_ipv6_status,
             msg=f"Successfully generated PXE mapping file with {len(rows)} servers"
         )
 

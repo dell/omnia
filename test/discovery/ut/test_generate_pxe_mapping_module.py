@@ -196,6 +196,9 @@ def run_module(monkeypatch, tmp_path):
             "os_version": "10_0",
             "omit_invalid_groups": False,
             "discovery_mechanism": "ome",
+            "admin_addr_mode": "ipv4-only",
+            "admin_ipv6_subnet": "",
+            "primary_oim_admin_ipv6": "",
         }
         values.update(params)
         module = StubModule(values, check_mode)
@@ -245,7 +248,7 @@ class TestMain:
         assert first["FUNCTIONAL_GROUP_NAME"] == "slurm_node_rhel_10_2_x86_64"
         assert first["GROUP_NAME"] == "SUA1"
         assert first["HOSTNAME"] == "nid001"
-        assert first["ADMIN_IP"] == "172.16.3.45"
+        assert first["ADMIN_IPV4"] == "172.16.3.45"
         assert first["IB_IPV4"] == "192.168.3.45"
         assert first["IB_IPV6"] == "fd00:1b::32d"
         assert first["XNAME"] == "x1003c2s1b5n0"

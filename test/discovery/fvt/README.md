@@ -85,6 +85,38 @@ These cases validate the input configuration and credentials before executing di
 | 20101 | `DISCOVERY_FVT_VALIDATE_V001` | `test_input_config_exists` | `status` | sanity | Resolves the active project input directory on the target. | `discovery_config.yml` exists at the runtime input path. |
 | 20102 | `DISCOVERY_FVT_VALIDATE_V002` | `test_network_spec_exists` | `status` | sanity | Resolves the network specification file on the target. | `network_spec.yml` exists at the runtime input path. |
 | 20103 | `DISCOVERY_FVT_VALIDATE_V003` | `test_credentials_present` | `status` | sanity | Resolves the domain credential path on the execution OIM. | Credentials file exists; credential values are not printed. |
+| 20201 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_ipv4_accepted` | `dual_stack` | functional | L2 validator accepts IPv4 as console address. | IPv4 address passes validation. |
+| 20202 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_hostname_accepted` | `dual_stack` | functional | L2 validator accepts RFC 1123 hostname as console address. | Hostname passes validation. |
+| 20203 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_ipv6_ula_accepted` | `dual_stack` | functional | L2 validator accepts ULA IPv6 as console address. | ULA IPv6 passes validation. |
+| 20204 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_ipv6_global_accepted` | `dual_stack` | functional | L2 validator accepts global unicast IPv6 as console address. | Global IPv6 passes validation. |
+| 20205 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_link_local_rejected` | `dual_stack` | functional | L2 validator rejects link-local IPv6 before connection. | Error names link-local. |
+| 20206 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_loopback_ipv4_rejected` | `dual_stack` | functional | L2 validator rejects loopback IPv4 before connection. | Error names loopback. |
+| 20207 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_loopback_ipv6_rejected` | `dual_stack` | functional | L2 validator rejects loopback IPv6 before connection. | Error names loopback. |
+| 20208 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_multicast_rejected` | `dual_stack` | functional | L2 validator rejects multicast IPv6 before connection. | Error names multicast. |
+| 20209 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_invalid_string_rejected` | `dual_stack` | functional | L2 validator rejects invalid string before connection. | Error names accepted forms. |
+| 20210 | `DISCOVERY_FVT_VALIDATE_V006` | `test_ipv4_only_network_spec_passes` | `dual_stack` | functional | IPv4-only admin_network passes L2. | No errors. |
+| 20211 | `DISCOVERY_FVT_VALIDATE_V006` | `test_dual_stack_network_spec_passes` | `dual_stack` | functional | Dual-stack admin_network passes L2. | No errors. |
+| 20212 | `DISCOVERY_FVT_VALIDATE_V006` | `test_ipv6_fields_without_dual_stack_rejected` | `dual_stack` | functional | IPv6 fields without dual-stack rejected. | Error requires dual-stack. |
+| 20213 | `DISCOVERY_FVT_VALIDATE_V007` | `test_prefix_length_48_rejected` | `dual_stack` | functional | Missing netmask_bits in dual-stack rejected. | Error names ipv6_netmask_bits. |
+| 20214 | `DISCOVERY_FVT_VALIDATE_V007` | `test_oim_ipv6_outside_prefix_rejected` | `dual_stack` | functional | OIM IPv6 outside prefix rejected. | Error says not within. |
+| 20215 | `DISCOVERY_FVT_VALIDATE_V008` | `test_omrs_console_ipv4_accepted` | `dual_stack` | functional | L2 validator accepts IPv4 as OMRS console address. | IPv4 address passes validation. |
+| 20216 | `DISCOVERY_FVT_VALIDATE_V008` | `test_omrs_console_hostname_accepted` | `dual_stack` | functional | L2 validator accepts hostname as OMRS console address. | Hostname passes validation. |
+| 20217 | `DISCOVERY_FVT_VALIDATE_V008` | `test_omrs_console_ipv6_ula_accepted` | `dual_stack` | functional | L2 validator accepts ULA IPv6 as OMRS console address. | ULA IPv6 passes validation. |
+| 20218 | `DISCOVERY_FVT_VALIDATE_V008` | `test_omrs_console_ipv6_global_accepted` | `dual_stack` | functional | L2 validator accepts global unicast IPv6 as OMRS console address. | Global IPv6 passes validation. |
+| 20219 | `DISCOVERY_FVT_VALIDATE_V009` | `test_omrs_console_link_local_rejected` | `dual_stack` | functional | L2 validator rejects link-local IPv6 for OMRS before connection. | Error names link-local. |
+| 20220 | `DISCOVERY_FVT_VALIDATE_V009` | `test_omrs_console_loopback_ipv4_rejected` | `dual_stack` | functional | L2 validator rejects loopback IPv4 for OMRS before connection. | Error names loopback. |
+| 20221 | `DISCOVERY_FVT_VALIDATE_V009` | `test_omrs_console_loopback_ipv6_rejected` | `dual_stack` | functional | L2 validator rejects loopback IPv6 for OMRS before connection. | Error names loopback. |
+| 20222 | `DISCOVERY_FVT_VALIDATE_V009` | `test_omrs_console_multicast_rejected` | `dual_stack` | functional | L2 validator rejects multicast IPv6 for OMRS before connection. | Error names multicast. |
+| 20223 | `DISCOVERY_FVT_VALIDATE_V009` | `test_omrs_console_invalid_string_rejected` | `dual_stack` | functional | L2 validator rejects invalid string for OMRS before connection. | Error names accepted forms. |
+| 20224 | `DISCOVERY_FVT_VALIDATE_V010` | `test_omrs_ipv6_url_brackets` | `dual_stack` | functional | OMRS IPv6 URL uses brackets with /api/v1 prefix. | api_url is `https://[fd00::101]/api/v1`. |
+| 20225 | `DISCOVERY_FVT_VALIDATE_V010` | `test_omrs_ipv4_url_no_brackets` | `dual_stack` | functional | OMRS IPv4 URL has no brackets with /api/v1 prefix. | api_url is `https://192.168.1.101/api/v1`. |
+| 20226 | `DISCOVERY_FVT_VALIDATE_V010` | `test_omrs_hostname_url_no_brackets` | `dual_stack` | functional | OMRS hostname URL has no brackets with /api/v1 prefix. | api_url is `https://omrs.omnia.test/api/v1`. |
+| 20227 | `DISCOVERY_FVT_VALIDATE_V011` | `test_magellan_bmc_ipv6_empty_basic` | `dual_stack` | functional | Magellan BMC_IPV6 is empty for all rows (batch check). | BMC_IPV6 empty, BMC_IP populated. |
+| 20228 | `DISCOVERY_FVT_VALIDATE_V011` | `test_magellan_bmc_ipv6_empty_per_row` | `dual_stack` | functional | Each Magellan row individually has empty BMC_IPV6. | Per-row BMC_IPV6 assertion. |
+| 20229 | `DISCOVERY_FVT_VALIDATE_V011` | `test_magellan_bmc_ipv4_still_populated` | `dual_stack` | functional | BMC_IP (IPv4) is populated for every Magellan row. | BMC_IP non-empty. |
+| 20230 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_has_ipv6_columns` | `dual_stack` | functional | PXE mapping header includes ADMIN_IPV6 and BMC_IPV6. | Canonical header check. |
+| 20231 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_column_order` | `dual_stack` | functional | Columns in order: IB_IPV6, ADMIN_IPV6, BMC_IPV6, XNAME. | Column index ordering. |
+| 20232 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_total_count` | `dual_stack` | functional | Header has exactly 15 columns (canonical + XNAME). | Column count = 15. |
 
 ## Credentials test cases
 
@@ -105,14 +137,14 @@ The suites of this lifecycle: `output` verifies the files every mechanism produc
 | 40000 | `DISCOVERY_FVT_EXECUTE_E001` | `test_deploy_execute` | — | deploy, sanity | Runs `discovery.yml --tags execute`. | Playbook exits successfully. |
 | 40101 | `DISCOVERY_FVT_EXECUTE_V001` | `test_output_dir_exists` | `output` | sanity | Checks the discovery output directory on the target. | Output directory exists at the runtime path. |
 | 40102 | `DISCOVERY_FVT_EXECUTE_V002` | `test_pxe_mapping_created` | `output` | sanity | Verifies PXE mapping CSV file creation. | `bmc_pxe_mapping_file*.csv` exists in the output directory. |
-| 40103 | `DISCOVERY_FVT_EXECUTE_V003` | `test_pxe_mapping_columns` | `output` | functional | Validates required columns in the PXE mapping CSV. | CSV contains all required columns: FUNCTIONAL_GROUP_NAME, SERVICE_TAG, HOSTNAME, ADMIN_MAC, ADMIN_IP, BMC_IP. |
+| 40103 | `DISCOVERY_FVT_EXECUTE_V003` | `test_pxe_mapping_columns` | `output` | functional | Validates required columns in the PXE mapping CSV. | CSV contains all required columns: FUNCTIONAL_GROUP_NAME, SERVICE_TAG, HOSTNAME, ADMIN_MAC, ADMIN_IPV4, BMC_IPV4. |
 | 40104 | `DISCOVERY_FVT_EXECUTE_V004` | `test_pxe_mapping_has_rows` | `output` | functional | Verifies the PXE mapping CSV contains data rows. | CSV has at least one data row (excluding header). |
 | 40105 | `DISCOVERY_FVT_EXECUTE_V005` | `test_pxe_mapping_symlink` | `output` | sanity | Checks the symlink to the latest PXE mapping file. | Symlink `bmc_pxe_mapping_file.csv` points to the latest mapping file. |
 | 40106 | `DISCOVERY_FVT_EXECUTE_V006` | `test_discovery_report_created` | `output` | functional | Verifies discovery report CSV creation. | `bmc_discovery_report*.csv` exists in the output directory. |
 | 40107 | `DISCOVERY_FVT_EXECUTE_V022` | `test_xname_column_present` | `output` | functional | Verify XNAME column present in PXE mapping header. | Verify XNAME column present in PXE mapping header. |
 | 40108 | `DISCOVERY_FVT_EXECUTE_V007` | `test_functional_groups_supported` | `output` | functional | Verify all functional groups follow Omnia 2.3 pattern. | Verify all functional groups follow Omnia 2.3 pattern. |
 | 40109 | `DISCOVERY_FVT_EXECUTE_V023` | `test_xname_values_unique` | `output` | functional | Verify populated XNAME values are unique. | Verify populated XNAME values are unique. |
-| 40110 | `DISCOVERY_FVT_EXECUTE_V008` | `test_ip_correlation` | `output` | functional | Verify ADMIN_IP/IB_IPV4 correlation with BMC_IP. | Verify ADMIN_IP/IB_IPV4 correlation with BMC_IP. |
+| 40110 | `DISCOVERY_FVT_EXECUTE_V008` | `test_ip_correlation` | `output` | functional | Verify ADMIN_IPV4/IB_IPV4 correlation with BMC_IPV4. | Verify ADMIN_IPV4/IB_IPV4 correlation with BMC_IPV4. |
 | 40111 | `DISCOVERY_FVT_EXECUTE_V024` | `test_discovery_status_mechanism` | `output` | functional | Verify discovery_status.yml records discovery_mechanism. | Verify discovery_status.yml records discovery_mechanism. |
 | 40112 | `DISCOVERY_FVT_EXECUTE_V009` | `test_parent_service_tag` | `output` | functional | Verify PARENT_SERVICE_TAG references (optional - validate if present). | Verify PARENT_SERVICE_TAG (optional validation). |
 | 40113 | `DISCOVERY_FVT_EXECUTE_V037` | `test_discovery_flexible_group_mapping` | `output` | functional, fvt | Verify flexible functional group mapping compatibility. | Verify Discovery flexible group mapping compatibility. |

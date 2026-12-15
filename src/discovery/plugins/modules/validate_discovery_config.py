@@ -41,6 +41,9 @@ from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.discovery_validation.discovery_validation_flow import (
     validate_discovery_config,
 )
+from ansible.module_utils.discovery_validation.validators.network_spec_validator import (
+    validate as _validate_network_spec,
+)
 
 
 DOCUMENTATION = r'''
@@ -392,6 +395,7 @@ def run_module() -> None:
 
     # --- L1: Schema validation for each config file ---
     config_data = None
+    network_spec_data = None
     for vf in VALIDATION_FILES:
         config_path = os.path.join(input_project_dir, vf["config_file"])
         schema_path = os.path.join(schema_dir, vf["schema_file"])
@@ -459,13 +463,32 @@ def run_module() -> None:
 
         if vf["schema_file"] == "discovery_config.json":
             config_data = data
+        elif vf["schema_file"] == "network_spec.json":
+            network_spec_data = data
 
     # --- L2: Cross-field logic validation ---
+    all_warnings = []
     if isinstance(config_data, dict):
-        l2_errors = validate_discovery_config(config_data, logger)
+        l2_errors, l2_warnings = validate_discovery_config(config_data, logger)
         if l2_errors:
             all_errors.extend(l2_errors)
             logger.error(f"L2 validation errors: {l2_errors}")
+        if l2_warnings:
+            all_warnings.extend(l2_warnings)
+            for w in l2_warnings:
+                logger.warning(w)
+
+    if isinstance(network_spec_data, dict):
+        ns_errors = []
+        ns_warnings = []
+        _validate_network_spec(network_spec_data, ns_errors, logger, warnings=ns_warnings)
+        if ns_errors:
+            all_errors.extend(ns_errors)
+            logger.error(f"L2 network_spec errors: {ns_errors}")
+        if ns_warnings:
+            all_warnings.extend(ns_warnings)
+            for w in ns_warnings:
+                logger.warning(w)
 
     logger.info("=== Discovery Validation End ===")
 
@@ -485,6 +508,7 @@ def run_module() -> None:
         error_msg=message,
         log_file=log_file,
         errors=all_errors,
+        warnings=all_warnings,
         valid_files=valid_files,
         invalid_files=invalid_files,
         unvalidated_files=unvalidated_files,

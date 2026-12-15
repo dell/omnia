@@ -34,6 +34,16 @@
   ansible.builtin.set_fact:
     ipv6_subnet: "{{ _ib_net.ipv6_subnet | default('') }}"
 
+- name: Extract admin_network from network spec
+  ansible.builtin.set_fact:
+    _admin_net: "{{ (network_spec_data.Networks | selectattr('admin_network', 'defined') | first).admin_network | default({}) }}"
+
+- name: Set admin IPv6 fields from network spec (FR-3.1)
+  ansible.builtin.set_fact:
+    admin_addr_mode: "{{ _admin_net.admin_addr_mode | default('ipv4-only') }}"
+    admin_ipv6_subnet: "{{ _admin_net.ipv6_subnet | default('') }}"
+    primary_oim_admin_ipv6: "{{ _admin_net.primary_oim_admin_ipv6 | default('') }}"
+
 - name: Set timestamp for PXE mapping file
   ansible.builtin.set_fact:
     pxe_mapping_timestamp: "{{ ansible_date_time.iso8601_basic_short | default(now(fmt='%Y%m%dT%H%M%S')) }}"
@@ -64,6 +74,9 @@
     ib_subnet: "{{ ib_subnet }}"
     ipv6_subnet: "{{ ipv6_subnet }}"
     admin_subnet: "{{ admin_subnet }}"
+    admin_addr_mode: "{{ admin_addr_mode | default('ipv4-only') }}"
+    admin_ipv6_subnet: "{{ admin_ipv6_subnet | default('') }}"
+    primary_oim_admin_ipv6: "{{ primary_oim_admin_ipv6 | default('') }}"
     os_type: "{{ discovery_os_type | default('rhel') }}"
     os_version: "{{ discovery_os_version | default('10_0') }}"
   register: pxe_mapping_result

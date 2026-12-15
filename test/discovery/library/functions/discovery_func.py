@@ -248,7 +248,7 @@ def check_pxe_mapping_columns(host) -> Dict[str, Any]:
     header = result.stdout.strip()
     required_columns = [
         "FUNCTIONAL_GROUP_NAME", "SERVICE_TAG", "HOSTNAME",
-        "ADMIN_MAC", "ADMIN_IP", "BMC_IP",
+        "ADMIN_MAC", "ADMIN_IPV4", "BMC_IPV4",
     ]
     missing = [c for c in required_columns if c not in header]
     if missing:
@@ -957,8 +957,8 @@ def check_ip_correlation(host) -> Dict[str, Any]:
 
     headers = mapping["headers"]
     try:
-        admin_ip_idx = headers.index("ADMIN_IP")
-        bmc_ip_idx = headers.index("BMC_IP")
+        admin_ip_idx = headers.index("ADMIN_IPV4")
+        bmc_ip_idx = headers.index("BMC_IPV4")
         hostname_idx = headers.index("HOSTNAME")
         ib_ipv4_idx = headers.index("IB_IPV4") if "IB_IPV4" in headers else -1
         ib_nic_idx = headers.index("IB_NIC_NAME") if "IB_NIC_NAME" in headers else -1
@@ -1607,8 +1607,8 @@ def check_ib_ip_uniqueness(host) -> Dict[str, Any]:
 
     try:
         hostname_idx = headers.index("HOSTNAME")
-        admin_ip_idx = headers.index("ADMIN_IP") if "ADMIN_IP" in headers else -1
-        bmc_ip_idx = headers.index("BMC_IP") if "BMC_IP" in headers else -1
+        admin_ip_idx = headers.index("ADMIN_IPV4") if "ADMIN_IPV4" in headers else -1
+        bmc_ip_idx = headers.index("BMC_IPV4") if "BMC_IPV4" in headers else -1
     except ValueError as e:
         result["error"] = f"Required column not found: {e}"
         return result
@@ -1649,13 +1649,13 @@ def check_ib_ip_uniqueness(host) -> Dict[str, Any]:
                 result["collisions"].append({
                     "hostname": hostname,
                     "ib_ipv4": ib_ipv4,
-                    "collision_with": "ADMIN_IP",
+                    "collision_with": "ADMIN_IPV4",
                 })
             if ib_ipv4 in bmc_ips:
                 result["collisions"].append({
                     "hostname": hostname,
                     "ib_ipv4": ib_ipv4,
-                    "collision_with": "BMC_IP",
+                    "collision_with": "BMC_IPV4",
                 })
 
         if ib_ipv6:
@@ -1694,9 +1694,9 @@ _PXE_MAPPING_ALL_COLUMNS = [
     "PARENT_SERVICE_TAG",
     "HOSTNAME",
     "ADMIN_MAC",
-    "ADMIN_IP",
+    "ADMIN_IPV4",
     "BMC_MAC",
-    "BMC_IP",
+    "BMC_IPV4",
     "IB_NIC_NAME",
     "IB_IPV4",
     "IB_IPV6",
@@ -2002,7 +2002,7 @@ def check_magellan_admin_inventory_validated(host) -> Dict[str, Any]:
     headers = inventory.get("headers", [])
 
     # Check required columns exist
-    required = {"SERVICE_TAG", "GROUP_NAME", "FUNCTIONAL_GROUP_NAME", "BMC_IP"}
+    required = {"SERVICE_TAG", "GROUP_NAME", "FUNCTIONAL_GROUP_NAME", "BMC_IPV4"}
     missing = required - set(headers)
     if missing:
         result["error"] = f"Missing required columns: {', '.join(sorted(missing))}"
@@ -2088,11 +2088,11 @@ def check_magellan_inventory_expansion_ips(host) -> Dict[str, Any]:
 
     headers = mapping.get("headers", [])
     rows = mapping.get("rows", [])
-    if "BMC_IP" not in headers:
+    if "BMC_IPV4" not in headers:
         result["error"] = "BMC_IP column not found in PXE mapping"
         return result
 
-    ip_idx = headers.index("BMC_IP")
+    ip_idx = headers.index("BMC_IPV4")
     ips = []
     empty_ips = []
     for i, row in enumerate(rows):

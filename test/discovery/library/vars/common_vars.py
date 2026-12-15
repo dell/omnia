@@ -302,8 +302,8 @@ ORCHESTRATOR_REQUIRED_COLUMNS: List[str] = [
     "SERVICE_TAG",
     "HOSTNAME",
     "ADMIN_MAC",
-    "ADMIN_IP",
-    "BMC_IP",
+    "ADMIN_IPV4",
+    "BMC_IPV4",
     "GROUP_NAME",
 ]
 

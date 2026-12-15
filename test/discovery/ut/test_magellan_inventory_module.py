@@ -405,3 +405,141 @@ class TestCollectServerInventory:
         assert info["row"] == "5"
         assert info["rack"] == "12"
         assert info["uslot"] == "7"
+
+
+# ─── iDRAC IPv6 collection (ER-DISC-001 FR-1.3) ────────────────────────────
+
+
+def _build_redfish_responses_with_ipv6(ipv6_addresses=None):
+    """Build Redfish responses with optional IPv6Addresses on the iDRAC NIC."""
+    base = _build_redfish_responses()
+    nic_data = base["/redfish/v1/Managers/iDRAC.Embedded.1/EthernetInterfaces/NIC.1"]
+    if ipv6_addresses is not None:
+        nic_data["IPv6Addresses"] = ipv6_addresses
+    return base
+
+
+_ADMIN_SERVER = {
+    "BMC_IP": "10.0.0.1",
+    "SERVICE_TAG": "ABC1234",
+    "GROUP_NAME": "grp1",
+    "FUNCTIONAL_GROUP_NAME": "slurm_node_rhel_10_0_x86_64",
+    "ROW": "1",
+    "RACK": "1",
+    "USLOT": "1",
+}
+
+
+class TestIdracIpv6Collection:
+    """FR-1.3: Magellan records iDRAC IPv6 from Redfish EthernetInterfaces."""
+
+    def _mock_session(self, responses):
+        session = mock.MagicMock()
+
+        def get_side_effect(url, **kwargs):
+            for path, data in responses.items():
+                if url.endswith(path):
+                    return _mock_response(200, data)
+            return _mock_response(404)
+
+        session.get.side_effect = get_side_effect
+        return session
+
+    @mock.patch("time.sleep")
+    def test_global_unicast_ipv6_recorded(self, mock_sleep):
+        responses = _build_redfish_responses_with_ipv6([
+            {"Address": "fd00::31", "PrefixLength": 64},
+        ])
+        with mock.patch("requests.Session") as MockSession:
+            MockSession.return_value = self._mock_session(responses)
+            info = mag.collect_server_inventory(
+                _ADMIN_SERVER, "admin", "password", "", False, 10, 1,
+            )
+        assert info["idrac_ipv6"] == "fd00::31"
+        assert info["idrac_ip"] == "10.0.0.1"
+
+    @mock.patch("time.sleep")
+    def test_link_local_only_leaves_ipv6_empty(self, mock_sleep):
+        responses = _build_redfish_responses_with_ipv6([
+            {"Address": "fe80::bace:f6ff:fe57:89d0", "PrefixLength": 64},
+        ])
+        with mock.patch("requests.Session") as MockSession:
+            MockSession.return_value = self._mock_session(responses)
+            info = mag.collect_server_inventory(
+                _ADMIN_SERVER, "admin", "password", "", False, 10, 1,
+            )
+        assert info["idrac_ipv6"] == ""
+        assert info["idrac_ip"] == "10.0.0.1"
+
+    @mock.patch("time.sleep")
+    def test_no_ipv6_addresses_key_leaves_empty(self, mock_sleep):
+        responses = _build_redfish_responses()
+        with mock.patch("requests.Session") as MockSession:
+            MockSession.return_value = self._mock_session(responses)
+            info = mag.collect_server_inventory(
+                _ADMIN_SERVER, "admin", "password", "", False, 10, 1,
+            )
+        assert info["idrac_ipv6"] == ""
+
+    @mock.patch("time.sleep")
+    def test_empty_ipv6_addresses_list_leaves_empty(self, mock_sleep):
+        responses = _build_redfish_responses_with_ipv6([])
+        with mock.patch("requests.Session") as MockSession:
+            MockSession.return_value = self._mock_session(responses)
+            info = mag.collect_server_inventory(
+                _ADMIN_SERVER, "admin", "password", "", False, 10, 1,
+            )
+        assert info["idrac_ipv6"] == ""
+
+    @mock.patch("time.sleep")
+    def test_link_local_skipped_global_picked(self, mock_sleep):
+        responses = _build_redfish_responses_with_ipv6([
+            {"Address": "fe80::1", "PrefixLength": 64},
+            {"Address": "fd00::31", "PrefixLength": 64},
+        ])
+        with mock.patch("requests.Session") as MockSession:
+            MockSession.return_value = self._mock_session(responses)
+            info = mag.collect_server_inventory(
+                _ADMIN_SERVER, "admin", "password", "", False, 10, 1,
+            )
+        assert info["idrac_ipv6"] == "fd00::31"
+
+    @mock.patch("time.sleep")
+    def test_loopback_and_multicast_skipped(self, mock_sleep):
+        responses = _build_redfish_responses_with_ipv6([
+            {"Address": "::1", "PrefixLength": 128},
+            {"Address": "ff02::1", "PrefixLength": 64},
+        ])
+        with mock.patch("requests.Session") as MockSession:
+            MockSession.return_value = self._mock_session(responses)
+            info = mag.collect_server_inventory(
+                _ADMIN_SERVER, "admin", "password", "", False, 10, 1,
+            )
+        assert info["idrac_ipv6"] == ""
+
+    @mock.patch("time.sleep")
+    def test_invalid_ipv6_address_skipped(self, mock_sleep):
+        responses = _build_redfish_responses_with_ipv6([
+            {"Address": "not-an-ipv6", "PrefixLength": 64},
+            {"Address": "fd00::99", "PrefixLength": 64},
+        ])
+        with mock.patch("requests.Session") as MockSession:
+            MockSession.return_value = self._mock_session(responses)
+            info = mag.collect_server_inventory(
+                _ADMIN_SERVER, "admin", "password", "", False, 10, 1,
+            )
+        assert info["idrac_ipv6"] == "fd00::99"
+
+    @mock.patch("time.sleep")
+    def test_bmc_ipv4_unchanged_when_ipv6_collected(self, mock_sleep):
+        responses = _build_redfish_responses_with_ipv6([
+            {"Address": "2600:1f18::43", "PrefixLength": 64},
+        ])
+        with mock.patch("requests.Session") as MockSession:
+            MockSession.return_value = self._mock_session(responses)
+            info = mag.collect_server_inventory(
+                _ADMIN_SERVER, "admin", "password", "", False, 10, 1,
+            )
+        assert info["idrac_ipv6"] == "2600:1f18::43"
+        assert info["idrac_ip"] == "10.0.0.1"
+        assert info["idrac_mac"] == "AA:BB:CC:DD:EE:01"

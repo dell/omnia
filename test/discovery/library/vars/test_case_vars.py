@@ -54,6 +54,96 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "Verify credentials file present on target",
     },
 
+    # ── Validate — Dual-Stack Input Validation (V004-V007) ────────────────
+    "console_address_accepted": {
+        "id": "DISCOVERY_FVT_VALIDATE_V004",
+        "title": "Verify console address accepts hostname, IPv4 and IPv6",
+    },
+    "console_address_invalid_rejected": {
+        "id": "DISCOVERY_FVT_VALIDATE_V005",
+        "title": "Verify invalid console address rejected before connection",
+    },
+    "dual_stack_network_spec_valid": {
+        "id": "DISCOVERY_FVT_VALIDATE_V006",
+        "title": "Verify dual-stack network_spec.yml passes validation",
+    },
+    "invalid_prefix_length_rejected": {
+        "id": "DISCOVERY_FVT_VALIDATE_V007",
+        "title": "Verify invalid IPv6 prefix length rejected by validation",
+    },
+
+    # ── Validate — OMRS Console Address Forms TC-FVT-013 (V008) ───────────
+    "omrs_console_address_accepted": {
+        "id": "DISCOVERY_FVT_VALIDATE_V008",
+        "title": "Verify OMRS console address accepts hostname, IPv4 and IPv6",
+    },
+    "omrs_console_address_invalid_rejected": {
+        "id": "DISCOVERY_FVT_VALIDATE_V009",
+        "title": "Verify invalid OMRS console address rejected before connection",
+    },
+    "omrs_ipv6_url_bracketed": {
+        "id": "DISCOVERY_FVT_VALIDATE_V010",
+        "title": "Verify OMRS IPv6 URL uses brackets with /api/v1 prefix",
+    },
+
+    # ── Validate — Magellan BMC_IPV6 TC-FVT-014 (V011-V012) ──────────────
+    "magellan_bmc_ipv6_empty": {
+        "id": "DISCOVERY_FVT_VALIDATE_V011",
+        "title": "Verify Magellan leaves BMC_IPV6 empty for every row",
+    },
+    "magellan_canonical_header_layout": {
+        "id": "DISCOVERY_FVT_VALIDATE_V012",
+        "title": "Verify PXE mapping header includes ADMIN_IPV6 and BMC_IPV6",
+    },
+
+    # ── Validate — ADMIN_IPV6 derivation TC-FVT-005 (V013-V014) ───────────
+    "admin_ipv6_derivation_dual_stack": {
+        "id": "DISCOVERY_FVT_VALIDATE_V013",
+        "title": "Verify ADMIN_IPV6 derived correctly in dual-stack mode",
+    },
+    "admin_ipv6_collision_detection": {
+        "id": "DISCOVERY_FVT_VALIDATE_V014",
+        "title": "Verify ADMIN_IPV6 collision detection clears duplicates",
+    },
+
+    # ── Validate — BMC_IPV6 from OME TC-FVT-007 (V015-V016) ────────────
+    "ome_bmc_ipv6_extraction": {
+        "id": "DISCOVERY_FVT_VALIDATE_V015",
+        "title": "Verify BMC_IPV6 extracted from OME management entries",
+    },
+    "bmc_ipv6_validation_rules": {
+        "id": "DISCOVERY_FVT_VALIDATE_V016",
+        "title": "Verify BMC_IPV6 rejects link-local/loopback/multicast",
+    },
+
+    # ── Validate — Discovery report TC-FVT-006 (V017-V018) ─────────────
+    "discovery_report_ipv6_columns": {
+        "id": "DISCOVERY_FVT_VALIDATE_V017",
+        "title": "Verify discovery report includes ADMIN_IPV6 and BMC_IPV6 columns",
+    },
+    "discovery_report_derivation_status": {
+        "id": "DISCOVERY_FVT_VALIDATE_V018",
+        "title": "Verify discovery report shows correct ADMIN_IPV6_STATUS per node",
+    },
+
+    # ── Validate — IPv4-only output & field names TC-FVT-008 (V019-V022) ──
+    "csv_column_rename_ipv4": {
+        "id": "DISCOVERY_FVT_VALIDATE_V019",
+        "title": "Verify PXE mapping uses ADMIN_IPV4/BMC_IPV4 column names",
+    },
+    "deprecated_ome_ip_alias_accepted": {
+        "id": "DISCOVERY_FVT_VALIDATE_V020",
+        "title": "Verify deprecated ome_ip accepted with deprecation warning",
+    },
+    "alias_conflict_detection": {
+        "id": "DISCOVERY_FVT_VALIDATE_V021",
+        "title": "Verify ome_host/ome_ip conflict detected when values differ",
+    },
+    "network_spec_ipv4_alias": {
+        "id": "DISCOVERY_FVT_VALIDATE_V022",
+        "title": "Verify primary_oim_admin_ipv4 alias resolves from primary_oim_admin_ip",
+    },
+
     # ── Credentials ────────────────────────────────────────────────────────
     "deploy_credentials": {
         "id": "DISCOVERY_FVT_CREDENTIALS_E001",
@@ -401,6 +491,7 @@ TEST_ORDER_BLOCKS: Dict[str, Dict[str, int]] = {
     "validate": {
         "root": 20000,
         "status": 20100,
+        "dual_stack": 20200,
     },
     "credentials": {
         "root": 30000,

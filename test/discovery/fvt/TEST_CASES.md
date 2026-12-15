@@ -37,6 +37,20 @@ The earlier `TC_PC_`, `TC_VL_`, `TC_CR_`, `TC_EX_`, `TC_DS_` and `TC_CL_` IDs no
 | 20101 | `DISCOVERY_FVT_VALIDATE_V001` | `test_input_config_exists` | `status` | sanity | Verify discovery_config.yml exists on target |
 | 20102 | `DISCOVERY_FVT_VALIDATE_V002` | `test_network_spec_exists` | `status` | sanity | Verify network_spec.yml exists on target |
 | 20103 | `DISCOVERY_FVT_VALIDATE_V003` | `test_credentials_present` | `status` | sanity | Verify credentials file present on target |
+| 20201 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_ipv4_accepted` | `dual_stack` | functional | Verify IPv4 address accepted as console address |
+| 20202 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_hostname_accepted` | `dual_stack` | functional | Verify hostname accepted as console address |
+| 20203 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_ipv6_ula_accepted` | `dual_stack` | functional | Verify ULA IPv6 accepted as console address |
+| 20204 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_ipv6_global_accepted` | `dual_stack` | functional | Verify global unicast IPv6 accepted as console address |
+| 20205 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_link_local_rejected` | `dual_stack` | functional | Verify link-local IPv6 rejected before connection |
+| 20206 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_loopback_ipv4_rejected` | `dual_stack` | functional | Verify loopback IPv4 rejected before connection |
+| 20207 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_loopback_ipv6_rejected` | `dual_stack` | functional | Verify loopback IPv6 rejected before connection |
+| 20208 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_multicast_rejected` | `dual_stack` | functional | Verify multicast IPv6 rejected before connection |
+| 20209 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_invalid_string_rejected` | `dual_stack` | functional | Verify invalid string rejected before connection |
+| 20210 | `DISCOVERY_FVT_VALIDATE_V006` | `test_ipv4_only_network_spec_passes` | `dual_stack` | functional | Verify IPv4-only network_spec passes validation |
+| 20211 | `DISCOVERY_FVT_VALIDATE_V006` | `test_dual_stack_network_spec_passes` | `dual_stack` | functional | Verify dual-stack network_spec passes validation |
+| 20212 | `DISCOVERY_FVT_VALIDATE_V006` | `test_ipv6_fields_without_dual_stack_rejected` | `dual_stack` | functional | Verify IPv6 fields without dual-stack rejected |
+| 20213 | `DISCOVERY_FVT_VALIDATE_V007` | `test_prefix_length_48_rejected` | `dual_stack` | functional | Verify invalid IPv6 prefix length rejected |
+| 20214 | `DISCOVERY_FVT_VALIDATE_V007` | `test_oim_ipv6_outside_prefix_rejected` | `dual_stack` | functional | Verify OIM IPv6 outside prefix rejected |
 
 ---
 
@@ -62,7 +76,7 @@ The earlier `TC_PC_`, `TC_VL_`, `TC_CR_`, `TC_EX_`, `TC_DS_` and `TC_CL_` IDs no
 | 40107 | `DISCOVERY_FVT_EXECUTE_V022` | `test_xname_column_present` | `output` | functional | Verify XNAME column present in PXE mapping header |
 | 40108 | `DISCOVERY_FVT_EXECUTE_V007` | `test_functional_groups_supported` | `output` | functional | Verify all functional groups follow Omnia 2.3 pattern |
 | 40109 | `DISCOVERY_FVT_EXECUTE_V023` | `test_xname_values_unique` | `output` | functional | Verify populated XNAME values are unique |
-| 40110 | `DISCOVERY_FVT_EXECUTE_V008` | `test_ip_correlation` | `output` | functional | Verify ADMIN_IP/IB_IPV4 correlation with BMC_IP |
+| 40110 | `DISCOVERY_FVT_EXECUTE_V008` | `test_ip_correlation` | `output` | functional | Verify ADMIN_IPV4/IB_IPV4 correlation with BMC_IPV4 |
 | 40111 | `DISCOVERY_FVT_EXECUTE_V024` | `test_discovery_status_mechanism` | `output` | functional | Verify discovery_status.yml records discovery_mechanism |
 | 40112 | `DISCOVERY_FVT_EXECUTE_V009` | `test_parent_service_tag` | `output` | functional | Verify PARENT_SERVICE_TAG references (optional - validate if present) |
 | 40113 | `DISCOVERY_FVT_EXECUTE_V037` | `test_discovery_flexible_group_mapping` | `output` | functional, fvt | Verify flexible functional group mapping compatibility |

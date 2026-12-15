@@ -106,6 +106,20 @@ from .ome_func import (
     get_discovery_mechanism,
 )
 
+# --- Dual-Stack Input Validation (V004-V012) ---
+from .dual_stack_func import (
+    check_console_address_accepted,
+    check_console_address_rejected,
+    check_dual_stack_network_spec_valid,
+    check_network_spec_rejected,
+    check_omrs_ipv6_url_bracketed,
+    check_magellan_bmc_ipv6_empty,
+    check_canonical_header_layout,
+    check_admin_ipv6_derivation,
+    check_admin_ipv6_collisions_cleared,
+    check_discovery_report_ipv6_columns,
+)
+
 # --- Validation ---
 from .validation_func import (
     validate_test_config,

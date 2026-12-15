@@ -16,6 +16,7 @@
 """Ansible module to collect server inventory from iDRACs via Redfish."""
 
 import concurrent.futures
+import ipaddress
 import logging
 import re
 import time
@@ -270,6 +271,7 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
         "idrac_hostname": "",
         "model": "",
         "idrac_ip": bmc_ip,
+        "idrac_ipv6": "",
         "idrac_mac": "",
         "idrac_link_status": "",
         "first_nic_name": "",
@@ -357,6 +359,18 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
                 if mac:
                     info["idrac_mac"] = normalize_mac(mac)
                     info["idrac_link_status"] = eth_data.get("LinkStatus", "Unknown")
+                    for addr_entry in eth_data.get("IPv6Addresses", []):
+                        addr = addr_entry.get("Address", "")
+                        if not addr:
+                            continue
+                        try:
+                            parsed = ipaddress.IPv6Address(addr)
+                        except ValueError:
+                            continue
+                        if not parsed.is_link_local and not parsed.is_loopback \
+                                and not parsed.is_multicast and not parsed.is_unspecified:
+                            info["idrac_ipv6"] = str(parsed)
+                            break
                     break
 
     # --- Network adapters on the host system ---

@@ -31,12 +31,16 @@
 # bmc_username/bmc_password for magellan).
 discovery_mechanism: "ome"
 
-# IP address of the Dell OpenManage Enterprise (OME) instance.
+# Address of the Dell OpenManage Enterprise (OME) instance.
+# Accepts a hostname, IPv4, or IPv6 address.
 # Required when discovery_mechanism is "ome"; ignored otherwise.
-# Example: "192.168.1.100"
-ome_ip: ""
+# Example: "192.168.1.100" or "ome.example.com"
+# Note: 'ome_ip' is accepted as a deprecated alias for one release.
+ome_host: ""
 
-# IP address of the Dell OpenManage Rack Scale (OMRS) instance.
+# Address of the Dell OpenManage Rack Scale (OMRS) instance.
+# Accepts a hostname, IPv4, or IPv6 address.
 # Required when discovery_mechanism is "omrs"; ignored otherwise.
-# Example: "192.168.1.101"
-omrs_ip: ""
+# Example: "192.168.1.101" or "omrs.example.com"
+# Note: 'omrs_ip' is accepted as a deprecated alias for one release.
+omrs_host: ""

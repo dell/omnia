@@ -10,11 +10,17 @@
       "description": "Console used for BMC discovery: 'ome' (Dell OpenManage Enterprise), 'omrs' (Dell OpenManage Rack Scale (OMRS)) or 'magellan' (direct iDRAC Redfish). Defaults to 'ome' when omitted.",
       "errorMessage": "discovery_mechanism must be 'ome', 'omrs' or 'magellan'."
     },
+    "ome_host": {
+      "description": "Address of the Dell OpenManage Enterprise (OME) instance: hostname, IPv4 or IPv6. Required and validated only when discovery_mechanism is 'ome'; ignored otherwise. Replaces the deprecated 'ome_ip' name."
+    },
     "ome_ip": {
-      "description": "IP address of the Dell OpenManage Enterprise (OME) instance. Required and validated only when discovery_mechanism is 'ome'; ignored otherwise."
+      "description": "DEPRECATED — use 'ome_host'. Address of the Dell OpenManage Enterprise (OME) instance: hostname, IPv4 or IPv6."
+    },
+    "omrs_host": {
+      "description": "Address of the Dell OpenManage Rack Scale (OMRS) instance: hostname, IPv4 or IPv6. Required and validated only when discovery_mechanism is 'omrs'; ignored otherwise. Replaces the deprecated 'omrs_ip' name."
     },
     "omrs_ip": {
-      "description": "IP address of the Dell OpenManage Rack Scale (OMRS) instance. Required and validated only when discovery_mechanism is 'omrs'; ignored otherwise."
+      "description": "DEPRECATED — use 'omrs_host'. Address of the Dell OpenManage Rack Scale (OMRS) instance: hostname, IPv4 or IPv6."
     }
   },
   "allOf": [
@@ -26,14 +32,28 @@
         ]
       },
       "then": {
-        "required": ["ome_ip"],
-        "properties": {
-          "ome_ip": {
-            "type": "string",
-            "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
-            "errorMessage": "ome_ip must be a valid IPv4 address. Example: 192.168.1.100"
+        "anyOf": [
+          {
+            "required": ["ome_host"],
+            "properties": {
+              "ome_host": {
+                "type": "string",
+                "minLength": 1,
+                "errorMessage": "ome_host must be a valid hostname, IPv4 or IPv6 address. Example: 192.168.1.100 or ome.example.com"
+              }
+            }
+          },
+          {
+            "required": ["ome_ip"],
+            "properties": {
+              "ome_ip": {
+                "type": "string",
+                "minLength": 1,
+                "errorMessage": "ome_ip (deprecated, use ome_host) must be a valid hostname, IPv4 or IPv6 address."
+              }
+            }
           }
-        }
+        ]
       }
     },
     {
@@ -42,14 +62,28 @@
         "properties": {"discovery_mechanism": {"const": "omrs"}}
       },
       "then": {
-        "required": ["omrs_ip"],
-        "properties": {
-          "omrs_ip": {
-            "type": "string",
-            "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
-            "errorMessage": "omrs_ip must be a valid IPv4 address. Example: 192.168.1.101"
+        "anyOf": [
+          {
+            "required": ["omrs_host"],
+            "properties": {
+              "omrs_host": {
+                "type": "string",
+                "minLength": 1,
+                "errorMessage": "omrs_host must be a valid hostname, IPv4 or IPv6 address. Example: 192.168.1.101 or omrs.example.com"
+              }
+            }
+          },
+          {
+            "required": ["omrs_ip"],
+            "properties": {
+              "omrs_ip": {
+                "type": "string",
+                "minLength": 1,
+                "errorMessage": "omrs_ip (deprecated, use omrs_host) must be a valid hostname, IPv4 or IPv6 address."
+              }
+            }
           }
-        }
+        ]
       }
     }
   ]

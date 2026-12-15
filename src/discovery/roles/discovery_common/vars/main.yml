@@ -27,10 +27,10 @@ discovery_ome_config_path: >-
 # discovery_console_* are resolved by the discovery_setup role.
 discovery_ome_ip_required_msg: |-
   {{ discovery_console_label | default('OME') }} endpoint configuration is incomplete.
-  Required value: {{ discovery_console_ip_var | default('ome_ip') }}
+  Required value: {{ discovery_console_ip_var | default('ome_host') }}
   Discovery mechanism: {{ discovery_mechanism | default('ome') }}
   Configuration file: {{ discovery_ome_config_path }}
-  Action: Set {{ discovery_console_ip_var | default('ome_ip') }} to the reachable {{ discovery_console_label | default('OME') }} appliance IPv4 address.
+  Action: Set {{ discovery_console_ip_var | default('ome_host') }} to the reachable {{ discovery_console_label | default('OME') }} appliance address.
 
 # Same rule as the discovery_config.json schema and the L2 validators: only the
 # selected console address is checked, and it must be a non-loopback IPv4 address.
@@ -40,11 +40,11 @@ discovery_console_loopback_pattern: '^127\.'
 
 discovery_console_ip_invalid_msg: |-
   {{ discovery_console_label | default('OME') }} endpoint configuration is invalid.
-  Key: {{ discovery_console_ip_var | default('ome_ip') }}
+  Key: {{ discovery_console_ip_var | default('ome_host') }}
   Discovery mechanism: {{ discovery_mechanism | default('ome') }}
   Configuration file: {{ discovery_ome_config_path }}
-  Action: Set {{ discovery_console_ip_var | default('ome_ip') }} to the reachable
-  {{ discovery_console_label | default('OME') }} appliance IPv4 address (not a loopback address such as 127.0.0.1).
+  Action: Set {{ discovery_console_ip_var | default('ome_host') }} to the reachable
+  {{ discovery_console_label | default('OME') }} appliance address (not a loopback address such as 127.0.0.1).
 
 discovery_ome_connectivity_failure_msg: |-
   {{ discovery_console_label | default('OME') }} endpoint connectivity check failed.

@@ -20,20 +20,30 @@ They verify business-logic constraints specific to the discovery domain.
 """
 
 import ipaddress
+import re
 
 # Mechanism used when discovery_mechanism is absent from discovery_config.yml.
 DEFAULT_DISCOVERY_MECHANISM = "ome"
 
 # Supported discovery mechanisms. "ome" is Dell OpenManage Enterprise and "omrs"
-# is Dell OpenManage Rack Scale: both are consoles reached at a console IP, so
-# each maps to the discovery_config.yml key holding that IP. "magellan" discovers
-# iDRACs directly over Redfish and has no console IP, so its ``ip_key`` is None.
-# ``label`` is only used in operator-facing messages.
+# is Dell OpenManage Rack Scale: both are consoles reached at a console address,
+# so each maps to the discovery_config.yml key holding that address. "magellan"
+# discovers iDRACs directly over Redfish and has no console address.
+# ``host_key`` is the new canonical field name (FR-5.1); ``alias_key`` is the
+# deprecated name accepted for one release. ``label`` is operator-facing.
 DISCOVERY_MECHANISMS = {
-    "ome": {"ip_key": "ome_ip", "label": "OME"},
-    "omrs": {"ip_key": "omrs_ip", "label": "OMRS"},
-    "magellan": {"ip_key": None, "label": "Magellan"},
+    "ome": {"host_key": "ome_host", "alias_key": "ome_ip", "label": "OME"},
+    "omrs": {"host_key": "omrs_host", "alias_key": "omrs_ip", "label": "OMRS"},
+    "magellan": {"host_key": None, "alias_key": None, "label": "Magellan"},
 }
+
+# RFC 1123 hostname: labels of 1-63 chars (alnum + hyphen, no leading/trailing
+# hyphen), dot-separated, total <= 253 chars.
+_HOSTNAME_RE = re.compile(
+    r'^(?!.{254,})'
+    r'(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*'
+    r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'
+)
 
 # Address classes that can never be a reachable console, checked in order.
 _UNUSABLE_ADDRESS_CLASSES = (
@@ -50,6 +60,11 @@ def _report(errors, msg, logger=None):
     errors.append(msg)
     if logger:
         logger.error(msg)
+
+
+def _is_valid_hostname(value):
+    """Return True if *value* is a syntactically valid RFC 1123 hostname."""
+    return bool(_HOSTNAME_RE.match(value))
 
 
 def validate_discovery_mechanism(config_data, errors, logger=None):
@@ -75,51 +90,109 @@ def validate_discovery_mechanism(config_data, errors, logger=None):
     return mechanism
 
 
-def validate_console_ip_reachability(config_data, mechanism, errors, logger=None):
-    """
-    Validate the console IP of the selected discovery mechanism.
+def _resolve_console_alias(config_data, mechanism, warnings, logger=None):
+    """Resolve deprecated console address aliases (FR-5.1).
 
-    Rules:
-    - Mechanisms with no console IP (e.g. magellan, which reaches iDRACs directly
-      over Redfish) are skipped — there is no console address to validate.
-    - Otherwise the IP key of the selected mechanism (ome_ip / omrs_ip) is required.
-    - It must be a valid IPv4 address.
-    - Must not be loopback, link-local, reserved, multicast, or unspecified.
-    - The IP of the other mechanism is not required and is not checked here;
-      the L1 schema still rejects a malformed value.
+    Returns (key, value) where *key* is the config key name that holds the
+    console address and *value* is its string value, or (None, None) when
+    neither the new name nor the alias is set.
     """
     profile = DISCOVERY_MECHANISMS[mechanism]
-    key, label = profile["ip_key"], profile["label"]
-    if key is None:
-        # No console IP for this mechanism (magellan: direct iDRAC Redfish).
+    host_key = profile["host_key"]
+    alias_key = profile["alias_key"]
+    if host_key is None:
+        return None, None
+
+    new_val = config_data.get(host_key, "")
+    old_val = config_data.get(alias_key, "")
+    new_set = isinstance(new_val, str) and bool(new_val)
+    old_set = isinstance(old_val, str) and bool(old_val)
+
+    if new_set and old_set:
+        if new_val != old_val:
+            return None, None  # caller will report conflict
+        warnings.append(
+            f"discovery_config: '{alias_key}' is deprecated; "
+            f"use '{host_key}' instead."
+        )
+        return host_key, new_val
+    if new_set:
+        return host_key, new_val
+    if old_set:
+        warnings.append(
+            f"discovery_config: '{alias_key}' is deprecated; "
+            f"use '{host_key}' instead."
+        )
+        return alias_key, old_val
+    return None, None
+
+
+def validate_console_ip_reachability(config_data, mechanism, errors,
+                                     logger=None, warnings=None):
+    """
+    Validate the console address of the selected discovery mechanism.
+
+    Rules:
+    - Mechanisms with no console address (e.g. magellan) are skipped.
+    - Otherwise the new name or the deprecated alias is required.
+    - Accepted forms: RFC 1123 hostname, IPv4 address, or global/ULA IPv6.
+    - Rejected: link-local, loopback, reserved, multicast, unspecified.
+    - The address of the inactive mechanism is not checked here.
+    """
+    if warnings is None:
+        warnings = []
+    profile = DISCOVERY_MECHANISMS[mechanism]
+    if profile["host_key"] is None:
         return
-    value = config_data.get(key, "")
-    if not isinstance(value, str) or not value:
+
+    key, value = _resolve_console_alias(
+        config_data, mechanism, warnings, logger,
+    )
+    if key is None and value is None:
+        # Both set with different values — conflict.
+        host_key = profile["host_key"]
+        alias_key = profile["alias_key"]
+        new_val = config_data.get(host_key, "")
+        old_val = config_data.get(alias_key, "")
+        new_set = isinstance(new_val, str) and bool(new_val)
+        old_set = isinstance(old_val, str) and bool(old_val)
+        if new_set and old_set and new_val != old_val:
+            _report(
+                errors,
+                f"discovery_config: '{alias_key}' and '{host_key}' are both "
+                f"set with different values ('{old_val}' vs '{new_val}'). "
+                f"Remove '{alias_key}' and keep '{host_key}' only.",
+                logger,
+            )
+        else:
+            _report(
+                errors,
+                f"discovery_config: {host_key} is required when "
+                f"discovery_mechanism is '{mechanism}'.",
+                logger,
+            )
+        return
+
+    try:
+        addr = ipaddress.ip_address(value)
+    except ValueError:
+        if _is_valid_hostname(value):
+            return
         _report(
             errors,
-            f"discovery_config: {key} is required when discovery_mechanism is "
-            f"'{mechanism}'.",
+            f"discovery_config: {key} '{value}' is not a valid hostname, "
+            f"IPv4 or IPv6 address.",
             logger,
         )
         return
 
-    invalid_msg = f"discovery_config: {key} '{value}' is not a valid IPv4 address."
-    try:
-        addr = ipaddress.ip_address(value)
-    except ValueError:
-        _report(errors, invalid_msg, logger)
-        return
-
-    if addr.version != 4:
-        _report(errors, invalid_msg, logger)
-        return
-
+    label = profile["label"]
     for attribute, description in _UNUSABLE_ADDRESS_CLASSES:
         if getattr(addr, attribute):
             _report(
                 errors,
                 f"discovery_config: {key} '{value}' is {description} address. "
-                f"Provide the actual {label} appliance IP.",
+                f"Provide the actual {label} appliance address.",
                 logger,
             )
             return
@@ -134,10 +207,16 @@ def validate_discovery_config(config_data, logger=None):
         logger: Optional logger instance.
 
     Returns:
-        list: List of error message strings (empty if valid).
+        tuple: (errors, warnings) — both lists of message strings.
     """
     errors = []
+    warnings = []
     mechanism = validate_discovery_mechanism(config_data, errors, logger)
     if mechanism:
-        validate_console_ip_reachability(config_data, mechanism, errors, logger)
-    return errors
+        validate_console_ip_reachability(
+            config_data, mechanism, errors, logger, warnings,
+        )
+    if logger:
+        for w in warnings:
+            logger.warning(w)
+    return errors, warnings

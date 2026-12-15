@@ -189,6 +189,63 @@ TEST_NAMES: Dict[str, str] = {
         "Verify IB_NIC_NAME matches OME/OMRS first active InfiniBand NIC"
     ),
 
+    # Dual-Stack Input Validation (V004-V007)
+    "console_address_accepted": (
+        "Verify console address accepts hostname, IPv4 and IPv6"
+    ),
+    "console_address_invalid_rejected": (
+        "Verify invalid console address rejected before connection"
+    ),
+    "dual_stack_network_spec_valid": (
+        "Verify dual-stack network_spec.yml passes validation"
+    ),
+    "invalid_prefix_length_rejected": (
+        "Verify invalid IPv6 prefix length rejected by validation"
+    ),
+
+    # OMRS Console Address Forms TC-FVT-013 (V008-V010)
+    "omrs_console_address_accepted": (
+        "Verify OMRS console address accepts hostname, IPv4 and IPv6"
+    ),
+    "omrs_console_address_invalid_rejected": (
+        "Verify invalid OMRS console address rejected before connection"
+    ),
+    "omrs_ipv6_url_bracketed": (
+        "Verify OMRS IPv6 URL uses brackets with /api/v1 prefix"
+    ),
+
+    # Magellan BMC_IPV6 TC-FVT-014 (V011-V012)
+    "magellan_bmc_ipv6_empty": (
+        "Verify Magellan leaves BMC_IPV6 empty for every row"
+    ),
+    "magellan_canonical_header_layout": (
+        "Verify PXE mapping header includes ADMIN_IPV6 and BMC_IPV6"
+    ),
+
+    # ADMIN_IPV6 derivation TC-FVT-005 (V013-V014)
+    "admin_ipv6_derivation_dual_stack": (
+        "Verify ADMIN_IPV6 derived correctly in dual-stack mode"
+    ),
+    "admin_ipv6_collision_detection": (
+        "Verify ADMIN_IPV6 collision detection clears duplicates"
+    ),
+
+    # BMC_IPV6 from OME TC-FVT-007 (V015-V016)
+    "ome_bmc_ipv6_extraction": (
+        "Verify BMC_IPV6 extracted from OME management entries"
+    ),
+    "bmc_ipv6_validation_rules": (
+        "Verify BMC_IPV6 rejects link-local/loopback/multicast"
+    ),
+
+    # Discovery report TC-FVT-006 (V017-V018)
+    "discovery_report_ipv6_columns": (
+        "Verify discovery report includes ADMIN_IPV6 and BMC_IPV6 columns"
+    ),
+    "discovery_report_derivation_status": (
+        "Verify discovery report shows correct ADMIN_IPV6_STATUS per node"
+    ),
+
     # Clone / sync
     "clone_status": (
         "Verify repository is cloned and synced on target"
@@ -403,6 +460,140 @@ TEST_LOG_MSGS: Dict[str, str] = {
     "ib_nic_ok": "All {count} sampled rows have valid IB_NIC_NAME",
     "ib_nic_failed": "{count} rows have IB_NIC_NAME validation issues",
     "ome_skipped": "OME/OMRS console not configured - skipping console validation",
+
+    # Dual-Stack Input Validation (V004-V007)
+    "console_address_accepted_ok": (
+        "Console address '{value}' accepted by L2 validator"
+    ),
+    "console_address_accepted_failed": (
+        "Console address '{value}' was rejected by L2 validator: {errors}"
+    ),
+    "console_address_accepted_skipped": (
+        "Console address acceptance — skipped (dual-stack lab not available)"
+    ),
+    "console_address_invalid_ok": (
+        "Invalid address '{value}' correctly rejected: {errors}"
+    ),
+    "console_address_invalid_failed": (
+        "Invalid address '{value}' was NOT rejected by validator"
+    ),
+    "dual_stack_ns_valid_ok": (
+        "Dual-stack network_spec passes L1 schema and L2 semantic validation"
+    ),
+    "dual_stack_ns_valid_failed": (
+        "Dual-stack network_spec validation failed: {errors}"
+    ),
+    "dual_stack_ns_ipv4_only_ok": (
+        "IPv4-only network_spec passes validation (no IPv6 fields)"
+    ),
+    "prefix_length_invalid_ok": (
+        "Invalid prefix length '{value}' correctly rejected: {errors}"
+    ),
+    "prefix_length_invalid_failed": (
+        "Invalid prefix length '{value}' was NOT rejected by validator"
+    ),
+    "ipv6_fields_without_dual_stack_ok": (
+        "IPv6 fields without dual-stack correctly rejected: {errors}"
+    ),
+    "ipv6_fields_without_dual_stack_failed": (
+        "IPv6 fields without dual-stack were NOT rejected"
+    ),
+
+    # OMRS Console Address Forms TC-FVT-013 (V008-V010)
+    "omrs_address_accepted_ok": (
+        "OMRS console address '{value}' accepted by L2 validator"
+    ),
+    "omrs_address_accepted_failed": (
+        "OMRS console address '{value}' was rejected by L2 validator: {errors}"
+    ),
+    "omrs_address_invalid_ok": (
+        "Invalid OMRS address '{value}' correctly rejected: {errors}"
+    ),
+    "omrs_address_invalid_failed": (
+        "Invalid OMRS address '{value}' was NOT rejected by validator"
+    ),
+    "omrs_ipv6_url_ok": (
+        "OMRS IPv6 URL correctly bracketed: {url}"
+    ),
+    "omrs_ipv6_url_failed": (
+        "OMRS IPv6 URL not bracketed correctly: {url}"
+    ),
+
+    # Magellan BMC_IPV6 TC-FVT-014 (V011-V012)
+    "magellan_bmc_ipv6_empty_ok": (
+        "Magellan row BMC_IPV6 is correctly empty for server '{service_tag}'"
+    ),
+    "magellan_bmc_ipv6_empty_failed": (
+        "Magellan row BMC_IPV6 is NOT empty for server '{service_tag}': '{value}'"
+    ),
+    "magellan_header_layout_ok": (
+        "PXE mapping header includes ADMIN_IPV6 and BMC_IPV6 in canonical order"
+    ),
+    "magellan_header_layout_failed": (
+        "PXE mapping header missing ADMIN_IPV6 or BMC_IPV6: {headers}"
+    ),
+
+    # ADMIN_IPV6 derivation TC-FVT-005 (V013-V014)
+    "admin_ipv6_derived_ok": (
+        "ADMIN_IPV6 '{value}' derived correctly for server '{service_tag}'"
+    ),
+    "admin_ipv6_derived_failed": (
+        "ADMIN_IPV6 derivation failed for server '{service_tag}': expected '{expected}', got '{value}'"
+    ),
+    "admin_ipv6_collision_cleared_ok": (
+        "ADMIN_IPV6 collision correctly cleared for server '{service_tag}'"
+    ),
+    "admin_ipv6_collision_not_cleared": (
+        "ADMIN_IPV6 collision NOT cleared for server '{service_tag}': '{value}'"
+    ),
+    "admin_ipv6_ipv4_only_empty_ok": (
+        "ADMIN_IPV6 correctly empty in ipv4-only mode for server '{service_tag}'"
+    ),
+
+    # BMC_IPV6 from OME TC-FVT-007 (V015-V016)
+    "bmc_ipv6_extracted_ok": (
+        "BMC_IPV6 '{value}' extracted for server '{service_tag}'"
+    ),
+    "bmc_ipv6_invalid_rejected_ok": (
+        "Invalid BMC_IPV6 '{value}' correctly rejected"
+    ),
+    "bmc_ipv6_invalid_not_rejected": (
+        "Invalid BMC_IPV6 '{value}' was NOT rejected"
+    ),
+
+    # Discovery report TC-FVT-006 (V017-V018)
+    "report_ipv6_columns_ok": (
+        "Discovery report includes ADMIN_IPV6, BMC_IPV6 and ADMIN_IPV6_STATUS columns"
+    ),
+    "report_ipv6_columns_missing": (
+        "Discovery report missing IPv6 columns: {headers}"
+    ),
+    "report_status_ok": (
+        "ADMIN_IPV6_STATUS '{status}' correct for server '{service_tag}'"
+    ),
+    "report_status_failed": (
+        "ADMIN_IPV6_STATUS wrong for server '{service_tag}': expected '{expected}', got '{status}'"
+    ),
+
+    # IPv4-only output & field names TC-FVT-008 (V019-V022)
+    "csv_column_admin_ipv4_ok": (
+        "PXE mapping header uses canonical ADMIN_IPV4 column name"
+    ),
+    "csv_column_bmc_ipv4_ok": (
+        "PXE mapping header uses canonical BMC_IPV4 column name"
+    ),
+    "csv_column_legacy_absent": (
+        "PXE mapping header does not contain legacy column '{column}'"
+    ),
+    "deprecated_alias_warning_ok": (
+        "Deprecated alias '{alias}' accepted with deprecation warning"
+    ),
+    "alias_conflict_detected_ok": (
+        "Conflict between '{canonical}' and '{alias}' correctly detected"
+    ),
+    "network_alias_resolved_ok": (
+        "Network spec alias '{alias}' resolved to canonical '{canonical}'"
+    ),
 
     # Deploy
     "playbook_success": (

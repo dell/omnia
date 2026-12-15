@@ -29,12 +29,47 @@ CONSOLE_IP_REQUIRED_MSG = (
     "discovery_config: {key} is required when discovery_mechanism is "
     "'{mechanism}'."
 )
-CONSOLE_IP_LOOPBACK_MSG = (
-    "discovery_config: {key} '{value}' is a loopback address. "
-    "Provide the actual {label} appliance IP."
-)
 CONSOLE_IP_INVALID_MSG = (
-    "discovery_config: {key} '{value}' is not a valid IPv4 address."
+    "discovery_config: {key} '{value}' is not a valid hostname, "
+    "IPv4 or IPv6 address."
+)
+CONSOLE_HOST_UNUSABLE_MSG = (
+    "discovery_config: {key} '{value}' is {description} address. "
+    "Provide the actual {label} appliance address."
+)
+
+# ── network_spec.yml messages ────────────────────────────────────────────
+
+NETWORK_SPEC_IPV6_FIELDS_IN_IPV4_ONLY_MSG = (
+    "network_spec: '{field}' is set but admin_addr_mode is 'ipv4-only'; "
+    "IPv6 fields require admin_addr_mode 'dual-stack'."
+)
+NETWORK_SPEC_IPV6_FIELD_REQUIRED_DUAL_STACK_MSG = (
+    "network_spec: '{field}' is required when admin_addr_mode is "
+    "'dual-stack'."
+)
+NETWORK_SPEC_OIM_IPV6_OUTSIDE_PREFIX_MSG = (
+    "network_spec: primary_oim_admin_ipv6 '{oim_ipv6}' is not within "
+    "the admin IPv6 prefix {prefix}."
+)
+
+# ── Deprecated alias messages (FR-5.1) ───────────────────────────────────────
+
+DEPRECATED_ALIAS_WARNING_MSG = (
+    "discovery_config: '{old_name}' is deprecated; use '{new_name}' instead."
+)
+DEPRECATED_ALIAS_CONFLICT_MSG = (
+    "discovery_config: '{old_name}' and '{new_name}' are both set with "
+    "different values ('{old_value}' vs '{new_value}'). "
+    "Remove '{old_name}' and keep '{new_name}' only."
+)
+NETWORK_SPEC_DEPRECATED_ALIAS_WARNING_MSG = (
+    "network_spec: '{old_name}' is deprecated; use '{new_name}' instead."
+)
+NETWORK_SPEC_DEPRECATED_ALIAS_CONFLICT_MSG = (
+    "network_spec: '{old_name}' and '{new_name}' are both set with "
+    "different values ('{old_value}' vs '{new_value}'). "
+    "Remove '{old_name}' and keep '{new_name}' only."
 )
 
 # ── Engine messages ──────────────────────────────────────────────────────────

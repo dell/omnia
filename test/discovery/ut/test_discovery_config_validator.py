@@ -113,8 +113,8 @@ from discovery_validation.validators.discovery_config_validator import (  # noqa
 
 @pytest.fixture
 def valid_config():
-    """Return a valid discovery config for L2 validation."""
-    return {"ome_ip": "192.168.1.100"}
+    """Return a valid discovery config for L2 validation (new field name)."""
+    return {"ome_host": "192.168.1.100"}
 
 
 def test_valid_config_passes_l2(valid_config):
@@ -123,29 +123,29 @@ def test_valid_config_passes_l2(valid_config):
     assert not errors
 
 
-def test_missing_ome_ip_fails():
+def test_missing_ome_host_fails():
     errors = []
     validate({}, errors, LOGGER)
     assert errors
-    assert any("ome_ip" in e for e in errors)
+    assert any("ome_host" in e for e in errors)
 
 
-def test_empty_ome_ip_fails():
+def test_empty_ome_host_fails():
     errors = []
-    validate({"ome_ip": ""}, errors, LOGGER)
+    validate({"ome_host": ""}, errors, LOGGER)
     assert errors
 
 
 def test_loopback_ip_fails():
     errors = []
-    validate({"ome_ip": "127.0.0.1"}, errors, LOGGER)
+    validate({"ome_host": "127.0.0.1"}, errors, LOGGER)
     assert errors
     assert any("loopback" in e.lower() for e in errors)
 
 
-def test_non_ipv4_string_fails():
+def test_invalid_address_string_fails():
     errors = []
-    validate({"ome_ip": "not-an-ip"}, errors, LOGGER)
+    validate({"ome_host": "not an ip!!"}, errors, LOGGER)
     assert errors
     assert any("not a valid" in e.lower() for e in errors)
 
@@ -156,19 +156,19 @@ def test_non_ipv4_string_fails():
 )
 def test_valid_private_ips_pass(ip):
     errors = []
-    validate({"ome_ip": ip}, errors, LOGGER)
+    validate({"ome_host": ip}, errors, LOGGER)
     assert not errors
 
 
-def test_non_string_ome_ip_fails():
+def test_non_string_ome_host_fails():
     errors = []
-    validate({"ome_ip": 12345}, errors, LOGGER)
+    validate({"ome_host": 12345}, errors, LOGGER)
     assert errors
 
 
-def test_ipv6_address_fails():
+def test_ipv6_loopback_fails():
     errors = []
-    validate({"ome_ip": "::1"}, errors, LOGGER)
+    validate({"ome_host": "::1"}, errors, LOGGER)
     assert errors
 
 
@@ -177,40 +177,40 @@ def test_ipv6_address_fails():
 
 def test_missing_discovery_mechanism_defaults_to_ome():
     errors = []
-    validate({"omrs_ip": "10.0.0.2"}, errors, LOGGER)
-    assert any("ome_ip is required" in e for e in errors)
+    validate({"omrs_host": "10.0.0.2"}, errors, LOGGER)
+    assert any("ome_host" in e for e in errors)
 
 
 def test_omrs_config_passes_l2():
     errors = []
     validate(
-        {"discovery_mechanism": "omrs", "omrs_ip": "192.168.1.101"},
+        {"discovery_mechanism": "omrs", "omrs_host": "192.168.1.101"},
         errors,
         LOGGER,
     )
     assert not errors
 
 
-def test_omrs_missing_omrs_ip_fails():
+def test_omrs_missing_omrs_host_fails():
     errors = []
-    validate({"discovery_mechanism": "omrs", "ome_ip": "10.0.0.1"}, errors, LOGGER)
-    assert any("omrs_ip is required" in e for e in errors)
+    validate({"discovery_mechanism": "omrs", "ome_host": "10.0.0.1"}, errors, LOGGER)
+    assert any("omrs_host" in e for e in errors)
 
 
-def test_omrs_does_not_require_ome_ip_l2():
+def test_omrs_does_not_require_ome_host_l2():
     errors = []
     validate(
-        {"discovery_mechanism": "omrs", "omrs_ip": "10.0.0.2", "ome_ip": ""},
+        {"discovery_mechanism": "omrs", "omrs_host": "10.0.0.2", "ome_host": ""},
         errors,
         LOGGER,
     )
     assert not errors
 
 
-def test_ome_does_not_require_omrs_ip_l2():
+def test_ome_does_not_require_omrs_host_l2():
     errors = []
     validate(
-        {"discovery_mechanism": "ome", "ome_ip": "10.0.0.1", "omrs_ip": ""},
+        {"discovery_mechanism": "ome", "ome_host": "10.0.0.1", "omrs_host": ""},
         errors,
         LOGGER,
     )
@@ -220,22 +220,77 @@ def test_ome_does_not_require_omrs_ip_l2():
 @pytest.mark.parametrize("mechanism", ["", "OME", "bogus", None, 1])
 def test_unsupported_discovery_mechanism_fails(mechanism):
     errors = []
-    validate({"discovery_mechanism": mechanism, "ome_ip": "10.0.0.1"}, errors, LOGGER)
+    validate({"discovery_mechanism": mechanism, "ome_host": "10.0.0.1"}, errors, LOGGER)
     assert any("discovery_mechanism" in e for e in errors)
 
 
 def test_omrs_loopback_ip_fails():
     errors = []
     validate(
-        {"discovery_mechanism": "omrs", "omrs_ip": "127.0.0.1"}, errors, LOGGER
+        {"discovery_mechanism": "omrs", "omrs_host": "127.0.0.1"}, errors, LOGGER
     )
     assert any("loopback" in e.lower() and "OMRS" in e for e in errors)
 
 
-def test_omrs_ipv6_address_fails():
+def test_omrs_ipv6_loopback_fails():
     errors = []
-    validate({"discovery_mechanism": "omrs", "omrs_ip": "::1"}, errors, LOGGER)
-    assert any("not a valid" in e.lower() for e in errors)
+    validate({"discovery_mechanism": "omrs", "omrs_host": "::1"}, errors, LOGGER)
+    assert errors
+    assert any("loopback" in e.lower() for e in errors)
+
+
+# ─── FR-5.1: Deprecated alias tests ─────────────────────────────────────────
+
+
+def test_deprecated_ome_ip_accepted_with_warning():
+    """Old name ome_ip still accepted but emits deprecation warning."""
+    errors = []
+    warnings = []
+    validate({"ome_ip": "10.0.0.1"}, errors, LOGGER, warnings=warnings)
+    assert not errors
+    assert any("ome_ip" in w and "deprecated" in w.lower() for w in warnings)
+
+
+def test_deprecated_omrs_ip_accepted_with_warning():
+    errors = []
+    warnings = []
+    validate(
+        {"discovery_mechanism": "omrs", "omrs_ip": "10.0.0.2"},
+        errors, LOGGER, warnings=warnings,
+    )
+    assert not errors
+    assert any("omrs_ip" in w and "deprecated" in w.lower() for w in warnings)
+
+
+def test_new_name_no_warning():
+    """New name ome_host produces no deprecation warning."""
+    errors = []
+    warnings = []
+    validate({"ome_host": "10.0.0.1"}, errors, LOGGER, warnings=warnings)
+    assert not errors
+    assert not warnings
+
+
+def test_both_names_same_value_accepted_with_warning():
+    errors = []
+    warnings = []
+    validate(
+        {"ome_host": "10.0.0.1", "ome_ip": "10.0.0.1"},
+        errors, LOGGER, warnings=warnings,
+    )
+    assert not errors
+    assert any("ome_ip" in w and "deprecated" in w.lower() for w in warnings)
+
+
+def test_both_names_different_values_fails():
+    errors = []
+    warnings = []
+    validate(
+        {"ome_host": "10.0.0.1", "ome_ip": "10.0.0.2"},
+        errors, LOGGER, warnings=warnings,
+    )
+    assert errors
+    assert any("ome_ip" in e and "ome_host" in e for e in errors)
 
 
 # ─── Engine Utility Tests ────────────────────────────────────────────────────
@@ -245,7 +300,7 @@ def test_engine_run_validation_collects_errors():
     """Verify the engine dispatches validator and collects errors."""
     errors = run_validation(
         config_file="discovery_config.yml",
-        config_data={"ome_ip": ""},
+        config_data={"ome_host": ""},
         validators=[validate],
         logger=LOGGER,
     )
@@ -256,7 +311,7 @@ def test_engine_run_validation_passes_valid():
     """Verify the engine returns no errors for valid config."""
     errors = run_validation(
         config_file="discovery_config.yml",
-        config_data={"ome_ip": "10.0.0.1"},
+        config_data={"ome_host": "10.0.0.1"},
         validators=[validate],
         logger=LOGGER,
     )
@@ -273,3 +328,97 @@ def test_is_valid_ipv4_rejects_invalid():
 
 def test_is_valid_ipv4_rejects_ipv6():
     assert not is_valid_ipv4("::1")
+
+
+# ─── FR-1.1: ome_host accepts hostname, IPv4, IPv6 (L2) ─────────────────────
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "ome.site.example",
+        "ome-server",
+        "my-ome.lab.local",
+    ],
+)
+def test_hostname_accepted(address):
+    errors = []
+    validate({"ome_host": address}, errors, LOGGER)
+    assert not errors
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "fd00::100",
+        "2600:1f18::1",
+    ],
+)
+def test_global_ipv6_accepted(address):
+    errors = []
+    validate({"ome_host": address}, errors, LOGGER)
+    assert not errors
+
+
+def test_link_local_ipv6_rejected():
+    errors = []
+    validate({"ome_host": "fe80::100"}, errors, LOGGER)
+    assert errors
+    assert any("link-local" in e.lower() for e in errors)
+
+
+def test_multicast_ipv6_rejected():
+    errors = []
+    validate({"ome_host": "ff02::1"}, errors, LOGGER)
+    assert errors
+    assert any("multicast" in e.lower() for e in errors)
+
+
+def test_unspecified_ipv6_rejected():
+    errors = []
+    validate({"ome_host": "::"}, errors, LOGGER)
+    assert errors
+    assert any("reserved" in e.lower() or "unspecified" in e.lower() for e in errors)
+
+
+@pytest.mark.parametrize(
+    "bad_value",
+    [
+        "not an ip!!",
+        "-leading-hyphen.example.com",
+        "trailing-hyphen-.example.com",
+        "",
+    ],
+)
+def test_invalid_hostname_rejected(bad_value):
+    errors = []
+    validate({"ome_host": bad_value}, errors, LOGGER)
+    assert errors
+
+
+def test_omrs_hostname_accepted():
+    errors = []
+    validate(
+        {"discovery_mechanism": "omrs", "omrs_host": "omrs.example.com"},
+        errors, LOGGER,
+    )
+    assert not errors
+
+
+def test_omrs_global_ipv6_accepted():
+    errors = []
+    validate(
+        {"discovery_mechanism": "omrs", "omrs_host": "fd00::101"},
+        errors, LOGGER,
+    )
+    assert not errors
+
+
+def test_omrs_link_local_ipv6_rejected():
+    errors = []
+    validate(
+        {"discovery_mechanism": "omrs", "omrs_host": "fe80::101"},
+        errors, LOGGER,
+    )
+    assert errors
+    assert any("link-local" in e.lower() for e in errors)

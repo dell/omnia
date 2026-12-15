@@ -40,15 +40,18 @@ discovery_mechanism_profiles:
   ome:
     label: "OME"
     description: "Dell OpenManage Enterprise (OME)"
-    ip_var: "ome_ip"
+    host_var: "ome_host"
+    alias_var: "ome_ip"
     credential_prefix: "ome"
   omrs:
     label: "OMRS"
     description: "Dell OpenManage Rack Scale (OMRS)"
-    ip_var: "omrs_ip"
+    host_var: "omrs_host"
+    alias_var: "omrs_ip"
     credential_prefix: "omrs"
   magellan:
     label: "Magellan"
     description: "Direct iDRAC Redfish (Magellan)"
-    ip_var: ""
+    host_var: ""
+    alias_var: ""
     credential_prefix: "bmc"

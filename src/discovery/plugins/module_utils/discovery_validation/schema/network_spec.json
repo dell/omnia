@@ -23,10 +23,13 @@
                   "oim_nic_name",
                   "subnet",
                   "netmask_bits",
-                  "primary_oim_admin_ip",
                   "primary_oim_bmc_ip",
                   "router",
                   "dynamic_range"
+                ],
+                "anyOf": [
+                  {"required": ["primary_oim_admin_ipv4"]},
+                  {"required": ["primary_oim_admin_ip"]}
                 ],
                 "properties": {
                   "oim_nic_name": { "type": "string" },
@@ -38,9 +41,15 @@
                     "type": "string",
                     "pattern": "^(1[0-9]|2[0-9]|[1-9])$|^3[0-2]$"
                   },
+                  "primary_oim_admin_ipv4": {
+                    "type": "string",
+                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$",
+                    "description": "IPv4 address of the OIM on the admin network. Replaces the deprecated 'primary_oim_admin_ip' name."
+                  },
                   "primary_oim_admin_ip": {
                     "type": "string",
-                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$",
+                    "description": "DEPRECATED — use 'primary_oim_admin_ipv4'."
                   },
                   "primary_oim_bmc_ip": {
                     "type": "string",
@@ -144,6 +153,27 @@
                         }
                       }
                     ]
+                  },
+                  "admin_addr_mode": {
+                    "type": "string",
+                    "enum": ["ipv4-only", "dual-stack"],
+                    "default": "ipv4-only",
+                    "description": "Admin network addressing mode. ipv4-only (default) or dual-stack. ipv6-only is not supported for the admin network."
+                  },
+                  "ipv6_subnet": {
+                    "type": ["string", "null"],
+                    "pattern": "^$|^[fF][cdCD][0-9a-fA-F]{2}:[0-9a-fA-F:]*$|^[2-3][0-9a-fA-F]{3}:[0-9a-fA-F:]*$",
+                    "description": "IPv6 subnet for admin network (e.g. 'fd00:41:13::'). Must be global unicast (2000::/3) or unique-local (fc00::/7). Required in dual-stack."
+                  },
+                  "ipv6_netmask_bits": {
+                    "type": ["string", "null"],
+                    "pattern": "^$|^(6[4-9]|[7-9][0-9]|1[01][0-9]|120)$",
+                    "description": "IPv6 CIDR prefix length (64 to 120). Required in dual-stack."
+                  },
+                  "primary_oim_admin_ipv6": {
+                    "type": ["string", "null"],
+                    "pattern": "^$|^[fF][cdCD][0-9a-fA-F]{2}:[0-9a-fA-F:]*$|^[2-3][0-9a-fA-F]{3}:[0-9a-fA-F:]*$",
+                    "description": "IPv6 address of the OIM on the admin network. Must be global unicast or unique-local and inside ipv6_subnet. Required in dual-stack."
                   }
                 },
                 "additionalProperties": false
