@@ -25,6 +25,16 @@
         | list
       }}
 
+- name: Etcd Local Storage | Identify declared etcd local storage entries
+  ansible.builtin.set_fact:
+    _cleanup_etcd_disk_entries: >-
+      {{
+        cleanup_k8s_storage_config.local_storage | default([])
+        | selectattr('purpose', 'defined')
+        | selectattr('purpose', 'equalto', 'etcd')
+        | list
+      }}
+
 - name: Kafka Local Storage | Skip when no Kafka local storage is declared
   ansible.builtin.debug:
     msg: "No purpose: kafka entries in storage_config.yml; skipping Kafka local storage cleanup."
@@ -151,116 +161,130 @@
               }}
           failed_when: false
 
-        - name: Kafka Local Storage | Fail closed when no worker nodes identified
-          ansible.builtin.fail:
-            msg: "{{ k8s_cleanup_kafka_no_workers_fail_msg }}"
+        - name: Kafka Local Storage | Warn and skip when no worker nodes identified
+          ansible.builtin.debug:
+            msg: >-
+              WARNING: Cannot identify Kafka worker nodes from the approved disk map
+              or active node labels. Both sources are unavailable — this typically
+              means a previous cleanup already removed the cluster and NFS data.
+              Skipping Kafka local storage teardown. If Kafka volumes remain on
+              worker disks, they will be automatically wiped on the next reprovision.
           when: (_kafka_worker_nodes | default([]) | length) == 0
 
-        - name: Kafka Local Storage | Add worker nodes to in-memory inventory
-          ansible.builtin.add_host:
-            name: "{{ item }}"
-            groups: _cleanup_worker_nodes
-            ansible_user: root
-            ansible_connection: ssh
-          loop: "{{ _kafka_worker_nodes | default([]) }}"
-          changed_when: false
+        - name: Kafka Local Storage | Execute worker teardown when workers found
           when: (_kafka_worker_nodes | default([]) | length) > 0
+          block:
+            - name: Kafka Local Storage | Add worker nodes to in-memory inventory
+              ansible.builtin.add_host:
+                name: "{{ item }}"
+                groups: _cleanup_worker_nodes
+                ansible_user: root
+                ansible_connection: ssh
+              loop: "{{ _kafka_worker_nodes | default([]) }}"
+              changed_when: false
 
-        - name: Kafka Local Storage | Delete StorageClass
-          ansible.builtin.command: >
-            kubectl delete storageclass omnia-kafka-local --ignore-not-found=true
-          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
-          register: _sc_delete_res
-          changed_when: true
-          failed_when: _sc_delete_res.rc != 0
-          when: cleanup_kube_vip | default('') | length > 0
+            - name: Kafka Local Storage | Delete StorageClass
+              ansible.builtin.command: >
+                kubectl delete storageclass omnia-kafka-local --ignore-not-found=true
+              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+              register: _sc_delete_res
+              changed_when: true
+              failed_when: _sc_delete_res.rc != 0
+              when: cleanup_kube_vip | default('') | length > 0
 
-        - name: Kafka Local Storage | Remove node label omnia.dell.com/kafka-storage
-          ansible.builtin.command: >
-            kubectl label nodes -l omnia.dell.com/kafka-storage=true omnia.dell.com/kafka-storage-
-          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
-          register: _label_delete_res
-          changed_when: true
-          failed_when: _label_delete_res.rc != 0
-          when: cleanup_kube_vip | default('') | length > 0
+            - name: Kafka Local Storage | Remove node label omnia.dell.com/kafka-storage
+              ansible.builtin.command: >
+                kubectl label nodes -l omnia.dell.com/kafka-storage=true omnia.dell.com/kafka-storage-
+              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+              register: _label_delete_res
+              changed_when: true
+              failed_when: _label_delete_res.rc != 0
+              when: cleanup_kube_vip | default('') | length > 0
 
-        - name: Kafka Local Storage | Uninstall TopoLVM release
-          ansible.builtin.command: >
-            helm uninstall topolvm -n topolvm-system --wait --ignore-not-found
-          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
-          register: _helm_uninstall_res
-          changed_when: true
-          failed_when: _helm_uninstall_res.rc != 0
-          when: cleanup_kube_vip | default('') | length > 0
+            - name: Kafka Local Storage | Uninstall TopoLVM release
+              ansible.builtin.command: >
+                helm uninstall topolvm -n topolvm-system --wait --ignore-not-found
+              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+              register: _helm_uninstall_res
+              changed_when: true
+              failed_when: _helm_uninstall_res.rc != 0
+              when: cleanup_kube_vip | default('') | length > 0
 
-        - name: Kafka Local Storage | Delete TopoLVM namespace
-          ansible.builtin.command: >
-            kubectl delete namespace topolvm-system --ignore-not-found=true --wait=true
-          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
-          register: _ns_delete_res
-          changed_when: true
-          failed_when: _ns_delete_res.rc != 0
-          when: cleanup_kube_vip | default('') | length > 0
+            - name: Kafka Local Storage | Delete TopoLVM namespace
+              ansible.builtin.command: >
+                kubectl delete namespace topolvm-system --ignore-not-found=true --wait=true
+              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+              register: _ns_delete_res
+              changed_when: true
+              failed_when: _ns_delete_res.rc != 0
+              when: cleanup_kube_vip | default('') | length > 0
 
-        - name: Kafka Local Storage | Resolve distinct Kafka volume groups
-          ansible.builtin.set_fact:
-            _cleanup_kafka_volume_groups: >-
-              {{
-                _cleanup_kafka_disk_entries
-                | map(attribute='volume_group')
-                | default(['omnia-kafka-vg'])
-                | unique
-                | reject('equalto', '')
-                | list
-              }}
+            - name: Kafka Local Storage | Resolve distinct Kafka volume groups
+              ansible.builtin.set_fact:
+                _cleanup_kafka_volume_groups: >-
+                  {{
+                    _cleanup_kafka_disk_entries
+                    | map(attribute='volume_group')
+                    | default(['omnia-kafka-vg'])
+                    | unique
+                    | reject('equalto', '')
+                    | list
+                  }}
 
-        - name: Kafka Local Storage | Wipe Kafka volume groups on worker nodes
-          ansible.builtin.shell: |
-            set -o pipefail
-            for vg in {{ _cleanup_kafka_volume_groups | map('quote') | join(' ') }}; do
-              if vgs "$vg" >/dev/null 2>&1; then
-                for lv in $(lvs --noheadings -o lv_name "$vg" 2>/dev/null | xargs); do
-                  mp=$(findmnt -n -o TARGET -S "/dev/$vg/$lv" 2>/dev/null || true)
-                  [ -n "$mp" ] && umount -f "$mp" || true
-                  lvremove -y "$vg/$lv"
-                done
-                pvs_to_clean=$(pvs --noheadings -o pv_name -S "vg_name=$vg" 2>/dev/null | xargs || true)
-                vgchange -an "$vg" || true
-                vgremove -ff -y "$vg"
-                for pv in $pvs_to_clean; do
-                  if [ -b "$pv" ]; then
-                    pvremove -ff -y "$pv"
-                    wipefs -af "$pv"
+            - name: Kafka Local Storage | Wipe Kafka volume groups on worker nodes
+              ansible.builtin.shell: |
+                set -o pipefail
+                for vg in {{ _cleanup_kafka_volume_groups | map('quote') | join(' ') }}; do
+                  if vgs "$vg" >/dev/null 2>&1; then
+                    for lv in $(lvs --noheadings -o lv_name "$vg" 2>/dev/null | xargs); do
+                      mp=$(findmnt -n -o TARGET -S "/dev/$vg/$lv" 2>/dev/null || true)
+                      [ -n "$mp" ] && umount -f "$mp" || true
+                      lvremove -y "$vg/$lv"
+                    done
+                    pvs_to_clean=$(pvs --noheadings -o pv_name -S "vg_name=$vg" 2>/dev/null | xargs || true)
+                    vgchange -an "$vg" || true
+                    vgremove -ff -y "$vg"
+                    for pv in $pvs_to_clean; do
+                      if [ -b "$pv" ]; then
+                        pvremove -ff -y "$pv"
+                        wipefs -af "$pv"
+                      fi
+                    done
                   fi
                 done
-              fi
-            done
-          args:
-            executable: /bin/bash
-          delegate_to: "{{ item }}"
-          loop: "{{ _kafka_worker_nodes | default([]) }}"
-          register: _vg_wipe_res
-          changed_when: true
-          failed_when: _vg_wipe_res.rc != 0
-          when: (_kafka_worker_nodes | default([]) | length) > 0
+              args:
+                executable: /bin/bash
+              delegate_to: "{{ item }}"
+              loop: "{{ _kafka_worker_nodes | default([]) }}"
+              register: _vg_wipe_res
+              changed_when: true
+              failed_when: _vg_wipe_res.rc != 0
 
-        - name: Kafka Local Storage | Verify volume groups wiped on worker nodes
-          ansible.builtin.command: >
-            vgs {{ item.1 }}
-          delegate_to: "{{ item.0 }}"
-          loop: "{{ _kafka_worker_nodes | default([]) | product(_cleanup_kafka_volume_groups | default([])) | list }}"
-          register: _vg_verify_res
-          changed_when: false
-          failed_when: _vg_verify_res.rc == 0
-          when:
-            - (_kafka_worker_nodes | default([]) | length) > 0
-            - (_cleanup_kafka_volume_groups | default([]) | length) > 0
+            - name: Kafka Local Storage | Verify volume groups wiped on worker nodes
+              ansible.builtin.command: >
+                vgs {{ item.1 }}
+              delegate_to: "{{ item.0 }}"
+              loop: "{{ _kafka_worker_nodes | default([]) | product(_cleanup_kafka_volume_groups | default([])) | list }}"
+              register: _vg_verify_res
+              changed_when: false
+              failed_when: _vg_verify_res.rc == 0
+              when: (_cleanup_kafka_volume_groups | default([]) | length) > 0
 
-        - name: Kafka Local Storage | Remove local_disk_mapping from NFS share
-          ansible.builtin.file:
-            path: "{{ cleanup_k8s_mount_point }}/local_disk_mapping"
-            state: absent
-          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
-          when:
-            - cleanup_k8s_mount_point | default('') | length > 0
-            - cleanup_kube_vip | default('') | length > 0
+            - name: Kafka Local Storage | Remove local_disk_mapping from NFS share
+              ansible.builtin.file:
+                path: "{{ cleanup_k8s_mount_point }}/local_disk_mapping"
+                state: absent
+              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+              when:
+                - cleanup_k8s_mount_point | default('') | length > 0
+                - cleanup_kube_vip | default('') | length > 0
+
+            - name: Kafka Local Storage | Remove cluster markers for wiped worker nodes
+              ansible.builtin.file:
+                path: "{{ cleanup_k8s_mount_point }}/cluster_state/cluster_initialized_{{ item }}"
+                state: absent
+              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+              loop: "{{ _kafka_worker_nodes | default([]) }}"
+              when:
+                - cleanup_k8s_mount_point | default('') | length > 0
+                - cleanup_kube_vip | default('') | length > 0

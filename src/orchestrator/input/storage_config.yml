@@ -390,7 +390,32 @@ mount_params:
 #     volume_group: "omnia-kafka-vg"
 #     mount_options: "noatime,nodiratime"  # passed to TopoLVM StorageClass mountOptions
 #
-# Example 2 — Heterogeneous disks (nodes have different disks or multiple disks of same type):
+# Example 2 — Move Kubernetes system paths from NFS to local disk:
+# Uses extra_mounts to carve /var/lib/kubelet, /etc/kubernetes, and /var/log/pods
+# from the same etcd disk. Eliminates root NFS writes for these paths on fresh clusters.
+# local_storage:
+#   - name: "etcd_disk"
+#     purpose: "etcd"
+#     functional_group_prefix: ["service_kube_control_plane"]
+#     disk_type: "boss"
+#     disk_identity: "serial"
+#     fs_type: "ext4"
+#     mount_options: "noatime"
+#     extra_mounts:
+#       - mount_point: "/var/lib/kubelet"
+#         percentage: 40
+#         fs_type: "ext4"
+#         mount_options: "noatime,nofail"
+#       - mount_point: "/etc/kubernetes"
+#         percentage: 20
+#         fs_type: "ext4"
+#         mount_options: "noatime,nofail"
+#       - mount_point: "/var/log/pods"
+#         percentage: 10
+#         fs_type: "ext4"
+#         mount_options: "noatime,nofail"
+#
+# Example 3 — Heterogeneous disks (nodes have different disks or multiple disks of same type):
 # local_storage:
 #   - name: "etcd_disk"
 #     purpose: "etcd"
