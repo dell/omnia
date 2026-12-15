@@ -62,15 +62,6 @@
     - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
       (_cleanup_etcd_disk_entries | default([]) | length) > 0
 
-- name: Kafka Local Storage | Add control plane to in-memory inventory
-  ansible.builtin.add_host:
-    name: "{{ cleanup_kube_vip }}"
-    groups: _cleanup_control_plane
-    ansible_user: root
-    ansible_connection: ssh
-  changed_when: false
-  when: cleanup_kube_vip | default('') | length > 0
-
 - name: Local Storage | Resolve local NFS share directory
   ansible.builtin.set_fact:
     _cleanup_k8s_local_share_dir: >-
@@ -82,10 +73,84 @@
         else cleanup_k8s_mount_point
       }}
 
-# Probe the K8s API server via the VIP. On a re-run after a previous full
-# teardown the cluster is already down and every kubectl/helm call would
-# fail or hang. Recording the result lets later tasks skip API-dependent
-# work gracefully while still executing the SSH-based disk wipe.
+# In HAProxy (multi-subnet) mode there is no floating VIP on the network.
+# The virtual_ip_address from omnia_config.yml exists in config but no host
+# answers on that IP, so delegating kubectl/helm to it would time out.
+# Detect the mode from the cluster marker files (advertisement_mode: bgp)
+# and override cleanup_kube_vip with a real control-plane node IP.
+- name: Local Storage | Detect HAProxy mode from cluster markers
+  ansible.builtin.shell: |
+    set -o pipefail
+    for f in {{ _cleanup_k8s_local_share_dir }}/cluster_state/cluster_initialized_*; do
+      [ -f "$f" ] || continue
+      if grep -q 'advertisement_mode:.*bgp' "$f" 2>/dev/null; then
+        echo "haproxy"
+        exit 0
+      fi
+    done
+    echo "vip"
+  args:
+    executable: /bin/bash
+  register: _cleanup_detected_api_mode
+  changed_when: false
+  failed_when: false
+  when:
+    - _cleanup_k8s_local_share_dir | default('') | length > 0
+    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
+      (_cleanup_etcd_disk_entries | default([]) | length) > 0
+
+- name: Local Storage | Find a real control-plane node IP for HAProxy mode
+  ansible.builtin.shell: |
+    set -o pipefail
+    for f in {{ _cleanup_k8s_local_share_dir }}/cluster_state/cluster_initialized_*; do
+      [ -f "$f" ] || continue
+      ip="${f##*cluster_initialized_}"
+      if [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+        echo "$ip"
+        exit 0
+      fi
+    done
+    echo ""
+  args:
+    executable: /bin/bash
+  register: _cleanup_haproxy_cp_node
+  changed_when: false
+  failed_when: false
+  when:
+    - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
+
+- name: Local Storage | Override VIP with real CP node in HAProxy mode
+  ansible.builtin.set_fact:
+    cleanup_kube_vip: "{{ _cleanup_haproxy_cp_node.stdout | trim }}"
+  when:
+    - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
+    - (_cleanup_haproxy_cp_node.stdout | default('') | trim) | length > 0
+
+- name: Local Storage | HAProxy mode notice
+  ansible.builtin.debug:
+    msg: >-
+      HAProxy (multi-subnet) mode detected. Using control-plane node
+      '{{ cleanup_kube_vip }}' instead of the configured VIP for
+      kubectl/helm operations.
+  when:
+    - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
+    - cleanup_kube_vip | default('') | length > 0
+
+- name: Local Storage | Add control plane to in-memory inventory
+  ansible.builtin.add_host:
+    name: "{{ cleanup_kube_vip }}"
+    groups: _cleanup_control_plane
+    ansible_user: root
+    ansible_connection: ssh
+  changed_when: false
+  when: cleanup_kube_vip | default('') | length > 0
+
+# Probe the K8s API server. In VIP mode this delegates to the floating VIP;
+# in HAProxy mode it delegates to a real control-plane node IP (overridden
+# above). On a re-run after a previous full teardown the cluster is already
+# down and every kubectl/helm call would fail or hang. Recording the result
+# lets later tasks skip API-dependent work gracefully while still executing
+# the SSH-based disk wipe.
 - name: Local Storage | Check whether the K8s API server is reachable
   ansible.builtin.command:
     cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf cluster-info

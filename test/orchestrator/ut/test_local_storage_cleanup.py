@@ -20,6 +20,7 @@ Covers:
 - FR-5.1: Full teardown removes StorageClass, node labels, TopoLVM, and Volume Groups.
 - FR-5.1: Etcd teardown wipes control-plane volume groups after Kafka teardown.
 - FR-5.1: Shared K8s API reachability check enables idempotent re-runs.
+- FR-5.1: HAProxy mode detects multi-subnet deployment and overrides VIP with real CP node.
 - FR-5.2: Export-safe local path skips PowerScale/Isilon REST API export deletions.
 """
 
@@ -360,6 +361,51 @@ def test_etcd_node_parsing_includes_pxe_mapping(cleanup_local_storage_tasks):
     )
 
 
+def test_haproxy_mode_detection_exists(cleanup_local_storage_tasks):
+    """TC-UT-009: HAProxy mode detection task exists and reads cluster markers."""
+    task = next(
+        (t for t in cleanup_local_storage_tasks
+         if "Detect HAProxy mode from cluster markers" in t.get("name", "")),
+        None,
+    )
+    assert task is not None, "HAProxy mode detection task must exist"
+    shell_content = str(task.get("ansible.builtin.shell", ""))
+    assert "advertisement_mode" in shell_content, "Must check advertisement_mode in marker files"
+    assert "bgp" in shell_content, "Must detect bgp as the HAProxy indicator"
+
+
+def test_haproxy_vip_override_exists(cleanup_local_storage_tasks):
+    """TC-UT-009: VIP override task replaces cleanup_kube_vip with real CP node in HAProxy mode."""
+    override_task = next(
+        (t for t in cleanup_local_storage_tasks
+         if "Override VIP with real CP node" in t.get("name", "")),
+        None,
+    )
+    assert override_task is not None, "HAProxy VIP override task must exist"
+    when_conds = override_task.get("when", [])
+    assert any("haproxy" in str(c) for c in when_conds), (
+        "VIP override must only trigger in HAProxy mode"
+    )
+    fact = override_task.get("ansible.builtin.set_fact", {})
+    assert "cleanup_kube_vip" in fact, "Override must set cleanup_kube_vip"
+
+
+def test_haproxy_detection_precedes_add_host(cleanup_local_storage_tasks):
+    """TC-UT-009: HAProxy detection and VIP override run before add_host for control plane."""
+    names = [t.get("name", "") for t in cleanup_local_storage_tasks]
+    detect_idx = next(
+        i for i, n in enumerate(names)
+        if "Detect HAProxy mode" in n
+    )
+    add_host_idx = next(
+        i for i, n in enumerate(names)
+        if "Add control plane to in-memory inventory" in n
+    )
+    assert detect_idx < add_host_idx, (
+        "HAProxy detection must precede add_host so the overridden IP is used"
+    )
+
+
 def test_kafka_kubectl_tasks_gated_on_api_available(cleanup_local_storage_tasks):
     """TC-UT-009: Kafka kubectl/helm tasks are skipped when K8s API is unreachable."""
     _outer, worker_tasks = _get_worker_teardown_tasks(cleanup_local_storage_tasks)
@@ -576,6 +622,7 @@ class StubCluster:
         api_reachable: bool = True,
         disk_map_file_exists: bool = True,
         pxe_etcd_nodes: list[str] | None = None,
+        api_mode: str = "vip",
     ):
         self.active_pvcs = active_pvcs or []
         self.disk_map_rows = disk_map_rows
@@ -587,6 +634,7 @@ class StubCluster:
         self.api_reachable = api_reachable
         self.disk_map_file_exists = disk_map_file_exists
         self.pxe_etcd_nodes = pxe_etcd_nodes or []
+        self.api_mode = api_mode
         self.actions: list[str] = []
 
     def evaluate_cleanup(
@@ -620,6 +668,8 @@ class StubCluster:
             "etcd_result": "skipped",
             "api_checked": False,
             "cluster_alive_after": self.api_reachable,
+            "api_mode": self.api_mode,
+            "vip_overridden": self.api_mode == "haproxy",
         }
 
         if not has_kafka_storage_entry and not has_etcd_storage_entry:
@@ -1142,6 +1192,59 @@ def test_behavioral_pxe_idempotent_rerun_all_sources_down():
     assert "kafka_warn_no_workers" in cluster.actions
     assert "etcd_wipe_vg_10.60.0.101" in cluster.actions
     assert "etcd_wipe_vg_10.60.0.102" in cluster.actions
+    assert details["cluster_alive_after"] is False
+
+
+# ---------------------------------------------------------------------------
+# HAProxy mode behavioral tests
+# ---------------------------------------------------------------------------
+
+
+def test_behavioral_haproxy_mode_overrides_vip():
+    """TC-UT-009 Behavioral: HAProxy mode overrides VIP with real CP node and kubectl works."""
+    cluster = StubCluster(
+        active_pvcs=[],
+        disk_map_rows=[
+            {"node": "10.60.0.104", "purpose": "kafka"},
+        ],
+        api_reachable=True,
+        api_mode="haproxy",
+    )
+    success, _, details = cluster.evaluate_full_cleanup(
+        has_kafka_storage_entry=True, has_etcd_storage_entry=False, preserve=False,
+    )
+    assert success
+    assert details["api_mode"] == "haproxy"
+    assert details["vip_overridden"] is True
+    # In HAProxy mode, kubectl still works (delegated to real CP node)
+    assert "delete_storageclass" in cluster.actions
+    assert "wipe_vg_10.60.0.104" in cluster.actions
+
+
+def test_behavioral_haproxy_mode_etcd_and_kafka():
+    """TC-UT-009 Behavioral: HAProxy mode handles both Kafka and etcd cleanup correctly."""
+    cluster = StubCluster(
+        active_pvcs=[],
+        disk_map_rows=[
+            {"node": "10.60.0.104", "purpose": "kafka"},
+            {"node": "10.60.0.102", "purpose": "etcd"},
+        ],
+        api_reachable=True,
+        api_mode="haproxy",
+        pxe_etcd_nodes=["10.60.0.101", "10.60.0.102", "10.60.0.103"],
+    )
+    success, _, details = cluster.evaluate_full_cleanup(
+        has_kafka_storage_entry=True, has_etcd_storage_entry=True, preserve=False,
+    )
+    assert success
+    assert details["vip_overridden"] is True
+    # Kafka kubectl tasks ran (API reachable via real CP node)
+    assert "delete_storageclass" in cluster.actions
+    assert "wipe_vg_10.60.0.104" in cluster.actions
+    # Etcd teardown ran
+    assert "etcd_wipe_vg_10.60.0.101" in cluster.actions
+    assert "etcd_wipe_vg_10.60.0.102" in cluster.actions
+    assert "etcd_wipe_vg_10.60.0.103" in cluster.actions
     assert details["cluster_alive_after"] is False
 
 
