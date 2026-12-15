@@ -39,7 +39,6 @@ with: ./run_validation.sh fvt_image_build_manager validate exec --suite dual_sta
 """
 
 import importlib.util
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -49,8 +48,6 @@ import yaml
 from library.functions import TestLogger
 from library.functions import dual_stack_func as ds
 from library.vars import TEST_CASES as TC
-
-pytestmark = [pytest.mark.deploy, pytest.mark.functional]
 
 NAME = "omniacp.omnia.test"
 V4 = "10.41.12.150"
@@ -161,6 +158,8 @@ HEALTH_TASKS = [
 ]
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(1)
 @pytest.mark.parametrize("state", ["none", "flag", "ok", "ipv4-only"])
 def test_podman_network_without_ipv6_stops_the_run_with_the_fix(lab_identity, state):
@@ -204,6 +203,8 @@ def test_podman_network_without_ipv6_stops_the_run_with_the_fix(lab_identity, st
     assert expectations[state], (state, result["rc"], message)
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(2)
 @pytest.mark.parametrize("target", ["stand-in", "lab-minio"])
 def test_failing_ipv6_exposure_names_the_address_and_port(lab_identity, target):
@@ -276,18 +277,8 @@ ADDRESSES = {
 }
 
 
-def main_verdict(address):
-    """Return whether ER-MAIN-002's oim_ipv6_class_check (omnia.sh) accepts *address*."""
-    script = str(ds.REPO_ROOT / "src" / "main" / "omnia.sh")
-    proc = subprocess.run(
-        ["bash", "-c", f"source {script} >/dev/null 2>&1; " f"oim_ipv6_class_check '{address}'"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return proc.stdout.strip().splitlines()[-1].startswith("OK:")
-
-
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(3)
 def test_environment_check_is_not_wider_than_er_main_002():
     """TC-FVT-016: the module and omnia.sh accept and reject the same IPv6 addresses."""
@@ -301,7 +292,7 @@ def test_environment_check_is_not_wider_than_er_main_002():
     verdicts = {
         address: (
             not module._ipv6_class_error(address),  # pylint: disable=protected-access
-            main_verdict(address),
+            ds.main_ipv6_accepts(address),
         )
         for address in ADDRESSES
     }
@@ -341,6 +332,8 @@ def test_environment_check_is_not_wider_than_er_main_002():
     assert not ds.interface_exists(), "the dummy interface was not removed"
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(4)
 def test_bracketed_ipv6_endpoint_is_accepted_and_recorded():
     """TC-FVT-003: https://[fd00::200]:9021 is recorded unchanged; a reachable one passes."""
@@ -373,6 +366,8 @@ def test_bracketed_ipv6_endpoint_is_accepted_and_recorded():
     assert check["rc"] == 0, ds.message_of(check)
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(5)
 @pytest.mark.parametrize("endpoint", ["https://fd00::200:9021", "http://fd00::150:9000"])
 def test_unbracketed_ipv6_endpoint_is_rejected_with_the_fix(endpoint):
@@ -399,6 +394,8 @@ def test_unbracketed_ipv6_endpoint_is_rejected_with_the_fix(endpoint):
     assert ok, message
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(6)
 @pytest.mark.parametrize("mode", ["dual-stack", "ipv4-only"])
 def test_endpoint_url_is_the_hostname_in_every_stack_mode(lab_identity, mode):
@@ -423,6 +420,8 @@ def test_endpoint_url_is_the_hostname_in_every_stack_mode(lab_identity, mode):
     assert lab_identity["ipv4"] not in recorded, "the IPv4 address was used as the endpoint"
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(7)
 def test_no_hostname_stops_before_any_status_is_written(lab_identity):
     """TC-FVT-008: with no OIM name the run fails naming the inputs and writes no endpoint."""
@@ -475,6 +474,8 @@ def test_no_hostname_stops_before_any_status_is_written(lab_identity):
     assert not written, "build_status.yml was written without a hostname"
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(8)
 def test_local_minio_records_an_empty_boot_endpoint(lab_identity):
     """TC-FVT-009: boot_endpoint_url is empty and the PXE root URL uses the endpoint hostname."""
@@ -522,6 +523,8 @@ def test_local_minio_records_an_empty_boot_endpoint(lab_identity):
     assert lab_identity["ipv4"] not in rendered, "the PXE URLs use the IPv4 address"
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(9)
 def test_ipv6_s3_without_a_boot_endpoint_records_it_empty():
     """TC-FVT-018 scenario 1 (IBM part): boot_endpoint_url is empty for an IPv6-literal S3."""
@@ -546,6 +549,8 @@ def test_ipv6_s3_without_a_boot_endpoint_records_it_empty():
     assert ok, s3
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(10)
 def test_ipv6_s3_with_an_ipv4_boot_endpoint_records_both_unchanged():
     """TC-FVT-018 scenario 2: both values are recorded exactly as configured."""
@@ -572,6 +577,8 @@ def test_ipv6_s3_with_an_ipv4_boot_endpoint_records_both_unchanged():
     assert ok, s3
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(11)
 def test_an_unused_boot_endpoint_is_ignored_with_a_warning_and_a_pause():
     """TC-FVT-018 scenario 3: MinIO plus a configured boot endpoint: warning, 10 s pause, empty."""
@@ -602,6 +609,8 @@ def test_an_unused_boot_endpoint_is_ignored_with_a_warning_and_a_pause():
     assert recorded == "", recorded
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(12)
 @pytest.mark.parametrize("value", ["https://[fd00::200]:9021", "https://fd00::200:9021"])
 def test_an_ipv6_boot_endpoint_is_rejected_as_ipv4_only(value):
@@ -627,6 +636,8 @@ def test_an_ipv6_boot_endpoint_is_rejected_as_ipv4_only(value):
     assert ok, message
 
 
+@pytest.mark.deploy
+@pytest.mark.functional
 @pytest.mark.order(13)
 @pytest.mark.parametrize("scenario", ["orchestrator-precheck", "node-pxe-over-ipv4"])
 def test_orchestrator_and_node_scenarios_need_the_lab(scenario):
