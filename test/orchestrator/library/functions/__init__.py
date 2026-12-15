@@ -233,6 +233,16 @@ from .fg_recovery_func import (
     check_fg_recovery_validation,
     evaluate_recovery_validation,
 )
+from .fg_matrix_func import (
+    DEPLOYMENT_COMBINATIONS,
+    SUPPORTED_ARCHITECTURES,
+    MatrixCombinationRun,
+    MatrixSuiteOutcome,
+    check_fg_integration_matrix,
+    classify_deployment_combination,
+    evaluate_integration_matrix_suite,
+    evaluate_matrix_combination,
+)
 from .nfs_cleanup_func import (
     can_run_locally,
     check_nfs_share_detached,
@@ -715,6 +725,7 @@ __all__ = [
     "check_fg_services_and_cloudinit",
     "check_fg_unreachable_and_partial",
     "check_fg_validation_results",
+    "check_fg_integration_matrix",
     "check_kubernetes_control_plane_recovery",
     "check_kubernetes_csi_dynamic_provisioning",
     "check_kubernetes_default_storage_class",

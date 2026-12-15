@@ -1,0 +1,160 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Unit contract tests for integration matrix harness (TC-UT-006).
+
+Covers:
+- Parent ER-MAIN-003 FR-6.1 (AC-011): Integration matrix combinations
+  (pure FG, mixed, hybrid across x86_64 and aarch64)
+- Parent ER-MAIN-003 FR-6.3: Single-build evidence verification and mixed-build rejection
+- HLD § 2.2: Integration harness component contract
+"""
+
+import pytest
+
+from library.functions.fg_matrix_func import (
+    DEPLOYMENT_COMBINATIONS,
+    SUPPORTED_ARCHITECTURES,
+    VERDICT_FAILED,
+    VERDICT_NOT_EVIDENCED,
+    classify_deployment_combination,
+    evaluate_integration_matrix_suite,
+    evaluate_matrix_combination,
+)
+
+
+class TestTCUT006IntegrationHarnessContract:
+    """TC-UT-006: Integration harness contract unit tests."""
+
+    def test_single_build_evidence_collection_passes(self):
+        """GIVEN single-build evidence collection across all matrix cells, THEN suite passes."""
+        build_id = "build_candidate_20261214_01"
+        runs = []
+        for comb in DEPLOYMENT_COMBINATIONS:
+            for arch in SUPPORTED_ARCHITECTURES:
+                runs.append(
+                    evaluate_matrix_combination(
+                        combination=comb,
+                        architecture=arch,
+                        build_id=build_id,
+                        environment_available=True,
+                    )
+                )
+
+        outcome = evaluate_integration_matrix_suite(runs, expected_build_id=build_id)
+        assert outcome.overall_status == "passed"
+        assert outcome.evidence_complete is True
+        assert outcome.candidate_build_id == build_id
+        assert outcome.summary["passed"] == 6
+        assert outcome.summary["failed"] == 0
+        assert outcome.summary["not_evidenced"] == 0
+
+    def test_mixed_build_evidence_rejected(self):
+        """GIVEN results gathered across different builds, THEN suite is rejected."""
+        runs = [
+            evaluate_matrix_combination("pure_fg", "x86_64", "build_001", True),
+            evaluate_matrix_combination("pure_fg", "aarch64", "build_001", True),
+            evaluate_matrix_combination("mixed", "x86_64", "build_002", True),
+            evaluate_matrix_combination("mixed", "aarch64", "build_002", True),
+            evaluate_matrix_combination("hybrid", "x86_64", "build_001", True),
+            evaluate_matrix_combination("hybrid", "aarch64", "build_001", True),
+        ]
+
+        outcome = evaluate_integration_matrix_suite(runs, expected_build_id="build_001")
+        assert outcome.overall_status == "rejected"
+        assert outcome.evidence_complete is False
+        assert any("Mixed-build evidence detected" in f for f in outcome.findings)
+
+    def test_missing_aarch64_environment_is_not_evidenced_and_evidence_incomplete(self):
+        """GIVEN no aarch64 environment is available,
+        THEN combinations are not evidenced and evidence incomplete."""
+        build_id = "build_20261214_alpha"
+        runs = []
+        for comb in DEPLOYMENT_COMBINATIONS:
+            # x86_64 available
+            runs.append(evaluate_matrix_combination(comb, "x86_64", build_id, True))
+            # aarch64 unavailable
+            runs.append(evaluate_matrix_combination(comb, "aarch64", build_id, False))
+
+        outcome = evaluate_integration_matrix_suite(runs, expected_build_id=build_id)
+        assert outcome.overall_status == "incomplete"
+        assert outcome.evidence_complete is False
+        assert outcome.summary["passed"] == 3
+        assert outcome.summary["not_evidenced"] == 3
+
+        aarch64_runs = [r for r in outcome.runs if r.architecture == "aarch64"]
+        for r in aarch64_runs:
+            assert r.verdict == VERDICT_NOT_EVIDENCED
+            assert r.environment_available is False
+            assert "not evidenced" in r.findings[0]
+
+    def test_stage_failure_marks_cell_and_suite_failed(self):
+        """GIVEN a failure in any workflow stage, THEN combination and suite are marked failed."""
+        build_id = "build_test_01"
+        stages = {
+            "build": "passed",
+            "publish": "passed",
+            "provision": "failed",
+            "boot": "passed",
+            "cloud_init": "passed",
+            "validation": "passed",
+            "results": "passed",
+        }
+        run = evaluate_matrix_combination("pure_fg", "x86_64", build_id, True, stages)
+        assert run.verdict == VERDICT_FAILED
+        assert any("provision" in f and "failed" in f for f in run.findings)
+
+        outcome = evaluate_integration_matrix_suite([run], expected_build_id=build_id)
+        assert outcome.overall_status == "failed"
+        assert outcome.evidence_complete is False
+
+    def test_invalid_combination_or_architecture_raises(self):
+        """GIVEN invalid matrix parameters, THEN ValueError is raised."""
+        with pytest.raises(ValueError, match="Invalid combination"):
+            evaluate_matrix_combination("invalid_mode", "x86_64", "b1")
+
+        with pytest.raises(ValueError, match="Invalid architecture"):
+            evaluate_matrix_combination("pure_fg", "riscv64", "b1")
+
+    def test_classify_deployment_combination(self):
+        """Test classification of pure_fg, mixed, and hybrid deployments."""
+        cat_fgs = {"fg_slurmnode_rhel_10_2_x86_64", "fg_gpu_rhel_10_2_x86_64"}
+        pg_fgs = {"fg_custom_rhel_10_2_x86_64"}
+
+        # Pure FG: all roles are fg_
+        assert classify_deployment_combination(
+            ["fg_slurmnode_rhel_10_2_x86_64", "fg_gpu_rhel_10_2_x86_64"],
+            cat_fgs,
+        ) == "pure_fg"
+
+        # Mixed: predefined + flexible, all flexible in catalog
+        assert classify_deployment_combination(
+            ["slurm_control_node", "login_node", "fg_slurmnode_rhel_10_2_x86_64"],
+            cat_fgs,
+        ) == "mixed"
+
+        # Hybrid: predefined + flexible, with non-catalog flexible group
+        assert classify_deployment_combination(
+            ["slurm_control_node", "fg_custom_rhel_10_2_x86_64"],
+            cat_fgs,
+            pg_fgs,
+        ) == "hybrid"
+
+        # Hybrid via functional_groups_source: config
+        assert classify_deployment_combination(
+            ["slurm_control_node", "fg_slurmnode_rhel_10_2_x86_64"],
+            cat_fgs,
+            pg_fgs,
+            functional_groups_source="config",
+        ) == "hybrid"
