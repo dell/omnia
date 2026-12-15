@@ -83,14 +83,40 @@ def _manifest_platforms(manifest_href, logger, executor, depth=0):
     return True, platforms
 
 
-def verify_container_reference(
-        repository_version, reference, architecture, logger, executor):
+def _manifest_has_digest(manifest_href, expected_digest, logger, executor):
+    """Return tri-state: whether the manifest has exactly the pinned digest."""
+    present, details = query_pulp_object(
+        pulp_common_commands["show_href"] % manifest_href,
+        logger,
+        executor,
+    )
+    if present is not True or not isinstance(details, dict):
+        logger.error("Tagged container manifest is absent or its metadata is unreadable")
+        return None
+    actual_digest = details.get("digest")
+    if not isinstance(actual_digest, str) or not actual_digest:
+        logger.error("Tagged container manifest has no digest")
+        return None
+    if actual_digest != expected_digest:
+        logger.error(
+            "Container tag points to manifest %s, not pinned digest %s",
+            actual_digest,
+            expected_digest,
+        )
+        return False
+    return True
+
+
+def verify_container_reference(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-branches,too-many-locals
+        repository_version, reference, architecture, logger, executor,
+        expected_digest=None):
     """Return tri-state readiness for one tag/digest and target architecture.
 
     ``True`` means that the exact reference exists in the supplied repository
     version and, when requested, resolves to a Linux manifest for the target
     CPU architecture. ``False`` is confirmed absence/incompatibility and
-    ``None`` is unreadable or malformed Pulp state.
+    ``None`` is unreadable or malformed Pulp state. When ``expected_digest`` is
+    given for a tag, the tag must point to the manifest with that digest.
     """
     if not isinstance(repository_version, str) or not repository_version:
         return None
@@ -107,6 +133,8 @@ def verify_container_reference(
             command = pulp_common_commands["show_href"] % (
                 build_container_tags_href(repository_version, reference)
             )
+        if expected_digest is not None:
+            expected_digest = validate_container_digest(expected_digest)
     except (TypeError, ValueError):
         return None
 
@@ -124,10 +152,17 @@ def verify_container_reference(
         matches[0].get("pulp_href")
         if is_digest else matches[0].get("tagged_manifest")
     )
+    bind_digest = expected_digest is not None and not is_digest
     if not isinstance(manifest_href, str) or not manifest_href:
         # Presence-only compatibility is retained for internal callers that do
         # not yet provide a target architecture.
-        return True if not architecture and not is_digest else None
+        return True if not architecture and not is_digest and not bind_digest else None
+    if bind_digest:
+        bound_state = _manifest_has_digest(
+            manifest_href, expected_digest, logger, executor
+        )
+        if bound_state is not True:
+            return bound_state
     if not architecture:
         return True
 

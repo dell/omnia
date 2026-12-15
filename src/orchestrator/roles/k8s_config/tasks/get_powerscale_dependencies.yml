@@ -331,11 +331,12 @@
         mode: "0600"
       no_log: true
 
-    - name: Copy PowerScale CSI values file to target path (inside versioned directory)
-      ansible.builtin.copy:
+    - name: Copy PowerScale CSI values file with images pinned by tag and digest
+      pin_manifest_images:
         src: "{{ csi_powerscale_driver_values_file_path }}"
         dest: "{{ k8s_client_mount_path }}/{{ csi_powerscale_dir }}/values.yaml"
         mode: "0644"
+        image_refs: "{{ hostvars['localhost']['catalog_image_refs'] | default({}) }}"
       when:
         - csi_powerscale_driver_values_file_path is defined
 
