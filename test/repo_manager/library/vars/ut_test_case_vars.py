@@ -298,7 +298,6 @@ UT_TEST_CASE_IDS = {
             153: "test_direct_manifest_requires_target_architecture",
             154: "test_wrong_container_architecture_is_incomplete",
             155: "test_multiarch_index_supports_arm64_context",
-            156: "test_digest_image_is_synced_and_architecture_verified",
             157: "test_ready_public_image_skips_upstream_tag_validation",
             158: "test_ready_configured_image_reconciles_without_tag_validation",
             159: "test_incomplete_public_image_validates_and_synchronizes",
@@ -542,6 +541,12 @@ UT_TEST_CASE_IDS = {
     f"{_REDACTION}::test_csv_read_failures_do_not_echo_exception_text": "RM_UT_276",
     f"{_REDACTION}::test_input_data_unexpected_error_logs_type_only": "RM_UT_277",
     f"{_REDACTION}::test_vault_write_yaml_error_includes_line_column": "RM_UT_288",
+    f"{_REDACTION}::test_vault_view_requires_no_log": "RM_UT_420",
+    f"{_REDACTION}::test_vault_view_returns_data_when_no_log_set": "RM_UT_421",
+    f"{_REDACTION}::test_createlogger_rejects_unsafe_names": "RM_UT_422",
+    f"{_REDACTION}::test_createlogger_rejects_symlink_escape": "RM_UT_425",
+    f"{_REDACTION}::test_createlogger_uses_log_dir_for_valid_name": "RM_UT_426",
+    f"{_REDACTION}::test_is_valid_project_name": "RM_UT_427",
     f"{_REDACTION}::"
     "test_write_status_to_file_keeps_running_when_mirror_index_update_fails": "RM_UT_278",
     "test_vault_in_memory_read.py::"
@@ -740,15 +745,15 @@ UT_TEST_CASE_IDS = {
     (
         "test_pulp_quadlet_contract.py"
         "::test_pulp_quadlet_drops_capabilities_to_documented_minimum"
-    ): "RM_UT_362",
+    ): "RM_UT_417",
     (
         "test_pulp_quadlet_contract.py"
         "::test_pulp_quadlet_blocks_privilege_escalation"
-    ): "RM_UT_363",
+    ): "RM_UT_418",
     (
         "test_pulp_quadlet_contract.py"
         "::test_pulp_image_is_pinned_by_digest"
-    ): "RM_UT_364",
+    ): "RM_UT_419",
     # ── wget end-of-options hardening (CWE-88) ────────────────────────────
     **_class_cases(
         "test_wget_argument_contract.py",
@@ -882,6 +887,31 @@ UT_TEST_CASE_IDS = {
             358: "test_unreviewed_generated_catalog_rejected",
             359: "test_unsupported_architecture_rejected",
             360: "test_warning_os_version_produces_warning_not_error",
+        },
+    ),
+    # ── Catalog manager logging hardening ───────────────────────────────────
+    **_class_cases(
+        "test_catalog_manager_logging.py",
+        "SetupLoggingHardeningTests",
+        {
+            428: "test_log_file_is_not_world_readable",
+            429: "test_normal_debug_messages_are_kept",
+            430: "test_url_credentials_are_redacted",
+        },
+    ),
+    # ── Container reconciliation: digest-only image ─────────────────────────
+    **_class_cases(
+        "test_container_reconciliation.py",
+        "ContainerReconciliationTests",
+        {431: "test_digest_only_image_is_rejected_before_pulp_mutation"},
+    ),
+    # ── HTML report escaping ────────────────────────────────────────────────
+    **_class_cases(
+        "test_catalog_html_report_escaping.py",
+        "HtmlReportEscapingTests",
+        {
+            423: "test_script_payload_is_escaped",
+            424: "test_template_markup_is_still_rendered",
         },
     ),
 }

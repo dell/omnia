@@ -222,6 +222,11 @@ TEST_CASES = {
         "step": ("telemetry", ("deploy", "verify", "--suite", "sources",
                                "--marker", "sanity")),
     },
+    "k8s_reboot_telemetry_kafka_local_storage_verify": {
+        "id": "SVT_K8S_REBOOT_032", "order": 4312, "stage": "verify_telemetry",
+        "title": "Verify Kafka local-storage PVCs and placement after reboot (ER-ORCH-011)",
+        "step": ("telemetry", ("deploy_sinks", "verify", "--marker", "sanity")),
+    },
     # ======================================================== theme observability
     # The cluster stages (prepare_base ... cluster_deploy) are skipped by default
     # (theme default_skip_stages): the theme runs on a deployed cluster.
@@ -502,6 +507,11 @@ TEST_CASES = {
         "id": "SVT_CLUSTER_LIFECYCLE_016", "order": 3070, "stage": "k8s_telemetry",
         "title": "Telemetry deploy and verify (offline / Pulp)",
         "step": (_TEL, ("deploy", "exec")),
+    },
+    "cluster_lifecycle_k8s_telemetry_sinks_verify": {
+        "id": "SVT_CLUSTER_LIFECYCLE_018", "order": 3071, "stage": "k8s_telemetry",
+        "title": "Telemetry deploy_sinks: Kafka local-storage sanity checks (ER-ORCH-011)",
+        "step": (_TEL, ("deploy_sinks", "verify", "--marker", "sanity")),
     },
     # k8s_token_renew -------------------------------------------------
     "cluster_lifecycle_k8s_token_renew": {
