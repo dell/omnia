@@ -1019,6 +1019,14 @@ UT_TEST_CASE_IDS = {
             482: "test_a_failed_copy_removes_only_the_directory_it_just_created",
         },
     ),
+    **_class_cases(
+        "test_local_registry_helpers.py",
+        "ReadinessDeadlineTest",
+        {
+            494: "test_a_listener_that_never_answers_cannot_stretch_the_wait",
+            495: "test_a_refused_port_fails_at_the_deadline_with_the_real_elapsed_time",
+        },
+    ),
 }
 
 
