@@ -715,6 +715,19 @@ def _release_gate_enforced() -> bool:
     """Check whether release gate execution is enforced."""
     return os.getenv(RELEASE_GATE_ENV, '').strip().lower() == 'true'
 
+def _is_valid_provenance(val: str) -> bool:
+    """Validate format of provenance: numeric ID, http/https URL, or file path."""
+    if not val:
+        return False
+    if val.isdigit():
+        return True
+    if val.startswith(("http://", "https://")) and len(val) > 8:
+        return True
+    if val.startswith(("/", "./")) or val.endswith((".json", ".yml", ".yaml", ".log")):
+        return True
+    return False
+
+
 def _evaluate_member_suite_attempts(
     member: str,
     attempts: List[Dict[str, Any]],
@@ -725,8 +738,13 @@ def _evaluate_member_suite_attempts(
     m_statuses = {str(a.get('status', '')).strip().lower() for a in attempts}
 
     for a in attempts:
-        if not str(a.get('pipeline_id') or a.get('job_url') or a.get('report_path') or '').strip():
+        prov = str(a.get('pipeline_id') or a.get('job_url') or a.get('report_path') or '').strip()
+        if not prov:
             findings.append(f"Member '{member}' entry lacks run identity provenance")
+        elif not _is_valid_provenance(prov):
+            findings.append(
+                f"Member '{member}' entry has invalid provenance format: '{prov}'"
+            )
 
     if len(m_builds) > 1:
         findings.append(f"Member '{member}' has conflicting build evidence: {sorted(m_builds)}")
@@ -744,9 +762,10 @@ def _evaluate_member_suite_attempts(
     if has_failure or not has_pass:
         for a in attempts:
             st = str(a.get('status', '')).strip().lower()
+            bid = a.get('build_id')
             if st not in ('passed', 'success'):
                 findings.append(
-                    f"Member '{member}' failed on build '{a.get("build_id")}': status='{st}'"
+                    f"Member '{member}' failed on build '{bid}': status='{st}'"
                 )
         return False, findings
 
@@ -823,48 +842,86 @@ def check_fg_release_qualification_single_build(host) -> Dict[str, Any]:
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)
 
+def _verify_cadence_run_mode(mode_name: str, run_data: Dict[str, Any]) -> List[str]:
+    """Verify stages and FG test outcomes for a single GitLab cadence mode."""
+    findings: List[str] = []
+    prefix = f"[{mode_name.upper()}]"
+    stages = run_data.get("stages") or {}
+    for st in ("initialization", "build-images", "deploy", "validate", "summary"):
+        st_val = str(stages.get(st, "")).strip().lower()
+        if st_val not in ("passed", "success"):
+            findings.append(f"{prefix} Cadence stage '{st}' failed or missing: status='{st_val}'")
+
+    val_sum = run_data.get("validate_summary") or {}
+    test_results = run_data.get("fg_test_results") or val_sum.get("test_results") or {}
+    if not test_results:
+        findings.append(f"{prefix} No FG test results in validate summary")
+    else:
+        for t_name, t_out in test_results.items():
+            if str(t_out).strip().lower() not in ("passed", "success"):
+                findings.append(f"{prefix} FG test '{t_name}' did not pass: status='{t_out}'")
+    return findings
+
+
 def check_fg_pipeline_evidence_dual_gitlab(host) -> Dict[str, Any]:
-    """TC-FVT-020: Verify cadence evidence on dual GitLab modes (AC-025)."""
+    """TC-FVT-020: Verify cadence evidence on dual GitLab modes (AC-025, R3-G1)."""
     summary = 'Pipeline-level cadence evidence on dual GitLab modes'
     try:
         _ = host
         if not _release_gate_enforced():
             return _skip(summary, f'Not a release-gate run ({RELEASE_GATE_ENV} is not true)')
-        h_id = os.getenv('CI_PIPELINE_ID', '').strip()
-        e_id = os.getenv('CI_EXTERNAL_PIPELINE_ID', '').strip()
-        h_inst = os.getenv('CI_SERVER_URL', '').strip().lower()
-        e_inst = os.getenv('CI_EXTERNAL_SERVER_URL', '').strip().lower()
-        findings: List[str] = []
 
-        if not h_id:
-            findings.append('hosted GitLab pipeline id (CI_PIPELINE_ID) not provided')
-        if not e_id:
-            findings.append(
-                'external GitLab pipeline id (CI_EXTERNAL_PIPELINE_ID) not provided: '
-                'external-mode run not evidenced'
+        build_id = os.getenv('OMNIA_CANDIDATE_BUILD_ID', '').strip()
+        evidence_path = os.getenv('OMNIA_CADENCE_EVIDENCE_PATH', '').strip()
+        if not evidence_path or not os.path.isfile(evidence_path):
+            reason = (
+                "Release gate requires evaluated cadence evidence artifact "
+                "(OMNIA_CADENCE_EVIDENCE_PATH): not evidenced"
             )
-        if not h_inst:
-            findings.append('hosted GitLab instance URL (CI_SERVER_URL) missing: not evidenced')
-        if not e_inst:
+            return runtime_result(False, summary, [("Evidence", "not evidenced")], reason)
+
+        with open(evidence_path, encoding="utf-8") as f:
+            artifact = json.load(f)
+
+        findings: List[str] = []
+        clean_cand = build_id.strip()
+        if not clean_cand:
+            findings.append("OMNIA_CANDIDATE_BUILD_ID must be provided and non-blank")
+
+        art_cand = str(artifact.get("candidate_build_id", "")).strip()
+        if clean_cand and art_cand != clean_cand:
             findings.append(
-                'external GitLab instance URL (CI_EXTERNAL_SERVER_URL) missing: not evidenced'
+                f"Artifact candidate build ID '{art_cand}' does not match expected '{clean_cand}'"
             )
+
+        h_run = artifact.get("hosted_run") or {}
+        e_run = artifact.get("external_run") or {}
+
+        h_inst = str(h_run.get("instance_url", "")).strip().lower()
+        e_inst = str(e_run.get("instance_url", "")).strip().lower()
+        h_pid = str(h_run.get("pipeline_id", "")).strip()
+        e_pid = str(e_run.get("pipeline_id", "")).strip()
+
+        if not h_inst or not h_pid:
+            findings.append("Hosted run lacks instance_url or pipeline_id in cadence artifact")
+        if not e_inst or not e_pid:
+            findings.append("External run lacks instance_url or pipeline_id in cadence artifact")
+
         if h_inst and e_inst and h_inst == e_inst:
             findings.append(
                 f"External GitLab instance '{e_inst}' matches hosted instance; "
                 "external mode must be a distinct GitLab instance"
             )
-        if h_id and e_id and h_id == e_id and h_inst == e_inst:
-            findings.append(
-                'Hosted and external runs must be independently identified; '
-                'identical pipeline ID and instance supplied for both modes'
-            )
+
+        findings.extend(_verify_cadence_run_mode("hosted", h_run))
+        findings.extend(_verify_cadence_run_mode("external", e_run))
 
         fields = [
+            ('Candidate build ID', clean_cand or 'missing'),
             ('Hosted instance URL', h_inst or 'missing'),
             ('External instance URL', e_inst or 'missing'),
-            ('Hosted pipeline ID', h_id or 'missing'),
-            ('External pipeline ID', e_id or 'missing'),
+            ('Hosted pipeline ID', h_pid or 'missing'),
+            ('External pipeline ID', e_pid or 'missing'),
         ] + [('Finding', f) for f in findings]
         return runtime_result(not findings, summary, fields, '; '.join(findings))
     except (OSError, RuntimeError, TypeError, ValueError) as exc:

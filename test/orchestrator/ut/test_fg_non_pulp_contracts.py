@@ -339,7 +339,7 @@ class TestReleaseGateAndNegativeCases:
     def test_release_suite_order_independence(self):
         """Review item R2-G3: evaluate_release_suite is independent of row order."""
         results_fwd = [
-            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "job-1"}
+            {"member": m, "build_id": "b-1", "status": "passed", "job_url": f"https://job/{m}"}
             for m in RELEASE_SUITE_MEMBERS
         ]
         results_rev = list(reversed(results_fwd))
@@ -351,12 +351,12 @@ class TestReleaseGateAndNegativeCases:
     def test_release_suite_conflicting_attempts_rejected(self):
         """Review item R2-G3: duplicate conflicting attempts for the same member fail suite."""
         results = [
-            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "job-1"}
+            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "https://job/1"}
             for m in RELEASE_SUITE_MEMBERS
         ]
         results.append({
             "member": RELEASE_SUITE_MEMBERS[0], "build_id": "b-1",
-            "status": "failed", "job_url": "job-1",
+            "status": "failed", "job_url": "https://job/1",
         })
         acc, findings = evaluate_release_suite(results, "b-1")
         assert acc is False
@@ -365,7 +365,7 @@ class TestReleaseGateAndNegativeCases:
     def test_release_suite_blank_build_id_rejected(self):
         """Review item R2-G3: blank or empty build_id is rejected as finding."""
         results = [
-            {"member": m, "build_id": "", "status": "passed", "job_url": "job-1"}
+            {"member": m, "build_id": "", "status": "passed", "job_url": "https://job/1"}
             for m in RELEASE_SUITE_MEMBERS
         ]
         acc, findings = evaluate_release_suite(results, "b-1")
@@ -382,10 +382,20 @@ class TestReleaseGateAndNegativeCases:
         assert acc is False
         assert any("lacks run identity provenance" in f for f in findings)
 
+    def test_release_suite_entry_invalid_provenance_rejected(self):
+        """Review item R3-G3: invalid format for provenance is rejected."""
+        results = [
+            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "invalid_format"}
+            for m in RELEASE_SUITE_MEMBERS
+        ]
+        acc, findings = evaluate_release_suite(results, "b-1")
+        assert acc is False
+        assert any("invalid provenance format" in f for f in findings)
+
     def test_release_suite_mixed_builds_rejected(self, monkeypatch, tmp_path):
         """Scenario: Mixed-build evidence is not accepted."""
         results = [
-            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "job-1"}
+            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "https://job/1"}
             for m in RELEASE_SUITE_MEMBERS
         ]
         results[0]["build_id"] = "b-0"
@@ -401,7 +411,7 @@ class TestReleaseGateAndNegativeCases:
     def test_release_suite_missing_member_rejected(self, monkeypatch, tmp_path):
         """Scenario: A required member with no result fails the suite."""
         results = [
-            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "job-1"}
+            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "https://job/1"}
             for m in RELEASE_SUITE_MEMBERS[:-1]
         ]
         path = tmp_path / "suite.json"
@@ -418,47 +428,96 @@ class TestReleaseGateAndNegativeCases:
         monkeypatch.delenv("OMNIA_RELEASE_GATE", raising=False)
         assert check_fg_pipeline_evidence_dual_gitlab(None)["skipped"] is True
 
-    def test_pipeline_external_missing_fails_safely(self, monkeypatch):
-        """Scenario: No external GitLab run, so external-mode run is not evidenced."""
+    def test_pipeline_missing_cadence_artifact_fails(self, monkeypatch):
+        """Scenario: Gate enabled without cadence artifact reports not evidenced (R3-G1)."""
         monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("CI_PIPELINE_ID", "101")
-        monkeypatch.setenv("CI_SERVER_URL", "https://gitlab.hosted.local")
-        monkeypatch.delenv("CI_EXTERNAL_PIPELINE_ID", raising=False)
-        monkeypatch.delenv("CI_EXTERNAL_SERVER_URL", raising=False)
-        result = check_fg_pipeline_evidence_dual_gitlab(None)
-        assert result["success"] is False
-        assert "external-mode run not evidenced" in result["error"]
+        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
+        monkeypatch.delenv("OMNIA_CADENCE_EVIDENCE_PATH", raising=False)
+        res = check_fg_pipeline_evidence_dual_gitlab(None)
+        assert res["success"] is False
+        assert "not evidenced" in res["error"]
 
-    def test_pipeline_both_modes_identified_passes(self, monkeypatch):
-        """Scenario: Both GitLab modes have an independent pipeline run."""
+    def test_pipeline_both_modes_from_artifact_passes(self, monkeypatch, tmp_path):
+        """Scenario: Complete cadence artifact with both modes passes (R3-G1)."""
+        artifact = {
+            "candidate_build_id": "b-1",
+            "hosted_run": {
+                "instance_url": "https://gitlab.hosted.local",
+                "pipeline_id": "101",
+                "stages": {"initialization": "passed", "build-images": "passed",
+                           "deploy": "passed", "validate": "passed", "summary": "passed"},
+                "fg_test_results": {"test_fg_expected_packages": "passed"},
+            },
+            "external_run": {
+                "instance_url": "https://gitlab.external.local",
+                "pipeline_id": "202",
+                "stages": {"initialization": "passed", "build-images": "passed",
+                           "deploy": "passed", "validate": "passed", "summary": "passed"},
+                "fg_test_results": {"test_fg_expected_packages": "passed"},
+            },
+        }
+        art_path = tmp_path / "cadence.json"
+        art_path.write_text(json.dumps(artifact), encoding="utf-8")
         monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("CI_PIPELINE_ID", "101")
-        monkeypatch.setenv("CI_EXTERNAL_PIPELINE_ID", "202")
-        monkeypatch.setenv("CI_SERVER_URL", "https://gitlab.hosted.local")
-        monkeypatch.setenv("CI_EXTERNAL_SERVER_URL", "https://gitlab.external.local")
+        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
+        monkeypatch.setenv("OMNIA_CADENCE_EVIDENCE_PATH", str(art_path))
         assert check_fg_pipeline_evidence_dual_gitlab(None)["success"] is True
 
-    def test_pipeline_same_instance_rejected(self, monkeypatch):
+    def test_pipeline_same_instance_rejected(self, monkeypatch, tmp_path):
         """Review item R2-G1, R2-G3: Same GitLab instance URL for both modes is rejected."""
+        artifact = {
+            "candidate_build_id": "b-1",
+            "hosted_run": {
+                "instance_url": "https://gitlab.same.local",
+                "pipeline_id": "101",
+                "stages": {"initialization": "passed", "build-images": "passed",
+                           "deploy": "passed", "validate": "passed", "summary": "passed"},
+                "fg_test_results": {"test_fg_expected_packages": "passed"},
+            },
+            "external_run": {
+                "instance_url": "https://gitlab.same.local",
+                "pipeline_id": "202",
+                "stages": {"initialization": "passed", "build-images": "passed",
+                           "deploy": "passed", "validate": "passed", "summary": "passed"},
+                "fg_test_results": {"test_fg_expected_packages": "passed"},
+            },
+        }
+        art_path = tmp_path / "cadence.json"
+        art_path.write_text(json.dumps(artifact), encoding="utf-8")
         monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("CI_PIPELINE_ID", "101")
-        monkeypatch.setenv("CI_EXTERNAL_PIPELINE_ID", "202")
-        monkeypatch.setenv("CI_SERVER_URL", "https://gitlab.same.local")
-        monkeypatch.setenv("CI_EXTERNAL_SERVER_URL", "https://gitlab.same.local")
+        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
+        monkeypatch.setenv("OMNIA_CADENCE_EVIDENCE_PATH", str(art_path))
         res = check_fg_pipeline_evidence_dual_gitlab(None)
         assert res["success"] is False
         assert "distinct GitLab instance" in res["error"]
 
-    def test_pipeline_missing_external_instance_url_rejected(self, monkeypatch):
-        """Review item R2-G1, R2-G3: Missing external server URL fails closed as not evidenced."""
+    def test_pipeline_stage_failure_in_artifact_rejected(self, monkeypatch, tmp_path):
+        """Review item R3-G1: Failed cadence stage in artifact rejects qualification."""
+        artifact = {
+            "candidate_build_id": "b-1",
+            "hosted_run": {
+                "instance_url": "https://gitlab.hosted.local",
+                "pipeline_id": "101",
+                "stages": {"initialization": "passed", "deploy": "failed",
+                           "build-images": "passed", "validate": "passed", "summary": "passed"},
+                "fg_test_results": {"test_fg_expected_packages": "passed"},
+            },
+            "external_run": {
+                "instance_url": "https://gitlab.external.local",
+                "pipeline_id": "202",
+                "stages": {"initialization": "passed", "build-images": "passed",
+                           "deploy": "passed", "validate": "passed", "summary": "passed"},
+                "fg_test_results": {"test_fg_expected_packages": "passed"},
+            },
+        }
+        art_path = tmp_path / "cadence.json"
+        art_path.write_text(json.dumps(artifact), encoding="utf-8")
         monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("CI_PIPELINE_ID", "101")
-        monkeypatch.setenv("CI_EXTERNAL_PIPELINE_ID", "202")
-        monkeypatch.setenv("CI_SERVER_URL", "https://gitlab.hosted.local")
-        monkeypatch.delenv("CI_EXTERNAL_SERVER_URL", raising=False)
+        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
+        monkeypatch.setenv("OMNIA_CADENCE_EVIDENCE_PATH", str(art_path))
         res = check_fg_pipeline_evidence_dual_gitlab(None)
         assert res["success"] is False
-        assert "external GitLab instance URL" in res["error"]
+        assert "Cadence stage 'deploy' failed" in res["error"]
 
     def test_oim_pulp_mirror_gpgcheck_off_is_accepted(self, monkeypatch):
         """The OIM's own Pulp mirror is exempt from the customer GPG rule."""
