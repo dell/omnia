@@ -127,9 +127,32 @@
 # and silently skipping all kubectl/helm cleanup.
 - name: Local Storage | Find a real control-plane node IP for HAProxy mode
   ansible.builtin.set_fact:
-    _cleanup_haproxy_cp_ip: "{{ ((_pxe_mapping_raw.content | default('') | b64decode).split('\n') | reject('match', '^\\s*$') | reject('match', '^\\s*#') | select('match', _haproxy_cp_pattern) | map('regex_replace', '^(?:[^,]*,){6}([^,]+).*$', '\\1') | list) | first | default('') }}"
+    _cleanup_haproxy_cp_ip: >-
+      {{
+        (
+          (_pxe_mapping_raw.content | default('') | b64decode).splitlines()
+          | map('trim')
+          | reject('match', '^$')
+          | reject('match', '^#')
+          | select('match', _haproxy_cp_pattern)
+          | map('regex_replace', '^(?:[^,]*,){6}([^,]+).*$', '\1')
+          | list
+        )
+        | first
+        | default('')
+      }}
   vars:
-    _haproxy_cp_pattern: "^({{ (_cleanup_etcd_disk_entries | map(attribute='functional_group_prefix') | flatten | list) | default(['service_kube_control_plane'], true) | join('|') }})"
+    _haproxy_cp_pattern: >-
+      ^({{
+        (
+          _cleanup_etcd_disk_entries
+          | map(attribute='functional_group_prefix')
+          | flatten
+          | list
+        )
+        | default(['service_kube_control_plane'], true)
+        | join('|')
+      }})
   when:
     - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
     - _pxe_mapping_raw is defined
@@ -513,9 +536,24 @@
 
         - name: Etcd Local Storage | Discover control-plane nodes from PXE mapping CSV
           ansible.builtin.set_fact:
-            _etcd_pxe_nodes: "{{ (_pxe_mapping_raw.content | default('') | b64decode).split('\n') | reject('match', '^\\s*$') | reject('match', '^\\s*#') | select('match', _etcd_pxe_prefix_pattern) | map('regex_replace', '^(?:[^,]*,){6}([^,]+).*$', '\\1') | list }}"
+            _etcd_pxe_nodes: >-
+              {{
+                (_pxe_mapping_raw.content | default('') | b64decode).splitlines()
+                | map('trim')
+                | reject('match', '^$')
+                | reject('match', '^#')
+                | select('match', _etcd_pxe_prefix_pattern)
+                | map('regex_replace', '^(?:[^,]*,){6}([^,]+).*$', '\1')
+                | list
+              }}
           vars:
-            _etcd_pxe_prefix_pattern: "^({{ _cleanup_etcd_disk_entries | map(attribute='functional_group_prefix') | flatten | join('|') }})"
+            _etcd_pxe_prefix_pattern: >-
+              ^({{
+                _cleanup_etcd_disk_entries
+                | map(attribute='functional_group_prefix')
+                | flatten
+                | join('|')
+              }})
           when:
             - _pxe_mapping_raw is defined
             - _pxe_mapping_raw.content is defined
