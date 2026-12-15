@@ -389,12 +389,9 @@ elif [ -n "$ROW_SLOT" ]; then
     if [ -z "$SLOT_BDF" ]; then
         SLOT_BDF=$(lspci -v 2>/dev/null | awk -v s="$ROW_SLOT" '
             /^[0-9a-fA-F]{2,4}:/ { cur_bdf = $1 }
-            /DeviceName:/ && $0 ~ ("(\\bSL" s "\\b|\\bSlot[ \t]+" s "\\b)") {
-                if (cur_bdf != "") { print cur_bdf; exit }
-            }
-            /Physical Slot:/ && $NF ~ ("^" s "(-|$)") {
-                if (cur_bdf != "") { print cur_bdf; exit }
-            }
+            /DeviceName:/ && index($0, "SL" s) { print cur_bdf; exit }
+            /DeviceName:/ && index($0, "Slot " s) { print cur_bdf; exit }
+            /Physical Slot:/ && $NF ~ ("^" s "(-|$)") { print cur_bdf; exit }
         ')
     fi
     [ -n "$SLOT_BDF" ] || fail "node $NODE: cannot map Slot $ROW_SLOT to a PCIe address; no disk changed." "Check hardware slot."
