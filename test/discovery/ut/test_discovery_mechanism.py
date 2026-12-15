@@ -443,7 +443,7 @@ class TestSelectedAddressGuard:
     def test_address_check_runs_before_the_probe(self):
         tasks = yaml.safe_load(CONNECTIVITY_TASKS.read_text(encoding="utf-8"))
         names = [task["name"] for task in tasks]
-        guard = names.index("Validate the selected discovery console address is a usable IPv4 address")
+        guard = names.index("Validate the selected discovery console address is a usable hostname, IPv4 or IPv6 address")
         assert guard < names.index("Probe discovery console HTTPS port")
 
     @pytest.mark.parametrize(
