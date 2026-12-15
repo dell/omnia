@@ -165,7 +165,12 @@ def _ome_api_request(
 
     if api_prefix is None:
         api_prefix = get_mechanism_profile()["api_prefix"]
-    url = f"https://{ome_ip}{api_prefix}{endpoint}"
+    # Bracket IPv6 addresses in URLs (required by RFC 2732)
+    if ":" in ome_ip and not ome_ip.startswith("["):
+        host_part = f"[{ome_ip}]"
+    else:
+        host_part = ome_ip
+    url = f"https://{host_part}{api_prefix}{endpoint}"
 
     # Build curl command
     curl_parts = [
@@ -303,11 +308,13 @@ def _get_ome_config(host) -> Dict[str, Any]:
             config = yaml.safe_load(cmd.stdout)
             ip_key = profile["ip_key"]
             ip_key_dep = profile.get("ip_key_deprecated", "")
-            result["ome_ip"] = (
+            raw_ip = (
                 config.get(ip_key, "")
                 or config.get(ip_key_dep, "")
                 or ""
             )
+            # Strip brackets if present (e.g. [fd00::20] -> fd00::20)
+            result["ome_ip"] = raw_ip.strip("[]").strip()
         except yaml.YAMLError as e:
             result["error"] = f"Failed to parse {DISCOVERY_CONFIG_FILE}: {e}"
             return result
