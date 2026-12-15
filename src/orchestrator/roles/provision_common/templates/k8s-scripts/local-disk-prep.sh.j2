@@ -1,4 +1,5 @@
 #!/bin/bash
+NFS_MOUNT="{{ k8s_client_mount_path }}"
 {% raw %}
 # local-disk-prep.sh
 # Prepares one declared local disk (etcd or kafka) from this node's row in the
@@ -28,7 +29,7 @@ LOG="/var/log/local-disk-prep.log"
 PURPOSE=""; ENTRY=""; NODE=""; MAP_FILE=""; STATUS_DIR=""
 DISK_TYPE=""; DISK_IDENTITY="serial"; MODEL=""
 FS_TYPE=""; MOUNT_POINT=""; MOUNT_OPTIONS=""; VOLUME_GROUP=""
-MARKER="/etc/kubernetes/.cluster_initialized"; NFS_DIR="/etc/kubernetes"
+NFS_DIR="/etc/kubernetes"
 ETCD_LABEL="omnia_etcd"
 ETCD_VG="omnia-etcd-vg"
 LABEL_ONLY=""; KUBECONFIG_FILE="/etc/kubernetes/kubelet.conf"; LABEL_RETRIES=12; LABEL_INTERVAL=5
@@ -71,7 +72,6 @@ while [ $# -gt 0 ]; do
         --mount-point)   MOUNT_POINT="$2" ;;
         --mount-options) MOUNT_OPTIONS="$2" ;;
         --volume-group)  VOLUME_GROUP="$2" ;;
-        --marker)        MARKER="$2" ;;
         --nfs-dir)       NFS_DIR="$2" ;;
         --kubeconfig)    KUBECONFIG_FILE="$2" ;;
         --label-retries) LABEL_RETRIES="$2" ;;
@@ -95,7 +95,6 @@ else
     valid '^/[A-Za-z0-9/_.-]+$' "$MAP_FILE" --map-file
     valid '^(boss|hdd|ssd|nvme)$' "$DISK_TYPE" --disk-type
     valid '^(serial|wwn)$' "$DISK_IDENTITY" --disk-identity
-    valid '^/[A-Za-z0-9/_.-]+$' "$MARKER" --marker
     valid '^/[A-Za-z0-9/_.-]+$' "$NFS_DIR" --nfs-dir
     [ -z "$MODEL" ] || valid '^[A-Za-z0-9 ._+/-]{1,128}$' "$MODEL" --model
     if [ "$PURPOSE" = "etcd" ]; then
@@ -209,6 +208,13 @@ mountpoint -q "$NFS_DIR" \
     || fail "the NFS mount $NFS_DIR could not be confirmed; no disk changed." \
             "Check the NFS export and reboot the node."
 
+# ── Per-node marker on shared NFS (always readable before local LV mounts) ──
+mountpoint -q "$NFS_MOUNT" \
+    || fail "the NFS mount $NFS_MOUNT could not be confirmed; no disk changed." \
+            "Check the NFS export and reboot the node."
+MARKER="${NFS_MOUNT}/cluster_state/cluster_initialized_${NODE}"
+mkdir -p "${NFS_MOUNT}/cluster_state"
+
 # ── Approved map row ─────────────────────────────────────────────────────────
 
 [ -r "$MAP_FILE" ] \
@@ -278,7 +284,7 @@ disk_field() { lsblk -dno "$2" "$1" 2>/dev/null | xargs || true; }
 system_disks() {
     local src mp
     {
-        for mp in / /boot /boot/efi /var /var/lib/etcd /var/lib/kubelet /var/lib/containerd; do
+        for mp in / /boot /boot/efi /var /var/lib/etcd /var/lib/kubelet /var/lib/containerd /etc/kubernetes /var/log/pods; do
             # The declared etcd disk may already be mounted at its own mount point
             # (re-run in the same boot); it must stay a candidate for purpose etcd.
             [ "$PURPOSE" = "etcd" ] && [ "$mp" = "$MOUNT_POINT" ] && continue
@@ -386,13 +392,14 @@ echo "$(ts) [OK] Resolved disk: $DISK"
 disk_in_use() {
     local d="$1" fstype label vg
     lsblk -nrpo MOUNTPOINTS "$d" | grep -q . && return 0
+    # If the disk's PV belongs to our own VG, the entire disk (including
+    # child LVs) is ours from a previous run — safe to wipe.
+    vg=$(pvs --noheadings -o vg_name "$d" 2>/dev/null | xargs || true)
+    [ "$PURPOSE" = "kafka" ] && [ "$vg" = "$VOLUME_GROUP" ] && return 1
+    [ "$PURPOSE" = "etcd" ] && [ "$vg" = "$ETCD_VG" ] && return 1
+    # Any other existing data stops the wipe.
     while read -r fstype label; do
         [ -z "$fstype" ] && continue
-        if [ "$PURPOSE" = "etcd" ] && [ "$label" = "$ETCD_LABEL" ]; then continue; fi
-        if [ "$fstype" = "LVM2_member" ]; then
-            vg=$(pvs --noheadings -o vg_name "$d" 2>/dev/null | xargs || true)
-            [ "$PURPOSE" = "kafka" ] && [ "$vg" = "$VOLUME_GROUP" ] && continue
-        fi
         return 0
     done < <(lsblk -nrpo FSTYPE,LABEL "$d")
     return 1
@@ -405,18 +412,6 @@ set_etcd_owner() {
     id etcd >/dev/null 2>&1     || run useradd --system -M -s /sbin/nologin -g etcd etcd
     run chown etcd:etcd "$MOUNT_POINT" || fail "cannot set ownership on $MOUNT_POINT." "Check the node."
     run chmod 700 "$MOUNT_POINT"       || fail "cannot set mode on $MOUNT_POINT." "Check the node."
-}
-
-mount_etcd() {
-    local fstab_line="LABEL=$ETCD_LABEL $MOUNT_POINT $FS_TYPE $MOUNT_OPTIONS 0 2"
-    run mkdir -p "$MOUNT_POINT"
-    sed -i "\|[[:space:]]${MOUNT_POINT}[[:space:]]|d" /etc/fstab
-    echo "$fstab_line" >> /etc/fstab
-    runq systemctl daemon-reload
-    mountpoint -q "$MOUNT_POINT" || run mount "$MOUNT_POINT"
-    mountpoint -q "$MOUNT_POINT" \
-        || fail "mount of $MOUNT_POINT failed." "Check the disk and fstab, then reprovision."
-    set_etcd_owner
 }
 
 mount_etcd_lvm() {
@@ -450,6 +445,18 @@ mount_etcd_lvm() {
 
     for ((idx=0; idx<count; idx++)); do
         local em_point=$(jq -r ".[$idx].mount_point // \"\"" <<<"$EXTRA_MOUNTS_JSON")
+        local em_name=$(jq -r ".[$idx].name // \"\"" <<<"$EXTRA_MOUNTS_JSON")
+        local em_dev="/dev/${ETCD_VG}/${em_name}"
+        # If already mounted from a different source (e.g. NFS), unmount so
+        # the local disk entry from fstab takes over on this same boot.
+        if mountpoint -q "$em_point"; then
+            local cur_src
+            cur_src=$(findmnt -n -o SOURCE --mountpoint "$em_point" 2>/dev/null || true)
+            if [ "$cur_src" != "$em_dev" ]; then
+                echo "$(ts) [INFO] $em_point currently mounted from $cur_src — replacing with $em_dev"
+                run umount "$em_point" || run umount -l "$em_point"
+            fi
+        fi
         mountpoint -q "$em_point" || run mount "$em_point"
         mountpoint -q "$em_point" \
             || fail "mount of extra mount point $em_point failed." "Check the disk and fstab, then reprovision."
@@ -460,26 +467,13 @@ mount_etcd_lvm() {
 
 if [ "$MODE" = "reboot" ]; then
     if [ "$PURPOSE" = "etcd" ]; then
-        HAS_EXTRA=$(jq 'length > 0' <<<"$EXTRA_MOUNTS_JSON")
-        if [ "$HAS_EXTRA" = "true" ]; then
-            runq vgscan --mknodes
-            VG_ON_DISK=$(pvs --noheadings -o vg_name "$DISK" 2>/dev/null | xargs || true)
-            [ "$VG_ON_DISK" = "$ETCD_VG" ] \
-                || fail "marker present but volume group '$ETCD_VG' not found on $DISK; no disk changed." \
-                        "Fix the disk, clean the node's NFS data and reprovision."
-            run vgchange -ay "$ETCD_VG" || fail "cannot activate volume group '$ETCD_VG'." "Check the disk."
-            mount_etcd_lvm
-        else
-            DEV=$(blkid -L "$ETCD_LABEL" 2>/dev/null || true)
-            [ -n "$DEV" ] \
-                || fail "marker present but no filesystem labelled '$ETCD_LABEL' found; no disk changed." \
-                        "Fix the disk, clean the node's NFS data and reprovision."
-            PARENT=$(lsblk -no PKNAME "$DEV" 2>/dev/null | head -1 || true)
-            [ "/dev/$PARENT" = "$DISK" ] || [ "$DEV" = "$DISK" ] \
-                || fail "filesystem '$ETCD_LABEL' is on $DEV, not on the declared disk $DISK; no disk changed." \
-                        "Fix the disk, clean the node's NFS data and reprovision."
-            mount_etcd
-        fi
+        runq vgscan --mknodes
+        VG_ON_DISK=$(pvs --noheadings -o vg_name "$DISK" 2>/dev/null | xargs || true)
+        [ "$VG_ON_DISK" = "$ETCD_VG" ] \
+            || fail "marker present but volume group '$ETCD_VG' not found on $DISK; no disk changed." \
+                    "Fix the disk, clean the node's NFS data and reprovision."
+        run vgchange -ay "$ETCD_VG" || fail "cannot activate volume group '$ETCD_VG'." "Check the disk."
+        mount_etcd_lvm
     else
         if [ "$(lvmconfig --typeconfig full devices/use_devicesfile 2>/dev/null | cut -d= -f2)" = "1" ]; then
             runq vgimportdevices "$VOLUME_GROUP"
@@ -509,17 +503,34 @@ if disk_in_use "$DISK"; then
 fi
 
 echo "$(ts) [STEP] Wiping $DISK"
+# Unmount all active mount points on the disk and its children (partitions and LVs)
+for mp in $(lsblk -nrpo MOUNTPOINTS "$DISK" | grep -v '^$' | sort -u); do
+    run umount -f "$mp" 2>/dev/null || run umount -l "$mp" 2>/dev/null || true
+done
 for p in $(lsblk -nlpo NAME,TYPE "$DISK" | awk '$2=="part" {print $1}'); do
     runq umount "$p"
     runq wipefs -af "$p"
 done
 if [ "$PURPOSE" = "kafka" ] && vgs "$VOLUME_GROUP" >/dev/null 2>&1; then
+    for lv in $(lvs --noheadings -o lv_name "$VOLUME_GROUP" 2>/dev/null | xargs || true); do
+        mp=$(findmnt -n -o TARGET -S "/dev/${VOLUME_GROUP}/${lv}" 2>/dev/null || true)
+        [ -n "$mp" ] && (run umount -f "$mp" 2>/dev/null || run umount -l "$mp" 2>/dev/null || true)
+        runq lvremove -ff -y "${VOLUME_GROUP}/${lv}"
+    done
     run vgchange -an "$VOLUME_GROUP" || fail "cannot deactivate volume group '$VOLUME_GROUP'." "Drain the node."
     run vgremove -ff -y "$VOLUME_GROUP" || fail "cannot remove volume group '$VOLUME_GROUP'." "Check the disk."
 fi
 if [ "$PURPOSE" = "etcd" ] && vgs "$ETCD_VG" >/dev/null 2>&1; then
+    for lv in $(lvs --noheadings -o lv_name "$ETCD_VG" 2>/dev/null | xargs || true); do
+        mp=$(findmnt -n -o TARGET -S "/dev/${ETCD_VG}/${lv}" 2>/dev/null || true)
+        [ -n "$mp" ] && (run umount -f "$mp" 2>/dev/null || run umount -l "$mp" 2>/dev/null || true)
+        runq lvremove -ff -y "${ETCD_VG}/${lv}"
+    done
     run vgchange -an "$ETCD_VG" || fail "cannot deactivate volume group '$ETCD_VG'." "Check the node."
     run vgremove -ff -y "$ETCD_VG" || fail "cannot remove volume group '$ETCD_VG'." "Check the disk."
+fi
+if pvs "$DISK" >/dev/null 2>&1; then
+    runq pvremove -ff -y "$DISK"
 fi
 run wipefs -af "$DISK" || fail "wipefs failed on $DISK." "Check the disk."
 if command -v sgdisk >/dev/null 2>&1; then
@@ -527,8 +538,8 @@ if command -v sgdisk >/dev/null 2>&1; then
 fi
 runq partx -d "$DISK"
 runq partprobe "$DISK"
-# Wait for the kernel to process partition table changes from wipefs/sgdisk
-# before pvcreate or parted runs, to avoid stale partition signatures.
+# Wait for device-mapper and kernel to release block devices and process
+# partition changes before pvcreate runs.
 runq udevadm settle --timeout=30
 
 if [ "$PURPOSE" = "kafka" ]; then
@@ -536,24 +547,30 @@ if [ "$PURPOSE" = "kafka" ]; then
     run vgcreate "$VOLUME_GROUP" "$DISK" || fail "vgcreate failed for '$VOLUME_GROUP'." "Check the disk."
     vgs "$VOLUME_GROUP" >/dev/null 2>&1 || fail "volume group '$VOLUME_GROUP' not found after creation." "Check the disk."
 else
-    HAS_EXTRA=$(jq 'length > 0' <<<"$EXTRA_MOUNTS_JSON")
-    if [ "$HAS_EXTRA" = "true" ]; then
-        echo "$(ts) [STEP] Configuring etcd LVM with extra mounts on $DISK"
-        run pvcreate -ff -y "$DISK" || fail "pvcreate failed on $DISK." "Check the disk."
-        run vgcreate "$ETCD_VG" "$DISK" || fail "vgcreate failed for '$ETCD_VG'." "Check the disk."
-        vgs "$ETCD_VG" >/dev/null 2>&1 || fail "volume group '$ETCD_VG' not found after creation." "Check the disk."
+    echo "$(ts) [STEP] Configuring etcd LVM on $DISK"
+    run pvcreate -ff -y "$DISK" || fail "pvcreate failed on $DISK." "Check the disk."
+    run vgcreate "$ETCD_VG" "$DISK" || fail "vgcreate failed for '$ETCD_VG'." "Check the disk."
+    vgs "$ETCD_VG" >/dev/null 2>&1 || fail "volume group '$ETCD_VG' not found after creation." "Check the disk."
 
-        # Create etcd_lv0
+    HAS_EXTRA=$(jq 'length > 0' <<<"$EXTRA_MOUNTS_JSON")
+
+    # Create etcd_lv0 — uses percentage if extra_mounts exist, otherwise 100%
+    if [ "$HAS_EXTRA" = "true" ]; then
         run lvcreate -y -W y -l "${ROW_ETCD_PCT}%VG" -n etcd_lv0 "$ETCD_VG" \
             || fail "lvcreate failed for etcd_lv0 on '$ETCD_VG'." "Check the disk."
-        etcd_dev="/dev/${ETCD_VG}/etcd_lv0"
-        if [ "$FS_TYPE" = "xfs" ]; then
-            run mkfs.xfs -f -L "$ETCD_LABEL" "$etcd_dev" || fail "mkfs.xfs failed on $etcd_dev." "Check the disk."
-        else
-            run mkfs.ext4 -F -L "$ETCD_LABEL" "$etcd_dev" || fail "mkfs.ext4 failed on $etcd_dev." "Check the disk."
-        fi
+    else
+        run lvcreate -y -W y -l 100%VG -n etcd_lv0 "$ETCD_VG" \
+            || fail "lvcreate failed for etcd_lv0 on '$ETCD_VG'." "Check the disk."
+    fi
+    etcd_dev="/dev/${ETCD_VG}/etcd_lv0"
+    if [ "$FS_TYPE" = "xfs" ]; then
+        run mkfs.xfs -f -L "$ETCD_LABEL" "$etcd_dev" || fail "mkfs.xfs failed on $etcd_dev." "Check the disk."
+    else
+        run mkfs.ext4 -F -L "$ETCD_LABEL" "$etcd_dev" || fail "mkfs.ext4 failed on $etcd_dev." "Check the disk."
+    fi
 
-        # Create each extra_mount LV
+    # Create each extra_mount LV (if any)
+    if [ "$HAS_EXTRA" = "true" ]; then
         count=$(jq 'length' <<<"$EXTRA_MOUNTS_JSON")
         for ((idx=0; idx<count; idx++)); do
             em_json=$(jq -c ".[$idx]" <<<"$EXTRA_MOUNTS_JSON")
@@ -562,7 +579,7 @@ else
             em_fs=$(jq -r '.fs_type // ""' <<<"$em_json")
             em_dev="/dev/${ETCD_VG}/${em_name}"
 
-            # For the last LV, use 100%FREE to absorb rounding, or use percentage if specified
+            # For the last LV, use 100%FREE to absorb rounding
             if [ "$idx" -eq "$((count - 1))" ]; then
                 run lvcreate -y -W y -l 100%FREE -n "$em_name" "$ETCD_VG" \
                     || fail "lvcreate failed for '$em_name' on '$ETCD_VG'." "Check the disk."
@@ -577,27 +594,9 @@ else
                 run mkfs.ext4 -F -L "omnia_${em_name}" "$em_dev" || fail "mkfs.ext4 failed on $em_dev." "Check the disk."
             fi
         done
-
-        mount_etcd_lvm
-    else
-        case "$DISK" in
-            *nvme*|*mmcblk*) PART="${DISK}p1" ;;
-            *)               PART="${DISK}1" ;;
-        esac
-        run parted -s "$DISK" mklabel gpt mkpart primary "$FS_TYPE" 1MiB 100% || fail "partitioning $DISK failed." "Check the disk."
-        run partprobe "$DISK"
-        # Wait for the new partition node (e.g. /dev/sda1) to appear in /dev
-        # before mkfs runs; the for loop below is an extra safety check.
-        runq udevadm settle --timeout=30
-        for i in 1 2 3 4 5; do [ -b "$PART" ] && break; echo "$(ts) [INFO] waiting for $PART (attempt $i)"; sleep 2; done
-        [ -b "$PART" ] || fail "partition $PART not found after partitioning." "Check the disk."
-        if [ "$FS_TYPE" = "xfs" ]; then
-            run mkfs.xfs -f -L "$ETCD_LABEL" "$PART" || fail "mkfs.xfs failed on $PART." "Check the disk."
-        else
-            run mkfs.ext4 -F -L "$ETCD_LABEL" "$PART" || fail "mkfs.ext4 failed on $PART." "Check the disk."
-        fi
-        mount_etcd
     fi
+
+    mount_etcd_lvm
 fi
 
 write_status ok "" ""

@@ -266,6 +266,8 @@
             status: {}
 
 {% endif %}
+{% include 'kubeadm_pinned_images.yaml.j2' %}
+
         - path: /usr/local/bin/install-helm.sh
           permissions: '0755'
           content: |
@@ -315,8 +317,6 @@
         - echo "tmpfs   /tmp/crio-storage   tmpfs   size={{ k8s_crio_storage_size }},noatime,nodev,nosuid   0 0" >> /etc/fstab
         - sudo swapoff -a
         - sudo sed -i '/ swap / s/^/#/' /etc/fstab
-        - sudo setenforce 0 || true
-        - sudo sed -i 's/^SELINUX=enforcing/SELINUX=permissive/' /etc/selinux/config
 
         # Enable and start firewalld
         - systemctl enable firewalld
@@ -455,7 +455,8 @@
                     --trusted-host "{{ pulp_server_ip }}" \
                     --no-index
           done
-          MARKER="/etc/kubernetes/.cluster_initialized"
+          MARKER="{{ k8s_client_mount_path }}/cluster_state/cluster_initialized_{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+          mkdir -p "{{ k8s_client_mount_path }}/cluster_state"
           export KUBECONFIG="/etc/kubernetes/admin.conf"
           set -e
           if [ ! -f "$MARKER" ]; then
@@ -484,28 +485,61 @@
               exit 1
             fi
             kubeadm config images pull --kubernetes-version={{ service_k8s_version }}
+            if ! /usr/local/bin/omnia-kubeadm-pinned-images.sh {{ service_k8s_version }}; then
+              echo "ERROR: Failed to pull the catalog-pinned Kubernetes images from the mirror."
+              echo "Re-run repo_manager.yml or fix the image digest in the catalog, then re-provision this node."
+              exit 1
+            fi
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
             /usr/local/bin/k8s-apiserver-lb.sh
 {% else %}
             systemctl start kubelet.service
 {% endif %}
 
-            K8S_CLIENT_MOUNT_PATH="{{ k8s_client_mount_path }}"
-            NODE_NAME="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
-            KUBE_VIP="{{ kube_vip }}"
-            KUBE_PORT="6443"
-            JOIN_CMD_FILE="${K8S_CLIENT_MOUNT_PATH}/control-plane-join-command.sh"
+            NODE_IP="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+            FIRST_CP_IP="{{ cp_first_ip_list[0] }}"
+            SSH_KEY="/root/.ssh/oim_rsa"
+            # Strict IPv4 validation — prevent path traversal
+            if ! [[ "$NODE_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+              echo "ERROR: Invalid IPv4 address from cloud-init metadata: '$NODE_IP'"
+              exit 1
+            fi
+            REMOTE_PATH="/run/omnia/join/${NODE_IP}/join.yaml"
+            LOCAL_PATH="/run/join.yaml"
+            umask 077
 
+            # VRT-68125: SCP join config from first CP RAM — no NFS, no secrets
+            # on command line. Retry until the first CP has generated the config.
             echo "----------------------------------------------------------------------"
-            echo "Waiting for the service_kube_control_plane_first_x86_64 to be initialized."
-            echo "This node will automatically join the cluster once it is ready."
-            echo "Looking for cluster join command at: $JOIN_CMD_FILE"
+            echo "Waiting for per-node join config from first control plane (${FIRST_CP_IP})."
+            echo "This node will automatically join the cluster once its config is ready."
             echo "----------------------------------------------------------------------"
-            while [ ! -f "$JOIN_CMD_FILE" ]; do
-              echo "service_kube_control_plane_first_x86_64 is not ready yet. Waiting for $JOIN_CMD_FILE to be created. Retrying in 10 seconds..."
+            while ! scp \
+                -i "$SSH_KEY" \
+                -o StrictHostKeyChecking=no \
+                -o UserKnownHostsFile=/dev/null \
+                -o ConnectTimeout=5 \
+                "root@${FIRST_CP_IP}:${REMOTE_PATH}" \
+                "$LOCAL_PATH" 2>/dev/null; do
+              echo "Join config not ready on first CP yet. Retrying in 10s..."
               sleep 10
             done
-            echo "Join command file detected: $JOIN_CMD_FILE"
+            chmod 0600 "$LOCAL_PATH"
+            echo "Join config SCP'd to RAM: $LOCAL_PATH"
+
+            # Validate join config
+            if [ ! -s "$LOCAL_PATH" ]; then
+              echo "ERROR: Join config is empty: $LOCAL_PATH"
+              exit 1
+            fi
+            grep -q "apiVersion: kubeadm.k8s.io" "$LOCAL_PATH" || {
+              echo "ERROR: Join config missing apiVersion — file may be corrupted"
+              exit 1
+            }
+            grep -q "certificateKey" "$LOCAL_PATH" || {
+              echo "ERROR: Join config missing certificateKey — not a control-plane config"
+              exit 1
+            }
 
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
             echo "Checking that the API server is reachable through the local load balancer..."
@@ -514,9 +548,12 @@
               sleep 10
             done
             echo "API server is reachable through the local load balancer. Joining this service_kube_control_plane_x86_64 to the cluster now."
+            # The standalone kubelet drop-in must go before kubeadm restarts the kubelet.
+            rm -f /etc/systemd/system/kubelet.service.d/20-standalone.conf
+            systemctl daemon-reload
 {% else %}
+            KUBE_VIP="{{ kube_vip }}"
             echo "Checking if kube-vip (${KUBE_VIP}) is reachable..."
-            # Keep pinging kube-vip until it is reachable
             while ! ping -c 1 -W 2 "$KUBE_VIP" >/dev/null 2>&1; do
               echo "kube-vip (${KUBE_VIP}) not reachable. Retrying in 10 seconds..."
               sleep 10
@@ -524,35 +561,20 @@
             echo "kube-vip (${KUBE_VIP}) is reachable. Joining this service_kube_control_plane_x86_64 to the cluster now."
 {% endif %}
 
-            # Validate file exists and is non-empty
-            if [ ! -s "$JOIN_CMD_FILE" ]; then
-              echo "ERROR: Join command file is missing or empty: $JOIN_CMD_FILE"
-              exit 1
-            fi
+            # EXIT trap: delete join config from RAM on success or failure
+            CLEANUP_DONE=0
+            cleanup() {
+              if [ "$CLEANUP_DONE" -eq 0 ]; then
+                CLEANUP_DONE=1
+                rm -f "$LOCAL_PATH"
+                echo "Join config deleted from RAM."
+              fi
+            }
+            trap cleanup EXIT
 
-            # Validate file contains exactly one line
-            if [ "$(grep -c '' "$JOIN_CMD_FILE")" -ne 1 ]; then
-              echo "ERROR: Join command file must contain exactly one line."
-              exit 1
-            fi
-
-            # Validate content matches expected kubeadm join format
-            JOIN_CMD_CONTENT=$(cat "$JOIN_CMD_FILE")
-            if ! echo "$JOIN_CMD_CONTENT" | grep -qE '^kubeadm join ([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5} --token [a-z0-9]{6}\.[a-z0-9]{16} --discovery-token-ca-cert-hash sha256:[a-f0-9]{64} --control-plane --certificate-key [a-f0-9]{64}$'; then
-              echo "ERROR: Join command file does not match expected kubeadm join format."
-              echo "Content: $JOIN_CMD_CONTENT"
-              exit 1
-            fi
-
-            echo "Executing join command from: $JOIN_CMD_FILE"
-{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
-            # The standalone kubelet drop-in must go before kubeadm restarts the kubelet.
-            rm -f /etc/systemd/system/kubelet.service.d/20-standalone.conf
-            systemctl daemon-reload
-            bash -c "$JOIN_CMD_CONTENT --node-name ${NODE_NAME} --apiserver-advertise-address ${NODE_NAME} --ignore-preflight-errors=Port-10250"
-{% else %}
-            bash -c "$JOIN_CMD_CONTENT --node-name ${NODE_NAME} --apiserver-advertise-address ${NODE_NAME}"
-{% endif %}
+            echo "Joining cluster using kubeadm join --config (no secrets on command line)..."
+            kubeadm join --config "$LOCAL_PATH"
+            cleanup
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
             chown root:root /root/.kube/config

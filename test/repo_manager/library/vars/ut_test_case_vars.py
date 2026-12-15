@@ -298,7 +298,6 @@ UT_TEST_CASE_IDS = {
             153: "test_direct_manifest_requires_target_architecture",
             154: "test_wrong_container_architecture_is_incomplete",
             155: "test_multiarch_index_supports_arm64_context",
-            156: "test_digest_image_is_synced_and_architecture_verified",
             157: "test_ready_public_image_skips_upstream_tag_validation",
             158: "test_ready_configured_image_reconciles_without_tag_validation",
             159: "test_incomplete_public_image_validates_and_synchronizes",
@@ -542,6 +541,12 @@ UT_TEST_CASE_IDS = {
     f"{_REDACTION}::test_csv_read_failures_do_not_echo_exception_text": "RM_UT_276",
     f"{_REDACTION}::test_input_data_unexpected_error_logs_type_only": "RM_UT_277",
     f"{_REDACTION}::test_vault_write_yaml_error_includes_line_column": "RM_UT_288",
+    f"{_REDACTION}::test_vault_view_requires_no_log": "RM_UT_420",
+    f"{_REDACTION}::test_vault_view_returns_data_when_no_log_set": "RM_UT_421",
+    f"{_REDACTION}::test_createlogger_rejects_unsafe_names": "RM_UT_422",
+    f"{_REDACTION}::test_createlogger_rejects_symlink_escape": "RM_UT_425",
+    f"{_REDACTION}::test_createlogger_uses_log_dir_for_valid_name": "RM_UT_426",
+    f"{_REDACTION}::test_is_valid_project_name": "RM_UT_427",
     f"{_REDACTION}::"
     "test_write_status_to_file_keeps_running_when_mirror_index_update_fails": "RM_UT_278",
     "test_vault_in_memory_read.py::"
@@ -737,6 +742,18 @@ UT_TEST_CASE_IDS = {
         "test_pulp_quadlet_contract.py"
         "::test_pulp_volumes_do_not_use_global_selinux_option"
     ): "RM_UT_340",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_pulp_quadlet_drops_capabilities_to_documented_minimum"
+    ): "RM_UT_417",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_pulp_quadlet_blocks_privilege_escalation"
+    ): "RM_UT_418",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_pulp_image_is_pinned_by_digest"
+    ): "RM_UT_419",
     # ── wget end-of-options hardening (CWE-88) ────────────────────────────
     **_class_cases(
         "test_wget_argument_contract.py",
@@ -747,6 +764,111 @@ UT_TEST_CASE_IDS = {
             343: "test_direct_rpm_wget_calls_end_options_before_url",
             344: "test_tarball_spider_keeps_user_agent_before_end_of_options",
             345: "test_iso_spider_ends_options_before_url",
+        },
+    ),
+    # ── Pulp href validation ────────────────────────────────────────────────
+    **_class_cases(
+        "test_pulp_href_validation.py",
+        "ValidatePulpHrefTests",
+        {
+            362: "test_valid_href_is_returned_unchanged",
+            363: "test_none_returns_none",
+            364: "test_malformed_or_unsafe_href_is_rejected",
+        },
+    ),
+    # ── Catalog image digest pinning ──────────────────────────────────────
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestSchemaTests",
+        {
+            365: "test_shipped_catalogs_pin_every_image_consistently",
+            366: "test_schema_accepts_pinned_and_unpinned_images",
+            367: "test_schema_rejects_malformed_digest",
+            368: "test_schema_rejects_digest_on_non_image",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestValidatorTests",
+        {
+            369: "test_missing_digest_is_only_a_warning",
+            370: "test_malformed_digest_is_an_error",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestMergeTests",
+        {
+            371: "test_tag_change_without_digest_drops_stale_digest",
+            372: "test_same_tag_keeps_digest",
+            373: "test_incoming_digest_wins",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestParserTests",
+        {
+            374: "test_digest_override_is_parsed",
+            375: "test_line_without_digest_is_unchanged",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "ResolverDigestBoundaryTests",
+        {
+            376: "test_resolver_forwards_digest_to_pulp_tasks",
+            377: "test_global_index_records_image_digest",
+            378: "test_conflicting_digests_for_one_tag_are_rejected",
+            379: "test_image_dedup_keeps_tag_and_digest_identity",
+        },
+    ),
+    **_class_cases(
+        "test_mirror_state.py",
+        "ImageDigestMirrorTests",
+        {
+            380: "test_repinned_image_digest_is_re_mirrored",
+            381: "test_unchanged_image_digest_is_skipped",
+            382: "test_status_update_keeps_recorded_digest",
+            383: "test_digest_field_is_ignored_for_non_images",
+        },
+    ),
+    **_class_cases(
+        "test_container_reconciliation.py",
+        "ContainerReconciliationTests",
+        {
+            384: "test_pinned_public_image_ready_check_requires_tag_and_digest",
+            385: "test_pinned_public_image_sync_verifies_digest",
+            386: "test_pinned_configured_image_sync_verifies_digest",
+            387: "test_sync_fails_when_pinned_digest_is_absent",
+            388: "test_sync_distributes_when_pinned_digest_is_present",
+            389: "test_sync_reports_mismatch_when_rollback_fails",
+            390: "test_sync_unknown_digest_state_changes_nothing",
+            391: "test_rollback_keeps_earlier_tags_of_existing_image",
+            392: "test_rollback_removes_new_failed_tag_from_remote",
+            393: "test_rollback_never_leaves_remote_without_tags",
+            394: "test_rollback_deletes_new_image_entirely",
+            395: "test_rollback_requires_known_previous_version",
+            396: "test_rollback_stops_when_restore_is_not_confirmed",
+            397: "test_public_digest_mismatch_is_recorded_as_failed",
+            398: "test_configured_digest_mismatch_is_recorded_as_failed",
+            399: "test_malformed_digest_is_rejected_before_pulp_work",
+            400: "test_rollback_moves_serving_distribution_off_failed_version",
+            401: "test_rollback_with_unknown_distribution_changes_nothing",
+            402: "test_rollback_without_new_version_removes_failed_tag",
+            403: "test_digest_mismatch_task_is_shown_as_failed",
+            404: "test_tag_pointing_to_other_manifest_fails_pinned_digest",
+            405: "test_tag_pointing_to_pinned_manifest_passes_with_architecture",
+            406: "test_unreadable_tagged_manifest_is_unknown",
+            407: "test_pinned_tag_without_manifest_reference_is_unknown",
+            408: "test_moved_tag_is_not_reported_ready",
+            409: "test_resync_of_moved_tag_is_rolled_back_not_distributed",
+            410: "test_rollback_reports_failure_when_remote_update_fails",
+            411: "test_rollback_removes_failed_tag_even_with_earlier_copy",
+            412: "test_malformed_digest_status_carries_error_message",
+            413: "test_missing_tag_status_carries_error_message",
+            414: "test_rollback_without_new_version_keeps_only_tag",
+            415: "test_rollback_without_new_version_reports_update_failure",
+            416: "test_rollback_without_new_version_with_absent_tag_is_clean",
         },
     ),
     # ── Flexible Group Catalog Fixtures ─────────────────────────────────────
@@ -765,6 +887,31 @@ UT_TEST_CASE_IDS = {
             358: "test_unreviewed_generated_catalog_rejected",
             359: "test_unsupported_architecture_rejected",
             360: "test_warning_os_version_produces_warning_not_error",
+        },
+    ),
+    # ── Catalog manager logging hardening ───────────────────────────────────
+    **_class_cases(
+        "test_catalog_manager_logging.py",
+        "SetupLoggingHardeningTests",
+        {
+            428: "test_log_file_is_not_world_readable",
+            429: "test_normal_debug_messages_are_kept",
+            430: "test_url_credentials_are_redacted",
+        },
+    ),
+    # ── Container reconciliation: digest-only image ─────────────────────────
+    **_class_cases(
+        "test_container_reconciliation.py",
+        "ContainerReconciliationTests",
+        {431: "test_digest_only_image_is_rejected_before_pulp_mutation"},
+    ),
+    # ── HTML report escaping ────────────────────────────────────────────────
+    **_class_cases(
+        "test_catalog_html_report_escaping.py",
+        "HtmlReportEscapingTests",
+        {
+            423: "test_script_payload_is_escaped",
+            424: "test_template_markup_is_still_rendered",
         },
     ),
 }

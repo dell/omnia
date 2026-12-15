@@ -31,6 +31,7 @@ STATUS_STYLES = {
     "failed": ("FAILED", "#dc3545"),
     "canceled": ("CANCELED", "#6c757d"),
     "skipped": ("NOT RUN", "#6c757d"),
+    "warning": ("WARNING", "#b7791f"),
     "running": ("RUNNING", "#0d6efd"),
 }
 UNKNOWN_STYLE = ("NOT RUN", "#6c757d")

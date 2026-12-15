@@ -25,20 +25,24 @@
     state: absent
   failed_when: false
 
-- name: Remove ALL GitLab runner images (any version)
-  ansible.builtin.shell: |
-    set -o pipefail
-    podman images --format '{{ '{{.Repository}}:{{.Tag}}' }}' | \
-      grep -E 'gitlab-runner|gitlab-runner-helper' | \
-      xargs -r podman rmi -f 2>/dev/null || true
-  changed_when: false
-  failed_when: false
-
-- name: Remove default CI job image
+- name: Remove pinned GitLab runner and default job images
   containers.podman.podman_image:
-    name: "{{ gitlab_runner_default_image }}"
+    name: "{{ item }}"
     state: absent
     force: true
+  loop:
+    - "{{ gitlab_runner_image }}"
+    - "{{ gitlab_runner_default_image }}"
+  failed_when: false
+
+- name: Remove pinned GitLab runner helper images for every architecture
+  containers.podman.podman_image:
+    name: "{{ gitlab_runner_helper_image_registry }}:{{ item.key }}@{{ item.value }}"
+    state: absent
+    force: true
+  loop: "{{ gitlab_runner_helper_image_digests | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
   failed_when: false
 
 - name: Remove named runner volumes by filter
@@ -91,6 +95,25 @@
 - name: Remove GitLab runner quadlet file
   ansible.builtin.file:
     path: "{{ quadlet_dir }}/{{ gitlab_runner_container_name }}.container"
+    state: absent
+  failed_when: false
+
+- name: Stop GitLab runner network service
+  ansible.builtin.systemd_service:
+    name: gitlab_runner-network.service
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Remove GitLab runner network
+  containers.podman.podman_network:
+    name: "{{ gitlab_runner_network_name }}"
+    state: absent
+  failed_when: false
+
+- name: Remove GitLab runner network quadlet
+  ansible.builtin.file:
+    path: "{{ gitlab_runner_network_quadlet_path }}"
     state: absent
   failed_when: false
 

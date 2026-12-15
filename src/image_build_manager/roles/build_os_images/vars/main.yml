@@ -28,6 +28,7 @@ pull_image_failure_msg: |
 omnia_version: "{{ hostvars['localhost']['omnia_version'] }}"
 input_project_dir: "{{ hostvars['localhost']['input_project_dir'] }}"
 dir_permissions_644: "0644"
+file_permissions_644: "0644"
 dir_permissions_755: "0755"
 shared_path: "{{ hostvars['localhost']['shared_path'] }}"
 repo_cert_path: "{{ hostvars['localhost']['repo_cert_path'] | default('') }}"
@@ -41,6 +42,7 @@ backup_s3_images: "{{ hostvars['localhost']['build_image_backup_s3_images'] | de
 _image_build_type: "image-thrillhouse"
 _thrillhouse_container_image: "ghcr.io/openchami/image-thrillhouse:v0.0.26"
 repo_builder_image: "{{ _thrillhouse_container_image }}"
+_thrillhouse_digest: "sha256:731d00e4f8d0a6ad6ac373d737a9d0d69a03479ed56eb06302d1cf3b8ea9b67b"
 local_tag: "{{ build_arch }}-image-thrillhouse/ochami"
 openchami_work_dir: "{{ shared_path }}/workdir/image-thrillhouse"
 
@@ -57,6 +59,35 @@ _privilege_opts:
   - "--cap-add=SYS_ADMIN --cap-add=SETUID --cap-add=SETGID"
   - "--security-opt seccomp=unconfined --security-opt label=disable"
 _cert_opts: "{{ ([_cert_mount] if (repo_cert_path | default('') | length > 0) else []) }}"
+
+# Compute builds: kernel overlayfs on a host-backed volume, so the SELinux
+# relabel step can write file labels (fuse-overlayfs cannot store them).
+# "-v /var/lib/containers" is an anonymous volume removed by --rm.
+# compute_image_label_storage: auto (probe, fall back to the old storage),
+# enabled (always use it, no probe), disabled (never use it).
+# Space: each running compute build needs about one uncompressed image of
+# extra space under the build host's /var/lib/containers.
+compute_image_label_storage: "{{ hostvars['localhost']['compute_image_label_storage'] | default('auto') }}"
+thrillhouse_compute_storage_conf_path: "{{ openchami_work_dir }}/images/thrillhouse-compute-storage.conf"
+thrillhouse_compute_storage_conf: |
+  [storage]
+  driver = "overlay"
+  runroot = "/run/containers/storage"
+  graphroot = "/var/lib/containers/storage"
+_compute_storage_opts_native:
+  - "-v /var/lib/containers"
+  - "-v {{ thrillhouse_compute_storage_conf_path }}:/etc/containers/storage.conf:ro,z"
+# Probe with the same podman options as the compute build. Step 1 proves a
+# kernel overlay mount works on the volume; step 2 proves chcon can write an
+# SELinux label (security.selinux xattr) on that overlay. Exit 0 = labels work.
+_compute_storage_probe_cmd: >-
+  podman run --rm --device /dev/fuse --network host
+  {{ _privilege_opts | join(' ') }}
+  {{ _compute_storage_opts_native | join(' ') }}
+  --entrypoint sh {{ ochami_image | join(' ') }}
+  -c 'cd /var/lib/containers && mkdir l u w m && touch l/f &&
+  mount -t overlay overlay -o lowerdir=l,upperdir=u,workdir=w m &&
+  chcon system_u:object_r:bin_t:s0 m/f && umount m'
 ochami_common_mounts: "{{ _privilege_opts + _cert_opts }}"
 ochami_mounts: >-
   {{ ochami_common_mounts
@@ -149,3 +180,71 @@ s3_anonymous_access_disabled_msg: >-
   s3_enable_anonymous_access is false: PowerScale S3 buckets are NOT set to
   public. Configure a restrictive bucket policy to enable PXE boot access
   before provisioning nodes.
+
+# =============================================================================
+# External OCI registry (Harbor) push
+# =============================================================================
+# ext_oci_registry is the optional external_oci_registry section of
+# image_build_config.yml. Without it nothing below is used: no network call is
+# made and no registry credential is read.
+local_registry_data_dir: "{{ shared_path }}/oci/data"
+local_run_guard_dir: "{{ shared_path }}/runs"
+local_run_guard_max_age: "{{ ((hostvars['localhost']['build_image'] | default({})).build_timeout | default(7200)) + 600 }}"
+local_registry_min_free_gib: "{{ hostvars['localhost']['local_registry_min_free_gib'] | default(20, true) | int }}"
+ext_oci_registry: "{{ hostvars['localhost']['external_oci_registry'] | default({}, true) }}"
+ext_oci_enabled: "{{ (ext_oci_registry | length) > 0 }}"
+ext_oci_default_ports:
+  https: 443
+  http: 80
+ext_oci_connect_timeout: 30
+# Session regctl configuration lives on memory-backed storage and is removed after the push.
+ext_oci_secret_root: "/dev/shm"
+ext_oci_regctl_bin: "/usr/local/bin/regctl"
+ext_oci_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+ext_oci_vendor: "Dell Technologies"
+ext_oci_published_by: "buildstream"
+
+ext_oci_credentials_missing_msg: >-
+  External OCI registry credentials are missing (phase: precheck):
+  {{ ([] + ([] if _ext_oci_username_set | bool else ['oci_registry_username'])
+         + ([] if _ext_oci_password_set | bool else ['oci_registry_password'])) | join(', ') }}.
+  Run image_build_manager.yml --tags credentials to store them in the Vault-encrypted
+  image_build_credentials.yml. No image build was started.
+ext_oci_connectivity_fail_msg: >-
+  External OCI registry check failed (phase: precheck): cannot reach {{ _ext_oci_base_url }}
+  within {{ ext_oci_connect_timeout }} seconds. Check registry_hostname, registry_port,
+  registry_protocol and the network. No image build was started.
+ext_oci_tls_fail_msg: >-
+  External OCI registry check failed (phase: precheck): TLS verification failed for {{ _ext_oci_base_url }}.
+  Trust the registry CA on the OIM, or set external_oci_registry.tls_verify to false for a
+  self-signed lab registry. No image build was started.
+ext_oci_auth_fail_msg: >-
+  External OCI registry authentication failed (phase: precheck) for account
+  {{ hostvars['localhost']['oci_registry_username'] }} at {{ _ext_oci_base_url }}
+  (HTTP {{ _ext_oci_v2_check.status | default('n/a') }}). Check oci_registry_username and
+  oci_registry_password (re-run with --tags credentials after clearing the stored values).
+  No image build was started.
+ext_oci_unexpected_fail_msg: >-
+  External OCI registry returned unexpected HTTP status {{ _ext_oci_v2_check.status | default('n/a') }}
+  (phase: precheck) for {{ _ext_oci_base_url }}/v2/. No image build was started.
+ext_oci_namespace_fail_msg: >-
+  Harbor project '{{ _ext_oci_namespace }}' is inaccessible or does not exist on {{ _ext_oci_base_url }}
+  (phase: precheck, HTTP {{ _ext_oci_ns_check.status | default('n/a') }}). Create the project or
+  fix external_oci_registry.namespace_name. No image build was started.
+ext_oci_tag_digest_mismatch_msg: >-
+  Tags of {{ _fg_local_repo_ref }} do not resolve to one manifest digest after annotation:
+  {{ _fg_local_digests.results | map(attribute='stdout') | map('trim') | list | join(', ') }}.
+ext_oci_image_missing_msg: >-
+  OCI image {{ _fg_local_ref }} was not found in the local registry for functional group {{ _fg }}
+  (reused image group). It is not pushed in this run.
+local_cleanup_delete_disabled_msg: >-
+  WARNING: the local registry does not run with REGISTRY_STORAGE_DELETE_ENABLED=true, so the
+  local OCI images of this run are retained. Redeploy the registry with deletion enabled.
+local_cleanup_gc_failed_msg: >-
+  WARNING: registry garbage collection failed (rc={{ _oci_gc.rc | default('n/a') }}). The images were
+  deleted and their blob space is reclaimed by the next successful run.
+local_cleanup_busy_msg: >-
+  WARNING: another Image Build Manager run is active ({{ _oci_other_runs.active_runs | join(', ') }}).
+  The shared base image is not deleted and garbage collection is skipped. They run after a later build.

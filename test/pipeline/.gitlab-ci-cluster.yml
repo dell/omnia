@@ -990,6 +990,9 @@ orchestrator:
 pxeboot:
   stage: pxeboot
   timeout: 3h
+  allow_failure:
+    exit_codes:
+      - 77
   rules:
     - if: '$SKIP_STAGES =~ /(^|[ ,])(pxeboot|orchestrator|deploy)([ ,]|$)/'
       when: never

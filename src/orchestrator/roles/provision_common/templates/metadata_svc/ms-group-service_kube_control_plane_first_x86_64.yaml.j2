@@ -348,41 +348,125 @@
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
               --control-plane-endpoint=127.0.0.1:{{ k8s_apiserver_lb_port }} \
               --apiserver-cert-extra-sans 127.0.0.1 \
+              --patches {{ kubeadm_patch_dir }} \
               --ignore-preflight-errors=Port-10250
 {% else %}
               --control-plane-endpoint={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}:6443 \
-              --apiserver-cert-extra-sans {{ kube_vip }}
+              --apiserver-cert-extra-sans {{ kube_vip }} \
+              --patches {{ kubeadm_patch_dir }}
 {% endif %}
-        
-        - path: /tmp/generate-control-plane-join.sh
-          permissions: '0744'
+
+{% include 'kubeadm_pinned_images.yaml.j2' %}
+
+        - path: /usr/local/bin/generate-join-configs.sh
+          permissions: '0700'
           content: |
             #!/bin/bash
-            set -e
-            # Shared mount path where the join commands will be saved
-            K8S_CLIENT_MOUNT_PATH="{{ k8s_client_mount_path }}"
-            mkdir -p "$K8S_CLIENT_MOUNT_PATH"
-            echo "Generating Kubernetes join commands..."
+            # VRT-68125: Generate per-node join configs in RAM only.
+            # Join credentials never touch NFS. Each node gets a unique token
+            # and a self-contained JoinConfiguration YAML — no secrets on the
+            # command line, no shared credential files.
+            set -euo pipefail
+            umask 077
 
-            # Generate certificate key and control plane join command
-            CERT_KEY=$(kubeadm init phase upload-certs --upload-certs | tail -1 | tr -d '\r\n ')
-            if [ -n "$CERT_KEY" ]; then
-                CONTROL_PLANE_JOIN_CMD=$(kubeadm token create --ttl {{ k8s_bootstrap_token_ttl }} --print-join-command --certificate-key "$CERT_KEY")
-                echo "$CONTROL_PLANE_JOIN_CMD" > "${K8S_CLIENT_MOUNT_PATH}/control-plane-join-command.sh"
-                chmod 600 "${K8S_CLIENT_MOUNT_PATH}/control-plane-join-command.sh"
-                echo "Saved control-plane join command."
-            else
-                echo "ERROR: Certificate key is empty! Cannot generate control-plane join command."
+            JOIN_BASE="/run/omnia/join"
+            TTL="{{ k8s_bootstrap_token_ttl }}"
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            API_ENDPOINT="127.0.0.1:{{ k8s_apiserver_lb_port }}"
+{% else %}
+            API_ENDPOINT="{{ kube_vip }}:6443"
+{% endif %}
+
+            # Strict IPv4 validation — prevent path traversal via node_ip
+            validate_ip() {
+              local ip="$1"
+              if ! [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+                echo "ERROR: Invalid IPv4 address: '$ip'" >&2
                 exit 1
+              fi
+            }
+
+            echo "Generating per-node join configs in RAM ($JOIN_BASE)..."
+            mkdir -p "$JOIN_BASE"
+            chmod 0700 "$JOIN_BASE"
+
+            # Compute CA certificate hash once
+            CA_HASH=$(openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt \
+              | openssl rsa -pubin -outform der 2>/dev/null \
+              | openssl dgst -sha256 -hex | awk '{print $2}')
+            if [ -z "$CA_HASH" ]; then
+              echo "ERROR: Failed to compute CA certificate hash."
+              exit 1
             fi
+            echo "CA hash computed."
 
-            # Worker join command — always refresh alongside control-plane
-            WORKER_JOIN_CMD=$(kubeadm token create --ttl {{ k8s_bootstrap_token_ttl }} --print-join-command | sed 's/[[:space:]]*$//')
-            echo "$WORKER_JOIN_CMD" > "${K8S_CLIENT_MOUNT_PATH}/worker-join-command.sh"
-            chmod 600 "${K8S_CLIENT_MOUNT_PATH}/worker-join-command.sh"
-            echo "Saved worker join command."
+            # --- Worker join configs (one per worker, unique token each) ---
+{% for node_ip in worker_ip_list %}
+            validate_ip "{{ node_ip }}"
+            TOKEN=$(kubeadm token create --ttl "$TTL" 2>/dev/null)
+            if [ -z "$TOKEN" ]; then echo "ERROR: token create failed for {{ node_ip }}"; exit 1; fi
+            mkdir -p "$JOIN_BASE/{{ node_ip }}"
+            chmod 0700 "$JOIN_BASE/{{ node_ip }}"
+            cat > "$JOIN_BASE/{{ node_ip }}/join.yaml" <<JOINCFG
+            apiVersion: kubeadm.k8s.io/v1beta3
+            kind: JoinConfiguration
+            discovery:
+              bootstrapToken:
+                apiServerEndpoint: "${API_ENDPOINT}"
+                token: "${TOKEN}"
+                caCertHashes:
+                  - "sha256:${CA_HASH}"
+            nodeRegistration:
+              criSocket: unix:///var/run/crio/crio.sock
+              name: "{{ node_ip }}"
+            JOINCFG
+            sed -i 's/^            //' "$JOIN_BASE/{{ node_ip }}/join.yaml"
+            chmod 0600 "$JOIN_BASE/{{ node_ip }}/join.yaml"
+            echo "Worker join config: {{ node_ip }}"
+{% endfor %}
 
-            echo "All join commands refreshed. Nodes may now join the cluster."
+            # --- Additional control-plane join configs (single cert key) ---
+{% if cp_ip_list | default([]) | length > 0 %}
+            CERT_KEY=$(kubeadm init phase upload-certs --upload-certs 2>/dev/null \
+              | tail -1 | tr -d '\r\n ')
+            if [ -z "$CERT_KEY" ]; then
+              echo "ERROR: Certificate key is empty."
+              exit 1
+            fi
+            echo "Certificate key generated."
+{% for node_ip in cp_ip_list %}
+            validate_ip "{{ node_ip }}"
+            TOKEN=$(kubeadm token create --ttl "$TTL" 2>/dev/null)
+            if [ -z "$TOKEN" ]; then echo "ERROR: token create failed for {{ node_ip }}"; exit 1; fi
+            mkdir -p "$JOIN_BASE/{{ node_ip }}"
+            chmod 0700 "$JOIN_BASE/{{ node_ip }}"
+            cat > "$JOIN_BASE/{{ node_ip }}/join.yaml" <<JOINCFG
+            apiVersion: kubeadm.k8s.io/v1beta3
+            kind: JoinConfiguration
+            discovery:
+              bootstrapToken:
+                apiServerEndpoint: "${API_ENDPOINT}"
+                token: "${TOKEN}"
+                caCertHashes:
+                  - "sha256:${CA_HASH}"
+            controlPlane:
+              certificateKey: "${CERT_KEY}"
+              localAPIEndpoint:
+                advertiseAddress: "{{ node_ip }}"
+                bindPort: 6443
+            nodeRegistration:
+              criSocket: unix:///var/run/crio/crio.sock
+              name: "{{ node_ip }}"
+            patches:
+              directory: "{{ kubeadm_patch_dir }}"
+            JOINCFG
+            sed -i 's/^            //' "$JOIN_BASE/{{ node_ip }}/join.yaml"
+            chmod 0600 "$JOIN_BASE/{{ node_ip }}/join.yaml"
+            echo "Control-plane join config: {{ node_ip }}"
+{% endfor %}
+{% endif %}
+
+            echo "All per-node join configs generated in RAM."
 
         - path: /usr/local/bin/install-helm.sh
           permissions: '0755'
@@ -462,8 +546,6 @@
         - echo "tmpfs   /tmp/crio-storage   tmpfs   size={{ k8s_crio_storage_size }},noatime,nodev,nosuid   0 0" >> /etc/fstab
         - sudo swapoff -a
         - sudo sed -i '/ swap / s/^/#/' /etc/fstab
-        - sudo setenforce 0 || true
-        - sudo sed -i 's/^SELINUX=enforcing/SELINUX=permissive/' /etc/selinux/config
         
         # Enable and start firewalld
         - systemctl enable firewalld
@@ -584,7 +666,7 @@
         - systemctl start crio.service
         - systemctl enable crio.service
         - sudo systemctl enable --now kubelet
-        - mv /tmp/generate-control-plane-join.sh {{ k8s_client_mount_path }}
+
 {% set role_name = 'service_kube_control_plane_first' %}
 {% include 'pull_additional_images.yaml.j2' %}
         - echo "Installing helm"
@@ -603,7 +685,8 @@
                   --trusted-host "{{ pulp_server_ip }}" \
                   --no-index
           done
-          MARKER="/etc/kubernetes/.cluster_initialized"
+          MARKER="{{ k8s_client_mount_path }}/cluster_state/cluster_initialized_{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+          mkdir -p "{{ k8s_client_mount_path }}/cluster_state"
           export KUBECONFIG="/etc/kubernetes/admin.conf"
           if [ ! -f "$MARKER" ]; then
             # FIRST BOOT - CLUSTER INIT
@@ -637,6 +720,11 @@
               exit 1
             fi
             kubeadm config images pull --kubernetes-version={{ service_k8s_version }}
+            if ! /usr/local/bin/omnia-kubeadm-pinned-images.sh {{ service_k8s_version }}; then
+              echo "ERROR: Failed to pull the catalog-pinned Kubernetes images from the mirror."
+              echo "Re-run repo_manager.yml or fix the image digest in the catalog, then re-provision this node."
+              exit 1
+            fi
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
             # Node-local API server load balancer (static pod) must answer before kubeadm init.
             /usr/local/bin/k8s-apiserver-lb.sh
@@ -674,6 +762,12 @@
             if [ "$api_ready" != "true" ]; then
               echo "ERROR: Kubernetes API did not become ready within 10 minutes."
               exit 1
+            fi
+
+            if [ -s "{{ kube_proxy_image_ref_file }}" ]; then
+              echo "Pinning kube-proxy to $(cat "{{ kube_proxy_image_ref_file }}")"
+              kubectl -n kube-system set image daemonset/kube-proxy \
+                kube-proxy="$(cat "{{ kube_proxy_image_ref_file }}")"
             fi
 
             echo "Updating strictARP to true in kube-proxy configmap"
@@ -916,25 +1010,8 @@
             fi
 
 {% endif %}
-            K8S_CLIENT_MOUNT_PATH="{{ k8s_client_mount_path }}"
-
-            # Get the certificate key
-            CERT_KEY=$(kubeadm init phase upload-certs --upload-certs | tail -1 | tr -d '\r\n ')
-            if [ -n "$CERT_KEY" ]; then
-              CONTROL_PLANE_JOIN_CMD=$(kubeadm token create --ttl {{ k8s_bootstrap_token_ttl }} --print-join-command --certificate-key "$CERT_KEY")
-              echo "$CONTROL_PLANE_JOIN_CMD" > "${K8S_CLIENT_MOUNT_PATH}/control-plane-join-command.sh"
-              chmod 600 "${K8S_CLIENT_MOUNT_PATH}/control-plane-join-command.sh"
-              echo "Saved control-plane join command."
-            else
-              echo "ERROR: Certificate key is empty! Cannot generate control-plane join command."
-              exit 1
-            fi
-
-            # For joining worker nodes (regular join command)
-            WORKER_JOIN_CMD=$(kubeadm token create --ttl {{ k8s_bootstrap_token_ttl }} --print-join-command | sed 's/[[:space:]]*$//')
-            echo "$WORKER_JOIN_CMD" > "${K8S_CLIENT_MOUNT_PATH}/worker-join-command.sh"
-            chmod 600 "${K8S_CLIENT_MOUNT_PATH}/worker-join-command.sh"
-            echo "Saved worker join command."
+            # VRT-68125: Generate per-node join configs in RAM (no NFS)
+            /usr/local/bin/generate-join-configs.sh
 
             
             export KUBECONFIG=/etc/kubernetes/admin.conf
@@ -983,6 +1060,10 @@
               --set "nfs.mountOptions={{ '{' }}{{ k8s_nfs_custom_mnt_opts }}{{ '}' }}" \
 {% endif %}
               --set storageClass.defaultClass=true \
+{% if nfs_provisioner_image_tag | default('') | length > 0 %}
+              --set image.tag={{ nfs_provisioner_image_tag }} \
+              --set image.pullPolicy=IfNotPresent \
+{% endif %}
               --set storageClass.reclaimPolicy=Retain
             echo "Waiting for nfs-subdir-external-provisioner pods to appear..."
             # Give controller some time to create pods
@@ -1158,6 +1239,20 @@
                 sleep 5
               fi
             done
+
+            # VRT-68125: Revoke old bootstrap tokens and regenerate per-node
+            # join configs in RAM. /run is tmpfs — wiped on reboot — so configs
+            # must be recreated for any workers still in SCP retry loops.
+            echo "Revoking existing bootstrap tokens..."
+            kubeadm token list -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | \
+              grep -v '^$' | \
+              xargs -r -I{} kubectl delete secret bootstrap-token-{} \
+              -n kube-system --ignore-not-found 2>/dev/null || true
+            echo "Existing tokens revoked."
+
+            echo "Regenerating per-node join configs in RAM after reboot..."
+            /usr/local/bin/generate-join-configs.sh
+            echo "Join configs regenerated. Workers in SCP retry will pick them up."
 
             echo "Listing all Kubernetes nodes:"
             kubectl get nodes -o wide
