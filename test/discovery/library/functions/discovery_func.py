@@ -2719,7 +2719,7 @@ def check_admin_ipv6_derivation(host) -> Dict[str, Any]:
         result["success"] = True
         result["empty_count"] = len(mapping["rows"])
         result["details"] = (
-            f"ipv4-only mode: all {len(mapping['rows'])} rows have "
+            f"all {len(mapping['rows'])} rows have "
             f"empty ADMIN_IPV6 as expected"
         )
         return result
@@ -2775,7 +2775,7 @@ def check_admin_ipv6_derivation(host) -> Dict[str, Any]:
 
     result["success"] = True
     result["details"] = (
-        f"dual-stack mode: {result['derived_count']} derived, "
+        f"{result['derived_count']} derived, "
         f"{result['empty_count']} empty (collision), "
         f"{result['skipped_count']} skipped (no BMC IP)"
     )
@@ -2855,7 +2855,7 @@ def check_discovery_report_ipv6_status(host) -> Dict[str, Any]:
 
     result["success"] = True
     result["details"] = (
-        f"{ns['addr_mode']} mode: all {len(report['rows'])} rows have "
+        f"all {len(report['rows'])} rows have "
         f"valid ADMIN_IPV6_STATUS values"
     )
     return result
@@ -2864,8 +2864,10 @@ def check_discovery_report_ipv6_status(host) -> Dict[str, Any]:
 def check_bmc_ipv6_column(host) -> Dict[str, Any]:
     """TC-FVT-012: Verify BMC_IPV6 column in PXE mapping.
 
-    For OME discovery: BMC_IPV6 populated if OME reports an IPv6 address,
-    empty otherwise.
+    For OME/OMRS discovery: BMC_IPV6 populated if the console reports an
+    IPv6 address, empty otherwise.  BMC_IPV6 is an inventory fact — it
+    must NOT be suppressed by admin_addr_mode (even in ipv4-only mode,
+    OME-discovered IPv6 addresses are preserved).
     For Magellan (FR-1.3): BMC_IPV6 is always empty (Magellan does not
     collect iDRAC IPv6 in MVP per Pod Lead decision).
     BMC_IPV4 must remain in a separate column, never merged.
@@ -2874,12 +2876,17 @@ def check_bmc_ipv6_column(host) -> Dict[str, Any]:
 
     result: Dict[str, Any] = {
         "success": False, "details": "", "error": "",
-        "mechanism": "", "populated_count": 0, "empty_count": 0,
+        "mechanism": "", "addr_mode": "",
+        "populated_count": 0, "empty_count": 0,
     }
 
     # Get discovery mechanism
     status_result = check_discovery_status_mechanism(host)
     result["mechanism"] = status_result.get("mechanism", "")
+
+    # Get addr_mode — BMC_IPV6 must be independent of it
+    ns = _read_network_spec_addr_mode(host)
+    result["addr_mode"] = ns.get("addr_mode", "unknown") if ns["success"] else "unknown"
 
     mapping = _read_pxe_mapping_raw(host)
     if not mapping["success"]:
@@ -2939,7 +2946,8 @@ def check_bmc_ipv6_column(host) -> Dict[str, Any]:
 
     result["success"] = True
     result["details"] = (
-        f"{result['mechanism'] or 'unknown'} mechanism: "
+        f"{result['mechanism'] or 'unknown'} mechanism "
+        f"(addr_mode={result['addr_mode']}): "
         f"{result['populated_count']} populated, "
         f"{result['empty_count']} empty BMC_IPV6 values"
     )

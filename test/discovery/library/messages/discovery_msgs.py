@@ -376,7 +376,8 @@ TEST_LOG_MSGS: Dict[str, str] = {
         "Discovery report IPv6 status issues: {error}"
     ),
     "bmc_ipv6_ok": (
-        "{mechanism}: {populated} populated, {empty} empty BMC_IPV6"
+        "{mechanism} (addr_mode={addr_mode}): "
+        "{populated} populated, {empty} empty BMC_IPV6"
     ),
     "bmc_ipv6_failed": (
         "BMC_IPV6 column issues: {error}"

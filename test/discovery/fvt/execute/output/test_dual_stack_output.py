@@ -130,10 +130,12 @@ def test_bmc_ipv6_column(host):
     result = check_bmc_ipv6_column(host)
 
     mechanism = result.get("mechanism", "unknown")
+    addr_mode = result.get("addr_mode", "unknown")
     if result["success"]:
         tl.passed(
             LOG["bmc_ipv6_ok"].format(
                 mechanism=mechanism,
+                addr_mode=addr_mode,
                 populated=result.get("populated_count", 0),
                 empty=result.get("empty_count", 0),
             ),
