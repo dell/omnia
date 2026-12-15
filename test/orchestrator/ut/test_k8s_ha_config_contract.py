@@ -134,11 +134,11 @@ def test_k8s_bootstrap_token_ttl_pattern():
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     pattern = schema["definitions"]["serviceK8sCluster"]["properties"]["k8s_bootstrap_token_ttl"]["pattern"]
 
-    valid = ["0", "1h", "2h", "3h", "24h", "100h", "30m", "45s", "1h30m", "1h30m10s", "2h0m0s", "1m30s"]
+    valid = ["1h", "2h", "3h", "24h", "100h", "30m", "45s", "1h30m", "1h30m10s", "2h0m0s", "1m30s"]
     for value in valid:
         assert re.match(pattern, value), f"Expected {value!r} to be accepted"
 
-    invalid = ["", "2H", "-1h", "1d", "2hours", "abc", "1h 30m", "h", "1H30M", "1h30M", "m"]
+    invalid = ["0", "", "2H", "-1h", "1d", "2hours", "abc", "1h 30m", "h", "1H30M", "1h30M", "m"]
     for value in invalid:
         assert not re.match(pattern, value), f"Expected {value!r} to be rejected"
 

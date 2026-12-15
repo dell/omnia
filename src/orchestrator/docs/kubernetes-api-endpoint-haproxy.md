@@ -3,11 +3,11 @@
 
 The API endpoint mode is derived from the PXE mapping on every run, but a cluster keeps the mode it was
 created with. Each Kubernetes node records `layout` and `advertisement_mode` in
-`/etc/kubernetes/.cluster_initialized` at first boot (`ipv4` and `l2` for one subnet, `ipv4` and `bgp` for
+`<mount>/cluster_state/cluster_initialized_<node-ip>` at first boot (`ipv4` and `l2` for one subnet, `ipv4` and `bgp` for
 several). An empty marker from an older deployment is read as a flat cluster.
 
 Before anything is published, the `k8s_config` role runs `existing_cluster_mode_guard`, which reads the
-marker of every mapped node from the shared Kubernetes mount (`<mount>/<node-ip>/kubernetes/.cluster_initialized`)
+marker of every mapped node from the shared Kubernetes mount (`<mount>/cluster_state/cluster_initialized_<node-ip>`)
 and stops the run when an initialized node differs from the mode derived for this run.
 
 | Situation | Result |

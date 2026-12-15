@@ -15,7 +15,7 @@
 """Decide whether an existing Kubernetes cluster matches the derived mode.
 
 Every Kubernetes node records the mode it was initialized with in the marker
-file ``/etc/kubernetes/.cluster_initialized`` (``layout`` and
+file ``<mount>/cluster_state/cluster_initialized_<node_ip>`` (``layout`` and
 ``advertisement_mode``). A marker written before the mode was recorded is
 empty and is read as the legacy flat cluster. Converting an existing cluster
 between flat and multi-subnet modes is unsupported, so a mismatch must stop
@@ -25,7 +25,8 @@ the run before anything is changed.
 import os
 from collections.abc import Collection, Mapping
 
-MARKER_NAME = ".cluster_initialized"
+MARKER_NAME = "cluster_initialized"
+MARKER_STATE_DIR = "cluster_state"
 MARKER_DIRECTORY = "kubernetes"
 JOINED_STATE_FILE = "kubelet.conf"
 LEGACY_LAYOUT = "ipv4"
@@ -68,7 +69,8 @@ def parse_marker(content: str) -> tuple[str, str]:
 
 def marker_path(mount_path: str, node_ip: str) -> str:
     """Return where the OIM sees one node's persisted marker file."""
-    return os.path.join(mount_path, node_ip, MARKER_DIRECTORY, MARKER_NAME)
+    # Current location: <mount_path>/cluster_state/cluster_initialized_<node_ip>
+    return os.path.join(mount_path, MARKER_STATE_DIR, f"{MARKER_NAME}_{node_ip}")
 
 
 def find_conflicts(
