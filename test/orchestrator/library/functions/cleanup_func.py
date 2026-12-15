@@ -644,3 +644,135 @@ def check_cleanup_kafka_local_storage(host) -> dict[str, Any]:
         fields,
         "; ".join(failures),
     )
+
+
+def check_cleanup_etcd_local_storage(host) -> dict[str, Any]:
+    """Verify etcd local storage cleanup postconditions.
+
+    Supports two modes driven by ``delete_sinks_volume`` in test_config.yml:
+    - **Wipe mode** (true): etcd volume groups, LVs, and mounts must be removed
+      from every control-plane node declared in storage_config.yml.
+    - **Preserve mode** (false, default): etcd volume groups and mounts are
+      expected to remain intact.
+    """
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
+    wipe_mode = load_test_config().get("delete_sinks_volume", False)
+    mode_label = "wipe" if wipe_mode else "preserve"
+    fields.append(("Cleanup mode (delete_sinks_volume)", mode_label))
+
+    input_path = resolve_target_input_project_path(host)
+    storage_config = {}
+    try:
+        storage_config = _read_yaml(host, os.path.join(input_path, "storage_config.yml"))
+    except Exception:  # pylint: disable=broad-except
+        pass
+
+    etcd_local_entries = [
+        e for e in storage_config.get("local_storage", [])
+        if isinstance(e, dict) and e.get("purpose") == "etcd"
+    ]
+    if not etcd_local_entries:
+        return _result(
+            True,
+            "Etcd local storage cleanup skipped (no purpose: etcd entries configured)",
+            [("Local storage", "none configured")],
+            "",
+        )
+
+    vg_name = etcd_local_entries[0].get("volume_group", "omnia-etcd-vg")
+
+    # Collect all control-plane nodes from node_overrides
+    cp_nodes: list[str] = []
+    for entry in etcd_local_entries:
+        for override in entry.get("node_overrides", []):
+            node_target = override.get("node")
+            if node_target and node_target not in cp_nodes:
+                cp_nodes.append(node_target)
+
+    if not cp_nodes:
+        return _result(
+            True,
+            "Etcd local storage cleanup skipped (no node_overrides for etcd entries)",
+            [("Control-plane nodes", "none configured")],
+            "",
+        )
+
+    fields.append(("Control-plane nodes", ", ".join(cp_nodes)))
+    fields.append(("Volume group", vg_name))
+
+    for node_target in cp_nodes:
+        # Check if volume group exists
+        vg_probe = host.run(
+            f"ssh -o StrictHostKeyChecking=no root@{node_target} "
+            f"'vgs {vg_name}' 2>&1"
+        )
+        vg_exists = vg_probe.rc == 0
+        vg_absent = vg_probe.rc != 0 and (
+            "not found" in vg_probe.stdout.lower()
+            or "not found" in vg_probe.stderr.lower()
+        )
+
+        # Check fstab entries
+        fstab_probe = host.run(
+            f"ssh -o StrictHostKeyChecking=no root@{node_target} "
+            f"'grep /dev/{vg_name}/ /etc/fstab' 2>&1"
+        )
+        fstab_has_entries = fstab_probe.rc == 0 and fstab_probe.stdout.strip()
+
+        # Check active mounts (LVM uses -- for hyphens in device-mapper names)
+        vg_dm_name = vg_name.replace("-", "--")
+        mount_probe = host.run(
+            f"ssh -o StrictHostKeyChecking=no root@{node_target} "
+            f"'mount | grep /dev/mapper/{vg_dm_name}' 2>&1"
+        )
+        has_mounts = mount_probe.rc == 0 and mount_probe.stdout.strip()
+
+        if not wipe_mode:
+            # ── Preserve mode: VG and mounts should still exist ─────────
+            if vg_exists:
+                fields.append((f"VG {vg_name} on {node_target}", "preserved (expected)"))
+            else:
+                fields.append((f"VG {vg_name} on {node_target}",
+                               "MISSING (unexpected in preserve mode)"))
+                failures.append(
+                    f"Volume group {vg_name} missing on {node_target} in preserve mode"
+                )
+        else:
+            # ── Wipe mode: VG, fstab, and mounts must be removed ────────
+            if vg_exists:
+                fields.append((f"VG {vg_name} on {node_target}", "STILL EXISTS"))
+                failures.append(
+                    f"Volume group {vg_name} still exists on {node_target}"
+                )
+            elif vg_absent:
+                fields.append((f"VG {vg_name} on {node_target}", "removed"))
+            else:
+                fields.append((f"VG {vg_name} on {node_target}",
+                               f"ERROR (rc={vg_probe.rc})"))
+
+            if fstab_has_entries:
+                fields.append((f"fstab entries for {vg_name} on {node_target}",
+                               "STILL EXISTS"))
+                failures.append(
+                    f"fstab still has {vg_name} entries on {node_target}"
+                )
+            else:
+                fields.append((f"fstab entries for {vg_name} on {node_target}", "removed"))
+
+            if has_mounts:
+                fields.append((f"Active mounts for {vg_name} on {node_target}",
+                               "STILL MOUNTED"))
+                failures.append(
+                    f"Active mounts for {vg_name} still exist on {node_target}"
+                )
+            else:
+                fields.append((f"Active mounts for {vg_name} on {node_target}", "unmounted"))
+
+    return _result(
+        not failures,
+        f"Etcd local storage cleanup postconditions checked (mode={mode_label})",
+        fields,
+        "; ".join(failures),
+    )

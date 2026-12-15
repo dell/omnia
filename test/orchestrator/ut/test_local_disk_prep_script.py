@@ -103,10 +103,11 @@ class Sandbox:
             folder.mkdir()
         for name in ("calls", "mounted", "pvvg", "etcdlabel", "fstab", "pk.txt", "inv.txt"):
             (root / name).touch()
-        self.set_mounted([NFS_DIR])
+        self.set_mounted([NFS_DIR, str(root)])
         self._write_stubs()
         text = SCRIPT_TEMPLATE.read_text(encoding="utf-8")
         text = "".join(line for line in text.splitlines(keepends=True) if line.strip() not in ("{% raw %}", "{% endraw %}"))
+        text = text.replace("{{ k8s_client_mount_path }}", str(root))
         text = text.replace("/etc/fstab", str(self.fstab)).replace("/var/log/local-disk-prep.log", str(root / "script.log"))
         text = text.replace('[ -b "$PART" ]', '[ -n "$PART" ]')
         self.script = root / "script.sh"
