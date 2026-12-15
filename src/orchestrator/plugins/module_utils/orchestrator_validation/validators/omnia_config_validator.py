@@ -1130,7 +1130,10 @@ def _validate_kubernetes(
     # a cluster that has enable_k8s_ha set always gets both paths.  For
     # backward compatibility, legacy configs without enable_k8s_ha still skip
     # the VIP path — but multi-subnet BGP validation is never skipped.
-    multi_subnet = is_multi_subnet(input_project_dir)
+    multi_subnet = (
+        bool(deployed_clusters)
+        and is_multi_subnet(input_project_dir, errors)
+    )
     for deployed_cluster in deployed_clusters:
         if deployed_cluster.get("enable_k8s_ha") is not None or multi_subnet:
             errors.extend(
