@@ -948,6 +948,16 @@ def ha_field_required_msg(field_name: str, expected: str) -> str:
     )
 
 
+def ha_multi_subnet_requires_ha_enabled_msg() -> str:
+    """Return error when enable_k8s_ha is absent or False on a multi-subnet cluster."""
+    return (
+        "omnia_config.yml service_k8s_cluster: enable_k8s_ha must be set to true for "
+        "multi-subnet Kubernetes clusters. Kubernetes nodes are spread across "
+        "multiple subnets, which requires HAProxy for API endpoint routing. "
+        "Set enable_k8s_ha: true to proceed."
+    )
+
+
 def ha_vip_invalid_msg(value: str) -> str:
     """Return an invalid HA virtual IPv4 address error message."""
     return (

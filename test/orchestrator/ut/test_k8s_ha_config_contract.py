@@ -210,7 +210,7 @@ def test_multi_subnet_does_not_require_vip(tmp_path):
         tmp_path, [(control_plane, "192.0.2.10"), (worker, "198.51.100.11")]
     )
     assert not k8s_ha_validator.validate_deployed_cluster_ha(
-        {"deployment": True}, str(tmp_path)
+        {"deployment": True, "enable_k8s_ha": True}, str(tmp_path)
     )
 
     _write_two_subnet_inputs(
@@ -222,7 +222,7 @@ def test_multi_subnet_does_not_require_vip(tmp_path):
         ],
     )
     errors = k8s_ha_validator.validate_deployed_cluster_ha(
-        {"deployment": True}, str(tmp_path)
+        {"deployment": True, "enable_k8s_ha": True}, str(tmp_path)
     )
     assert any("203.0.113.5" in error for error in errors)
 
@@ -234,6 +234,77 @@ def test_multi_subnet_without_control_plane_is_rejected(tmp_path):
         tmp_path, [(worker, "192.0.2.11"), (worker, "198.51.100.11")]
     )
     errors = k8s_ha_validator.validate_deployed_cluster_ha(
-        {"deployment": True}, str(tmp_path)
+        {"deployment": True, "enable_k8s_ha": True}, str(tmp_path)
     )
     assert k8s_ha_validator.msg.HA_CONTROL_PLANE_REQUIRED_MSG in errors
+
+
+def test_multi_subnet_with_enable_k8s_ha_false_is_rejected(tmp_path):
+    """ORCH_UT_509: enable_k8s_ha: false on a multi-subnet cluster must error immediately.
+
+    A multi-subnet cluster selects HAProxy mode for the Kubernetes API endpoint.
+    Setting enable_k8s_ha: false conflicts with this requirement because HAProxy
+    routing requires HA to be enabled.  Validation must reject the configuration
+    before attempting BGP or placement checks.
+    """
+    control_plane = "service_kube_control_plane_rhel_10_2_x86_64"
+    worker = "service_kube_node_rhel_10_2_x86_64"
+    _write_two_subnet_inputs(
+        tmp_path, [(control_plane, "192.0.2.10"), (worker, "198.51.100.11")]
+    )
+    errors = k8s_ha_validator.validate_deployed_cluster_ha(
+        {"deployment": True, "enable_k8s_ha": False}, str(tmp_path)
+    )
+    assert errors, "Expected validation to fail but it passed"
+    assert any("enable_k8s_ha" in e for e in errors), (
+        f"Expected error naming enable_k8s_ha; got: {errors}"
+    )
+    assert any("multi-subnet" in e for e in errors), (
+        f"Expected error mentioning multi-subnet; got: {errors}"
+    )
+    assert any("true" in e for e in errors), (
+        f"Expected error saying 'true' is required; got: {errors}"
+    )
+
+
+def test_multi_subnet_with_enable_k8s_ha_true_is_accepted(tmp_path):
+    """ORCH_UT_510: enable_k8s_ha: true on a multi-subnet cluster passes the HA gate.
+
+    With enable_k8s_ha: true the multi-subnet guard is satisfied.  The remaining
+    checks (BGP, node placement) continue normally and the cluster is valid when
+    all other inputs are correct.
+    """
+    control_plane = "service_kube_control_plane_rhel_10_2_x86_64"
+    worker = "service_kube_node_rhel_10_2_x86_64"
+    _write_two_subnet_inputs(
+        tmp_path, [(control_plane, "192.0.2.10"), (worker, "198.51.100.11")]
+    )
+    errors = k8s_ha_validator.validate_deployed_cluster_ha(
+        {"deployment": True, "enable_k8s_ha": True}, str(tmp_path)
+    )
+    assert not errors, f"Expected no errors but got: {errors}"
+
+
+def test_multi_subnet_with_enable_k8s_ha_absent_is_rejected(tmp_path):
+    """ORCH_UT_511: enable_k8s_ha absent on a multi-subnet cluster must error.
+
+    enable_k8s_ha is mandatory and must be a boolean.  For a multi-subnet cluster
+    it must specifically be true.  When the field is entirely missing (None),
+    validation must fail with the same error as an explicit False — the operator
+    must set enable_k8s_ha: true to proceed.
+    """
+    control_plane = "service_kube_control_plane_rhel_10_2_x86_64"
+    worker = "service_kube_node_rhel_10_2_x86_64"
+    _write_two_subnet_inputs(
+        tmp_path, [(control_plane, "192.0.2.10"), (worker, "198.51.100.11")]
+    )
+    errors = k8s_ha_validator.validate_deployed_cluster_ha(
+        {"deployment": True}, str(tmp_path)
+    )
+    assert errors, "Expected validation to fail when enable_k8s_ha is absent"
+    assert any("enable_k8s_ha" in e for e in errors), (
+        f"Expected error naming enable_k8s_ha; got: {errors}"
+    )
+    assert any("multi-subnet" in e for e in errors), (
+        f"Expected error mentioning multi-subnet; got: {errors}"
+    )

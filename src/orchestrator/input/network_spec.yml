@@ -99,10 +99,10 @@ Networks:
 # - peer_asn:  ASN shared by all ToR switches (required). Per-rack switch ASNs (peers[]) are not
 #              supported in this release and are rejected by input validation.
 # - speakers:  BGP speaker nodes by admin IP or hostname (required). Every subnet that holds
-#              Kubernetes worker nodes needs at least one speaker, otherwise validation fails; a
-#              subnet with only control-plane nodes needs none. One speaker only warns (no
-#              redundancy); two or more is the recommended setup. Each speaker is one BGP session
-#              on the rack's switch.
+#              Kubernetes worker nodes needs at least one speaker and at most two; more than two
+#              is rejected to stay within ToR switch BGP session limits. A subnet with only
+#              control-plane nodes needs none. One speaker only warns (no redundancy); two is the
+#              recommended setup. Each speaker is one BGP session on the rack's switch.
 # The switches need an explicit neighbor for every speaker IP and allowas-in 2 when they share an ASN.
 # k8s_bgp:
 #   my_asn: 64513

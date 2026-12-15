@@ -30,7 +30,7 @@ Flat clusters keep the native manifest, the `IPAddressPool` and the `L2Advertise
 |---|---|---|
 | `k8s_bgp.my_asn` | `network_spec.yml` | ASN of the cluster, the same on every speaker (required). |
 | `k8s_bgp.peer_asn` | `network_spec.yml` | ASN shared by all ToR switches (required). Per-rack switch ASNs (`peers[]`) are not supported in this release. |
-| `k8s_bgp.speakers` | `network_spec.yml` | Speaker nodes by admin IP or hostname (required). At least one per subnet that holds Kubernetes worker nodes; two or more recommended. |
+| `k8s_bgp.speakers` | `network_spec.yml` | Speaker nodes by admin IP or hostname (required). At least one and at most two per subnet that holds Kubernetes worker nodes (more than two is rejected to stay within ToR switch BGP session limits). |
 | `pod_external_ip_range` | `omnia_config.yml` | Pool outside every node subnet, for example `10.50.10.0/25`; each address is advertised as its own `/32`. |
 
 The peer address of each subnet is its `router`, so one `BGPPeer` exists per Kubernetes subnet. Input validation
@@ -38,6 +38,7 @@ checks the block before any node changes:
 
 | Condition | Result |
 |---|---|
+| `enable_k8s_ha` is absent or `false` on a multi-subnet cluster | Error — multi-subnet requires HAProxy, so `enable_k8s_ha: true` is mandatory. Set it before retrying. |
 | Nodes span several subnets and `k8s_bgp` is missing, or `my_asn` is missing | Error |
 | `peer_asn` is missing | Error |
 | `peers[]` is given (per-rack switch ASNs are not supported in this release) | Error |

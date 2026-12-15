@@ -71,7 +71,16 @@ def _project(tmp_path, rows):
     (tmp_path / "orchestrator_config.yml").write_text(
         "pxe_mapping_file_path: ''\n", encoding="utf-8"
     )
-    speakers = "".join(f"    - {ip}\n" for _, ip in rows)
+    # Limit speakers to at most 2 per subnet (HLD 5.3 ToR session limit).
+    _subnet_speaker_count: dict[str, int] = {}
+    _speaker_ips: list[str] = []
+    for _, ip in rows:
+        octets = ip.rsplit(".", 1)[0]
+        _subnet_speaker_count.setdefault(octets, 0)
+        if _subnet_speaker_count[octets] < 2:
+            _speaker_ips.append(ip)
+            _subnet_speaker_count[octets] += 1
+    speakers = "".join(f"    - {ip}\n" for ip in _speaker_ips)
     (tmp_path / "network_spec.yml").write_text(
         "Networks:\n  - admin_network:\n      subnet: 192.0.2.0\n      netmask_bits: '24'\n"
         "      router: 192.0.2.254\n"
@@ -92,7 +101,7 @@ def _project(tmp_path, rows):
 def _validate(tmp_path, rows):
     log, warnings = _Log(), []
     errors = ha.validate_deployed_cluster_ha(
-        {"deployment": True}, _project(tmp_path, rows), log, warnings
+        {"deployment": True, "enable_k8s_ha": True}, _project(tmp_path, rows), log, warnings
     )
     # One-node racks have one BGP speaker; that advisory is covered in test_metallb_bgp.py.
     placement = [w for w in warnings if not w.startswith("network_spec.yml k8s_bgp:")]

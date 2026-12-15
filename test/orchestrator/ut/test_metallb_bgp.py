@@ -242,17 +242,14 @@ def test_speakers_must_come_from_the_input(requested):
         bgp.resolve_speakers(ROWS, DECLARED, requested)
 
 
-def test_a_worker_rack_without_a_speaker_stops_the_run_and_more_than_two_is_accepted():
-    """ORCH_UT_440: zero speakers in a worker rack fails naming it; three in a rack pass."""
+def test_a_worker_rack_without_a_speaker_stops_the_run_and_more_than_two_is_rejected():
+    """ORCH_UT_440: zero speakers in a worker rack fails; >2 in a rack fails (HLD 5.3 ToR limit)."""
     with pytest.raises(ValueError, match=r"10\.40\.3\.0/24 hold Kubernetes worker nodes but no BGP speaker"):
         bgp.resolve_speakers(ROWS, DECLARED, ["10.40.2.114", "10.40.2.115"])
     chosen, _ = bgp.resolve_speakers(ROWS, DECLARED, ["10.40.2.114", "10.40.2.115", "10.40.3.122"])
     assert ipaddress.ip_network("10.40.1.0/24") not in chosen, "a control-plane-only rack needs no speaker"
-    chosen, warnings = bgp.resolve_speakers(
-        ROWS, DECLARED, [*SPEAKERS, "10.40.1.112", "10.40.2.117"]
-    )
-    assert len(chosen[ipaddress.ip_network("10.40.2.0/24")]) == 3
-    assert [w for w in warnings if "10.40.2.0/24" in w] == []
+    with pytest.raises(ValueError, match=r"more than 2 BGP speakers"):
+        bgp.resolve_speakers(ROWS, DECLARED, [*SPEAKERS, "10.40.1.112", "10.40.2.117"])
 
 
 @pytest.mark.parametrize(
@@ -467,3 +464,92 @@ def test_network_spec_schema_accepts_the_bgp_block_and_rejects_bad_ones():
         {"my_asn": 1, "peers": [{"subnet": "10.40.3.0/24", "peer_asn": 1}]},
     ):
         assert not validator.is_valid({**spec, "k8s_bgp": bad})
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-009  Multi-subnet without k8s_bgp fails validation
+# ---------------------------------------------------------------------------
+
+
+def test_multi_subnet_without_k8s_bgp_fails_validation():
+    """ORCH_UT_452 (TC-FVT-009): missing k8s_bgp block stops validation before any node change."""
+    errors, warnings = bgp.validate_bgp_input(ADMIN, ROWS, None)
+    assert len(errors) == 1
+    assert "k8s_bgp" in errors[0]
+    assert "my_asn" in errors[0] or "needs a k8s_bgp block" in errors[0]
+    assert warnings == []
+
+
+def test_multi_subnet_with_empty_k8s_bgp_fails_validation():
+    """ORCH_UT_453 (TC-FVT-009): an empty k8s_bgp dict is treated as missing."""
+    errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, {})
+    assert len(errors) == 1
+    assert "k8s_bgp" in errors[0]
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-024  Split topology (CP in one subnet, workers in another) requires k8s_bgp
+# ---------------------------------------------------------------------------
+
+
+def test_split_topology_without_k8s_bgp_fails():
+    """ORCH_UT_456 (TC-FVT-024 scenario 1): CP in subnet A, workers in subnet B, no k8s_bgp."""
+    split_rows = [
+        {"FUNCTIONAL_GROUP_NAME": CP, "ADMIN_IP": "10.40.1.10", "HOSTNAME": "cp-1"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.20", "HOSTNAME": "w-1"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.21", "HOSTNAME": "w-2"},
+    ]
+    errors, _ = bgp.validate_bgp_input(ADMIN, split_rows, None)
+    assert len(errors) == 1
+    assert "k8s_bgp" in errors[0]
+
+
+def test_split_topology_with_k8s_bgp_selects_bgp():
+    """ORCH_UT_457 (TC-FVT-024 scenario 2): same split topology with valid k8s_bgp passes."""
+    split_rows = [
+        {"FUNCTIONAL_GROUP_NAME": CP, "ADMIN_IP": "10.40.1.10", "HOSTNAME": "cp-1"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.20", "HOSTNAME": "w-1"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.21", "HOSTNAME": "w-2"},
+    ]
+    split_speakers = ["10.40.2.20", "10.40.2.21"]
+    errors, _ = bgp.validate_bgp_input(ADMIN, split_rows, {**BGP, "speakers": split_speakers})
+    assert errors == []
+    declared = bgp.declared_subnets(ADMIN)
+    active = {
+        bgp.node_subnet(r["ADMIN_IP"], declared) for r in split_rows
+    }
+    assert len(active) == 2, "split topology spans two subnets"
+
+
+# ---------------------------------------------------------------------------
+# Boundary: many declared subnets with few nodes is accepted (no subnet-count limit)
+# ---------------------------------------------------------------------------
+
+
+def test_many_declared_subnets_with_few_nodes_accepted():
+    """ORCH_UT_454: 100 declared subnets with only 4 K8s nodes passes validation.
+
+    The validation limits speakers per subnet, not the number of subnets.
+    A network_spec with many additional_subnets and a small K8s cluster must
+    be accepted without error.
+    """
+    additional = [{"subnet": f"10.{i}.0.0", "netmask_bits": "24", "router": f"10.{i}.0.1"}
+                  for i in range(2, 101)]
+    admin_network = {
+        "subnet": "10.1.0.0",
+        "netmask_bits": "24",
+        "router": "10.1.0.1",
+        "additional_subnets": additional,
+    }
+    rows = [
+        {"FUNCTIONAL_GROUP_NAME": CP, "ADMIN_IP": "10.1.0.10", "HOSTNAME": "cp-1"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.1.0.11", "HOSTNAME": "w-1"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.2.0.11", "HOSTNAME": "w-2"},
+        {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.2.0.12", "HOSTNAME": "w-3"},
+    ]
+    speakers = ["10.1.0.11", "10.2.0.11"]
+    bgp_config = {"my_asn": 64513, "peer_asn": 65000, "speakers": speakers}
+    errors, _ = bgp.validate_bgp_input(admin_network, rows, bgp_config)
+    assert errors == [], f"100 declared subnets with 4 nodes should pass, got: {errors}"
+
+

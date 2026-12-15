@@ -548,6 +548,14 @@ def validate_deployed_cluster_ha(
     api_mode = "haproxy" if len(node_subnets) > 1 else "vip"
     _log_derived_mode(logger, api_mode, node_subnets)
     if api_mode == "haproxy":
+        # Multi-subnet clusters require enable_k8s_ha: true.  Any value other
+        # than the boolean True (including absent/None or explicit False) is
+        # incompatible with the HAProxy endpoint mode that multi-subnet forces.
+        if deployed_cluster.get("enable_k8s_ha") is not True:
+            record_error(
+                errors, logger, msg.ha_multi_subnet_requires_ha_enabled_msg()
+            )
+            return errors
         for message in node_errors:
             record_error(errors, logger, message)
         _validate_multi_subnet_nodes(
@@ -618,3 +626,28 @@ def is_applicable(input_project_dir: str) -> bool:
     """Return whether the PXE mapping selects a Kubernetes workload."""
     mapping_rows = load_pxe_mapping_rows(input_project_dir)
     return "kubernetes" in selected_workloads(mapping_rows)
+
+
+def is_multi_subnet(
+    input_project_dir: str,
+    errors: list[str] | None = None,
+) -> bool:
+    """Return whether the PXE mapping places Kubernetes nodes in several subnets.
+
+    Used by the caller to decide whether BGP input validation must run even
+    when ``enable_k8s_ha`` is absent from the cluster entry (AC-007).
+
+    *errors*, when supplied, receives address-resolution problems (node IPs
+    that cannot be placed into a declared admin subnet).  Without it, those
+    problems are silently discarded — callers that care about completeness
+    should pass their own list.
+    """
+    mapping_rows = load_pxe_mapping_rows(input_project_dir)
+    if "kubernetes" not in selected_workloads(mapping_rows):
+        return False
+    admin_networks, _, _ = _network_context(input_project_dir)
+    resolution_errors: list[str] = [] if errors is None else errors
+    node_subnets = _kubernetes_node_subnets(
+        mapping_rows, admin_networks, resolution_errors, None
+    )
+    return len(node_subnets) > 1
