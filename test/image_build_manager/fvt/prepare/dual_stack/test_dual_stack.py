@@ -26,7 +26,6 @@ that are already running, with the MinIO root credentials read from its quadlet 
 They skip when MinIO is not running, has no IPv6 on the OIM, or its credentials are unreadable.
 """
 
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -35,8 +34,6 @@ import pytest
 from library.functions import TestLogger
 from library.functions import dual_stack_func as ds
 from library.vars import TEST_CASES as TC
-
-pytestmark = [pytest.mark.sanity, pytest.mark.functional]
 
 
 @pytest.fixture(scope="module", name="lab")
@@ -65,6 +62,8 @@ def authorities(lab):
     }
 
 
+@pytest.mark.sanity
+@pytest.mark.functional
 @pytest.mark.order(1)
 def test_minio_lists_boot_images_by_hostname_ipv4_and_bracketed_ipv6(lab):
     """TC-FVT-001: a client of every address form lists the boot-images bucket."""
@@ -86,22 +85,14 @@ def test_minio_lists_boot_images_by_hostname_ipv4_and_bracketed_ipv6(lab):
     assert ok, listed
 
 
-def published_ports():
-    """Return the host ports that the MinIO and registry containers publish."""
-    ports = set()
-    for name in ("minio-server", "registry"):
-        proc = subprocess.run(["podman", "port", name], capture_output=True, text=True, check=False)
-        for line in proc.stdout.splitlines():
-            ports.add(int(line.rsplit(":", 1)[1]))
-    return ports
-
-
+@pytest.mark.sanity
+@pytest.mark.functional
 @pytest.mark.order(2)
 def test_ipv6_ports_mirror_the_ipv4_ports(lab):
     """TC-FVT-001: the set of reachable ports is the same over IPv6 as over IPv4."""
     tc = TC["ds_ipv6_ports_mirror_ipv4"]
     tl = TestLogger(tc["title"], tc["id"])
-    published = published_ports()
+    published = set(ds.published_ports(("minio-server", "registry")))
     candidates = sorted(published | set(range(9000, 9011)) | set(range(5000, 5011)))
     over_ipv4 = ds.open_ports(lab["ipv4"], candidates)
     over_ipv6 = ds.open_ports(lab["ipv6"], candidates)
@@ -118,6 +109,8 @@ def test_ipv6_ports_mirror_the_ipv4_ports(lab):
     assert published <= set(over_ipv6), f"published {sorted(published)} not all reachable"
 
 
+@pytest.mark.sanity
+@pytest.mark.functional
 @pytest.mark.order(3)
 def test_s3cmd_keeps_the_brackets_and_lists_a_bucket_over_ipv6(lab):
     """TC-FVT-017: the rendered s3cfg has host_base [addr]:port and a listing succeeds."""
@@ -167,6 +160,8 @@ def test_s3cmd_keeps_the_brackets_and_lists_a_bucket_over_ipv6(lab):
     assert listed, "the bucket listing over the bracketed IPv6 endpoint failed"
 
 
+@pytest.mark.sanity
+@pytest.mark.functional
 @pytest.mark.order(4)
 def test_per_family_health_tasks_pass_against_the_running_minio(lab):
     """TC-FVT-016: the data port and the console answer 200 over IPv4 and over IPv6."""
