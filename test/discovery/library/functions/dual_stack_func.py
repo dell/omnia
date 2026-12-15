@@ -17,7 +17,8 @@ Discovery — Dual-Stack Input Validation Check Functions
 
 FVT-level checks for FR-1.1 (console address forms) and FR-2.1 (admin
 IPv6 network_spec fields).  These run the production L2 validators
-against crafted inputs and verify accept/reject behaviour.
+against real input files or crafted inputs and verify accept/reject
+behaviour.
 
 All functions return the standard FVT result dict:
     {"success": bool, "details": str, "error": str}
@@ -25,12 +26,14 @@ and optionally ``"skipped": True`` when the scenario cannot run in the
 current environment (e.g. IPv6 console address on an IPv4-only lab).
 """
 
+import csv
 import importlib.util
 import json
+import logging
 import sys
 import types
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 # ---------------------------------------------------------------------------
 # Bootstrap the production validators without requiring an Ansible install.
@@ -100,6 +103,261 @@ def _load_json_schema(name: str) -> dict:
     """Load a JSON schema from the production schema directory."""
     with open(_SCHEMA_DIR / name, encoding="utf-8") as fh:
         return json.load(fh)
+
+
+_logger = logging.getLogger(__name__)
+
+
+# =====================================================================
+# Real-input readers — read actual config files from the target host
+# =====================================================================
+
+def read_real_discovery_config(host) -> Dict[str, Any]:
+    """Read and parse the real discovery_config.yml from the target host.
+
+    Returns dict with keys: success, config (dict), error.
+    """
+    from .discovery_func import _get_input_path, run_on_host
+    from ..vars.common_vars import build_cmd, DISCOVERY_CONFIG_FILE
+
+    result: Dict[str, Any] = {"success": False, "config": {}, "error": ""}
+    input_path = _get_input_path(host)
+    path = f"{input_path}/{DISCOVERY_CONFIG_FILE}"
+    cmd_result = run_on_host(host, build_cmd("cat_file", path=path))
+    if cmd_result.rc != 0 or not cmd_result.stdout.strip():
+        result["error"] = f"Could not read {DISCOVERY_CONFIG_FILE}: {path}"
+        return result
+    try:
+        import yaml
+        result["config"] = yaml.safe_load(cmd_result.stdout) or {}
+    except Exception as exc:
+        result["error"] = f"Failed to parse {DISCOVERY_CONFIG_FILE}: {exc}"
+        return result
+    result["success"] = True
+    return result
+
+
+def read_real_network_spec(host) -> Dict[str, Any]:
+    """Read and parse the real network_spec.yml from the target host.
+
+    Returns dict with keys: success, admin_network (dict), error.
+    """
+    from .discovery_func import _get_input_path, run_on_host
+    from ..vars.common_vars import build_cmd, NETWORK_SPEC_FILE
+
+    result: Dict[str, Any] = {"success": False, "admin_network": {}, "error": ""}
+    input_path = _get_input_path(host)
+    path = f"{input_path}/{NETWORK_SPEC_FILE}"
+    cmd_result = run_on_host(host, build_cmd("cat_file", path=path))
+    if cmd_result.rc != 0 or not cmd_result.stdout.strip():
+        result["error"] = f"Could not read {NETWORK_SPEC_FILE}: {path}"
+        return result
+    try:
+        import yaml
+        config = yaml.safe_load(cmd_result.stdout) or {}
+    except Exception as exc:
+        result["error"] = f"Failed to parse {NETWORK_SPEC_FILE}: {exc}"
+        return result
+    networks = config.get("Networks", [])
+    for net in networks:
+        if "admin_network" in net:
+            result["admin_network"] = net["admin_network"]
+            break
+    result["success"] = True
+    return result
+
+
+def read_real_pxe_mapping(host) -> Dict[str, Any]:
+    """Read the real PXE mapping CSV from the target host's output directory.
+
+    Returns dict with keys: success, headers (list), rows (list of dicts),
+    path (str), error.
+    """
+    from .discovery_func import _get_output_path, run_on_host
+    from ..vars.common_vars import build_cmd
+
+    result: Dict[str, Any] = {
+        "success": False, "headers": [], "rows": [], "path": "", "error": "",
+    }
+    output_path = _get_output_path(host)
+    cmd = build_cmd("find_csv", path=output_path, pattern="bmc_pxe_mapping_file_*.csv")
+    find_result = run_on_host(host, cmd)
+    files = [f for f in find_result.stdout.strip().split("\n") if f.strip()]
+    if not files:
+        result["error"] = "No PXE mapping files found in output directory"
+        return result
+    pxe_path = files[0].strip()
+    result["path"] = pxe_path
+    cmd_result = run_on_host(host, build_cmd("cat_file", path=pxe_path))
+    if cmd_result.rc != 0 or not cmd_result.stdout.strip():
+        result["error"] = f"Could not read PXE mapping: {pxe_path}"
+        return result
+    lines = cmd_result.stdout.strip().split("\n")
+    if not lines:
+        result["error"] = "PXE mapping file is empty"
+        return result
+    result["headers"] = [h.strip() for h in lines[0].split(",")]
+    for line in lines[1:]:
+        if line.strip():
+            vals = [v.strip() for v in line.split(",")]
+            row = dict(zip(result["headers"], vals))
+            result["rows"].append(row)
+    result["success"] = True
+    return result
+
+
+# =====================================================================
+# Real-input validation checks
+# =====================================================================
+
+def check_real_console_address(host) -> Dict[str, Any]:
+    """V004: Read the real ome_host from discovery_config.yml and validate it.
+
+    Returns standard FVT result dict with 'skipped' if ome_host is empty.
+    """
+    dc = read_real_discovery_config(host)
+    if not dc["success"]:
+        return {"success": False, "details": "", "error": dc["error"]}
+    config = dc["config"]
+    # Accept ome_host or ome_ip (deprecated alias)
+    ome_host = (config.get("ome_host") or config.get("ome_ip") or "").strip()
+    if not ome_host:
+        return {
+            "success": True, "skipped": True,
+            "details": "ome_host/ome_ip is empty — skipping console address validation",
+            "error": "",
+        }
+    return check_console_address_accepted(ome_host, mechanism="ome")
+
+
+def check_real_network_spec_validation(host) -> Dict[str, Any]:
+    """V006: Read the real network_spec.yml and validate its admin_network.
+
+    Checks:
+    - If addr_mode is dual-stack: ipv6_subnet, ipv6_netmask_bits, primary_oim_admin_ipv6 present
+    - If addr_mode is ipv4-only: validation passes without IPv6 fields
+    """
+    ns = read_real_network_spec(host)
+    if not ns["success"]:
+        return {"success": False, "details": "", "error": ns["error"]}
+    admin = ns["admin_network"]
+    if not admin:
+        return {"success": False, "details": "", "error": "No admin_network in network_spec.yml"}
+    addr_mode = admin.get("admin_addr_mode", "ipv4-only") or "ipv4-only"
+    return check_dual_stack_network_spec_valid(admin)
+
+
+def check_real_network_spec_prefix(host) -> Dict[str, Any]:
+    """V007: Read the real network_spec.yml and validate IPv6 prefix config.
+
+    If not dual-stack, skip. If dual-stack, verify ipv6_netmask_bits is
+    valid and primary_oim_admin_ipv6 is within the prefix.
+    """
+    ns = read_real_network_spec(host)
+    if not ns["success"]:
+        return {"success": False, "details": "", "error": ns["error"]}
+    admin = ns["admin_network"]
+    addr_mode = admin.get("admin_addr_mode", "ipv4-only") or "ipv4-only"
+    if addr_mode != "dual-stack":
+        return {
+            "success": True, "skipped": True,
+            "details": f"addr_mode={addr_mode} — prefix validation not applicable",
+            "error": "",
+        }
+    # Validate the real prefix config
+    return check_dual_stack_network_spec_valid(admin)
+
+
+def check_real_omrs_console_address(host) -> Dict[str, Any]:
+    """V008: Read the real omrs_host from discovery_config.yml and validate it.
+
+    Returns standard FVT result dict with 'skipped' if omrs not configured.
+    """
+    dc = read_real_discovery_config(host)
+    if not dc["success"]:
+        return {"success": False, "details": "", "error": dc["error"]}
+    config = dc["config"]
+    mechanism = (config.get("discovery_mechanism") or "").strip().lower()
+    omrs_host = (config.get("omrs_host") or config.get("omrs_ip") or "").strip()
+    if mechanism != "omrs" or not omrs_host:
+        return {
+            "success": True, "skipped": True,
+            "details": "OMRS not configured — skipping OMRS console validation",
+            "error": "",
+        }
+    return check_console_address_accepted(omrs_host, mechanism="omrs")
+
+
+def check_real_magellan_bmc_ipv6(host) -> Dict[str, Any]:
+    """V011: Read the real PXE mapping and check Magellan BMC_IPV6 behavior.
+
+    If mechanism is not magellan, skip. Otherwise verify BMC_IPV6 empty
+    and BMC_IPV4 populated.
+    """
+    from .discovery_func import check_discovery_status_mechanism
+
+    status = check_discovery_status_mechanism(host)
+    mechanism = status.get("mechanism", "")
+    if mechanism != "magellan":
+        return {
+            "success": True, "skipped": True,
+            "details": f"Mechanism is '{mechanism}' — Magellan BMC_IPV6 check not applicable",
+            "error": "",
+        }
+    mapping = read_real_pxe_mapping(host)
+    if not mapping["success"]:
+        return {"success": False, "details": "", "error": mapping["error"]}
+    failures = []
+    for row in mapping["rows"]:
+        svc = row.get("SERVICE_TAG", "?")
+        bmc_ipv6 = row.get("BMC_IPV6", "").strip()
+        bmc_ipv4 = (row.get("BMC_IPV4") or row.get("BMC_IP") or "").strip()
+        if bmc_ipv6:
+            failures.append(f"{svc}: BMC_IPV6='{bmc_ipv6}' (should be empty)")
+        if not bmc_ipv4:
+            failures.append(f"{svc}: BMC_IPV4 is empty")
+    if failures:
+        msg = "; ".join(failures[:5])
+        return {"success": False, "details": msg, "error": msg}
+    return {
+        "success": True,
+        "details": f"All {len(mapping['rows'])} rows: BMC_IPV6 empty, BMC_IPV4 populated",
+        "error": "",
+    }
+
+
+def check_real_canonical_header(host) -> Dict[str, Any]:
+    """V012: Read the real PXE mapping and verify canonical header layout.
+
+    Checks ADMIN_IPV6/BMC_IPV6 present, correct order, 15 columns.
+    """
+    mapping = read_real_pxe_mapping(host)
+    if not mapping["success"]:
+        return {"success": False, "details": "", "error": mapping["error"]}
+    headers = mapping["headers"]
+    failures = []
+    for col in ("ADMIN_IPV6", "BMC_IPV6"):
+        if col not in headers:
+            failures.append(f"{col} missing from header")
+    if len(headers) != 15:
+        failures.append(f"Expected 15 columns, got {len(headers)}")
+    if "IB_IPV6" in headers:
+        idx = headers.index("IB_IPV6")
+        if idx + 3 < len(headers):
+            if (headers[idx + 1] != "ADMIN_IPV6" or
+                    headers[idx + 2] != "BMC_IPV6" or
+                    headers[idx + 3] != "XNAME"):
+                failures.append(
+                    f"Order wrong: expected IB_IPV6->ADMIN_IPV6->BMC_IPV6->XNAME, "
+                    f"got {headers[idx:idx + 4]}")
+    if failures:
+        msg = "; ".join(failures)
+        return {"success": False, "details": msg, "error": msg}
+    return {
+        "success": True,
+        "details": f"Header has {len(headers)} canonical columns in correct order",
+        "error": "",
+    }
 
 
 # =====================================================================

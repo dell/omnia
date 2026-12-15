@@ -115,7 +115,13 @@ from .dual_stack_func import (
     check_omrs_ipv6_url_bracketed,
     check_magellan_bmc_ipv6_empty,
     check_canonical_header_layout,
-
+    # Real-input checks (read actual config from target host)
+    check_real_console_address,
+    check_real_network_spec_validation,
+    check_real_network_spec_prefix,
+    check_real_omrs_console_address,
+    check_real_magellan_bmc_ipv6,
+    check_real_canonical_header,
 )
 
 # --- Dual-Stack Output Validation (ER-DISC-001 V041-V044) ---

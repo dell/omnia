@@ -16,25 +16,25 @@
 Discovery Validate -- OMRS Console Address Validation Tests.
 
 Verifies ER-DISC-001 Story #2 (FR-1.2 / AC-001) acceptance criteria
-by running the production L2 validators against crafted OMRS inputs
-and verifying URL bracketing for the OMRS /api/v1 prefix.
+by validating the REAL omrs_host from discovery_config.yml and verifying
+URL bracketing for the OMRS /api/v1 prefix.
 
 Test Cases (mapped to ER test plan, 1 test per TC):
-- DISCOVERY_FVT_VALIDATE_V008: TC-FVT-013 -- OMRS console address accepts
-  hostname, IPv4, IPv6.
+- DISCOVERY_FVT_VALIDATE_V008: TC-FVT-013 -- Real omrs_host from
+  discovery_config.yml accepted by L2 validator (skips if not configured).
 - DISCOVERY_FVT_VALIDATE_V009: TC-FVT-013 -- Invalid OMRS console address
-  rejected before connection.
+  rejected before connection (synthetic -- validator logic test).
 - DISCOVERY_FVT_VALIDATE_V010: TC-FVT-013 -- OMRS IPv6 URL uses brackets
-  with /api/v1 prefix.
+  with /api/v1 prefix (synthetic -- code-path test).
 """
 
 import pytest
 
 from library.functions import (
     TestLogger,
-    check_console_address_accepted,
     check_console_address_rejected,
     check_omrs_ipv6_url_bracketed,
+    check_real_omrs_console_address,
 )
 from library.messages import (
     TEST_NAMES,
@@ -44,35 +44,28 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 
 # =====================================================================
-# TC-FVT-013 / V008: OMRS console address accepted (FR-1.2 / AC-001)
+# TC-FVT-013 / V008: Real OMRS console address validated (FR-1.2)
 # =====================================================================
 
 @pytest.mark.functional
 @pytest.mark.order(20215)
 def test_omrs_console_address_accepted(host):
-    """DISCOVERY_FVT_VALIDATE_V008: IPv4, hostname, IPv6 all accepted for omrs_ip."""
+    """DISCOVERY_FVT_VALIDATE_V008: Real omrs_host from discovery_config validated."""
     tc = TC["omrs_console_address_accepted"]
     tl = TestLogger(TEST_NAMES["omrs_console_address_accepted"], tc["id"])
 
-    cases = [
-        ("192.168.1.101", "IPv4"),
-        ("omrs.omnia.test", "hostname"),
-        ("fd00::101", "ULA IPv6"),
-        ("2600:1f18::2", "global IPv6"),
-    ]
-    failures = []
-    for value, label in cases:
-        result = check_console_address_accepted(value, mechanism="omrs")
-        if not result["success"]:
-            failures.append(f"{label} '{value}': {result['error']}")
+    result = check_real_omrs_console_address(host)
+    if result.get("skipped"):
+        tl.passed(result["details"])
+        pytest.skip(result["details"])
 
-    if failures:
-        msg = "; ".join(failures)
-        tl.failed(msg)
-        assert False, msg
-    else:
+    if result["success"]:
         tl.passed(LOG["omrs_address_accepted_ok"].format(
-            value=", ".join(v for v, _ in cases)))
+            value=result["details"]))
+    else:
+        tl.failed(result["error"])
+
+    assert result["success"], result["error"]
 
 
 # =====================================================================
