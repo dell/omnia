@@ -80,14 +80,16 @@ _compute_storage_opts_native:
 # Probe with the same podman options as the compute build. Step 1 proves a
 # kernel overlay mount works on the volume; step 2 proves chcon can write an
 # SELinux label (security.selinux xattr) on that overlay. Exit 0 = labels work.
-_compute_storage_probe_cmd: >-
-  podman run --rm --device /dev/fuse --network host
-  {{ _privilege_opts | join(' ') }}
-  {{ _compute_storage_opts_native | join(' ') }}
-  --entrypoint sh {{ ochami_image | join(' ') }}
-  -c 'cd /var/lib/containers && mkdir l u w m && touch l/f &&
+_compute_storage_probe_script: >-
+  cd /var/lib/containers && mkdir l u w m && touch l/f &&
   mount -t overlay overlay -o lowerdir=l,upperdir=u,workdir=w m &&
-  chcon system_u:object_r:bin_t:s0 m/f && umount m'
+  chcon system_u:object_r:bin_t:s0 m/f && umount m
+_compute_storage_probe_argv: >-
+  {{ ['podman', 'run', '--rm', '--device', '/dev/fuse', '--network', 'host']
+     + (_privilege_opts | join(' ')).split()
+     + (_compute_storage_opts_native | join(' ')).split()
+     + ['--entrypoint', 'sh'] + ochami_image
+     + ['-c', _compute_storage_probe_script] }}
 ochami_common_mounts: "{{ _privilege_opts + _cert_opts }}"
 ochami_mounts: >-
   {{ ochami_common_mounts

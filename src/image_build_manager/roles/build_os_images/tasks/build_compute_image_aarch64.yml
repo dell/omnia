@@ -77,7 +77,8 @@
       connection: ssh
 
     - name: Probe label-capable build storage
-      ansible.builtin.command: "{{ _compute_storage_probe_cmd }}"
+      ansible.builtin.command:
+        argv: "{{ _compute_storage_probe_argv }}"
       register: _storage_probe
       failed_when: false
       changed_when: false

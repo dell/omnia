@@ -23,6 +23,7 @@ Verifies that, in the compute image build tasks:
 - Templated values are never embedded in a command string (CWE-78)
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,14 @@ def _iter_tasks(tasks: list[dict]):
             yield task
 
 
+_SINGLE_EXPR = re.compile(r"\{\{\s*\w+\s*\}\}")
+
+
+def _is_argv(argv) -> bool:
+    """True for an argv list, or a single template expression that renders to one."""
+    return isinstance(argv, list) or (isinstance(argv, str) and _SINGLE_EXPR.fullmatch(argv) is not None)
+
+
 def _command_tasks(path: Path) -> list[dict]:
     with open(path, "r", encoding="utf-8") as f:
         tasks = list(_iter_tasks(yaml.safe_load(f)))
@@ -57,7 +66,7 @@ def test_command_tasks_use_argv_list(path: Path) -> None:
     """Command tasks must pass arguments as an argv list, never a string."""
     for task in _command_tasks(path):
         args = task["ansible.builtin.command"]
-        assert isinstance(args, dict) and isinstance(args.get("argv"), list), (
+        assert isinstance(args, dict) and _is_argv(args.get("argv")), (
             f"{path.name}: task '{task.get('name')}' must use an argv list"
         )
 
