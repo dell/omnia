@@ -33,7 +33,12 @@ BFD_PROFILE = "tor-bfd"
 ADVERTISEMENT_NAME = "bgp-advertisement"
 POLICY_NAME = "omnia-protect-bgp-labels"
 NAMESPACE = "metallb-system"
-RECOMMENDED_SPEAKERS_PER_SUBNET = 2
+# HLD 5.3: ToR switches have a limited number of BGP sessions; more than two
+# speakers per rack/subnet is rejected to stay within that limit (FR-4, AC-014).
+# Backward compatibility note: before this change, >2 speakers per subnet was
+# accepted.  Deployments with 3+ speakers in a subnet will now fail validation
+# and must reduce to at most 2.
+MAX_SPEAKERS_PER_SUBNET = 2
 # Per-subnet peer ASN overrides (k8s_bgp.peers) are resolved by resolve_peers but not accepted
 # as input in this release; set to True to accept them again.
 PEER_OVERRIDES_ENABLED = False
@@ -189,7 +194,7 @@ def resolve_speakers(
     """
     if not requested:
         raise ValueError("Multi-subnet mode requires k8s_bgp.speakers in network_spec.yml: list at least one "
-                         f"({RECOMMENDED_SPEAKERS_PER_SUBNET} recommended) per subnet with worker nodes.")
+                         f"(max {MAX_SPEAKERS_PER_SUBNET}) per subnet with worker nodes.")
     by_subnet = _nodes_by_subnet(rows, declared)
     chosen = _requested_speakers(by_subnet, requested)
     empty = [
@@ -200,12 +205,22 @@ def resolve_speakers(
     ]
     if empty:
         raise ValueError(f"Subnet(s) {', '.join(empty)} hold Kubernetes worker nodes but no BGP speaker: add at "
-                         f"least one ({RECOMMENDED_SPEAKERS_PER_SUBNET} recommended) to k8s_bgp.speakers.")
+                         f"least one (max {MAX_SPEAKERS_PER_SUBNET}) to k8s_bgp.speakers.")
+    over_limit = [
+        f"{network} ({len(chosen[network])})"
+        for network in sorted(chosen)
+        if len(chosen[network]) > MAX_SPEAKERS_PER_SUBNET
+    ]
+    if over_limit:
+        raise ValueError(
+            f"Subnet(s) {', '.join(over_limit)} have more than {MAX_SPEAKERS_PER_SUBNET} BGP speakers; "
+            f"reduce to {MAX_SPEAKERS_PER_SUBNET} to protect ToR switch session limits."
+        )
     warnings = [
         f"Subnet {network} has 1 BGP speaker: supported, but degraded. If that node fails, the subnet's "
-        f"router loses the service routes from this rack; {RECOMMENDED_SPEAKERS_PER_SUBNET} speakers are recommended."
+        f"router loses the service routes from this rack; {MAX_SPEAKERS_PER_SUBNET} speakers are recommended."
         for network in sorted(chosen)
-        if len(chosen[network]) < RECOMMENDED_SPEAKERS_PER_SUBNET
+        if len(chosen[network]) < MAX_SPEAKERS_PER_SUBNET
     ]
     return {network: sorted(ips, key=ipaddress.ip_address) for network, ips in chosen.items()}, warnings
 
