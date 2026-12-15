@@ -515,6 +515,11 @@
           }
         ]
       },
+      "dependencies": {
+        "target_id": [
+          "slot"
+        ]
+      },
       "additionalProperties": false
     },
     "localStorage": {

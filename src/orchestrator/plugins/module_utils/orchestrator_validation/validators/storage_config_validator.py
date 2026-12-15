@@ -493,6 +493,13 @@ def _check_local_storage_disabled(
                     logger,
                     msg.local_storage_disabled_hardware_msg(entry_name, node),
                 )
+        elif override.get("target_id") is not None and override.get("slot") is None:
+            record_error(
+                errors,
+                logger,
+                f"storage_config.yml: in local_storage entry '{entry_name}', node '{node}' specifies "
+                "target_id without slot; target_id requires slot to identify the controller.",
+            )
         try:
             bounds = parse_node_range(node)
         except ValueError as exc:

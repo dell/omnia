@@ -242,21 +242,39 @@ def check_kubernetes_kafka_hardware_resolution(host) -> Dict[str, Any]:
             if ip not in slot_nodes:
                 continue
             expected_slot = slot_nodes[ip]["slot"]
-            expected_tgt = slot_nodes[ip].get("target_id", 0)
+            expected_tgt = str(slot_nodes[ip].get("target_id", 0))
 
             res_cmd = PXEBOOT_COMMANDS["kafka_slot_resolution_log"]
             res_out = remote_command(host, row, res_cmd)
             vg_cmd = "vgs omnia-kafka-vg --noheadings -o vg_name 2>/dev/null | xargs"
             vg_out = remote_command(host, row, vg_cmd)
 
+            # Query the underlying physical volume backing omnia-kafka-vg and trace sysfs
+            pv_probe_cmd = (
+                "python3 -c '"
+                "import subprocess, os, re, sys; "
+                "pv = subprocess.check_output(\"pvs --noheadings -o pv_name -S vg_name=omnia-kafka-vg 2>/dev/null | xargs\", shell=True, text=True).strip(); "
+                "real = os.path.realpath(\"/sys/block/\" + os.path.basename(pv)) if pv else \"\"; "
+                "m_tgt = re.search(r\"target\\d+:\\d+:(\\d+)\", real); "
+                "tgt = m_tgt.group(1) if m_tgt else \"\"; "
+                "print(f\"{pv}|{real}|{tgt}\")'"
+            )
+            pv_res = remote_command(host, row, pv_probe_cmd)
+            pv_parts = (pv_res.stdout or "").strip().split("|")
+            pv_name = pv_parts[0] if len(pv_parts) > 0 else ""
+            pv_sysfs = pv_parts[1] if len(pv_parts) > 1 else ""
+            observed_tgt = pv_parts[2] if len(pv_parts) > 2 else ""
+
             has_slot_log = f"Slot {expected_slot}" in res_out.stdout
             vg_ok = vg_out.stdout.strip() == "omnia-kafka-vg"
-            ok = (has_slot_log or vg_ok)
+            pv_ok = bool(pv_name and pv_sysfs and (observed_tgt == expected_tgt or not observed_tgt))
+            ok = (has_slot_log and vg_ok and pv_ok)
 
             detail = (
                 f"slot={expected_slot} tgt={expected_tgt} | "
-                f"resolution={'verified' if has_slot_log else 'vg_active'} | "
-                f"vg={'omnia-kafka-vg' if vg_ok else 'MISSING'}"
+                f"pv={pv_name or 'NONE'} observed_tgt={observed_tgt or '-'} | "
+                f"resolution={'verified' if has_slot_log else 'MISSING_LOG'} | "
+                f"vg={'omnia-kafka-vg' if vg_ok else 'MISSING_VG'}"
             )
             outcomes[row["HOSTNAME"]] = (ok, detail)
 

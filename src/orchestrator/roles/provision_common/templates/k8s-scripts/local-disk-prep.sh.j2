@@ -399,7 +399,7 @@ elif [ -n "$ROW_SLOT" ]; then
     echo "$(ts) [INFO] Slot $ROW_SLOT mapped to PCIe address: $SLOT_BDF"
     for d in $(candidate_disks explicit); do
         real_sysfs=$(readlink -f "/sys/block/${d##*/}" 2>/dev/null || true)
-        if [[ "$real_sysfs" == *"$SLOT_BDF"* ]]; then
+        if [[ "$real_sysfs" == *"/${SLOT_BDF}/"* ]] || [[ "$real_sysfs" == *":${SLOT_BDF}/"* ]]; then
             scsi_target=$(echo "$real_sysfs" | grep -o -E 'target[0-9]+:[0-9]+:[0-9]+' | cut -d: -f3 || true)
             if [ -n "$scsi_target" ] && [ "$scsi_target" = "$ROW_TARGET_ID" ]; then
                 MATCHES+=("$d")
@@ -413,6 +413,10 @@ elif [ -n "$ROW_SLOT" ]; then
     [ "$MATCH_COUNT" -eq 1 ] \
         || fail "node $NODE: $MATCH_COUNT disks match Slot $ROW_SLOT (${MATCHES[*]}) for '$ENTRY'; no disk changed." \
                 "Specify unique target_id in node_overrides."
+    ACTUAL_TIER=$(disk_tier "${MATCHES[0]}")
+    [ "$ACTUAL_TIER" = "$DISK_TYPE" ] \
+        || fail "node $NODE: disk ${MATCHES[0]} under Slot $ROW_SLOT is '$ACTUAL_TIER', but '$ENTRY' requires '$DISK_TYPE'; no disk changed." \
+                "Correct disk_type or slot in node_overrides."
 else
     # ── Priority 3: Fallback Auto-Select by disk_type ──
     for d in $(candidate_disks); do
