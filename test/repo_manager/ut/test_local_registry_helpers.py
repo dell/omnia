@@ -137,7 +137,8 @@ class FakeLab:
         if stale_registry:
             self.paths.add(lr.DIRECTORY)
 
-    def __call__(self, _host, command):  # pylint: disable=too-many-return-statements
+    # pylint: disable-next=too-many-return-statements,too-many-branches
+    def __call__(self, _host, command):
         """Answer one command of the lifecycle."""
         ok = SimpleNamespace(rc=0, stdout="", stderr="")
         bad = SimpleNamespace(rc=1, stdout="", stderr="no")
@@ -173,6 +174,9 @@ class FakeLab:
             self.container = False
             self.paths.discard(lr.DIRECTORY)
             self.events.append("registry removed")
+            return ok
+        if command.startswith("bash -c") and "seq 1" in command:
+            self.events.append("ready")
             return ok
         if command.startswith(("ip ", "sed -n")):
             return ok

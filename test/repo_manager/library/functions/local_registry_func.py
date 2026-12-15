@@ -185,6 +185,27 @@ def create_registry(host, who: Dict[str, str], image: str) -> None:
     result = _sh(host, " && ".join(steps) + " 2>&1")
     if result.rc != 0:
         raise RuntimeError(f"registry could not be created: {result.stdout[-400:]}")
+    wait_until_ready(host, who)
+
+
+def wait_until_ready(host, who: Dict[str, str], seconds: int = 30) -> None:
+    """Wait until the registry answers HTTP 200 on /v2/ over verified TLS, or fail with its log.
+
+    ``podman run -d`` returns as soon as the container starts, before the registry has bound its
+    port and loaded the certificate, so the first probe would otherwise race the start.
+    """
+    url = shlex.quote(f"https://{who['name']}:{PORT}/v2/")
+    probe = (
+        f"for _ in $(seq 1 {seconds * 4}); do "
+        f"code=$(curl -s -o /dev/null -w '%{{http_code}}' --max-time 3 "
+        f"--cacert {ca_file()} {url}); "
+        "[ \"$code\" = 200 ] && exit 0; sleep 0.25; done; "
+        f"echo \"no HTTP 200 from {PORT} after {seconds}s (last status $code)\"; "
+        f"podman logs --tail 20 {NAME} 2>&1; exit 1"
+    )
+    result = _sh(host, f"bash -c {shlex.quote(probe)}")
+    if result.rc != 0:
+        raise RuntimeError(f"registry did not become ready: {result.stdout[-600:]}")
 
 
 def remove_registry(host) -> None:
