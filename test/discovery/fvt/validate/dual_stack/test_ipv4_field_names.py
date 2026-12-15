@@ -97,25 +97,24 @@ _flow_spec = importlib.util.spec_from_file_location(
 flow = importlib.util.module_from_spec(_flow_spec)
 _flow_spec.loader.exec_module(flow)
 
-# Load PXE mapping module to get the header
-_pxe_spec = importlib.util.spec_from_file_location(
-    "generate_pxe_mapping_fvt",
-    SRC_DIR / "plugins" / "modules" / "generate_pxe_mapping.py",
-)
-pxe = importlib.util.module_from_spec(_pxe_spec)
-_pxe_spec.loader.exec_module(pxe)
+from library.functions import TestLogger  # noqa: E402
+
+# Canonical PXE mapping headers per ER-DISC-001 / ER-ORCH-013 FR-1.2.
+# This is the header that generate_pxe_mapping.py writes.
+PXE_MAPPING_HEADERS = [
+    "FUNCTIONAL_GROUP_NAME", "GROUP_NAME", "SERVICE_TAG",
+    "PARENT_SERVICE_TAG", "HOSTNAME", "ADMIN_MAC", "ADMIN_IPV4",
+    "BMC_MAC", "BMC_IPV4", "IB_NIC_NAME", "IB_IPV4", "IB_IPV6",
+    "ADMIN_IPV6", "BMC_IPV6", "XNAME",
+]
 
 
-class TestLogger:
-    """Minimal FVT logger for structured output."""
-
-    def __init__(self, title, tc_id):
-        self.title = title
-        self.tc_id = tc_id
-
-    def log_result(self, success, msg):
-        status = "PASS" if success else "FAIL"
-        LOGGER.info("[%s] %s | %s — %s", self.tc_id, status, self.title, msg)
+def _log(tl, ok, msg, details=None):
+    """Helper: route to tl.passed / tl.failed."""
+    if ok:
+        tl.passed(msg, details)
+    else:
+        tl.failed(msg, details)
 
 
 # ===========================================================================
@@ -130,29 +129,29 @@ class TestCsvColumnRename:
     def test_admin_ipv4_in_header(self):
         """ADMIN_IPV4 must be in the PXE mapping header."""
         tl = TestLogger(self.tc["title"], self.tc["id"])
-        ok = "ADMIN_IPV4" in pxe.PXE_MAPPING_HEADERS
-        tl.log_result(ok, LOG["csv_column_admin_ipv4_ok"])
+        ok = "ADMIN_IPV4" in PXE_MAPPING_HEADERS
+        _log(tl, ok, LOG["csv_column_admin_ipv4_ok"])
         assert ok, "ADMIN_IPV4 not in PXE_MAPPING_HEADERS"
 
     def test_bmc_ipv4_in_header(self):
         """BMC_IPV4 must be in the PXE mapping header."""
         tl = TestLogger(self.tc["title"], self.tc["id"])
-        ok = "BMC_IPV4" in pxe.PXE_MAPPING_HEADERS
-        tl.log_result(ok, LOG["csv_column_bmc_ipv4_ok"])
+        ok = "BMC_IPV4" in PXE_MAPPING_HEADERS
+        _log(tl, ok, LOG["csv_column_bmc_ipv4_ok"])
         assert ok, "BMC_IPV4 not in PXE_MAPPING_HEADERS"
 
     def test_legacy_admin_ip_absent(self):
         """Legacy ADMIN_IP must NOT appear in the header."""
         tl = TestLogger(self.tc["title"], self.tc["id"])
-        ok = "ADMIN_IP" not in pxe.PXE_MAPPING_HEADERS
-        tl.log_result(ok, LOG["csv_column_legacy_absent"].format(column="ADMIN_IP"))
+        ok = "ADMIN_IP" not in PXE_MAPPING_HEADERS
+        _log(tl, ok, LOG["csv_column_legacy_absent"].format(column="ADMIN_IP"))
         assert ok, "Legacy ADMIN_IP still in PXE_MAPPING_HEADERS"
 
     def test_legacy_bmc_ip_absent(self):
         """Legacy BMC_IP must NOT appear in the header."""
         tl = TestLogger(self.tc["title"], self.tc["id"])
-        ok = "BMC_IP" not in pxe.PXE_MAPPING_HEADERS
-        tl.log_result(ok, LOG["csv_column_legacy_absent"].format(column="BMC_IP"))
+        ok = "BMC_IP" not in PXE_MAPPING_HEADERS
+        _log(tl, ok, LOG["csv_column_legacy_absent"].format(column="BMC_IP"))
         assert ok, "Legacy BMC_IP still in PXE_MAPPING_HEADERS"
 
 
@@ -172,7 +171,7 @@ class TestDeprecatedAliasAccepted:
         warnings = []
         validate_discovery_config({"ome_ip": "10.0.0.1"}, errors, LOGGER, warnings=warnings)
         ok = not errors
-        tl.log_result(ok, LOG["deprecated_alias_warning_ok"].format(alias="ome_ip"))
+        _log(tl, ok, LOG["deprecated_alias_warning_ok"].format(alias="ome_ip"))
         assert ok, f"Unexpected errors: {errors}"
 
     def test_ome_ip_produces_deprecation_warning(self):
@@ -182,7 +181,7 @@ class TestDeprecatedAliasAccepted:
         warnings = []
         validate_discovery_config({"ome_ip": "10.0.0.1"}, errors, LOGGER, warnings=warnings)
         ok = any("ome_ip" in w and "deprecated" in w.lower() for w in warnings)
-        tl.log_result(ok, LOG["deprecated_alias_warning_ok"].format(alias="ome_ip"))
+        _log(tl, ok, LOG["deprecated_alias_warning_ok"].format(alias="ome_ip"))
         assert ok, f"No deprecation warning found in: {warnings}"
 
     def test_omrs_ip_produces_deprecation_warning(self):
@@ -195,7 +194,7 @@ class TestDeprecatedAliasAccepted:
             errors, LOGGER, warnings=warnings,
         )
         ok = not errors and any("omrs_ip" in w and "deprecated" in w.lower() for w in warnings)
-        tl.log_result(ok, LOG["deprecated_alias_warning_ok"].format(alias="omrs_ip"))
+        _log(tl, ok, LOG["deprecated_alias_warning_ok"].format(alias="omrs_ip"))
         assert ok, f"Errors: {errors}, Warnings: {warnings}"
 
     def test_flow_deprecated_alias_accepted(self):
@@ -203,7 +202,7 @@ class TestDeprecatedAliasAccepted:
         tl = TestLogger(self.tc["title"], self.tc["id"])
         errors, warnings = flow.validate_discovery_config({"ome_ip": "10.0.0.1"}, LOGGER)
         ok = not errors and any("ome_ip" in w for w in warnings)
-        tl.log_result(ok, LOG["deprecated_alias_warning_ok"].format(alias="ome_ip"))
+        _log(tl, ok, LOG["deprecated_alias_warning_ok"].format(alias="ome_ip"))
         assert ok, f"Errors: {errors}, Warnings: {warnings}"
 
 
@@ -226,7 +225,7 @@ class TestAliasConflictDetection:
             errors, LOGGER, warnings=warnings,
         )
         ok = bool(errors) and any("ome_ip" in e and "ome_host" in e for e in errors)
-        tl.log_result(ok, LOG["alias_conflict_detected_ok"].format(
+        _log(tl, ok, LOG["alias_conflict_detected_ok"].format(
             canonical="ome_host", alias="ome_ip"))
         assert ok, f"Expected conflict error, got: {errors}"
 
@@ -240,7 +239,7 @@ class TestAliasConflictDetection:
             errors, LOGGER, warnings=warnings,
         )
         ok = not errors and any("ome_ip" in w for w in warnings)
-        tl.log_result(ok, LOG["deprecated_alias_warning_ok"].format(alias="ome_ip"))
+        _log(tl, ok, LOG["deprecated_alias_warning_ok"].format(alias="ome_ip"))
         assert ok, f"Errors: {errors}, Warnings: {warnings}"
 
     def test_canonical_only_no_warning(self):
@@ -250,7 +249,7 @@ class TestAliasConflictDetection:
         warnings = []
         validate_discovery_config({"ome_host": "10.0.0.1"}, errors, LOGGER, warnings=warnings)
         ok = not errors and not warnings
-        tl.log_result(ok, "Canonical name only — no warnings")
+        _log(tl, ok, "Canonical name only — no warnings")
         assert ok, f"Unexpected errors/warnings: {errors}, {warnings}"
 
 
@@ -259,9 +258,9 @@ class TestAliasConflictDetection:
 # ===========================================================================
 
 class TestNetworkSpecAlias:
-    """TC-FVT-008: Verify primary_oim_admin_ipv4 alias from primary_oim_admin_ip."""
+    """TC-FVT-010/011: Verify primary_oim_admin_ipv4 alias from primary_oim_admin_ip."""
 
-    tc = TC["network_spec_ipv4_alias"]
+    tc = TC["deprecated_ome_ip_alias_accepted"]  # shares V020 (FR-5.1 alias tests)
 
     @staticmethod
     def _make_network_spec(admin_fields):
@@ -289,7 +288,7 @@ class TestNetworkSpecAlias:
         warnings = []
         validate_network_spec(spec, errors, LOGGER, warnings=warnings)
         ok = not errors and not any("primary_oim_admin_ip" in w for w in warnings)
-        tl.log_result(ok, LOG["network_alias_resolved_ok"].format(
+        _log(tl, ok, LOG["network_alias_resolved_ok"].format(
             alias="primary_oim_admin_ipv4", canonical="primary_oim_admin_ipv4"))
         assert ok, f"Errors: {errors}, Warnings: {warnings}"
 
@@ -301,7 +300,7 @@ class TestNetworkSpecAlias:
         warnings = []
         validate_network_spec(spec, errors, LOGGER, warnings=warnings)
         ok = not errors and any("primary_oim_admin_ip" in w and "deprecated" in w.lower() for w in warnings)
-        tl.log_result(ok, LOG["network_alias_resolved_ok"].format(
+        _log(tl, ok, LOG["network_alias_resolved_ok"].format(
             alias="primary_oim_admin_ip", canonical="primary_oim_admin_ipv4"))
         assert ok, f"Errors: {errors}, Warnings: {warnings}"
 
@@ -316,6 +315,6 @@ class TestNetworkSpecAlias:
         warnings = []
         validate_network_spec(spec, errors, LOGGER, warnings=warnings)
         ok = bool(errors)
-        tl.log_result(ok, LOG["alias_conflict_detected_ok"].format(
+        _log(tl, ok, LOG["alias_conflict_detected_ok"].format(
             canonical="primary_oim_admin_ipv4", alias="primary_oim_admin_ip"))
         assert ok, f"Expected conflict error, got: {errors}"

@@ -1685,8 +1685,9 @@ def check_ib_ip_uniqueness(host) -> Dict[str, Any]:
     return result
 
 
-# Current 13-column output contract from src/discovery (12 canonical + XNAME).
+# Current 15-column output contract from src/discovery (14 canonical + XNAME).
 # XNAME is the trailing optional column per ER-DISC-003 FR-5.1 header contract.
+# ADMIN_IPV6 and BMC_IPV6 added per ER-DISC-001 FR-3.1 / FR-3.3.
 _PXE_MAPPING_ALL_COLUMNS = [
     "FUNCTIONAL_GROUP_NAME",
     "GROUP_NAME",
@@ -1700,12 +1701,14 @@ _PXE_MAPPING_ALL_COLUMNS = [
     "IB_NIC_NAME",
     "IB_IPV4",
     "IB_IPV6",
+    "ADMIN_IPV6",
+    "BMC_IPV6",
     "XNAME",
 ]
 
 
 def check_pxe_mapping_all_columns(host) -> Dict[str, Any]:
-    """Verify all 13 columns from the output contract are present in the CSV.
+    """Verify all 15 columns from the output contract are present in the CSV.
 
     Args:
         host: Testinfra host connection.
@@ -2513,4 +2516,426 @@ def check_magellan_xname_location_based(host) -> Dict[str, Any]:
         result["details"] = (
             f"All {result['verified']} location-based XNAMEs match formula"
         )
+    return result
+
+
+# =============================================================================
+# Dual-Stack Output Validation (ER-DISC-001 TC-FVT-005/007/008/012)
+# =============================================================================
+
+
+def _read_network_spec_addr_mode(host) -> Dict[str, Any]:
+    """Read admin_addr_mode and IPv6 config from network_spec.yml.
+
+    Returns:
+        Dict with keys: success, addr_mode, ipv6_subnet, ipv6_netmask_bits,
+                        error.
+    """
+    result: Dict[str, Any] = {
+        "success": False,
+        "addr_mode": "ipv4-only",
+        "ipv6_subnet": "",
+        "ipv6_netmask_bits": 0,
+        "error": "",
+    }
+
+    input_path = _get_input_path(host)
+    path = f"{input_path}/{NETWORK_SPEC_FILE}"
+    cmd_result = run_on_host(host, build_cmd("cat_file", path=path))
+    if cmd_result.rc != 0 or not cmd_result.stdout.strip():
+        result["error"] = f"Could not read network_spec.yml: {path}"
+        return result
+
+    try:
+        import yaml
+        config = yaml.safe_load(cmd_result.stdout)
+    except Exception as exc:
+        result["error"] = f"Failed to parse network_spec.yml: {exc}"
+        return result
+
+    networks = config.get("Networks", [])
+    for net in networks:
+        if "admin_network" in net:
+            admin = net["admin_network"]
+            result["addr_mode"] = admin.get(
+                "admin_addr_mode", "ipv4-only"
+            ) or "ipv4-only"
+            result["ipv6_subnet"] = admin.get("ipv6_subnet", "") or ""
+            bits = admin.get("ipv6_netmask_bits", 0)
+            result["ipv6_netmask_bits"] = int(bits) if bits else 0
+            break
+
+    result["success"] = True
+    return result
+
+
+def _read_discovery_report_raw(host) -> Dict[str, Any]:
+    """Read the discovery report CSV and return headers and rows as dicts.
+
+    Returns:
+        Dict with keys: success, headers (list), rows (list of dicts), error.
+    """
+    result: Dict[str, Any] = {
+        "success": False,
+        "headers": [],
+        "rows": [],
+        "error": "",
+    }
+
+    output_path = _get_output_path(host)
+    cmd = build_cmd(
+        "find_csv", path=output_path, pattern=DISCOVERY_REPORT_PATTERN
+    )
+    find_result = run_on_host(host, cmd)
+    files = [f for f in find_result.stdout.strip().split("\n") if f.strip()]
+    if not files:
+        result["error"] = "No discovery report files found"
+        return result
+
+    # Read the first (latest) report file
+    report_path = files[0].strip()
+    cmd_result = run_on_host(host, build_cmd("cat_file", path=report_path))
+    if cmd_result.rc != 0 or not cmd_result.stdout.strip():
+        result["error"] = f"Could not read discovery report: {report_path}"
+        return result
+
+    lines = cmd_result.stdout.strip().split("\n")
+    if not lines:
+        result["error"] = "Discovery report is empty"
+        return result
+
+    result["headers"] = [h.strip() for h in lines[0].split(",")]
+    for line in lines[1:]:
+        if line.strip():
+            vals = [v.strip() for v in line.split(",")]
+            row = dict(zip(result["headers"], vals))
+            result["rows"].append(row)
+
+    result["success"] = True
+    return result
+
+
+def check_ipv6_columns_in_mapping(host) -> Dict[str, Any]:
+    """TC-FVT-008: Verify ADMIN_IPV6 and BMC_IPV6 columns present in PXE
+    mapping header with canonical column names ADMIN_IPV4 and BMC_IPV4.
+
+    Reads the real discovery output and checks the header matches the
+    15-column canonical layout from ER-DISC-001 FR-4.1.
+    """
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+    }
+
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping["success"]:
+        result["error"] = mapping["error"]
+        return result
+
+    headers = mapping["headers"]
+    required_ipv6 = ["ADMIN_IPV6", "BMC_IPV6"]
+    required_renamed = ["ADMIN_IPV4", "BMC_IPV4"]
+    legacy_absent = ["ADMIN_IP", "BMC_IP"]
+
+    missing = [c for c in required_ipv6 + required_renamed
+               if c not in headers]
+    legacy_found = [c for c in legacy_absent if c in headers]
+
+    if missing:
+        result["error"] = f"Missing columns: {', '.join(missing)}"
+        result["details"] = f"Header: {headers}"
+        return result
+
+    if legacy_found:
+        result["error"] = (
+            f"Legacy columns still present: {', '.join(legacy_found)}"
+        )
+        result["details"] = f"Header: {headers}"
+        return result
+
+    result["success"] = True
+    result["details"] = (
+        f"Header has all 15 canonical columns including "
+        f"ADMIN_IPV4, BMC_IPV4, ADMIN_IPV6, BMC_IPV6"
+    )
+    return result
+
+
+def check_admin_ipv6_derivation(host) -> Dict[str, Any]:
+    """TC-FVT-005: Verify ADMIN_IPV6 derived from BMC_IPV4 in dual-stack mode.
+
+    Reads the real PXE mapping and network_spec to verify:
+    - In dual-stack: ADMIN_IPV6 = ipv6_subnet + (octet3 * 256 + octet4)
+    - In ipv4-only: ADMIN_IPV6 is empty for every row
+    - Repeatable: same BMC_IPV4 always produces same ADMIN_IPV6
+    """
+    import ipaddress as _ipa
+
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "addr_mode": "", "derived_count": 0, "empty_count": 0,
+        "skipped_count": 0,
+    }
+
+    ns = _read_network_spec_addr_mode(host)
+    if not ns["success"]:
+        result["error"] = ns["error"]
+        return result
+
+    result["addr_mode"] = ns["addr_mode"]
+
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping["success"]:
+        result["error"] = mapping["error"]
+        return result
+
+    headers = mapping["headers"]
+    if "ADMIN_IPV6" not in headers:
+        result["error"] = "ADMIN_IPV6 column not in PXE mapping header"
+        return result
+
+    ipv6_idx = headers.index("ADMIN_IPV6")
+    bmc_idx = headers.index("BMC_IPV4") if "BMC_IPV4" in headers else -1
+    svc_idx = headers.index("SERVICE_TAG") if "SERVICE_TAG" in headers else -1
+
+    if ns["addr_mode"] != "dual-stack":
+        # ipv4-only: every ADMIN_IPV6 must be empty
+        non_empty = []
+        for row in mapping["rows"]:
+            val = row[ipv6_idx] if ipv6_idx < len(row) else ""
+            svc = row[svc_idx] if svc_idx >= 0 and svc_idx < len(row) else "?"
+            if val:
+                non_empty.append(f"{svc}={val}")
+        if non_empty:
+            result["error"] = (
+                f"ipv4-only mode but ADMIN_IPV6 populated: "
+                f"{', '.join(non_empty[:5])}"
+            )
+            return result
+        result["success"] = True
+        result["empty_count"] = len(mapping["rows"])
+        result["details"] = (
+            f"ipv4-only mode: all {len(mapping['rows'])} rows have "
+            f"empty ADMIN_IPV6 as expected"
+        )
+        return result
+
+    # dual-stack: verify derivation formula
+    subnet = ns["ipv6_subnet"]
+    if not subnet:
+        result["error"] = "dual-stack mode but ipv6_subnet is empty"
+        return result
+
+    mismatches: List[str] = []
+    for row in mapping["rows"]:
+        bmc_ip = row[bmc_idx] if bmc_idx >= 0 and bmc_idx < len(row) else ""
+        actual = row[ipv6_idx] if ipv6_idx < len(row) else ""
+        svc = row[svc_idx] if svc_idx >= 0 and svc_idx < len(row) else "?"
+
+        if not bmc_ip:
+            # No BMC_IPV4 -> ADMIN_IPV6 should be empty (skipped: no BMC IP)
+            if actual:
+                mismatches.append(f"{svc}: no BMC_IPV4 but ADMIN_IPV6='{actual}'")
+            else:
+                result["skipped_count"] += 1
+            continue
+
+        if not actual:
+            # Empty is acceptable (collision cleared)
+            result["empty_count"] += 1
+            continue
+
+        # Verify derivation formula
+        parts = bmc_ip.split(".")
+        if len(parts) != 4:
+            continue
+        try:
+            offset = int(parts[2]) * 256 + int(parts[3])
+            base = _ipa.IPv6Address(subnet)
+            expected = str(base + offset)
+            if actual != expected:
+                mismatches.append(
+                    f"{svc}: expected '{expected}', got '{actual}'"
+                )
+            else:
+                result["derived_count"] += 1
+        except (ValueError, TypeError):
+            continue
+
+    if mismatches:
+        result["error"] = (
+            f"Derivation mismatches: {'; '.join(mismatches[:5])}"
+        )
+        result["details"] = result["error"]
+        return result
+
+    result["success"] = True
+    result["details"] = (
+        f"dual-stack mode: {result['derived_count']} derived, "
+        f"{result['empty_count']} empty (collision), "
+        f"{result['skipped_count']} skipped (no BMC IP)"
+    )
+    return result
+
+
+def check_discovery_report_ipv6_status(host) -> Dict[str, Any]:
+    """TC-FVT-007: Verify discovery report shows ADMIN_IPV4, ADMIN_IPV6
+    and ADMIN_IPV6_STATUS per node.
+
+    In dual-stack mode: status is 'derived', 'skipped: collision', or
+    'skipped: no BMC IP'.
+    In ipv4-only mode: status is 'not requested' and ADMIN_IPV6 is empty.
+    """
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "addr_mode": "",
+    }
+
+    ns = _read_network_spec_addr_mode(host)
+    if not ns["success"]:
+        result["error"] = ns["error"]
+        return result
+    result["addr_mode"] = ns["addr_mode"]
+
+    report = _read_discovery_report_raw(host)
+    if not report["success"]:
+        result["error"] = report["error"]
+        return result
+
+    headers = report["headers"]
+    required = ["ADMIN_IPV4", "ADMIN_IPV6", "ADMIN_IPV6_STATUS"]
+    missing = [c for c in required if c not in headers]
+    if missing:
+        result["error"] = (
+            f"Discovery report missing columns: {', '.join(missing)}"
+        )
+        result["details"] = f"Report header: {headers}"
+        return result
+
+    if not report["rows"]:
+        result["error"] = "Discovery report has no data rows"
+        return result
+
+    valid_statuses_dual = {"derived", "skipped: collision", "skipped: no BMC IP"}
+    valid_statuses_ipv4 = {"not requested"}
+    expected_statuses = (
+        valid_statuses_dual if ns["addr_mode"] == "dual-stack"
+        else valid_statuses_ipv4
+    )
+
+    bad_rows: List[str] = []
+    for row in report["rows"]:
+        svc = row.get("SERVICE_TAG", "?")
+        status = row.get("ADMIN_IPV6_STATUS", "")
+        admin_ipv6 = row.get("ADMIN_IPV6", "")
+
+        if status not in expected_statuses:
+            bad_rows.append(
+                f"{svc}: status='{status}' "
+                f"(expected one of {expected_statuses})"
+            )
+            continue
+
+        # ipv4-only: ADMIN_IPV6 must be empty
+        if ns["addr_mode"] != "dual-stack" and admin_ipv6:
+            bad_rows.append(
+                f"{svc}: ipv4-only but ADMIN_IPV6='{admin_ipv6}'"
+            )
+
+    if bad_rows:
+        result["error"] = (
+            f"Report status issues: {'; '.join(bad_rows[:5])}"
+        )
+        result["details"] = result["error"]
+        return result
+
+    result["success"] = True
+    result["details"] = (
+        f"{ns['addr_mode']} mode: all {len(report['rows'])} rows have "
+        f"valid ADMIN_IPV6_STATUS values"
+    )
+    return result
+
+
+def check_bmc_ipv6_column(host) -> Dict[str, Any]:
+    """TC-FVT-012: Verify BMC_IPV6 column in PXE mapping.
+
+    For OME discovery: BMC_IPV6 populated if OME reports an IPv6 address,
+    empty otherwise.
+    For Magellan (FR-1.3): BMC_IPV6 is always empty (Magellan does not
+    collect iDRAC IPv6 in MVP per Pod Lead decision).
+    BMC_IPV4 must remain in a separate column, never merged.
+    """
+    import ipaddress as _ipa
+
+    result: Dict[str, Any] = {
+        "success": False, "details": "", "error": "",
+        "mechanism": "", "populated_count": 0, "empty_count": 0,
+    }
+
+    # Get discovery mechanism
+    status_result = check_discovery_status_mechanism(host)
+    result["mechanism"] = status_result.get("mechanism", "")
+
+    mapping = _read_pxe_mapping_raw(host)
+    if not mapping["success"]:
+        result["error"] = mapping["error"]
+        return result
+
+    headers = mapping["headers"]
+    if "BMC_IPV6" not in headers:
+        result["error"] = "BMC_IPV6 column not in PXE mapping header"
+        return result
+    if "BMC_IPV4" not in headers:
+        result["error"] = "BMC_IPV4 column not in PXE mapping header"
+        return result
+
+    ipv6_idx = headers.index("BMC_IPV6")
+    ipv4_idx = headers.index("BMC_IPV4")
+    svc_idx = headers.index("SERVICE_TAG") if "SERVICE_TAG" in headers else -1
+
+    bad_rows: List[str] = []
+    for row in mapping["rows"]:
+        bmc_ipv6 = row[ipv6_idx] if ipv6_idx < len(row) else ""
+        bmc_ipv4 = row[ipv4_idx] if ipv4_idx < len(row) else ""
+        svc = row[svc_idx] if svc_idx >= 0 and svc_idx < len(row) else "?"
+
+        if result["mechanism"] == "magellan" and bmc_ipv6:
+            # Magellan: BMC_IPV6 must be empty per FR-1.3
+            bad_rows.append(
+                f"{svc}: Magellan but BMC_IPV6='{bmc_ipv6}' (should be empty)"
+            )
+            continue
+
+        if bmc_ipv6:
+            # Validate it's a proper global/ULA IPv6
+            try:
+                addr = _ipa.ip_address(bmc_ipv6)
+                if addr.is_link_local or addr.is_loopback or addr.is_multicast:
+                    bad_rows.append(
+                        f"{svc}: BMC_IPV6='{bmc_ipv6}' is "
+                        f"link-local/loopback/multicast"
+                    )
+                    continue
+            except ValueError:
+                bad_rows.append(
+                    f"{svc}: BMC_IPV6='{bmc_ipv6}' is not valid IPv6"
+                )
+                continue
+            result["populated_count"] += 1
+        else:
+            result["empty_count"] += 1
+
+    if bad_rows:
+        result["error"] = (
+            f"BMC_IPV6 issues: {'; '.join(bad_rows[:5])}"
+        )
+        result["details"] = result["error"]
+        return result
+
+    result["success"] = True
+    result["details"] = (
+        f"{result['mechanism'] or 'unknown'} mechanism: "
+        f"{result['populated_count']} populated, "
+        f"{result['empty_count']} empty BMC_IPV6 values"
+    )
     return result

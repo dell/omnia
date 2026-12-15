@@ -115,9 +115,15 @@ from .dual_stack_func import (
     check_omrs_ipv6_url_bracketed,
     check_magellan_bmc_ipv6_empty,
     check_canonical_header_layout,
+
+)
+
+# --- Dual-Stack Output Validation (ER-DISC-001 V041-V044) ---
+from .discovery_func import (
+    check_ipv6_columns_in_mapping,
     check_admin_ipv6_derivation,
-    check_admin_ipv6_collisions_cleared,
-    check_discovery_report_ipv6_columns,
+    check_discovery_report_ipv6_status,
+    check_bmc_ipv6_column,
 )
 
 # --- Validation ---

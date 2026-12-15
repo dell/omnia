@@ -106,6 +106,20 @@ TEST_NAMES: Dict[str, str] = {
         "Verify Discovery flexible group mapping headers and 0640 permissions"
     ),
 
+    # Dual-Stack Output (ER-DISC-001 V041-V044)
+    "ipv6_columns_in_mapping": (
+        "Verify ADMIN_IPV6/BMC_IPV6 columns in PXE mapping header"
+    ),
+    "admin_ipv6_derivation": (
+        "Verify ADMIN_IPV6 derived from BMC_IPV4 per addr_mode"
+    ),
+    "discovery_report_ipv6_status": (
+        "Verify discovery report ADMIN_IPV6_STATUS per node"
+    ),
+    "bmc_ipv6_column": (
+        "Verify BMC_IPV6 column populated or empty per mechanism"
+    ),
+
     # IB Validation (V016-V021)
     "ib_conditional_population": (
         "Verify IB columns populated consistently with IB_NIC_NAME"
@@ -220,30 +234,6 @@ TEST_NAMES: Dict[str, str] = {
     ),
     "magellan_canonical_header_layout": (
         "Verify PXE mapping header includes ADMIN_IPV6 and BMC_IPV6"
-    ),
-
-    # ADMIN_IPV6 derivation TC-FVT-005 (V013-V014)
-    "admin_ipv6_derivation_dual_stack": (
-        "Verify ADMIN_IPV6 derived correctly in dual-stack mode"
-    ),
-    "admin_ipv6_collision_detection": (
-        "Verify ADMIN_IPV6 collision detection clears duplicates"
-    ),
-
-    # BMC_IPV6 from OME TC-FVT-007 (V015-V016)
-    "ome_bmc_ipv6_extraction": (
-        "Verify BMC_IPV6 extracted from OME management entries"
-    ),
-    "bmc_ipv6_validation_rules": (
-        "Verify BMC_IPV6 rejects link-local/loopback/multicast"
-    ),
-
-    # Discovery report TC-FVT-006 (V017-V018)
-    "discovery_report_ipv6_columns": (
-        "Verify discovery report includes ADMIN_IPV6 and BMC_IPV6 columns"
-    ),
-    "discovery_report_derivation_status": (
-        "Verify discovery report shows correct ADMIN_IPV6_STATUS per node"
     ),
 
     # Clone / sync
@@ -364,6 +354,32 @@ TEST_LOG_MSGS: Dict[str, str] = {
     "status_mechanism_mismatch": (
         "discovery_status.yml has discovery_mechanism={actual}, "
         "expected {expected}"
+    ),
+
+    # Dual-Stack Output (ER-DISC-001 V041-V044)
+    "ipv6_columns_ok": (
+        "PXE mapping header has ADMIN_IPV4, BMC_IPV4, ADMIN_IPV6, BMC_IPV6"
+    ),
+    "ipv6_columns_missing": (
+        "PXE mapping header missing IPv6 or renamed columns: {error}"
+    ),
+    "admin_ipv6_derivation_ok": (
+        "{addr_mode} mode: {details}"
+    ),
+    "admin_ipv6_derivation_failed": (
+        "{addr_mode} mode: {error}"
+    ),
+    "report_ipv6_status_ok": (
+        "{addr_mode} mode: all {count} rows have valid ADMIN_IPV6_STATUS"
+    ),
+    "report_ipv6_status_failed": (
+        "Discovery report IPv6 status issues: {error}"
+    ),
+    "bmc_ipv6_ok": (
+        "{mechanism}: {populated} populated, {empty} empty BMC_IPV6"
+    ),
+    "bmc_ipv6_failed": (
+        "BMC_IPV6 column issues: {error}"
     ),
 
     # Magellan Validation (V025-V036)
@@ -533,49 +549,7 @@ TEST_LOG_MSGS: Dict[str, str] = {
         "PXE mapping header missing ADMIN_IPV6 or BMC_IPV6: {headers}"
     ),
 
-    # ADMIN_IPV6 derivation TC-FVT-005 (V013-V014)
-    "admin_ipv6_derived_ok": (
-        "ADMIN_IPV6 '{value}' derived correctly for server '{service_tag}'"
-    ),
-    "admin_ipv6_derived_failed": (
-        "ADMIN_IPV6 derivation failed for server '{service_tag}': expected '{expected}', got '{value}'"
-    ),
-    "admin_ipv6_collision_cleared_ok": (
-        "ADMIN_IPV6 collision correctly cleared for server '{service_tag}'"
-    ),
-    "admin_ipv6_collision_not_cleared": (
-        "ADMIN_IPV6 collision NOT cleared for server '{service_tag}': '{value}'"
-    ),
-    "admin_ipv6_ipv4_only_empty_ok": (
-        "ADMIN_IPV6 correctly empty in ipv4-only mode for server '{service_tag}'"
-    ),
-
-    # BMC_IPV6 from OME TC-FVT-007 (V015-V016)
-    "bmc_ipv6_extracted_ok": (
-        "BMC_IPV6 '{value}' extracted for server '{service_tag}'"
-    ),
-    "bmc_ipv6_invalid_rejected_ok": (
-        "Invalid BMC_IPV6 '{value}' correctly rejected"
-    ),
-    "bmc_ipv6_invalid_not_rejected": (
-        "Invalid BMC_IPV6 '{value}' was NOT rejected"
-    ),
-
-    # Discovery report TC-FVT-006 (V017-V018)
-    "report_ipv6_columns_ok": (
-        "Discovery report includes ADMIN_IPV6, BMC_IPV6 and ADMIN_IPV6_STATUS columns"
-    ),
-    "report_ipv6_columns_missing": (
-        "Discovery report missing IPv6 columns: {headers}"
-    ),
-    "report_status_ok": (
-        "ADMIN_IPV6_STATUS '{status}' correct for server '{service_tag}'"
-    ),
-    "report_status_failed": (
-        "ADMIN_IPV6_STATUS wrong for server '{service_tag}': expected '{expected}', got '{status}'"
-    ),
-
-    # IPv4-only output & field names TC-FVT-008 (V019-V022)
+    # IPv4-only output & field names TC-FVT-008/010/011 (V019-V021)
     "csv_column_admin_ipv4_ok": (
         "PXE mapping header uses canonical ADMIN_IPV4 column name"
     ),

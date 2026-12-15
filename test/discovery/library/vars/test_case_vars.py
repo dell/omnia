@@ -96,37 +96,7 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "Verify PXE mapping header includes ADMIN_IPV6 and BMC_IPV6",
     },
 
-    # ── Validate — ADMIN_IPV6 derivation TC-FVT-005 (V013-V014) ───────────
-    "admin_ipv6_derivation_dual_stack": {
-        "id": "DISCOVERY_FVT_VALIDATE_V013",
-        "title": "Verify ADMIN_IPV6 derived correctly in dual-stack mode",
-    },
-    "admin_ipv6_collision_detection": {
-        "id": "DISCOVERY_FVT_VALIDATE_V014",
-        "title": "Verify ADMIN_IPV6 collision detection clears duplicates",
-    },
-
-    # ── Validate — BMC_IPV6 from OME TC-FVT-007 (V015-V016) ────────────
-    "ome_bmc_ipv6_extraction": {
-        "id": "DISCOVERY_FVT_VALIDATE_V015",
-        "title": "Verify BMC_IPV6 extracted from OME management entries",
-    },
-    "bmc_ipv6_validation_rules": {
-        "id": "DISCOVERY_FVT_VALIDATE_V016",
-        "title": "Verify BMC_IPV6 rejects link-local/loopback/multicast",
-    },
-
-    # ── Validate — Discovery report TC-FVT-006 (V017-V018) ─────────────
-    "discovery_report_ipv6_columns": {
-        "id": "DISCOVERY_FVT_VALIDATE_V017",
-        "title": "Verify discovery report includes ADMIN_IPV6 and BMC_IPV6 columns",
-    },
-    "discovery_report_derivation_status": {
-        "id": "DISCOVERY_FVT_VALIDATE_V018",
-        "title": "Verify discovery report shows correct ADMIN_IPV6_STATUS per node",
-    },
-
-    # ── Validate — IPv4-only output & field names TC-FVT-008 (V019-V022) ──
+    # ── Validate — IPv4-only output & field names TC-FVT-008/010/011 (V019-V021) ──
     "csv_column_rename_ipv4": {
         "id": "DISCOVERY_FVT_VALIDATE_V019",
         "title": "Verify PXE mapping uses ADMIN_IPV4/BMC_IPV4 column names",
@@ -139,11 +109,6 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "DISCOVERY_FVT_VALIDATE_V021",
         "title": "Verify ome_host/ome_ip conflict detected when values differ",
     },
-    "network_spec_ipv4_alias": {
-        "id": "DISCOVERY_FVT_VALIDATE_V022",
-        "title": "Verify primary_oim_admin_ipv4 alias resolves from primary_oim_admin_ip",
-    },
-
     # ── Credentials ────────────────────────────────────────────────────────
     "deploy_credentials": {
         "id": "DISCOVERY_FVT_CREDENTIALS_E001",
@@ -237,7 +202,7 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     },
     "pxe_mapping_all_columns": {
         "id": "DISCOVERY_FVT_EXECUTE_V020",
-        "title": "Verify all 13 output contract columns present in PXE mapping",
+        "title": "Verify all 15 output contract columns present in PXE mapping",
     },
     "bmc_mac_populated": {
         "id": "DISCOVERY_FVT_EXECUTE_V021",
@@ -460,6 +425,24 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     "discovery_flexible_mapping_file_permissions": {
         "id": "DISCOVERY_FVT_EXECUTE_V040",
         "title": "Verify flexible group mapping headers and 0640 file permissions",
+    },
+
+    # ── Execute — Dual-Stack Output (ER-DISC-001 V041-V044) ─────────────
+    "ipv6_columns_in_mapping": {
+        "id": "DISCOVERY_FVT_EXECUTE_V041",
+        "title": "Verify ADMIN_IPV6/BMC_IPV6 columns in PXE mapping header",
+    },
+    "admin_ipv6_derivation": {
+        "id": "DISCOVERY_FVT_EXECUTE_V042",
+        "title": "Verify ADMIN_IPV6 derived from BMC_IPV4 per addr_mode",
+    },
+    "discovery_report_ipv6_status": {
+        "id": "DISCOVERY_FVT_EXECUTE_V043",
+        "title": "Verify discovery report ADMIN_IPV6_STATUS per node",
+    },
+    "bmc_ipv6_column": {
+        "id": "DISCOVERY_FVT_EXECUTE_V044",
+        "title": "Verify BMC_IPV6 column populated or empty per mechanism",
     },
 }
 
