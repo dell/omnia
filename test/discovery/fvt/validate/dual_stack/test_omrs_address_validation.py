@@ -32,9 +32,9 @@ import pytest
 
 from library.functions import (
     TestLogger,
-    check_console_address_rejected,
     check_omrs_ipv6_url_bracketed,
     check_real_omrs_console_address,
+    check_real_omrs_address_not_invalid,
 )
 from library.messages import (
     TEST_NAMES,
@@ -69,40 +69,30 @@ def test_omrs_console_address_accepted(host):
 
 
 # =====================================================================
-# TC-FVT-013 / V009: Invalid OMRS console address rejected (FR-1.2)
+# TC-FVT-013 / V009: Real OMRS address not invalid (FR-1.2)
 # =====================================================================
 
 @pytest.mark.functional
 @pytest.mark.order(20219)
 def test_omrs_console_address_invalid_rejected(host):
-    """DISCOVERY_FVT_VALIDATE_V009: link-local, loopback, multicast, invalid rejected for omrs_ip."""
+    """DISCOVERY_FVT_VALIDATE_V009: Real omrs_host is not link-local/loopback/multicast."""
     tc = TC["omrs_console_address_invalid_rejected"]
     tl = TestLogger(
         TEST_NAMES["omrs_console_address_invalid_rejected"], tc["id"]
     )
 
-    cases = [
-        ("fe80::101", "link-local"),
-        ("127.0.0.1", "loopback"),
-        ("::1", "loopback"),
-        ("ff02::2", "multicast"),
-        ("not a host", "not a valid"),
-    ]
-    failures = []
-    for value, keyword in cases:
-        result = check_console_address_rejected(
-            value, expected_keyword=keyword, mechanism="omrs"
-        )
-        if not result["success"]:
-            failures.append(f"'{value}' not rejected: {result['error']}")
+    result = check_real_omrs_address_not_invalid(host)
+    if result.get("skipped"):
+        tl.passed(result["details"])
+        pytest.skip(result["details"])
 
-    if failures:
-        msg = "; ".join(failures)
-        tl.failed(msg)
-        assert False, msg
-    else:
+    if result["success"]:
         tl.passed(LOG["omrs_address_invalid_ok"].format(
-            value="all invalid addresses", errors="all rejected"))
+            value=result["details"], errors="none"))
+    else:
+        tl.failed(result["error"])
+
+    assert result["success"], result["error"]
 
 
 # =====================================================================

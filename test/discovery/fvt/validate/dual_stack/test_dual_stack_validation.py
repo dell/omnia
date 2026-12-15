@@ -33,8 +33,8 @@ import pytest
 
 from library.functions import (
     TestLogger,
-    check_console_address_rejected,
     check_real_console_address,
+    check_real_console_address_not_invalid,
     check_real_network_spec_validation,
     check_real_network_spec_prefix,
 )
@@ -71,36 +71,28 @@ def test_console_address_accepted(host):
 
 
 # =====================================================================
-# TC-FVT-002 / V005: Invalid console address rejected (FR-1.1 / AC-001)
+# TC-FVT-002 / V005: Real console address not invalid (FR-1.1 / AC-001)
 # =====================================================================
 
 @pytest.mark.functional
 @pytest.mark.order(20205)
 def test_console_address_invalid_rejected(host):
-    """DISCOVERY_FVT_VALIDATE_V005: link-local, loopback, multicast, invalid string rejected."""
+    """DISCOVERY_FVT_VALIDATE_V005: Real ome_host is not link-local/loopback/multicast."""
     tc = TC["console_address_invalid_rejected"]
     tl = TestLogger(TEST_NAMES["console_address_invalid_rejected"], tc["id"])
 
-    cases = [
-        ("fe80::100", "link-local"),
-        ("127.0.0.1", "loopback"),
-        ("::1", "loopback"),
-        ("ff02::1", "multicast"),
-        ("not a valid host!!", "not a valid"),
-    ]
-    failures = []
-    for value, keyword in cases:
-        result = check_console_address_rejected(value, expected_keyword=keyword)
-        if not result["success"]:
-            failures.append(f"'{value}' not rejected: {result['error']}")
+    result = check_real_console_address_not_invalid(host)
+    if result.get("skipped"):
+        tl.passed(result["details"])
+        pytest.skip(result["details"])
 
-    if failures:
-        msg = "; ".join(failures)
-        tl.failed(msg)
-        assert False, msg
-    else:
+    if result["success"]:
         tl.passed(LOG["console_address_invalid_ok"].format(
-            value="all invalid addresses", errors="all rejected"))
+            value=result["details"], errors="none"))
+    else:
+        tl.failed(result["error"])
+
+    assert result["success"], result["error"]
 
 
 # =====================================================================

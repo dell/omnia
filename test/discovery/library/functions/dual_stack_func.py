@@ -360,6 +360,148 @@ def check_real_canonical_header(host) -> Dict[str, Any]:
     }
 
 
+def check_real_console_address_not_invalid(host) -> Dict[str, Any]:
+    """V005: Read the real ome_host from discovery_config.yml and verify it
+    is NOT an invalid address (link-local, loopback, multicast, malformed).
+
+    - If ome_host is empty: skip.
+    - If ome_host is a valid address: pass.
+    - If ome_host is link-local/loopback/multicast/malformed: fail.
+    """
+    import ipaddress as _ipa
+
+    dc = read_real_discovery_config(host)
+    if not dc["success"]:
+        return {"success": False, "details": "", "error": dc["error"]}
+    config = dc["config"]
+    ome_host = (config.get("ome_host") or config.get("ome_ip") or "").strip()
+    if not ome_host:
+        return {
+            "success": True, "skipped": True,
+            "details": "ome_host/ome_ip is empty — skipping invalid address check",
+            "error": "",
+        }
+    return _validate_address_not_invalid(ome_host, "ome_host")
+
+
+def check_real_omrs_address_not_invalid(host) -> Dict[str, Any]:
+    """V009: Read the real omrs_host from discovery_config.yml and verify it
+    is NOT an invalid address.
+
+    - If OMRS not configured: skip.
+    - If omrs_host is valid: pass.
+    - If omrs_host is link-local/loopback/multicast/malformed: fail.
+    """
+    dc = read_real_discovery_config(host)
+    if not dc["success"]:
+        return {"success": False, "details": "", "error": dc["error"]}
+    config = dc["config"]
+    mechanism = (config.get("discovery_mechanism") or "").strip().lower()
+    omrs_host = (config.get("omrs_host") or config.get("omrs_ip") or "").strip()
+    if mechanism != "omrs" or not omrs_host:
+        return {
+            "success": True, "skipped": True,
+            "details": "OMRS not configured — skipping invalid address check",
+            "error": "",
+        }
+    return _validate_address_not_invalid(omrs_host, "omrs_host")
+
+
+def _validate_address_not_invalid(value: str, field: str) -> Dict[str, Any]:
+    """Check that an address is not link-local, loopback, multicast, or malformed."""
+    import ipaddress as _ipa
+
+    # Try parsing as IP address
+    try:
+        addr = _ipa.ip_address(value)
+        issues = []
+        if addr.is_link_local:
+            issues.append("link-local")
+        if addr.is_loopback:
+            issues.append("loopback")
+        if addr.is_multicast:
+            issues.append("multicast")
+        if issues:
+            msg = f"{field}='{value}' is {', '.join(issues)}"
+            return {"success": False, "details": msg, "error": msg}
+        return {
+            "success": True,
+            "details": f"{field}='{value}' is a valid {type(addr).__name__}",
+            "error": "",
+        }
+    except ValueError:
+        pass
+
+    # Not a raw IP — could be a hostname; validate it's not obviously malformed
+    if not value or " " in value or "!" in value:
+        msg = f"{field}='{value}' is malformed"
+        return {"success": False, "details": msg, "error": msg}
+
+    return {
+        "success": True,
+        "details": f"{field}='{value}' is a valid hostname/address",
+        "error": "",
+    }
+
+
+def check_real_alias_conflict(host) -> Dict[str, Any]:
+    """V021: Read real discovery_config.yml and check for ome_host/ome_ip conflict.
+
+    - If both ome_host and ome_ip present with DIFFERENT values: fail.
+    - If both present with same value: pass (deprecated but not conflicting).
+    - If only one or neither present: pass.
+    - Also checks omrs_host/omrs_ip the same way.
+    """
+    dc = read_real_discovery_config(host)
+    if not dc["success"]:
+        return {"success": False, "details": "", "error": dc["error"]}
+    config = dc["config"]
+    conflicts = []
+
+    # Check ome_host vs ome_ip
+    ome_host = (config.get("ome_host") or "").strip()
+    ome_ip = (config.get("ome_ip") or "").strip()
+    if ome_host and ome_ip and ome_host != ome_ip:
+        conflicts.append(
+            f"ome_host='{ome_host}' vs ome_ip='{ome_ip}' — values differ"
+        )
+
+    # Check omrs_host vs omrs_ip
+    omrs_host = (config.get("omrs_host") or "").strip()
+    omrs_ip = (config.get("omrs_ip") or "").strip()
+    if omrs_host and omrs_ip and omrs_host != omrs_ip:
+        conflicts.append(
+            f"omrs_host='{omrs_host}' vs omrs_ip='{omrs_ip}' — values differ"
+        )
+
+    if conflicts:
+        msg = "; ".join(conflicts)
+        return {"success": False, "details": msg, "error": msg}
+
+    details_parts = []
+    if ome_host and ome_ip:
+        details_parts.append(f"ome_host=ome_ip='{ome_host}' (same, no conflict)")
+    elif ome_host:
+        details_parts.append(f"ome_host='{ome_host}' (canonical only, no alias)")
+    elif ome_ip:
+        details_parts.append(f"ome_ip='{ome_ip}' (deprecated alias only)")
+    else:
+        details_parts.append("OME not configured")
+
+    if omrs_host and omrs_ip:
+        details_parts.append(f"omrs_host=omrs_ip='{omrs_host}' (same, no conflict)")
+    elif omrs_host:
+        details_parts.append(f"omrs_host='{omrs_host}' (canonical only)")
+    elif omrs_ip:
+        details_parts.append(f"omrs_ip='{omrs_ip}' (deprecated alias only)")
+
+    return {
+        "success": True,
+        "details": "; ".join(details_parts) if details_parts else "No aliases configured",
+        "error": "",
+    }
+
+
 # =====================================================================
 # TC-FVT-001: Console address accepted (FR-1.1 / AC-001)
 # =====================================================================

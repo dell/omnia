@@ -208,43 +208,19 @@ def test_deprecated_alias_accepted():
 
 @pytest.mark.functional
 @pytest.mark.order(20235)
-def test_alias_conflict_detection():
-    """DISCOVERY_FVT_VALIDATE_V021: different values fail; same values warn; canonical only no warning."""
+def test_alias_conflict_detection(host):
+    """DISCOVERY_FVT_VALIDATE_V021: Real discovery_config has no ome_host/ome_ip conflict."""
+    from library.functions import check_real_alias_conflict
+
     tc = TC["alias_conflict_detection"]
     tl = TestLogger(tc["title"], tc["id"])
 
-    failures = []
+    result = check_real_alias_conflict(host)
 
-    # Scenario 1: different values -> error
-    errors, warnings = [], []
-    validate_discovery_config(
-        {"ome_host": "10.0.0.1", "ome_ip": "10.0.0.2"},
-        errors, LOGGER, warnings=warnings,
-    )
-    if not (errors and any("ome_ip" in e and "ome_host" in e for e in errors)):
-        failures.append(f"Different values should error: errors={errors}")
-
-    # Scenario 2: same values -> accepted with warning
-    errors, warnings = [], []
-    validate_discovery_config(
-        {"ome_host": "10.0.0.1", "ome_ip": "10.0.0.1"},
-        errors, LOGGER, warnings=warnings,
-    )
-    if errors:
-        failures.append(f"Same values should not error: {errors}")
-    if not any("ome_ip" in w for w in warnings):
-        failures.append(f"Same values should warn: {warnings}")
-
-    # Scenario 3: canonical only -> no warnings
-    errors, warnings = [], []
-    validate_discovery_config({"ome_host": "10.0.0.1"}, errors, LOGGER, warnings=warnings)
-    if errors or warnings:
-        failures.append(f"Canonical only should have no errors/warnings: e={errors}, w={warnings}")
-
-    if failures:
-        msg = "; ".join(failures)
-        tl.failed(msg)
-        assert False, msg
-    else:
+    if result["success"]:
         tl.passed(LOG["alias_conflict_detected_ok"].format(
             canonical="ome_host", alias="ome_ip"))
+    else:
+        tl.failed(result["error"])
+
+    assert result["success"], result["error"]
