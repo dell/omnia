@@ -101,7 +101,7 @@ def _project(tmp_path, rows):
 def _validate(tmp_path, rows):
     log, warnings = _Log(), []
     errors = ha.validate_deployed_cluster_ha(
-        {"deployment": True}, _project(tmp_path, rows), log, warnings
+        {"deployment": True, "enable_k8s_ha": True}, _project(tmp_path, rows), log, warnings
     )
     # One-node racks have one BGP speaker; that advisory is covered in test_metallb_bgp.py.
     placement = [w for w in warnings if not w.startswith("network_spec.yml k8s_bgp:")]

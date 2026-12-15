@@ -548,6 +548,14 @@ def validate_deployed_cluster_ha(
     api_mode = "haproxy" if len(node_subnets) > 1 else "vip"
     _log_derived_mode(logger, api_mode, node_subnets)
     if api_mode == "haproxy":
+        # Multi-subnet clusters require enable_k8s_ha: true.  Any value other
+        # than the boolean True (including absent/None or explicit False) is
+        # incompatible with the HAProxy endpoint mode that multi-subnet forces.
+        if deployed_cluster.get("enable_k8s_ha") is not True:
+            record_error(
+                errors, logger, msg.ha_multi_subnet_requires_ha_enabled_msg()
+            )
+            return errors
         for message in node_errors:
             record_error(errors, logger, message)
         _validate_multi_subnet_nodes(
