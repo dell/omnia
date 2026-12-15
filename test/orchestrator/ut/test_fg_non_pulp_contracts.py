@@ -181,3 +181,119 @@ class TestFirstBootDeclaredPackages:
         assert "systemctl" not in pkgs
         assert "done" not in pkgs
         assert not findings
+
+    def test_chained_and_setopt_nogpgcheck_detected(self):
+        """Chained commands and --setopt=gpgcheck=0 are detected across segments (R2-O4)."""
+        runcmd = [
+            "dnf makecache && dnf install -y agent-d --setopt=gpgcheck=0",
+            "yum install -y agent-e --setopt=*.gpgcheck=0",
+        ]
+        pkgs, findings = parse_declared_packages(runcmd)
+        assert "agent-d" in pkgs
+        assert "agent-e" in pkgs
+        assert len(findings) == 2
+        assert all("--nogpgcheck bypass" in f for f in findings)
+
+
+class TestNodeLevelFailureAndGpgDefaults:
+    """R2-O1, R2-O2, R2-O3: Node-level failure handling, DNF defaults, and OIM resolution."""
+
+    def test_resolve_dnf_default_gpgcheck_absent_defaults_to_false(self, monkeypatch):
+        """When gpgcheck is absent in dnf.conf, default is False per dnf.conf(5) (R2-O1)."""
+        host = SimpleNamespace()
+        row = {"HOSTNAME": "node-1"}
+        cmd_result = SimpleNamespace(rc=0, stdout="[main]\nkeepcache=1\n")
+        monkeypatch.setattr(
+            fg_non_pulp_module, "remote_command",
+            lambda _h, _r, _cmd: cmd_result
+        )
+
+        fn = getattr(fg_non_pulp_module, "_resolve_dnf_default_gpgcheck")
+        default_val, err = fn(host, row)
+        assert default_val is False
+        assert err is None
+
+    def test_resolve_dnf_default_gpgcheck_unreadable_reports_not_verified(self, monkeypatch):
+        """When /etc/dnf/dnf.conf cannot be read (rc!=0), it returns not verified (R2-O1)."""
+        host = SimpleNamespace()
+        row = {"HOSTNAME": "node-1"}
+        cmd_result = SimpleNamespace(rc=1, stdout="")
+        monkeypatch.setattr(
+            fg_non_pulp_module, "remote_command",
+            lambda _h, _r, _cmd: cmd_result
+        )
+
+        fn = getattr(fg_non_pulp_module, "_resolve_dnf_default_gpgcheck")
+        default_val, err = fn(host, row)
+        assert default_val is False
+        assert "Failed to read /etc/dnf/dnf.conf" in err
+
+    def test_process_node_rpm_qa_failure_returns_not_verified(self, monkeypatch):
+        """rpm -qa failure returns not verified without fabricated findings (R2-O3, R2-O5)."""
+        host = SimpleNamespace()
+        row = {"HOSTNAME": "node-1", "EXPECTED_FUNCTIONAL_GROUP": "fg_1"}
+        rpm_fail = SimpleNamespace(rc=127, stdout="")
+        monkeypatch.setattr(
+            fg_non_pulp_module, "remote_command",
+            lambda _h, _r, _cmd: rpm_fail
+        )
+        monkeypatch.setattr(
+            fg_non_pulp_module, "_declared_first_boot_packages",
+            lambda _h, _fg: (["pkg-a"], [])
+        )
+
+        fn = getattr(fg_non_pulp_module, "_process_node_non_pulp")
+        res, msg = fn(host, row, None, {}, ["192.0.2.1"])
+        assert res.success is False
+        assert res.origin == "unverifiable"
+        assert "Failed to query installed RPMs" in res.findings[0]
+        assert "✗ not verified" in msg
+        assert not any("Cloud-init execution did not reach" in f for f in res.findings)
+
+    def test_process_node_repo_read_failure_returns_not_verified(self, monkeypatch):
+        """Repo listing or read failure returns not verified cleanly (R2-O3, R2-O5)."""
+        host = SimpleNamespace()
+        row = {"HOSTNAME": "node-1", "EXPECTED_FUNCTIONAL_GROUP": "fg_1"}
+
+        def mock_remote(_h, _r, cmd):
+            if "rpm -qa" in cmd:
+                return SimpleNamespace(rc=0, stdout="pkg-a|1.0-1\n")
+            if "cat /etc/dnf/dnf.conf" in cmd:
+                return SimpleNamespace(rc=0, stdout="[main]\ngpgcheck=1\n")
+            if "ls -1 /etc/yum.repos.d" in cmd:
+                return SimpleNamespace(rc=1, stdout="")
+            return SimpleNamespace(rc=0, stdout="")
+
+        monkeypatch.setattr(fg_non_pulp_module, "remote_command", mock_remote)
+        monkeypatch.setattr(
+            fg_non_pulp_module, "_declared_first_boot_packages",
+            lambda _h, _fg: (["pkg-a"], [])
+        )
+
+        fn = getattr(fg_non_pulp_module, "_process_node_non_pulp")
+        res, msg = fn(host, row, None, {}, ["192.0.2.1"])
+        assert res.success is False
+        assert res.origin == "unverifiable"
+        assert "✗ not verified" in msg
+        assert any("No repository configuration files found" in f for f in res.findings)
+
+    def test_resolve_oim_admin_ip_from_network_spec(self, monkeypatch):
+        """OIM admin IP is extracted from network_spec admin_network (R2-O2)."""
+        host = SimpleNamespace()
+        net_spec_data = {
+            "Networks": [
+                {"admin_network": {"primary_oim_admin_ip": "192.0.2.100"}}
+            ]
+        }
+        monkeypatch.setattr(
+            fg_non_pulp_module, "resolve_target_input_project_path",
+            lambda _h: "/target/input"
+        )
+        monkeypatch.setattr(
+            fg_non_pulp_module, "read_yaml_mapping",
+            lambda _h, _p: net_spec_data
+        )
+
+        fn = getattr(fg_non_pulp_module, "_resolve_oim_admin_ip")
+        ip = fn(host, {})
+        assert ip == "192.0.2.100"

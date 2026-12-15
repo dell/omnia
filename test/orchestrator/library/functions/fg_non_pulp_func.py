@@ -289,14 +289,37 @@ def evaluate_non_pulp_node(
     )
 
 
-def _extract_runcmd_tokens(entry: Any) -> List[str]:
-    """Extract argument tokens from a runcmd entry."""
+def _extract_runcmd_segments(entry: Any) -> List[List[str]]:
+    """Extract argument token lists for every shell segment in a runcmd entry."""
     if isinstance(entry, list):
-        return [str(t).strip() for t in entry if str(t).strip()]
+        tokens = [str(t).strip() for t in entry if str(t).strip()]
+        return [tokens] if tokens else []
     if isinstance(entry, str):
-        cmd_part = re.split(r"&&|;|\|\||\|", entry)[0].strip()
-        return cmd_part.split()
+        segments = [s.strip() for s in re.split(r"&&|;|\|\||\|", entry) if s.strip()]
+        return [seg.split() for seg in segments if seg.split()]
     return []
+
+
+def _parse_install_tokens(tokens: List[str]) -> Tuple[List[str], bool]:
+    """Parse installed packages and detect nogpgcheck flags from command tokens."""
+    has_bypass = any(
+        "nogpgcheck" in t.lower()
+        or "gpgcheck=0" in t.lower()
+        or "gpgcheck=false" in t.lower()
+        for t in tokens
+    )
+    if "install" not in tokens:
+        return [], has_bypass
+
+    packages = []
+    idx = tokens.index("install") + 1
+    for tok in tokens[idx:]:
+        if tok.startswith("-") or tok in ("group", "module"):
+            continue
+        if tok.endswith(".rpm") or "://" in tok:
+            continue
+        packages.append(tok)
+    return packages, has_bypass
 
 
 def parse_declared_packages(
@@ -305,8 +328,8 @@ def parse_declared_packages(
 ) -> Tuple[List[str], List[str]]:
     """Return packages and any security findings from cloud-init runcmd and packages keys (AC-014).
 
-    Handles shell operators, list-form runcmd entries, native packages key, and detects
-    --nogpgcheck bypasses (C1, C6).
+    Handles chained shell operators, list-form runcmd entries, native packages key, and detects
+    --nogpgcheck / --setopt=*gpgcheck=0 bypasses across all segments (C1, C6, R2-O4).
 
     Returns:
         Tuple of (declared_packages, security_findings).
@@ -315,25 +338,21 @@ def parse_declared_packages(
     findings: List[str] = []
 
     if isinstance(packages_key, list):
-        for item in packages_key:
-            if isinstance(item, str) and item.strip():
-                declared.append(item.strip())
+        declared.extend(
+            item.strip()
+            for item in packages_key
+            if isinstance(item, str) and item.strip()
+        )
 
     for entry in runcmd if isinstance(runcmd, list) else []:
-        tokens = _extract_runcmd_tokens(entry)
-        if not tokens or not any(t in ("dnf", "yum") for t in tokens) or "install" not in tokens:
-            continue
-
-        if any(t in ("--nogpgcheck", "gpgcheck=0") for t in tokens):
-            findings.append("Insecure first-boot install command uses --nogpgcheck bypass")
-
-        idx = tokens.index("install") + 1
-        for tok in tokens[idx:]:
-            if tok.startswith("-") or tok in ("group", "module"):
+        segments = _extract_runcmd_segments(entry)
+        for tokens in segments:
+            if not tokens or not any(t in ("dnf", "yum") for t in tokens):
                 continue
-            if tok.endswith(".rpm") or "://" in tok:
-                continue
-            declared.append(tok)
+            pkgs, has_bypass = _parse_install_tokens(tokens)
+            if has_bypass:
+                findings.append("Insecure first-boot install command uses --nogpgcheck bypass")
+            declared.extend(pkgs)
 
     unique_pkgs: List[str] = []
     for p in declared:
@@ -357,19 +376,50 @@ def _declared_first_boot_packages(host, fg_name: str) -> Tuple[List[str], List[s
     return parse_declared_packages(ci.get("runcmd"), ci.get("packages"))
 
 
-def _resolve_dnf_default_gpgcheck(host, row: Dict[str, str]) -> bool:
-    """Read /etc/dnf/dnf.conf on the node to determine default gpgcheck setting."""
-    dnf_cmd = remote_command(host, row, "cat /etc/dnf/dnf.conf 2>/dev/null || true")
-    if dnf_cmd.rc != 0 or not dnf_cmd.stdout.strip():
-        return True
+def _resolve_oim_admin_ip(host, context: Dict[str, Any]) -> str:
+    """Resolve OIM admin IP from context network_spec or network_spec.yml file."""
+    spec = context.get("network_spec") or {}
+    if isinstance(spec, dict):
+        admin_ip = str(spec.get("primary_oim_admin_ip", "")).strip()
+        if admin_ip:
+            return admin_ip
+
+    try:
+        inp = resolve_target_input_project_path(host)
+        net_path = posixpath.join(inp, "network_spec.yml")
+        net_data = read_yaml_mapping(host, net_path)
+        networks = net_data.get("Networks", net_data.get("networks", []))
+        if isinstance(networks, list):
+            for network in networks:
+                if isinstance(network, dict) and isinstance(network.get("admin_network"), dict):
+                    ip = str(network["admin_network"].get("primary_oim_admin_ip", "")).strip()
+                    if ip:
+                        return ip
+    except (KeyError, OSError, TypeError, ValueError):
+        pass
+
+    env_ip = os.getenv("SYSTEM_ADMIN_NIC_IPV4", "").strip()
+    return env_ip
+
+
+def _resolve_dnf_default_gpgcheck(host, row: Dict[str, str]) -> Tuple[bool, Optional[str]]:
+    """Read /etc/dnf/dnf.conf on the node to determine default gpgcheck setting (R2-O1).
+
+    Per dnf.conf(5), built-in default is False (0). If unreadable, reports not verified.
+    """
+    dnf_cmd = remote_command(host, row, "cat /etc/dnf/dnf.conf 2>/dev/null")
+    if dnf_cmd.rc != 0:
+        return False, f"Failed to read /etc/dnf/dnf.conf (exit {dnf_cmd.rc})"
+    if not dnf_cmd.stdout.strip():
+        return False, None
     parser = configparser.ConfigParser(interpolation=None)
     try:
         parser.read_file(io.StringIO(dnf_cmd.stdout))
         if parser.has_option("main", "gpgcheck"):
-            return parser.get("main", "gpgcheck").strip().lower() in ("1", "true", "yes")
-    except (configparser.Error, UnicodeDecodeError):
-        pass
-    return True
+            return parser.get("main", "gpgcheck").strip().lower() in ("1", "true", "yes"), None
+    except (configparser.Error, UnicodeDecodeError) as exc:
+        return False, f"Error parsing /etc/dnf/dnf.conf: {exc}"
+    return False, None
 
 
 def _read_all_node_repo_configs(
@@ -411,24 +461,49 @@ def _process_node_non_pulp(
     rpm_cmd = remote_command(host, row, "rpm -qa --qf '%{NAME}|%{VERSION}-%{RELEASE}\\n'")
     if rpm_cmd.rc != 0:
         err = f"Failed to query installed RPMs (exit {rpm_cmd.rc})"
-        res = evaluate_non_pulp_node(
-            row, "unverifiable", declared_pkgs, {}, [], False, False, False, False, oim_ips
+        res = NonPulpValidationResult(
+            success=False,
+            hostname=row.get("HOSTNAME", "unknown"),
+            functional_group=fg,
+            origin="unverifiable",
+            package_status="unverifiable",
+            findings=[err],
+            cloud_init_passed=False,
+            services_passed=False,
+            pulp_independent=True,
         )
-        res.success = False
-        res.findings.append(err)
         return res, f"✗ not verified: {err}"
 
     installed_pkgs = parse_rpm_query_output(rpm_cmd.stdout)
-    default_gpg = _resolve_dnf_default_gpgcheck(host, row)
+    default_gpg, dnf_err = _resolve_dnf_default_gpgcheck(host, row)
+    if dnf_err:
+        res = NonPulpValidationResult(
+            success=False,
+            hostname=row.get("HOSTNAME", "unknown"),
+            functional_group=fg,
+            origin="unverifiable",
+            package_status="unverifiable",
+            findings=[dnf_err],
+            cloud_init_passed=False,
+            services_passed=False,
+            pulp_independent=True,
+        )
+        return res, f"✗ not verified: {dnf_err}"
+
     read_ok, repo_configs, repo_read_findings = _read_all_node_repo_configs(host, row, default_gpg)
     if not read_ok:
         err = "; ".join(repo_read_findings)
-        res = evaluate_non_pulp_node(
-            row, "unverifiable", declared_pkgs, installed_pkgs, [],
-            False, False, False, False, oim_ips
+        res = NonPulpValidationResult(
+            success=False,
+            hostname=row.get("HOSTNAME", "unknown"),
+            functional_group=fg,
+            origin="unverifiable",
+            package_status="unverifiable",
+            findings=[err],
+            cloud_init_passed=False,
+            services_passed=False,
+            pulp_independent=True,
         )
-        res.success = False
-        res.findings.append(err)
         return res, f"✗ not verified: {err}"
 
     ci_ok, _ = direct_cloud_init_probe(host, row)
@@ -465,9 +540,15 @@ def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
         validated_nodes, all_passed = 0, True
         node_details: List[Tuple[str, str]] = []
 
-        spec = context.get("network_spec") or {}
-        admin_ip = str(spec.get("primary_oim_admin_ip", "")).strip()
-        oim_ips = [admin_ip] if admin_ip else []
+        admin_ip = _resolve_oim_admin_ip(host, context)
+        if not admin_ip:
+            return runtime_result(
+                False,
+                summary,
+                [("OIM Admin IP", "unknown"),
+                 ("Status", "✗ not verified: Unable to resolve OIM admin address")],
+            )
+        oim_ips = [admin_ip]
         fg_packages_cache: Dict[str, Tuple[List[str], List[str]]] = {}
 
         for row in rows:
@@ -480,10 +561,14 @@ def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
                 all_passed = False
             node_details.append((f"  {row['HOSTNAME']}", detail_msg))
 
+        sig_status = (
+            "enforced on all external/customer repositories"
+            if all_passed else "signature verification failed or not verified on one or more nodes"
+        )
         fields = [
             ("Validated nodes", validated_nodes),
             ("Pulp dependency", "Pulp repository access not required for external group"),
-            ("Signature verification", "enforced on all external/customer repositories"),
+            ("Signature verification", sig_status),
         ] + node_details
 
         return runtime_result(all_passed, summary, fields)
