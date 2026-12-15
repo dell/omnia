@@ -35,7 +35,7 @@ verification suites in this order:
 |-------|-------------|
 | precheck | `connectivity` |
 | validate | `status` |
-| prepare | `container` → `s3` |
+| prepare | `container` → `s3` → `dual_stack` |
 | build | `aarch64` → `s3` → `registry` → `naming` → `image_verification` |
 
 Within the AArch64 suite, checks run in dependency order: passwordless SSH,
@@ -109,6 +109,18 @@ These cases verify the infrastructure created by the `prepare` flow.
 | 6 | IMGBM_FVT_PREPARE_V006 | `test_registry_reachable` | sanity | Calls the configured registry HTTP catalog endpoint. | Endpoint responds successfully and its repositories can be listed. |
 | 7 | IMGBM_FVT_PREPARE_V008 | `test_registry_image_version` | sanity | Inspects the running registry container image. | The active container uses `docker.io/library/registry:3.1.2`. |
 | 8 | IMGBM_FVT_PREPARE_V007 | `test_s3_buckets_after_prepare` | sanity | Lists required S3 buckets through `s3cmd` and reports each bucket name. | Both `s3://boot-images` and `s3://efi` are present. |
+
+### Dual-stack prepare suite (ER-IMG-001, Story 1925)
+
+Read-only checks of the MinIO and registry that prepare deployed. They use the MinIO root credentials
+from its quadlet (never printed) and skip when MinIO is not running or the OIM has no IPv6.
+
+| TC ID | Test | ER case | Validation | Pass criteria |
+|-------|------|---------|------------|---------------|
+| IMGBM_FVT_PREPARE_V009 | `test_minio_lists_boot_images_by_hostname_ipv4_and_bracketed_ipv6` | TC-FVT-001 | `s3cmd ls` through the hostname, the IPv4 and `[ipv6]:9000`. | `s3://boot-images` is listed by every form. |
+| IMGBM_FVT_PREPARE_V010 | `test_ipv6_ports_mirror_the_ipv4_ports` | TC-FVT-001 | Probes the published ports and their neighbours over both families. | The reachable sets are equal and include 9000, 9001 and 5000. |
+| IMGBM_FVT_PREPARE_V011 | `test_s3cmd_keeps_the_brackets_and_lists_a_bucket_over_ipv6` | TC-FVT-017 | Renders the real `s3cfg.j2` for an external endpoint `http://[ipv6]:9000` and lists a bucket. | `host_base` is `[ipv6]:9000` and the listing succeeds. |
+| IMGBM_FVT_PREPARE_V012 | `test_per_family_health_tasks_pass_against_the_running_minio` | TC-FVT-016 | Runs the real health and console tasks for both families. | All four probes answer 200. |
 
 ## Build test cases
 
@@ -298,6 +310,9 @@ Run from `test/image_build_manager/`:
 ./run_validation.sh fvt_image_build_manager validate test
 ./run_validation.sh fvt_image_build_manager prepare test
 ./run_validation.sh fvt_image_build_manager build test
+
+# Dual-stack MinIO checks of ER-IMG-001 against the running MinIO (read-only)
+./run_validation.sh fvt_image_build_manager prepare verify --suite dual_stack
 
 # Verify the existing non-cleanup deployment without running a playbook
 ./run_validation.sh fvt_image_build_manager verify
