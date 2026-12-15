@@ -73,6 +73,21 @@
         else cleanup_k8s_mount_point
       }}
 
+# Read the PXE mapping CSV early so it is available for HAProxy control-plane
+# node selection (below) as well as the later etcd node discovery. The CSV
+# lives on the OIM (localhost) and is always available even when the cluster
+# is down. This is a harmless read (slurp) so it runs in both preserve and
+# wipe modes.
+- name: Local Storage | Read PXE mapping CSV for node discovery
+  ansible.builtin.slurp:
+    src: "{{ pxe_mapping_file_path }}"
+  register: _pxe_mapping_raw
+  failed_when: false
+  when:
+    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
+      (_cleanup_etcd_disk_entries | default([]) | length) > 0
+    - pxe_mapping_file_path | default('') | length > 0
+
 # In HAProxy (multi-subnet) mode there is no floating VIP on the network.
 # The virtual_ip_address from omnia_config.yml exists in config but no host
 # answers on that IP, so delegating kubectl/helm to it would time out.
@@ -88,6 +103,10 @@
         exit 0
       fi
     done
+    if [ -f "{{ _cleanup_k8s_local_share_dir }}/haproxy/haproxy.cfg" ]; then
+      echo "haproxy"
+      exit 0
+    fi
     echo "vip"
   args:
     executable: /bin/bash
@@ -99,32 +118,30 @@
     - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
       (_cleanup_etcd_disk_entries | default([]) | length) > 0
 
+# Resolve a real control-plane node IP for HAProxy mode. We use the PXE
+# mapping CSV as the authoritative source because it identifies control-plane
+# nodes by functional group name (service_kube_control_plane_*). The marker
+# files (cluster_initialized_*) cover ALL nodes (workers included) and sort
+# alphabetically, so picking the first one could land on a worker that has
+# no /etc/kubernetes/admin.conf — causing the API reachability check to fail
+# and silently skipping all kubectl/helm cleanup.
 - name: Local Storage | Find a real control-plane node IP for HAProxy mode
-  ansible.builtin.shell: |
-    set -o pipefail
-    for f in {{ _cleanup_k8s_local_share_dir }}/cluster_state/cluster_initialized_*; do
-      [ -f "$f" ] || continue
-      ip="${f##*cluster_initialized_}"
-      if [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
-        echo "$ip"
-        exit 0
-      fi
-    done
-    echo ""
-  args:
-    executable: /bin/bash
-  register: _cleanup_haproxy_cp_node
-  changed_when: false
-  failed_when: false
+  ansible.builtin.set_fact:
+    _cleanup_haproxy_cp_ip: "{{ ((_pxe_mapping_raw.content | default('') | b64decode).split('\n') | reject('match', '^\\s*$') | reject('match', '^\\s*#') | select('match', _haproxy_cp_pattern) | map('regex_replace', '^(?:[^,]*,){6}([^,]+).*$', '\\1') | list) | first | default('') }}"
+  vars:
+    _haproxy_cp_pattern: "^({{ (_cleanup_etcd_disk_entries | map(attribute='functional_group_prefix') | flatten | list) | default(['service_kube_control_plane'], true) | join('|') }})"
   when:
     - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
+    - _pxe_mapping_raw is defined
+    - _pxe_mapping_raw.content is defined
+    - _pxe_mapping_raw.content | length > 0
 
 - name: Local Storage | Override VIP with real CP node in HAProxy mode
   ansible.builtin.set_fact:
-    cleanup_kube_vip: "{{ _cleanup_haproxy_cp_node.stdout | trim }}"
+    cleanup_kube_vip: "{{ _cleanup_haproxy_cp_ip | trim }}"
   when:
     - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
-    - (_cleanup_haproxy_cp_node.stdout | default('') | trim) | length > 0
+    - (_cleanup_haproxy_cp_ip | default('') | trim) | length > 0
 
 - name: Local Storage | HAProxy mode notice
   ansible.builtin.debug:
@@ -201,22 +218,9 @@
       (_cleanup_etcd_disk_entries | default([]) | length) > 0
     - cleanup_k8s_mount_point | default('') | length > 0
 
-# Read the PXE mapping CSV to discover ALL nodes that belong to each
-# functional_group_prefix. During provisioning, every node in the matching
-# group gets a local disk — not just the ones in node_overrides. The cleanup
-# must discover them the same way. The CSV lives on the OIM (localhost) and
-# is always available even when the cluster is down.
-- name: Local Storage | Read PXE mapping CSV for functional group node discovery
-  ansible.builtin.slurp:
-    src: "{{ pxe_mapping_file_path }}"
-  register: _pxe_mapping_raw
-  failed_when: false
-  when:
-    - not (_local_storage_preserve | bool)
-    - not dry_run | default(false) | bool
-    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
-      (_cleanup_etcd_disk_entries | default([]) | length) > 0
-    - pxe_mapping_file_path | default('') | length > 0
+# PXE mapping CSV was already read at the top of this file (shared read)
+# for both HAProxy control-plane node selection and functional group node
+# discovery. No need to re-read it here.
 
 - name: Kafka Local Storage | Ordering safety guard (FR-5.1)
   when:

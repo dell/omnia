@@ -374,6 +374,24 @@ def test_haproxy_mode_detection_exists(cleanup_local_storage_tasks):
     assert "bgp" in shell_content, "Must detect bgp as the HAProxy indicator"
 
 
+def test_haproxy_cp_node_uses_pxe_mapping(cleanup_local_storage_tasks):
+    """TC-UT-009: HAProxy CP node selection uses PXE mapping CSV, not marker file glob."""
+    task = next(
+        (t for t in cleanup_local_storage_tasks
+         if "Find a real control-plane node IP for HAProxy mode" in t.get("name", "")),
+        None,
+    )
+    assert task is not None, "HAProxy CP node selection task must exist"
+    task_expr = str(task)
+    assert "service_kube_control_plane" in task_expr, (
+        "Must filter PXE mapping for service_kube_control_plane groups to guarantee "
+        "a real control-plane node is selected (not a worker)"
+    )
+    assert "_pxe_mapping_raw" in task_expr, (
+        "Must use the PXE mapping CSV as the data source"
+    )
+
+
 def test_haproxy_vip_override_exists(cleanup_local_storage_tasks):
     """TC-UT-009: VIP override task replaces cleanup_kube_vip with real CP node in HAProxy mode."""
     override_task = next(
@@ -388,6 +406,22 @@ def test_haproxy_vip_override_exists(cleanup_local_storage_tasks):
     )
     fact = override_task.get("ansible.builtin.set_fact", {})
     assert "cleanup_kube_vip" in fact, "Override must set cleanup_kube_vip"
+
+
+def test_pxe_read_precedes_haproxy_detection(cleanup_local_storage_tasks):
+    """TC-UT-009: PXE mapping CSV is read before HAProxy detection so CP node selection can use it."""
+    names = [t.get("name", "") for t in cleanup_local_storage_tasks]
+    pxe_idx = next(
+        i for i, n in enumerate(names)
+        if "Read PXE mapping CSV for node discovery" in n
+    )
+    detect_idx = next(
+        i for i, n in enumerate(names)
+        if "Detect HAProxy mode" in n
+    )
+    assert pxe_idx < detect_idx, (
+        "PXE mapping read must precede HAProxy detection"
+    )
 
 
 def test_haproxy_detection_precedes_add_host(cleanup_local_storage_tasks):
