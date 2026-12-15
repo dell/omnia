@@ -378,6 +378,30 @@ restart. A replaced certificate import is retained as rollback material. Set
 certificate rotation. Run the suite only against an appliance authorized for
 configuration.
 
+### OME telemetry and alerts prerequisites
+
+OME only has `ome.telemetry` data for devices in its power monitoring (the
+`PowerService` of Power Manager), and it forwards an alert (`ome.alerts`) only
+when it raises one after forwarding started. The OME topic and data tests check
+these prerequisites through the OME REST API and skip with the reason instead of
+failing:
+
+- **No `PowerService` (older OME or no Power Manager):** the telemetry tests
+  skip and name the OME version.
+- **`PowerService/MonitoredDevices` is empty:** the telemetry tests skip and
+  show the `PowerService.AddDevices` call. Set
+  `ome_auto_add_monitored_devices: true` in `test_config.yml` to let the suite
+  add every OME device to power monitoring first (it changes the OME
+  configuration, so it is off by default). OME forwards telemetry hourly, so the
+  telemetry tests keep skipping until the first transfer arrives.
+- **No alert since forwarding began:** the alert tests skip and show the newest
+  OME alert. Forwarding began at the oldest entry of the forwarder's sync
+  history. A newer alert with an empty topic is a failure.
+- **Topic check (`TEL_FVT_DEPLOY_V077`):** `ome.telemetry` and `ome.alerts` are
+  not required to exist while one of the cases above applies.
+
+If OME cannot be queried, nothing is skipped and a missing topic or data fails.
+
 ---
 
 ## Architecture

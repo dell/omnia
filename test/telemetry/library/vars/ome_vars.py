@@ -189,6 +189,13 @@ OME_MAX_FIELDS_SHOWN = 6
 # Default Kafka forwarder ID in OME
 OME_FORWARDER_ID = 10
 
+# OME produces ome.telemetry only for devices in power monitoring (the
+# PowerService of Power Manager) and ome.alerts only when OME raises an alert.
+OME_TELEMETRY_TOPIC_SUFFIX = "telemetry"
+OME_ALERTS_TOPIC_SUFFIX = "alerts"
+OME_DEVICE_LIST_LIMIT = 1000
+OME_URI_NOT_FOUND_MESSAGE_ID = "CGEN1006"
+
 
 # =============================================================================
 # OME Command Templates
@@ -319,6 +326,14 @@ OME_CMD_TEMPLATES: Dict[str, str] = {
 
     # Test Kafka connection
     "ome_test_kafka_connection": (
+        "curl -sk -u %s --max-time 30"
+        " -w 'HTTP_CODE:%%{http_code}'"
+        " -X POST -H 'Content-Type: application/json'"
+        " -d %s %s"
+    ),
+
+    # Add devices to OME power monitoring (Power Manager, source of telemetry)
+    "ome_add_power_devices": (
         "curl -sk -u %s --max-time 30"
         " -w 'HTTP_CODE:%%{http_code}'"
         " -X POST -H 'Content-Type: application/json'"
