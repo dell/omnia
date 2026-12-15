@@ -69,10 +69,10 @@ IDENTITY_KEYS = ("name", "cluster_name", "address", "subnet")
 # schema rejects an empty value: an empty value in user_inputs.yml removes them from the file.
 # ib_addr_mode: with it the orchestrator runs the IPoIB pipeline for the rows that have an
 # IB_NIC_NAME; without it the pipeline is skipped (a cluster without InfiniBand).
-REMOVE_WHEN_EMPTY = ("ib_addr_mode", "powervault_config")
+REMOVE_WHEN_EMPTY = ("ib_addr_mode", "powervault_config", "local_storage")
 # Keys the shipped file only has as a comment: created (an empty list that the items are
 # merged into) when user_inputs.yml gives a value, removed again when it is emptied.
-CREATE_WHEN_GIVEN = ("powervault_config",)
+CREATE_WHEN_GIVEN = ("powervault_config", "local_storage")
 # The user's values of a PowerVault. Without ip the item is ignored (no PowerVault); with an ip
 # the other two are required.
 POWERVAULT_REQUIRED = ("ip", "iscsi_initiator", "volume_id")
