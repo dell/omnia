@@ -19,6 +19,7 @@
     headers: "{{ _egl_headers }}"
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
+    follow_redirects: none
     status_code: [200]
   register: _egl_existing_tokens
   no_log: true
@@ -36,6 +37,7 @@
     headers: "{{ _egl_headers }}"
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
+    follow_redirects: none
     body_format: json
     body:
       name: "{{ external_gitlab_ci_token_name }}"

@@ -266,6 +266,8 @@
             status: {}
 
 {% endif %}
+{% include 'kubeadm_pinned_images.yaml.j2' %}
+
         - path: /usr/local/bin/install-helm.sh
           permissions: '0755'
           content: |
@@ -315,8 +317,6 @@
         - echo "tmpfs   /tmp/crio-storage   tmpfs   size={{ k8s_crio_storage_size }},noatime,nodev,nosuid   0 0" >> /etc/fstab
         - sudo swapoff -a
         - sudo sed -i '/ swap / s/^/#/' /etc/fstab
-        - sudo setenforce 0 || true
-        - sudo sed -i 's/^SELINUX=enforcing/SELINUX=permissive/' /etc/selinux/config
 
         # Enable and start firewalld
         - systemctl enable firewalld
@@ -485,6 +485,11 @@
               exit 1
             fi
             kubeadm config images pull --kubernetes-version={{ service_k8s_version }}
+            if ! /usr/local/bin/omnia-kubeadm-pinned-images.sh {{ service_k8s_version }}; then
+              echo "ERROR: Failed to pull the catalog-pinned Kubernetes images from the mirror."
+              echo "Re-run repo_manager.yml or fix the image digest in the catalog, then re-provision this node."
+              exit 1
+            fi
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
             /usr/local/bin/k8s-apiserver-lb.sh
 {% else %}

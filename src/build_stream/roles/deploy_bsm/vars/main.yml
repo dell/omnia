@@ -30,6 +30,8 @@ build_stream_image_tag: "1.4"
 # <image>:<tag> | sha256sum).
 build_stream_image_digest: "sha256:4f956cc422d1ec0891cc2bab912fc70133ae0f8541f3bbe81b7f34c2f97a326f"
 build_stream_image_ref: "{{ build_stream_image_name }}:{{ build_stream_image_tag }}@{{ build_stream_image_digest }}"
+build_stream_image_pull_retries: 5
+build_stream_image_pull_delay: 10
 
 # Dedicated Podman network shared with omnia_postgres (no host networking).
 # The database is reached by container name; only the API port is published.
@@ -119,6 +121,10 @@ build_stream_upload_dirs:
   - "repo_manager/input/{{ project_name }}"
   - "image_build_manager/input/{{ project_name }}"
   - "orchestrator/input/{{ project_name }}"
+# Read-only mounts. The result poller reads the composite-id build_status.yml of
+# Image Build Manager runs; the API never writes these directories.
+build_stream_read_only_dirs:
+  - "image_build_manager/output/{{ project_name }}"
 watcher_poll_interval_seconds: 2
 watcher_max_concurrent_jobs: 1
 watcher_default_timeout_minutes: 150
@@ -134,7 +140,14 @@ build_stream_ssl_dir: "{{ omnia_path }}/build_stream/ssl"
 build_stream_ssl_cert: "{{ build_stream_ssl_dir }}/bs_cert.pem"
 build_stream_ssl_key: "{{ build_stream_ssl_dir }}/bs_key.pem"
 build_stream_ssl_days: 365
+# Regenerate the certificate when it expires within 30 days.
+build_stream_ssl_renew_before_seconds: 2592000
 build_stream_ssl_file_mode: "0600"
+# The certificate must be a TLS server leaf, not a CA.
+build_stream_ssl_usage_ok: >-
+  {{ cert_usage.rc | default(1) == 0
+     and 'CA:FALSE' in cert_usage.stdout | default('')
+     and 'TLS Web Server Authentication' in cert_usage.stdout | default('') }}
 
 # JWT key configuration
 build_stream_jwt_keys_script: "{{ omnia_path }}/build_stream/scripts/generate_jwt_keys.sh"

@@ -41,6 +41,11 @@ ms_group_common_dest: "{{ metadata_svc_dir }}/ms-group-common.yaml"
 k8s_nfs_default_mnt_opts: "noatime,nolock"
 slurm_nfs_default_mnt_opts: "defaults,_netdev"
 
+# Kubernetes control plane image pinning (tag+digest from the catalog).
+# Kept outside /etc/kubernetes, which is wiped before kubeadm init and join.
+kubeadm_patch_dir: /etc/omnia/kubeadm-patches
+kube_proxy_image_ref_file: /etc/omnia/kube-proxy-image.ref
+
 # SSH keys
 ssh_key_path: "{{ ansible_user_dir | default('/root') }}/.ssh/oim_rsa.pub"
 ssh_private_key_path: "{{ ansible_user_dir | default('/root') }}/.ssh/oim_rsa"
@@ -96,7 +101,15 @@ sasl_nacanon_replace4: "SASL_NOCANON\ton\nURI\tldap://{{ hostvars['localhost']['
 
 # Boot-service params
 boot_svc_params_metadata_svc: 'cloud-init=enabled ds=nocloud;s=http://{{ cluster_boot_ip }}:8081/metadata-service/'
-boot_svc_params_opts: 'ip=dhcp rd.live.image rd.live.ram rd.neednet=1 rd.driver.blacklist=ccp,edac_core,power_meter,ahci,megaraid_sas modprobe.blacklist=ccp,edac_core,power_meter,ahci,megaraid_sas libata.force=1:disable,2:disable,3:disable,4:disable rd.luks=0 rd.md=0 rd.dm=0 console=tty0 console=ttyS0,115200 selinux=0 apparmor=0 ip6=off cloud-init=enabled' # noqa: yaml[line-length]
+# Security boot defaults (single source). RHEL: SELinux Permissive (staged rollout).
+# Ubuntu: AppArmor (no SELinux policy shipped).
+# boot_kernel_params is appended last, so it overrides these
+# (the kernel uses the last occurrence of a parameter).
+boot_svc_params_security: >-
+  {{ 'apparmor=1 security=apparmor'
+     if (hostvars['localhost']['cluster_os_type'] | default('rhel')) in ['ubuntu']
+     else 'selinux=1 enforcing=0' }}
+boot_svc_params_opts: 'ip=dhcp rd.live.image rd.live.ram rd.neednet=1 rd.driver.blacklist=ccp,edac_core,power_meter,ahci,megaraid_sas modprobe.blacklist=ccp,edac_core,power_meter,ahci,megaraid_sas libata.force=1:disable,2:disable,3:disable,4:disable rd.luks=0 rd.md=0 rd.dm=0 console=tty0 console=ttyS0,115200 {{ boot_svc_params_security }} ip6=off cloud-init=enabled' # noqa: yaml[line-length]
 
 # Error messages
 metadata_svc_failed_msg: |

@@ -105,13 +105,48 @@ SHARED_PATH = (
 
 MINIO_CONTAINER = "minio-server"
 REGISTRY_CONTAINER = "registry"
-REGISTRY_IMAGE = "docker.io/library/registry:3.1.2"
+
+
+def _load_registry_pin():
+    """Read the registry pin from the deploy_registry role vars (single source)."""
+    import yaml
+    path = os.path.join(
+        MONOREPO_ROOT, "src", "image_build_manager", "roles",
+        "deploy_registry", "vars", "main.yml",
+    )
+    with open(path, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    return data["registry_image"], data["registry_tag"], data.get("registry_digest", "")
+
+
+_REGISTRY_REPO, REGISTRY_TAG, REGISTRY_DIGEST = _load_registry_pin()
+REGISTRY_IMAGE = f"{_REGISTRY_REPO}:{REGISTRY_TAG}"
 
 # =============================================================================
 # S3 / REGISTRY CONSTANTS
 # =============================================================================
 
 REGISTRY_PORT = 5000
+
+# OCI boot-ready check fixtures (FR-1.5): crafted from a real base image, never
+# from production tags, and removed by manifest digest after each test.
+BOOT_REGISTRY_HOST = f"localhost:{REGISTRY_PORT}"
+BOOT_FIXTURE_NAMESPACE = "zz-fvt-boot-ready"
+BOOT_BASE_REPO_MARKER = "base-imgth"
+BOOT_REGCTL_BIN = "/usr/local/bin/regctl"
+BOOT_CHECK_TIMEOUT = 240
+# kind -> (whiteout directory, whiteout name, expected missing path)
+BOOT_FIXTURE_KINDS = {
+    "no_initramfs": (
+        "boot", ".wh.initramfs-{version}.img", "boot/initramfs-{version}.img",
+    ),
+    "no_modules": (
+        "usr/lib/modules", ".wh.{version}", "lib/modules/{version}",
+    ),
+    "kernel_removed": (
+        "boot", ".wh.vmlinuz-{version}", "boot/vmlinuz-*",
+    ),
+}
 
 S3_EXPECTED_BUCKETS = [
     "s3://boot-images",
@@ -345,4 +380,45 @@ CMDS = {
         "podman ps -a --format '{{{{.Names}}}} {{{{.Status}}}}'"
         " --filter name=^{container}$ 2>/dev/null"
     ),
+    # --- OCI boot-ready check (FR-1.5) ---
+    "boot_cfg_path": "mktemp -t fvt_regctl.XXXXXX",
+    "boot_tmpdir": "mktemp -d -t fvt_boot.XXXXXX",
+    "boot_regctl_set_tls": (
+        "REGCTL_CONFIG={cfg} regctl registry set --tls disabled {registry}"
+    ),
+    "boot_catalog": "curl -s -m 10 http://{registry}/v2/_catalog",
+    "boot_tags": "curl -s -m 10 http://{registry}/v2/{repo}/tags/list",
+    "boot_ready_check": (
+        "ANSIBLE_LIBRARY={src}/plugins/modules"
+        " ANSIBLE_MODULE_UTILS={src}/plugins/module_utils"
+        " REGCTL_CONFIG={cfg} ansible localhost -m oci_boot_ready_check"
+        " -a 'image_repo={repo} image_ref={ref} regctl_bin={regctl}"
+        " timeout_seconds={timeout}' 2>&1"
+    ),
+    "boot_layers": (
+        "REGCTL_CONFIG={cfg} regctl manifest get {ref}"
+        " --format '{{{{range .Layers}}}}{{{{.Digest}}}} {{{{end}}}}'"
+    ),
+    "boot_image_digest": "REGCTL_CONFIG={cfg} regctl image digest {ref}",
+    "boot_image_mod_layer": (
+        "REGCTL_CONFIG={cfg} regctl image mod {base} --create {target}"
+        " --layer-add tar={tar} 2>&1"
+    ),
+    "boot_manifest_delete": (
+        "REGCTL_CONFIG={cfg} regctl manifest delete {repo}@{digest} 2>&1"
+    ),
+    "boot_stage_layer": (
+        "rm -rf {stage} && mkdir -p {stage}/{dir} && touch {stage}/{dir}/{name}"
+        " && tar -C {stage} -cf {tar} ."
+    ),
+    "boot_registry_data_dir": (
+        "podman inspect registry"
+        " --format '{{{{range .Mounts}}}}{{{{.Source}}}}{{{{end}}}}'"
+    ),
+    "boot_count_blob_dirs": (
+        "find {data}/docker/registry/v2/blobs/sha256 -type d -name {hex}"
+        " | wc -l"
+    ),
+    "boot_cleanup_files": "rm -rf {stage} {tar} {cfg}",
+    "boot_src_check": "test -d {path}",
 }

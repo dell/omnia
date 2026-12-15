@@ -348,12 +348,16 @@
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
               --control-plane-endpoint=127.0.0.1:{{ k8s_apiserver_lb_port }} \
               --apiserver-cert-extra-sans 127.0.0.1 \
+              --patches {{ kubeadm_patch_dir }} \
               --ignore-preflight-errors=Port-10250
 {% else %}
               --control-plane-endpoint={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}:6443 \
-              --apiserver-cert-extra-sans {{ kube_vip }}
+              --apiserver-cert-extra-sans {{ kube_vip }} \
+              --patches {{ kubeadm_patch_dir }}
 {% endif %}
-        
+
+{% include 'kubeadm_pinned_images.yaml.j2' %}
+
         - path: /usr/local/bin/generate-join-configs.sh
           permissions: '0700'
           content: |
@@ -453,6 +457,8 @@
             nodeRegistration:
               criSocket: unix:///var/run/crio/crio.sock
               name: "{{ node_ip }}"
+            patches:
+              directory: "{{ kubeadm_patch_dir }}"
             JOINCFG
             sed -i 's/^            //' "$JOIN_BASE/{{ node_ip }}/join.yaml"
             chmod 0600 "$JOIN_BASE/{{ node_ip }}/join.yaml"
@@ -540,8 +546,6 @@
         - echo "tmpfs   /tmp/crio-storage   tmpfs   size={{ k8s_crio_storage_size }},noatime,nodev,nosuid   0 0" >> /etc/fstab
         - sudo swapoff -a
         - sudo sed -i '/ swap / s/^/#/' /etc/fstab
-        - sudo setenforce 0 || true
-        - sudo sed -i 's/^SELINUX=enforcing/SELINUX=permissive/' /etc/selinux/config
         
         # Enable and start firewalld
         - systemctl enable firewalld
@@ -716,6 +720,11 @@
               exit 1
             fi
             kubeadm config images pull --kubernetes-version={{ service_k8s_version }}
+            if ! /usr/local/bin/omnia-kubeadm-pinned-images.sh {{ service_k8s_version }}; then
+              echo "ERROR: Failed to pull the catalog-pinned Kubernetes images from the mirror."
+              echo "Re-run repo_manager.yml or fix the image digest in the catalog, then re-provision this node."
+              exit 1
+            fi
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
             # Node-local API server load balancer (static pod) must answer before kubeadm init.
             /usr/local/bin/k8s-apiserver-lb.sh
@@ -753,6 +762,12 @@
             if [ "$api_ready" != "true" ]; then
               echo "ERROR: Kubernetes API did not become ready within 10 minutes."
               exit 1
+            fi
+
+            if [ -s "{{ kube_proxy_image_ref_file }}" ]; then
+              echo "Pinning kube-proxy to $(cat "{{ kube_proxy_image_ref_file }}")"
+              kubectl -n kube-system set image daemonset/kube-proxy \
+                kube-proxy="$(cat "{{ kube_proxy_image_ref_file }}")"
             fi
 
             echo "Updating strictARP to true in kube-proxy configmap"
@@ -1045,6 +1060,10 @@
               --set "nfs.mountOptions={{ '{' }}{{ k8s_nfs_custom_mnt_opts }}{{ '}' }}" \
 {% endif %}
               --set storageClass.defaultClass=true \
+{% if nfs_provisioner_image_tag | default('') | length > 0 %}
+              --set image.tag={{ nfs_provisioner_image_tag }} \
+              --set image.pullPolicy=IfNotPresent \
+{% endif %}
               --set storageClass.reclaimPolicy=Retain
             echo "Waiting for nfs-subdir-external-provisioner pods to appear..."
             # Give controller some time to create pods

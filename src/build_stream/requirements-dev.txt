@@ -11,6 +11,7 @@ httpx>=0.25.0
 
 # Database (required by conftest.py for JSONB shim)
 sqlalchemy>=2.0.0
+alembic==1.18.4
 
 # Authentication (required by conftest.py for JWT exception patching)
 PyJWT>=2.8.0

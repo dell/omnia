@@ -347,6 +347,7 @@ class ImageModel(Base):  # pylint: disable=too-few-public-methods
     role = Column(String(128), nullable=False)
     image_name = Column(String(512), nullable=False)
     manifest_path = Column(String(512), nullable=True)
+    oci_image_name = Column(String(512), nullable=True)
 
     # Timestamps
     created_at = Column(
