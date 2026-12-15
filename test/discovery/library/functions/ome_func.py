@@ -297,18 +297,27 @@ def _get_ome_config(host) -> Dict[str, Any]:
             result["error"] = f"Cannot read {DISCOVERY_CONFIG_FILE}"
             return result
 
-        # Parse YAML to get the console IP
+        # Parse YAML to get the console IP (canonical key first, then deprecated)
         import yaml
         try:
             config = yaml.safe_load(cmd.stdout)
-            result["ome_ip"] = config.get(profile["ip_key"], "")
+            ip_key = profile["ip_key"]
+            ip_key_dep = profile.get("ip_key_deprecated", "")
+            result["ome_ip"] = (
+                config.get(ip_key, "")
+                or config.get(ip_key_dep, "")
+                or ""
+            )
         except yaml.YAMLError as e:
             result["error"] = f"Failed to parse {DISCOVERY_CONFIG_FILE}: {e}"
             return result
 
         if not result["ome_ip"]:
+            keys = profile["ip_key"]
+            if profile.get("ip_key_deprecated"):
+                keys += f" or {profile['ip_key_deprecated']}"
             result["error"] = (
-                f"{profile['ip_key']} not configured in discovery_config.yml"
+                f"{keys} not configured in discovery_config.yml"
             )
             return result
 

@@ -327,14 +327,16 @@ DEFAULT_DISCOVERY_MECHANISM: str = "ome"
 DISCOVERY_MECHANISM_PROFILES: Dict[str, Dict[str, str]] = {
     "ome": {
         "label": "OME",
-        "ip_key": "ome_ip",
+        "ip_key": "ome_host",
+        "ip_key_deprecated": "ome_ip",
         "username_key": "ome_username",
         "password_key": "ome_password",
         "api_prefix": "/api",
     },
     "omrs": {
         "label": "OMRS",
-        "ip_key": "omrs_ip",
+        "ip_key": "omrs_host",
+        "ip_key_deprecated": "omrs_ip",
         "username_key": "omrs_username",
         "password_key": "omrs_password",
         "api_prefix": "/api/v1",
