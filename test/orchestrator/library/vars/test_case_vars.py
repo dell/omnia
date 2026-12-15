@@ -1998,6 +1998,11 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify flexible group validation after ER-ORCH-009 recovery",
         "component": "FG recovery validation",
     },
+    "fg_reference_slurm_node": {
+        "id": "ORCH_FVT_PXEBOOT_V731",
+        "title": "Verify reference Slurm node FG end-to-end validation and daemon version check",
+        "component": "FG reference Slurm node",
+    },
 }
 
 CLEANUP_TEST_CASES: dict[str, dict[str, str]] = {
