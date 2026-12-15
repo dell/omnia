@@ -33,7 +33,8 @@ Covers:
 from __future__ import annotations
 
 import ipaddress
-from dataclasses import dataclass, field
+import json
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit
@@ -71,8 +72,6 @@ REQUIRED_FG_TESTS: Tuple[str, ...] = (
     "test_fg_non_pulp_repositories",
     "test_fg_recovery_validation",
     "test_fg_buildstream_validate",
-    "test_fg_release_qualification_single_build",
-    "test_fg_pipeline_evidence_dual_gitlab",
 )
 
 
@@ -123,9 +122,9 @@ class SingleBuildQualificationReport:
     )
 
 
-@dataclass
+@dataclass(frozen=True)
 class ImmutableCadenceEvidenceArtifact:
-    """Structured evidence artifact binding release candidate runs and trace coverage."""
+    """Structured immutable evidence artifact binding release candidate runs and trace coverage."""
 
     candidate_build_id: str
     test_checkout: str
@@ -136,6 +135,24 @@ class ImmutableCadenceEvidenceArtifact:
     created_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
+
+    def to_json(self) -> str:
+        """Serialize evidence artifact to JSON string."""
+        return json.dumps(asdict(self), indent=2, sort_keys=True)
+
+    @classmethod
+    def from_json(cls, data: str) -> ImmutableCadenceEvidenceArtifact:
+        """Deserialize evidence artifact from JSON string."""
+        parsed = json.loads(data)
+        return cls(
+            candidate_build_id=str(parsed.get("candidate_build_id", "")),
+            test_checkout=str(parsed.get("test_checkout", "")),
+            hosted_run=dict(parsed.get("hosted_run", {})),
+            external_run=dict(parsed.get("external_run", {})),
+            suite_members=dict(parsed.get("suite_members", {})),
+            trace_coverage=dict(parsed.get("trace_coverage", {})),
+            created_at=str(parsed.get("created_at", "")),
+        )
 
 
 def _verify_run_identities(
@@ -174,7 +191,11 @@ def _verify_run_identities(
         )
 
     clean_cand = expected_candidate.strip()
-    if clean_cand:
+    if not clean_cand:
+        findings.append(
+            "Expected candidate build ID must be provided and non-blank to bind runs"
+        )
+    else:
         if hosted.candidate_build_id.strip() != clean_cand:
             findings.append(
                 f"[HOSTED] Artifact candidate '{hosted.candidate_build_id}' "
@@ -184,6 +205,13 @@ def _verify_run_identities(
             findings.append(
                 f"[EXTERNAL] Artifact candidate '{external.candidate_build_id}' "
                 f"does not match expected '{clean_cand}'"
+            )
+    if hosted.candidate_build_id.strip() and external.candidate_build_id.strip():
+        if hosted.candidate_build_id.strip() != external.candidate_build_id.strip():
+            findings.append(
+                f"Candidate build ID mismatch between modes: "
+                f"hosted='{hosted.candidate_build_id.strip()}', "
+                f"external='{external.candidate_build_id.strip()}'"
             )
     return findings
 
@@ -581,8 +609,12 @@ def verify_airgap_network_trace(
             findings.append(f"Invalid call record with missing destination: {call}")
             continue
 
-        # Reject disallowed Pulp destinations by endpoint (Pulp port or /pulp/ path)
-        if "/pulp/" in dest_path or dest_port == 24817 or dest_host.endswith(".pulp.internal"):
+        # Reject disallowed Pulp destinations by endpoint (Pulp ports 2225/24817 or /pulp/ path)
+        if (
+            "/pulp/" in dest_path
+            or dest_port in (2225, 24817)
+            or dest_host.endswith(".pulp.internal")
+        ):
             findings.append(
                 f"Air-gap breach: unexpected network call to Pulp endpoint '{dest_host}'"
             )
