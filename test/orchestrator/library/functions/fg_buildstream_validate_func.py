@@ -40,6 +40,7 @@ from .fg_validation_func import (
     _check_node_services_and_ci,
     _resolve_build_status,
     _resolve_catalog,
+    _resolve_image_build_config,
     _resolve_package_groups,
     is_flexible_group_name,
     redact_secrets,
@@ -228,6 +229,7 @@ def evaluate_buildstream_validate_stage(
 def _collect_live_node_records(
     host,
     scoped_rows: List[Dict[str, str]],
+    functional_groups_source: Optional[str] = None,
 ) -> List[NodeValidationRecord]:
     """Gather live node validation records for BuildStream validate stage."""
     catalog = _resolve_catalog(host)
@@ -237,7 +239,7 @@ def _collect_live_node_records(
     records: List[NodeValidationRecord] = []
     for row in scoped_rows:
         pkg_ok, pkg_detail = _check_node_packages(
-            host, row, catalog, package_groups, build_status
+            host, row, catalog, package_groups, build_status, functional_groups_source
         )
         svc_ok, svc_detail = _check_node_services_and_ci(host, row)
         records.append(
@@ -277,9 +279,13 @@ def check_fg_buildstream_validate(host) -> Dict[str, Any]:
 
         catalog = _resolve_catalog(host)
         functional_layers = catalog.get("functionallayer", []) if catalog else []
+        image_build_config = _resolve_image_build_config(host)
+        functional_groups_source = (
+            image_build_config.get("functional_groups_source") if image_build_config else None
+        )
 
         all_roles = [r["EXPECTED_FUNCTIONAL_GROUP"] for r in rows]
-        node_records = _collect_live_node_records(host, rows)
+        node_records = _collect_live_node_records(host, rows, functional_groups_source)
 
         outcome = evaluate_buildstream_validate_stage(
             image_group_roles=all_roles,

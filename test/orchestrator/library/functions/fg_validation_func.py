@@ -32,12 +32,14 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
+from urllib.parse import urlparse
 
 from omnia_auto import read_remote_env, resolve_domain_data_path
 
 from ..vars.precheck_vars import (
     ENV_IMAGE_BUILD_MANAGER_DATA_PATH,
     ENV_OMNIA_DATA_PATH,
+    ENV_REPO_MANAGER_DATA_PATH,
 )
 from ._prepare_helpers import read_yaml_mapping
 from ._pxeboot_helpers import (
@@ -52,6 +54,19 @@ from .project_func import (
     resolve_target_input_project_path,
     resolve_target_project_name,
 )
+
+DEFAULT_FUNCTIONAL_ALLOW_LIST = frozenset({
+    "slurmd -V",
+    "slurmd --version",
+    "munge -V",
+    "munge --version",
+    "systemctl is-active slurmd",
+    "systemctl is-active munge",
+    "systemctl status slurmd",
+    "systemctl status munge",
+    "pmix_info -V",
+    "pmix_info --version",
+})
 
 FG_PREFIX = "fg_"
 STAGES = ("packages", "services", "cloud_init", "functional")
@@ -212,6 +227,8 @@ def _extract_package_groups_packages(
         return False, {}
 
     raw_pkgs = fg_dict.get(group)
+    if isinstance(raw_pkgs, dict) and "packages" in raw_pkgs:
+        raw_pkgs = raw_pkgs["packages"]
     packages: Dict[str, Optional[str]] = {}
 
     if isinstance(raw_pkgs, list):
@@ -232,6 +249,7 @@ def derive_expected_packages(
     catalog_data: Optional[Dict[str, Any]] = None,
     package_groups_data: Optional[Dict[str, Any]] = None,
     build_status_data: Optional[Dict[str, Any]] = None,
+    functional_groups_source: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Derive expected package list and origin status for a flexible group."""
     if not is_flexible_group_name(group):
@@ -257,14 +275,19 @@ def derive_expected_packages(
             "origin": "external",
         }
 
-    # Primary: catalog functional layer
-    found, pkgs = _extract_catalog_packages(catalog_data, group)
-    def_source = "catalog"
-
-    # Secondary: package_groups.yml for hybrid groups
-    if not found:
+    # When functional_groups_source is "config", only check package_groups.yml
+    if functional_groups_source == "config":
         found, pkgs = _extract_package_groups_packages(package_groups_data, group)
         def_source = "package_groups.yml"
+    else:
+        # Primary: catalog functional layer
+        found, pkgs = _extract_catalog_packages(catalog_data, group)
+        def_source = "catalog"
+
+        # Secondary: package_groups.yml for hybrid groups
+        if not found:
+            found, pkgs = _extract_package_groups_packages(package_groups_data, group)
+            def_source = "package_groups.yml"
 
     if found:
         if not pkgs:
@@ -561,13 +584,178 @@ def _resolve_catalog(host) -> Optional[Dict[str, Any]]:
 
 
 def _resolve_package_groups(host) -> Optional[Dict[str, Any]]:
-    """Read package_groups.yml from input directory if present."""
+    """Read package_groups.yml from input directory or image_build_manager input directory."""
     try:
         input_dir = resolve_target_input_project_path(host)
         pg_path = posixpath.join(input_dir, "package_groups.yml")
-        return read_yaml_mapping(host, pg_path)
+        try:
+            return read_yaml_mapping(host, pg_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            pass
+
+        # Check image_build_manager input directory
+        root = resolve_domain_data_path(
+            host,
+            "image_build_manager",
+            ENV_OMNIA_DATA_PATH,
+            domain_data_path_var=ENV_IMAGE_BUILD_MANAGER_DATA_PATH,
+        )
+        ibm_pg_path = posixpath.join(
+            root, "input", resolve_target_project_name(host), "package_groups.yml"
+        )
+        return read_yaml_mapping(host, ibm_pg_path)
     except (OSError, RuntimeError, TypeError, ValueError):
         return None
+
+
+def _resolve_image_build_config(host) -> Optional[Dict[str, Any]]:
+    """Read image_build_config.yml to check functional_groups_source setting."""
+    try:
+        input_dir = resolve_target_input_project_path(host)
+        config_path = posixpath.join(input_dir, "image_build_config.yml")
+        try:
+            return read_yaml_mapping(host, config_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            pass
+
+        # Check image_build_manager input directory
+        root = resolve_domain_data_path(
+            host,
+            "image_build_manager",
+            ENV_OMNIA_DATA_PATH,
+            domain_data_path_var=ENV_IMAGE_BUILD_MANAGER_DATA_PATH,
+        )
+        ibm_cfg_path = posixpath.join(
+            root, "input", resolve_target_project_name(host), "image_build_config.yml"
+        )
+        return read_yaml_mapping(host, ibm_cfg_path)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def _resolve_repo_manager_config(host) -> Optional[Dict[str, Any]]:
+    """Read repo_manager_config.yml from input directory or repo_manager input directory."""
+    try:
+        input_dir = resolve_target_input_project_path(host)
+        rmc_path = posixpath.join(input_dir, "repo_manager_config.yml")
+        try:
+            return read_yaml_mapping(host, rmc_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            pass
+
+        # Check repo_manager input directory
+        root = resolve_domain_data_path(
+            host,
+            "repo_manager",
+            ENV_OMNIA_DATA_PATH,
+            domain_data_path_var=ENV_REPO_MANAGER_DATA_PATH,
+        )
+        rm_cfg_path = posixpath.join(
+            root, "input", resolve_target_project_name(host), "repo_manager_config.yml"
+        )
+        try:
+            return read_yaml_mapping(host, rm_cfg_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            pass
+
+        rm_cfg_direct = posixpath.join(root, "input", "repo_manager_config.yml")
+        return read_yaml_mapping(host, rm_cfg_direct)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def extract_slurm_custom_url(
+    rm_config: Optional[Dict[str, Any]], arch: Optional[str] = None
+) -> Optional[str]:
+    """Extract slurm_custom repo URL from repo_manager_config data."""
+    if not isinstance(rm_config, dict):
+        return None
+
+    def _find_url(obj: Any) -> Optional[str]:
+        if isinstance(obj, dict):
+            if "slurm_custom" in obj and isinstance(obj["slurm_custom"], dict):
+                url = obj["slurm_custom"].get("url")
+                if url and isinstance(url, str) and url.strip():
+                    return url.strip()
+            for k, v in obj.items():
+                if arch and k in ("x86_64", "aarch64") and k != arch:
+                    continue
+                found = _find_url(v)
+                if found:
+                    return found
+        return None
+
+    return _find_url(rm_config)
+
+
+def extract_slurm_version_from_url(url: Optional[str]) -> Optional[str]:
+    """Extract Slurm version string from slurm_custom repository URL path."""
+    if not url or not isinstance(url, str):
+        return None
+    url_clean = url.strip()
+    try:
+        path = urlparse(url_clean).path or url_clean
+    except (TypeError, ValueError):
+        path = url_clean
+
+    match = re.search(
+        r"[/_-]slurm[/_-](\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9_.]+)?)\b",
+        path,
+        re.IGNORECASE,
+    )
+    if match:
+        return match.group(1)
+    match = re.search(
+        r"/slurm/(\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9_.]+)?)(?:/|$)",
+        path,
+        re.IGNORECASE,
+    )
+    if match:
+        return match.group(1)
+    return None
+
+
+def fetch_slurm_version_from_custom_url(url: Optional[str], host=None) -> Optional[str]:
+    """Fetch Slurm version by inspecting URL path or probing repository index via curl."""
+    if not url or not isinstance(url, str) or not url.strip():
+        return None
+    url_clean = url.strip()
+
+    version = extract_slurm_version_from_url(url_clean)
+    if version:
+        return version
+
+    content = ""
+    try:
+        import urllib.parse  # pylint: disable=import-outside-toplevel
+        import urllib.request  # pylint: disable=import-outside-toplevel
+
+        parsed = urllib.parse.urlparse(url_clean)
+        if parsed.scheme in ("http", "https"):
+            req = urllib.request.Request(url_clean, headers={"User-Agent": "omnia-validator"})
+            with urllib.request.urlopen(req, timeout=5) as resp:  # nosec: B310
+                content = resp.read().decode("utf-8", errors="ignore")
+    except Exception:  # pylint: disable=broad-exception-caught
+        if host is not None and hasattr(host, "run"):
+            try:
+                import shlex  # pylint: disable=import-outside-toplevel
+
+                cmd = host.run(f"curl -sL --max-time 5 {shlex.quote(url_clean)}")
+                if cmd.rc == 0:
+                    content = cmd.stdout
+            except Exception:  # pylint: disable=broad-exception-caught
+                pass
+
+    if content:
+        match = re.search(
+            r"slurm(?:-slurmd)?-(\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9_.]+)?)\.rpm",
+            content,
+            re.IGNORECASE,
+        )
+        if match:
+            return match.group(1).split("-")[0]
+
+    return None
 
 
 def check_fg_expected_packages(host) -> Dict[str, Any]:
@@ -586,6 +774,10 @@ def check_fg_expected_packages(host) -> Dict[str, Any]:
         catalog = _resolve_catalog(host)
         package_groups = _resolve_package_groups(host)
         build_status = _resolve_build_status(host)
+        image_build_config = _resolve_image_build_config(host)
+        functional_groups_source = (
+            image_build_config.get("functional_groups_source") if image_build_config else None
+        )
 
         fg_names = {r["EXPECTED_FUNCTIONAL_GROUP"] for r in rows}
         fields = [("Flexible groups", len(fg_names))]
@@ -593,7 +785,7 @@ def check_fg_expected_packages(host) -> Dict[str, Any]:
 
         for fg_name in sorted(fg_names):
             derivation = derive_expected_packages(
-                fg_name, catalog, package_groups, build_status
+                fg_name, catalog, package_groups, build_status, functional_groups_source
             )
             status = derivation["status"]
             pkgs = derivation["packages"]
@@ -654,10 +846,13 @@ def _check_node_packages(
     catalog: Optional[Dict[str, Any]],
     package_groups: Optional[Dict[str, Any]],
     build_status: Optional[Dict[str, Any]],
+    functional_groups_source: Optional[str] = None,
 ) -> Tuple[bool, str]:
     """Verify package stage for one node, returning (success, detail_string)."""
     fg = row["EXPECTED_FUNCTIONAL_GROUP"]
-    derivation = derive_expected_packages(fg, catalog, package_groups, build_status)
+    derivation = derive_expected_packages(
+        fg, catalog, package_groups, build_status, functional_groups_source
+    )
 
     if derivation["status"] == "not_applicable":
         return True, f"✓ not_applicable ({fg})"
@@ -694,10 +889,12 @@ def check_fg_installed_packages(host) -> Dict[str, Any]:
         if not rows:
             return _skip(summary, "No flexible group nodes in selected scope")
 
-        definitions = (
-            _resolve_catalog(host),
-            _resolve_package_groups(host),
-            _resolve_build_status(host),
+        catalog = _resolve_catalog(host)
+        package_groups = _resolve_package_groups(host)
+        build_status = _resolve_build_status(host)
+        image_build_config = _resolve_image_build_config(host)
+        functional_groups_source = (
+            image_build_config.get("functional_groups_source") if image_build_config else None
         )
 
         fields = [("Target nodes", len(rows))]
@@ -705,7 +902,9 @@ def check_fg_installed_packages(host) -> Dict[str, Any]:
 
         for row in rows:
             hostname = row["HOSTNAME"]
-            ok, detail = _check_node_packages(host, row, *definitions)
+            ok, detail = _check_node_packages(
+                host, row, catalog, package_groups, build_status, functional_groups_source
+            )
             fields.append((f"  {hostname}", detail))
             if not ok:
                 failures.append(f"{hostname}: {detail}")
@@ -720,28 +919,50 @@ def check_fg_installed_packages(host) -> Dict[str, Any]:
         return runtime_exception(summary, exc)
 
 
-def _check_node_services_and_ci(host, row: Dict[str, str]) -> Tuple[bool, List[Tuple[str, str]]]:
-    """Check services and cloud-init for one node."""
+def _check_node_services_and_ci_stages(
+    host, row: Dict[str, str]
+) -> Tuple[bool, Dict[str, Any], bool, Dict[str, Any], List[Tuple[str, str]]]:
+    """Check services and cloud-init, returning outcomes, stage records, and display fields."""
     hostname = row["HOSTNAME"]
     node_fields: List[Tuple[str, str]] = []
-    failed = False
 
     ci_ok, ci_detail = direct_cloud_init_probe(host, row)
-    if ci_ok:
-        node_fields.append((f"  {hostname} cloud-init", f"✓ {ci_detail}"))
-    else:
-        failed = True
-        node_fields.append((f"  {hostname} cloud-init", f"✗ {ci_detail}"))
+    ci_findings = [] if ci_ok else [f"Cloud-init verification failed: {ci_detail}"]
+    node_fields.append(
+        (f"  {hostname} cloud-init", f"✓ {ci_detail}" if ci_ok else f"✗ {ci_detail}")
+    )
+    ci_stage = {
+        "result": "passed" if ci_ok else "failed",
+        "findings": ci_findings,
+    }
 
+    failed_svcs: List[str] = []
     for svc in ("sshd", "NetworkManager"):
         svc_cmd = remote_command(host, row, f"systemctl is-active '{svc}'")
         if svc_cmd.rc == 0 and svc_cmd.stdout.strip() == "active":
             node_fields.append((f"  {hostname} service {svc}", "✓ active"))
         else:
-            failed = True
+            failed_svcs.append(svc)
             node_fields.append((f"  {hostname} service {svc}", "✗ inactive/failed"))
 
-    return not failed, node_fields
+    svc_ok = len(failed_svcs) == 0
+    svc_findings = (
+        []
+        if svc_ok
+        else [f"Service verification failed: inactive/failed ({', '.join(failed_svcs)})"]
+    )
+    svc_stage = {
+        "result": "passed" if svc_ok else "failed",
+        "findings": svc_findings,
+    }
+
+    return ci_ok, ci_stage, svc_ok, svc_stage, node_fields
+
+
+def _check_node_services_and_ci(host, row: Dict[str, str]) -> Tuple[bool, List[Tuple[str, str]]]:
+    """Check services and cloud-init for one node."""
+    ci_ok, _, svc_ok, _, node_fields = _check_node_services_and_ci_stages(host, row)
+    return ci_ok and svc_ok, node_fields
 
 
 def check_fg_services_and_cloudinit(host) -> Dict[str, Any]:
@@ -854,3 +1075,230 @@ def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
         check_fg_non_pulp_repositories as _impl,
     )
     return _impl(host)
+
+
+def parse_daemon_version(output: str) -> Optional[str]:
+    """Extract version string from daemon version command output."""
+    if not output:
+        return None
+    match = re.search(r"\b(\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9_.]+)?)\b", output)
+    return match.group(1) if match else None
+
+
+def compare_daemon_version(observed: str, expected: Optional[str]) -> bool:
+    """Compare observed daemon version against expected package version."""
+    if not expected:
+        return True
+    if observed == expected:
+        return True
+    clean_expected = expected.split("-")[0]
+    clean_observed = observed.split("-")[0]
+    return clean_observed == clean_expected
+
+
+def _check_node_functional(
+    host,
+    row: Dict[str, str],
+    expected_packages: Dict[str, Optional[str]],
+    allow_list: Optional[Set[str]] = None,
+    command_override: Optional[str] = None,
+) -> Tuple[bool, str, Dict[str, Any]]:
+    """Execute allowlisted daemon check and verify version matches expected package version."""
+    active_allow_list = allow_list if allow_list is not None else DEFAULT_FUNCTIONAL_ALLOW_LIST
+    cmd = command_override or "slurmd -V"
+
+    if cmd not in active_allow_list:
+        finding = f"Command '{cmd}' is not in functional allow-list"
+        return False, f"✗ {finding}", {"result": "failed", "findings": [finding]}
+
+    cmd_res = remote_command(host, row, cmd)
+    if cmd_res.rc != 0:
+        finding = (
+            f"Functional check command '{cmd}' failed (rc={cmd_res.rc}): "
+            f"{redact_secrets(cmd_res.stderr or cmd_res.stdout)}"
+        )
+        return False, f"✗ {finding}", {"result": "failed", "findings": [finding]}
+
+    observed_version = parse_daemon_version(cmd_res.stdout)
+    if not observed_version:
+        finding = (
+            f"Unable to parse daemon version from '{cmd}' output: "
+            f"{redact_secrets(cmd_res.stdout)}"
+        )
+        return False, f"✗ {finding}", {"result": "failed", "findings": [finding]}
+
+    expected_ver = (
+        expected_packages.get("slurm-slurmd")
+        or expected_packages.get("slurm")
+        or expected_packages.get("slurm_slurmd")
+    )
+
+    if not expected_ver:
+        finding = (
+            f"No expected version defined for daemon '{cmd}' in package specification "
+            "or slurm_custom repository configuration"
+        )
+        return False, f"✗ {finding}", {"result": "unverifiable", "findings": [finding]}
+
+    if not compare_daemon_version(observed_version, expected_ver):
+        finding = f"Version mismatch: expected {expected_ver}, observed {observed_version}"
+        return False, f"✗ {finding}", {
+            "result": "failed",
+            "findings": [finding],
+            "observed_version": observed_version,
+            "expected_version": expected_ver,
+        }
+
+    return True, f"✓ functional daemon version {observed_version} verified", {
+        "result": "passed",
+        "findings": [],
+        "observed_version": observed_version,
+        "expected_version": expected_ver,
+    }
+
+
+def is_reference_slurm_node_group(group_name: str) -> bool:
+    """Return True if group represents a reference Slurm node FG."""
+    if not is_flexible_group_name(group_name):
+        return False
+    lower = group_name.lower()
+    return "slurm" in lower and "node" in lower and "control" not in lower
+
+
+def check_fg_reference_slurm_node(host) -> Dict[str, Any]:
+    """TC-FVT-012: Reference Slurm node FG validation and daemon check."""
+    summary = "Reference Slurm node flexible group end-to-end validation"
+    try:
+        context = load_runtime_context(host)
+        all_rows = context.get("rows", [])
+        custom_ref = os.getenv("OMNIA_REFERENCE_SLURM_FG", "").strip()
+
+        if custom_ref:
+            rows = [r for r in all_rows if r.get("EXPECTED_FUNCTIONAL_GROUP") == custom_ref]
+        else:
+            rows = [
+                r
+                for r in all_rows
+                if is_reference_slurm_node_group(r.get("EXPECTED_FUNCTIONAL_GROUP", ""))
+            ]
+
+        if not rows:
+            return _skip(summary, "No reference Slurm flexible group nodes in scope")
+
+        catalog = _resolve_catalog(host)
+        package_groups = _resolve_package_groups(host)
+        build_status = _resolve_build_status(host)
+        image_build_config = _resolve_image_build_config(host)
+        repo_manager_config = _resolve_repo_manager_config(host)
+        functional_groups_source = (
+            image_build_config.get("functional_groups_source") if image_build_config else None
+        )
+
+        aggregator = ValidationResultAggregator()
+        fields: List[Tuple[str, Any]] = [("Reference Slurm nodes", len(rows))]
+        failures: List[str] = []
+
+        for row in rows:
+            hostname = row["HOSTNAME"]
+            fg = row["EXPECTED_FUNCTIONAL_GROUP"]
+
+            # Stage 1: packages
+            pkg_ok, pkg_detail = _check_node_packages(
+                host, row, catalog, package_groups, build_status, functional_groups_source
+            )
+            fields.append((f"  {hostname} packages", pkg_detail))
+
+            # Stage 2 & 3: services and cloud-init
+            ci_ok, ci_stage, svc_ok, svc_stage, svc_ci_fields = (
+                _check_node_services_and_ci_stages(host, row)
+            )
+            fields.extend(svc_ci_fields)
+
+            # Stage 4: functional check
+            derivation = derive_expected_packages(
+                fg, catalog, package_groups, build_status, functional_groups_source
+            )
+            derivation_status = derivation.get("status")
+
+            if derivation_status == "not_applicable":
+                func_ok = True
+                func_detail = f"- functional check not applicable ({fg})"
+                func_stage = {
+                    "result": "not_applicable",
+                    "findings": [f"Package derivation status is {derivation_status}"],
+                }
+            elif derivation_status == "unverifiable":
+                func_ok = False
+                func_detail = f"✗ functional check unverifiable ({fg})"
+                func_stage = {
+                    "result": "unverifiable",
+                    "findings": [
+                        "Package derivation unverifiable: expected daemon version unknown"
+                    ],
+                }
+            elif derivation_status != "passed":
+                func_ok = False
+                func_detail = f"✗ functional check failed ({fg})"
+                func_stage = {
+                    "result": "failed",
+                    "findings": [
+                        f"Package derivation failed for {fg}: {derivation.get('finding', '')}"
+                    ],
+                }
+            else:
+                exp_pkgs = dict(derivation.get("packages", {}))
+                if not exp_pkgs.get("slurm-slurmd"):
+                    slurm_url = extract_slurm_custom_url(repo_manager_config)
+                    slurm_ver = (
+                        os.getenv("OMNIA_EXPECTED_SLURM_VERSION", "").strip()
+                        or fetch_slurm_version_from_custom_url(slurm_url, host)
+                    )
+                    if slurm_ver:
+                        exp_pkgs["slurm-slurmd"] = slurm_ver
+
+                func_ok, func_detail, func_stage = _check_node_functional(host, row, exp_pkgs)
+
+            fields.append((f"  {hostname} functional", func_detail))
+
+            node_ok = pkg_ok and svc_ok and ci_ok and func_ok
+            if not node_ok:
+                node_fails = []
+                if not pkg_ok:
+                    node_fails.append(f"packages: {pkg_detail}")
+                if not svc_ok:
+                    svc_msg = ", ".join(svc_stage.get("findings", [])) or "services failed"
+                    node_fails.append(f"services failed ({svc_msg})")
+                if not ci_ok:
+                    ci_msg = ", ".join(ci_stage.get("findings", [])) or "cloud-init failed"
+                    node_fails.append(f"cloud-init failed ({ci_msg})")
+                if not func_ok:
+                    node_fails.append(f"functional: {func_detail}")
+                failures.append(f"{hostname} ({', '.join(node_fails)})")
+
+            record = NodeValidationRecord(
+                hostname=hostname,
+                service_tag=row.get("SERVICE_TAG", ""),
+                functional_group=fg,
+                stages={
+                    "packages": {
+                        "result": "passed" if pkg_ok else "failed",
+                        "findings": [pkg_detail] if not pkg_ok else [],
+                    },
+                    "services": svc_stage,
+                    "cloud_init": ci_stage,
+                    "functional": func_stage,
+                },
+            )
+            aggregator.add_node_record(record)
+
+        report = aggregator.to_report_dict()
+        fields.append(("Overall status", report.get("overall_status")))
+
+        return runtime_result(
+            not failures,
+            summary,
+            fields,
+            "; ".join(failures) if failures else "",
+        )
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)

@@ -45,6 +45,7 @@ from .fg_validation_func import (
     _check_node_services_and_ci,
     _resolve_build_status,
     _resolve_catalog,
+    _resolve_image_build_config,
     _resolve_package_groups,
     is_flexible_group_name,
     redact_secrets,
@@ -221,12 +222,13 @@ def _build_node_records(
     catalog: Optional[Dict[str, Any]],
     package_groups: Optional[Dict[str, Any]],
     build_status: Optional[Dict[str, Any]],
+    functional_groups_source: Optional[str] = None,
 ) -> List[NodeValidationRecord]:
     """Build NodeValidationRecord entries for scoped node rows."""
     node_records: List[NodeValidationRecord] = []
     for row in scoped_rows:
         pkg_ok, pkg_detail = _check_node_packages(
-            host, row, catalog, package_groups, build_status
+            host, row, catalog, package_groups, build_status, functional_groups_source
         )
         svc_ok, svc_detail = _check_node_services_and_ci(host, row)
         node_records.append(
@@ -294,9 +296,13 @@ def check_fg_recovery_validation(host) -> Dict[str, Any]:
         catalog = _resolve_catalog(host)
         package_groups = _resolve_package_groups(host)
         build_status = _resolve_build_status(host)
+        image_build_config = _resolve_image_build_config(host)
+        functional_groups_source = (
+            image_build_config.get("functional_groups_source") if image_build_config else None
+        )
 
         node_records = _build_node_records(
-            host, scoped_rows, catalog, package_groups, build_status
+            host, scoped_rows, catalog, package_groups, build_status, functional_groups_source
         )
         outcome = evaluate_recovery_validation(op_id, journal_data, node_records)
 
