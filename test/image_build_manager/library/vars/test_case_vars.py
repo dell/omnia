@@ -524,4 +524,45 @@ TEST_CASES = {
         "title": "NFT-005: A 10 GiB image pushes within timeout_seconds; a short timeout is "
                  "retried then reported",
     },
+    # ── ER-IMG-001 dual-stack MinIO and S3 endpoint (Story 1925): nft ──
+    "ds_ipv6_transfer_within_budget": {
+        "id": "IMGBM_NFT_015",
+        "title": "TC-NFT-001: image upload and download over IPv6 within 10% of IPv4",
+    },
+    "ds_transfer_budget_breach_reported": {
+        "id": "IMGBM_NFT_016",
+        "title": "TC-NFT-001: a breach of a budget is reported with the measured value and the baseline",
+    },
+    "ds_build_duration_within_budget": {
+        "id": "IMGBM_NFT_017",
+        "title": "TC-NFT-002: dual-stack build duration within 5% of the IPv4-only build",
+    },
+    "ds_build_duration_breach_reported": {
+        "id": "IMGBM_NFT_018",
+        "title": "TC-NFT-002: a build-duration breach is reported with the measured value",
+    },
+    "ds_boot_fetch_at_scale": {
+        "id": "IMGBM_NFT_019",
+        "title": "TC-NFT-003: boot image fetch for 500 and 2,000 simulated nodes over IPv4 and IPv6",
+    },
+    "ds_security_exposure_and_auth_parity": {
+        "id": "IMGBM_NFT_020",
+        "title": "TC-NFT-005: IPv6 exposure and authentication mirror IPv4 (Req-SEC-I-1)",
+    },
+    "ds_security_inputs_never_reach_a_shell": {
+        "id": "IMGBM_NFT_021",
+        "title": "TC-NFT-005: S3 endpoint inputs are never interpolated through a shell (Req-SEC-I-2)",
+    },
+    "ds_security_credentials_not_exposed": {
+        "id": "IMGBM_NFT_022",
+        "title": "TC-NFT-005: MinIO credentials appear in no output or artifact (Req-SEC-I-3)",
+    },
+    "ds_security_no_host_level_proxy": {
+        "id": "IMGBM_NFT_023",
+        "title": "TC-NFT-005: no host-level proxy serves ports 9000, 9001 or 5000 (Req-SEC-I-4)",
+    },
+    "ds_security_firewall_rules_mirror": {
+        "id": "IMGBM_NFT_024",
+        "title": "TC-NFT-005: IPv6 rules mirror IPv4 for ports 9000 and 5000 (Req-SEC-C-1)",
+    },
 }
