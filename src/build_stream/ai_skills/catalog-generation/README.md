@@ -53,6 +53,8 @@ Generate a catalog for:
 | Architecture Constraints | Enforces architecture-specific limitations (e.g., Kubernetes x86_64-only) |
 | Functional Layer Expansion | Generates role-by-architecture functional layers with appropriate groups |
 | Custom Roles/Packages | Supports operator-defined functional roles and additional packages |
+| Flexible Functional Groups | Authors flexible-group catalog layers with `fg_<label>_<os>_<version>_<arch>` naming, 10-group limit, and Slurm-only roles (FR-11.1, AC-018) |
+| Validator-Backed Output | Verifies drafts with real catalog schema and Repo Manager validators, labeling unvalidated if any check is unavailable (FR-11.2, AC-019) |
 | Package Resolution | Resolves package versions and sources via online source lookup and fallback connectivity layer |
 | Schema Validation | Validates generated catalogs against official schema before output |
 | Channel-Agnostic | Works in coding agent or browser-based AI assistant environments |

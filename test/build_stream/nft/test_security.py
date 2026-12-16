@@ -23,6 +23,7 @@ from library.functions import (
     artifact_path_absent,
     bsm_request,
     check_file_permissions,
+    check_gitlab_runner_token_redaction,
     create_disposable_job,
     forbidden_upload_absent,
     get_bsm_context,
@@ -213,3 +214,19 @@ def test_build_stream_quadlet_permissions(host):
     else:
         logger.failed(result["details"])
     assert result["success"], result["details"]
+
+
+@pytest.mark.nft
+@pytest.mark.security
+@pytest.mark.order(17)
+def test_gitlab_runner_token_redaction(host):
+    """Zero GitLab tokens, runner credentials or CA material in logs or console."""
+    logger = _case("gitlab_runner_token_redaction")
+    result = check_gitlab_runner_token_redaction(host)
+    if result["success"]:
+        logger.passed("No GitLab tokens or sensitive credentials exposed in logs")
+    else:
+        logger.failed(result.get("error", "Sensitive token or credential detected"))
+    assert result["success"], (
+        f"GitLab runner token redaction check failed: {result.get('error', '')}"
+    )
