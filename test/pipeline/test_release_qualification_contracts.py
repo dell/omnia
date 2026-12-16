@@ -55,112 +55,55 @@ def _passing_fg_test_results() -> dict[str, str]:
     return {t: "passed" for t in REQUIRED_FG_TESTS}
 
 
+def _full_coverage(candidate: str = "build_v1.9") -> dict:
+    return {"candidate_build_id": candidate, "build": True, "deploy": True, "validate": True}
+
+
+def _make_run(mode: str = "hosted", **kwargs) -> GitLabModeRunEvidence:
+    params = {
+        "mode": mode, "project_exists": True, "runner_registered": True, "runner_active": True,
+        "instance_url": f"https://gitlab.{mode}.local", "project_path": f"group/catalog-{mode}",
+        "pipeline_id": f"pipe-{mode}-101", "candidate_build_id": "build_v1.9",
+        "stages": _valid_stages(),
+        "validate_summary": {
+            "test_results": _passing_fg_test_results(),
+            "total": len(REQUIRED_FG_TESTS), "passed": len(REQUIRED_FG_TESTS),
+        },
+        "fg_tests_present": True, "fg_tests": list(REQUIRED_FG_TESTS),
+        "fg_test_results": _passing_fg_test_results(),
+    }
+    params.update(kwargs)
+    return GitLabModeRunEvidence(**params)
+
+
 class TestTCFVT020DualGitLabCadenceEvidence:
     """TC-FVT-020: Pipeline-level evidence on hosted and external GitLab modes."""
 
     def test_pipeline_cadence_evidence_both_modes_succeed(self):
         """Scenario: Every stage passes in both runs and all required FG tests pass."""
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.hosted.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-hosted-101",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": len(REQUIRED_FG_TESTS), "passed": len(REQUIRED_FG_TESTS)},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.external.local",
-            project_path="group/catalog-external",
-            pipeline_id="pipe-ext-202",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": len(REQUIRED_FG_TESTS), "passed": len(REQUIRED_FG_TESTS)},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-
+        hosted, external = _make_run("hosted"), _make_run("external")
         valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(
             hosted, external, expected_candidate_build_id="build_v1.9"
         )
-
-        assert valid is True
-        assert not findings
-        assert summary["status"] == "passed"
-        assert summary["external_evidenced"] is True
+        assert valid is True and not findings
+        assert summary["status"] == "passed" and summary["external_evidenced"] is True
 
     def test_pipeline_cadence_evidence_missing_external_project_fails_safely(self):
         """Scenario: No external GitLab project exists -> external-mode run is not evidenced."""
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.hosted.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-hosted-102",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-
         valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(
-            hosted, None, expected_candidate_build_id="build_v1.9"
+            _make_run("hosted"), None, expected_candidate_build_id="build_v1.9"
         )
-
-        assert valid is False
-        assert summary["status"] == "not_verified"
+        assert valid is False and summary["status"] == "not_verified"
         assert summary["external_evidenced"] is False
         assert any("External GitLab project does not exist" in f for f in findings)
 
     def test_pipeline_cadence_evidence_missing_external_runner_fails_safely(self):
         """Scenario: External runner not registered/active -> release evidence incomplete."""
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.hosted.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-hosted-103",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=False,
-            runner_active=False,
-            instance_url="https://gitlab.external.local",
-            project_path="group/catalog-external",
-            pipeline_id="pipe-ext-203",
-            candidate_build_id="build_v1.9",
-        )
-
+        external = _make_run("external", runner_registered=False, runner_active=False)
         valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(
-            hosted, external, expected_candidate_build_id="build_v1.9"
+            _make_run("hosted"), external, expected_candidate_build_id="build_v1.9"
         )
-
-        assert valid is False
-        assert summary["status"] == "not_verified"
+        assert valid is False and summary["status"] == "not_verified"
         assert summary["external_evidenced"] is False
         assert any("External GitLab runner is not registered" in f for f in findings)
 
@@ -168,336 +111,89 @@ class TestTCFVT020DualGitLabCadenceEvidence:
         """Failure in any stage from initialize to summary is reported."""
         stages = _valid_stages()
         stages["deploy"] = "failed"
-
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.hosted.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-hosted-104",
-            candidate_build_id="build_v1.9",
-            stages=stages,
-            validate_summary={"total": 10, "failed": 0},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.external.local",
-            project_path="group/catalog-external",
-            pipeline_id="pipe-ext-204",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-
+        hosted = _make_run("hosted", stages=stages)
         valid, findings, summary = evaluate_dual_gitlab_cadence_evidence(
-            hosted, external, expected_candidate_build_id="build_v1.9"
+            hosted, _make_run("external"), expected_candidate_build_id="build_v1.9"
         )
-
-        assert valid is False
-        assert summary["status"] == "failed"
-        assert any("Stage 'deploy' failed" in f for f in findings)
+        assert valid is False and summary["status"] == "failed"
+        assert any("deploy" in f and "failed" in f for f in findings)
 
     def test_pipeline_cadence_missing_instance_or_project_rejected(self):
         """Review item: blank instance_url or project_path is rejected as incomplete identity."""
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-1",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.external.local",
-            project_path="",
-            pipeline_id="pipe-2",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-
+        hosted = _make_run("hosted", instance_url="")
+        external = _make_run("external", project_path="")
         valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(
             hosted, external, expected_candidate_build_id="build_v1.9"
         )
-
-        assert valid is False
-        assert any("Incomplete run identity" in f for f in findings)
+        assert valid is False and any("Incomplete run identity" in f for f in findings)
 
     def test_pipeline_cadence_same_instance_rejected_for_independent_qualification(self):
         """Review item: two projects on the same server demonstrate simulation, not independent."""
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.same.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-100",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.same.local",
-            project_path="group/catalog-external",
-            pipeline_id="pipe-200",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-
+        hosted = _make_run("hosted", instance_url="https://gitlab.same.local")
+        external = _make_run("external", instance_url="https://gitlab.same.local")
         valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(
             hosted, external, expected_candidate_build_id="build_v1.9"
         )
-
-        assert valid is False
-        assert any("requires a distinct GitLab instance" in f for f in findings)
+        assert valid is False and any("requires a distinct GitLab instance" in f for f in findings)
 
     def test_pipeline_cadence_all_skipped_fg_tests_fails(self):
         """Review item: all skipped FG tests without recorded passes must not pass."""
         skipped_results = {t: "skipped" for t in REQUIRED_FG_TESTS}
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.hosted.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-101",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={
-                "total": len(REQUIRED_FG_TESTS), "failed": 0, "skipped": len(REQUIRED_FG_TESTS)
-            },
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=skipped_results,
+        sum_skipped = {
+            "test_results": skipped_results, "total": len(REQUIRED_FG_TESTS),
+            "failed": 0, "skipped": len(REQUIRED_FG_TESTS),
+        }
+        hosted = _make_run(
+            "hosted", validate_summary=sum_skipped, fg_test_results=skipped_results
         )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.external.local",
-            project_path="group/catalog-external",
-            pipeline_id="pipe-202",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={
-                "total": len(REQUIRED_FG_TESTS), "failed": 0, "skipped": len(REQUIRED_FG_TESTS)
-            },
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=skipped_results,
+        external = _make_run(
+            "external", validate_summary=sum_skipped, fg_test_results=skipped_results
         )
-
         valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(
             hosted, external, expected_candidate_build_id="build_v1.9"
         )
-
-        assert valid is False
-        assert any("did not pass: status='skipped'" in f for f in findings)
+        assert valid is False and any("did not pass" in f and "skipped" in f for f in findings)
 
     def test_pipeline_cadence_missing_required_fg_test_outcome_fails(self):
         """Review item: missing recorded outcome for a required FG test fails qualification."""
-        incomplete_results = _passing_fg_test_results()
-        del incomplete_results[REQUIRED_FG_TESTS[0]]
-
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.hosted.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-101",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=incomplete_results,
+        incomplete = _passing_fg_test_results()
+        del incomplete[REQUIRED_FG_TESTS[0]]
+        sum_inc = {"test_results": incomplete, "total": len(incomplete)}
+        hosted = _make_run(
+            "hosted", validate_summary=sum_inc, fg_test_results=incomplete
         )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.external.local",
-            project_path="group/catalog-external",
-            pipeline_id="pipe-202",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-
         valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(
-            hosted, external, expected_candidate_build_id="build_v1.9"
+            hosted, _make_run("external"), expected_candidate_build_id="build_v1.9"
         )
-
-        assert valid is False
-        assert any("has no recorded outcome" in f for f in findings)
+        assert valid is False and any("has no recorded outcome" in f for f in findings)
 
     def test_pipeline_cadence_candidate_mismatch_rejected(self):
         """Review item: artifact bound to different candidate is rejected."""
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.hosted.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-101",
-            candidate_build_id="build_v1.8",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.external.local",
-            project_path="group/catalog-external",
-            pipeline_id="pipe-202",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-
+        hosted = _make_run("hosted", candidate_build_id="build_v1.8")
+        external = _make_run("external", candidate_build_id="build_v1.9")
         valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(
             hosted, external, expected_candidate_build_id="build_v1.9"
         )
-
-        assert valid is False
-        assert any("does not match expected 'build_v1.9'" in f for f in findings)
+        assert valid is False and any("does not match expected" in f for f in findings)
 
     def test_pipeline_cadence_missing_expected_candidate_rejected(self):
         """Review item: missing or blank expected candidate build ID is rejected."""
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.hosted.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-101",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.external.local",
-            project_path="group/catalog-external",
-            pipeline_id="pipe-202",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-
         valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(
-            hosted, external, expected_candidate_build_id=""
+            _make_run("hosted"), _make_run("external"), expected_candidate_build_id=""
         )
-
         assert valid is False
         assert any("Expected candidate build ID must be provided" in f for f in findings)
 
     def test_pipeline_cadence_external_fg_test_failure_rejected(self):
         """Review item: one-sided failed external test outcome is rejected."""
-        external_results = _passing_fg_test_results()
-        external_results[REQUIRED_FG_TESTS[0]] = "failed"
-
-        hosted = GitLabModeRunEvidence(
-            mode="hosted",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.hosted.local",
-            project_path="group/catalog-hosted",
-            pipeline_id="pipe-101",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=_passing_fg_test_results(),
-        )
-        external = GitLabModeRunEvidence(
-            mode="external",
-            project_exists=True,
-            runner_registered=True,
-            runner_active=True,
-            instance_url="https://gitlab.external.local",
-            project_path="group/catalog-external",
-            pipeline_id="pipe-202",
-            candidate_build_id="build_v1.9",
-            stages=_valid_stages(),
-            validate_summary={"total": 10},
-            fg_tests_present=True,
-            fg_tests=list(REQUIRED_FG_TESTS),
-            fg_test_results=external_results,
-        )
-
+        ext_results = _passing_fg_test_results()
+        ext_results[REQUIRED_FG_TESTS[0]] = "failed"
+        ext_sum = {"test_results": ext_results, "total": len(ext_results), "failed": 1}
+        external = _make_run("external", validate_summary=ext_sum, fg_test_results=ext_results)
         valid, findings, _ = evaluate_dual_gitlab_cadence_evidence(
-            hosted, external, expected_candidate_build_id="build_v1.9"
+            _make_run("hosted"), external, expected_candidate_build_id="build_v1.9"
         )
-
-        assert valid is False
-        assert any("did not pass: status='failed'" in f for f in findings)
+        assert valid is False and any("did not pass" in f and "failed" in f for f in findings)
 
 
 class TestTCFVT013SingleBuildReleaseSuite:
@@ -653,7 +349,9 @@ class TestTCNFT012AirgapNonPulpOperation:
         ]
         allowed = ["local-repo.customer.net", "internal-registry.customer.net"]
 
-        compliant, findings = verify_airgap_network_trace(calls, allowed)
+        compliant, findings = verify_airgap_network_trace(
+            calls, allowed, _full_coverage(), "build_v1.9"
+        )
 
         assert compliant is True
         assert not findings
@@ -709,11 +407,13 @@ class TestTCNFT012AirgapNonPulpOperation:
         assert any("unconfigured external network call" in f for f in findings)
 
     def test_airgap_missing_capture_fails_vs_zero_calls_passes(self):
-        """Review item: missing capture (None) fails; complete zero-call capture ([]) passes."""
+        """Review item: missing capture (None) fails; covered zero-call capture ([]) passes."""
         allowed = ["repo.example"]
 
         comp_missing, find_missing = verify_airgap_network_trace(None, allowed)
-        comp_zero, find_zero = verify_airgap_network_trace([], allowed)
+        comp_zero, find_zero = verify_airgap_network_trace(
+            [], allowed, _full_coverage(), "build_v1.9"
+        )
 
         assert comp_missing is False
         assert any("Network capture is missing" in f for f in find_missing)
@@ -728,7 +428,9 @@ class TestTCNFT012AirgapNonPulpOperation:
             {"host": "[2001:db8::2]", "port": 8443},
         ]
 
-        compliant, findings = verify_airgap_network_trace(calls, allowed)
+        compliant, findings = verify_airgap_network_trace(
+            calls, allowed, _full_coverage(), "build_v1.9"
+        )
 
         assert compliant is True
         assert not findings
@@ -745,3 +447,58 @@ class TestTCNFT012AirgapNonPulpOperation:
 
         assert compliant is False
         assert any("Malformed port" in f for f in findings)
+
+    def test_airgap_empty_trace_without_coverage_not_verified(self):
+        """R4: an empty call list with no coverage proof is not compliant."""
+        compliant, findings = verify_airgap_network_trace([], ["repo.example"])
+
+        assert compliant is False
+        assert any("Trace coverage is missing" in f for f in findings)
+
+    def test_airgap_partial_coverage_rejected(self):
+        """R4: a capture that did not span deploy and validate is not compliant."""
+        coverage = {"candidate_build_id": "build_v1.9", "build": True}
+
+        compliant, findings = verify_airgap_network_trace(
+            [], ["repo.example"], coverage, "build_v1.9"
+        )
+
+        assert compliant is False
+        assert any("['deploy', 'validate']" in f for f in findings)
+
+    def test_airgap_coverage_for_other_candidate_rejected(self):
+        """R4: a capture bound to a different candidate build is not compliant."""
+        compliant, findings = verify_airgap_network_trace(
+            [], ["repo.example"], _full_coverage("build_v1.8"), "build_v1.9"
+        )
+
+        assert compliant is False
+        assert any("does not match expected 'build_v1.9'" in f for f in findings)
+
+    def test_airgap_coverage_requires_expected_candidate(self):
+        """R4: coverage cannot be bound when the expected candidate is blank."""
+        compliant, findings = verify_airgap_network_trace([], ["repo.example"], _full_coverage())
+
+        assert compliant is False
+        assert any("Expected candidate build ID must be provided" in f for f in findings)
+
+    def test_airgap_configured_pulp_endpoint_on_allowed_host_rejected(self):
+        """Non-blocking R2-P3: a configured Pulp port on an allowed OIM host is still a breach."""
+        allowed = ["192.0.2.10"]
+        calls = [{"host": "192.0.2.10", "port": 9443}, {"host": "192.0.2.10", "port": 53}]
+
+        compliant, findings = verify_airgap_network_trace(
+            calls, allowed, _full_coverage(), "build_v1.9", pulp_endpoints=["192.0.2.10:9443"]
+        )
+
+        assert compliant is False
+        assert sum("Pulp endpoint" in f for f in findings) == 1
+
+    def test_airgap_malformed_configured_endpoint_reported(self):
+        """A malformed configured endpoint is reported instead of raising."""
+        compliant, findings = verify_airgap_network_trace(
+            [], ["https://repo.example:bad"], _full_coverage(), "build_v1.9"
+        )
+
+        assert compliant is False
+        assert any("Malformed configured endpoint" in f for f in findings)
