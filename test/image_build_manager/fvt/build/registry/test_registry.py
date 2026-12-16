@@ -18,6 +18,7 @@ Image Build Build — Registry & Status Verification.
 Verify x86_64 images in registry after build
 Verify aarch64 images in registry after build
 Verify build_status.yml after build
+Verify build_status.yml records hostname endpoints (hostname mode)
 Verify functional groups built (x86_64 and aarch64)
 """
 
@@ -29,6 +30,7 @@ from library.functions import (
     check_build_status_file,
     check_functional_groups_built,
 )
+from library.functions.hostname_mode_func import check_status_endpoints
 from library.vars import TEST_CASES as TC
 from library.vars.common_vars import SHARED_PATH
 from library.messages import (
@@ -182,3 +184,22 @@ def test_functional_groups_aarch64(host):
         )
 
     assert result["success"], result.get("error", "Check failed")
+
+
+@pytest.mark.sanity
+@pytest.mark.order(8)
+def test_build_status_hostname_endpoints(host):
+    """Verify build_status.yml records the hostname endpoint and the boot endpoint rule."""
+    tc = TC["status_hostname_endpoints"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_status_endpoints(host)
+
+    if result.get("not_found"):
+        tl.skipped("build_status.yml not found: no build has completed")
+        pytest.skip("build_status.yml not found: no build has completed")
+    if result["success"]:
+        tl.passed("The endpoints follow the hostname contract", result["details"])
+    else:
+        tl.failed("An endpoint does not follow the hostname contract", result["details"])
+
+    assert result["success"], result["error"]

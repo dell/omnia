@@ -22,6 +22,7 @@ Validates that --tags prepare created all required infrastructure:
   Firewall ports open (9000, 9001, 5000)
   s3cmd installed and configured
   Registry reachable (HTTP catalog)
+  Registry and MinIO answer by the OIM name over each declared family (hostname mode)
 """
 
 import pytest
@@ -36,6 +37,7 @@ from library.functions import (
     check_registry_image,
     check_registry_reachable,
 )
+from library.functions.hostname_mode_func import check_services_by_name
 from library.vars import TEST_CASES as TC
 from library.vars.common_vars import (
     REGISTRY_CONTAINER, REGISTRY_IMAGE, REGISTRY_DIGEST,
@@ -193,3 +195,19 @@ def test_registry_image_version(host):
         tl.failed("Registry image does not match the release pin", details)
 
     assert success, details
+
+
+@pytest.mark.sanity
+@pytest.mark.order(9)
+def test_services_reachable_by_name(host):
+    """Verify the registry and MinIO answer by the OIM name over IPv4 and, when declared, IPv6."""
+    tc = TC["services_by_name"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_services_by_name(host)
+
+    if result["success"]:
+        tl.passed("Every service answers HTTP 200 by the OIM name", result["details"])
+    else:
+        tl.failed("A service does not answer by the OIM name", result["details"])
+
+    assert result["success"], result["error"]

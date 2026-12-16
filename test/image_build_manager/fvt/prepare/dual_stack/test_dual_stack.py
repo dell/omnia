@@ -23,7 +23,8 @@ IMGBM_FVT_PREPARE_V012: The per-family health tasks pass against the running Min
 
 All tests are read-only: they list buckets and probe ports of the MinIO and registry containers
 that are already running, with the MinIO root credentials read from its quadlet (never printed).
-They skip when MinIO is not running, has no IPv6 on the OIM, or its credentials are unreadable.
+They skip when the S3 provider is not minio, MinIO is not running, the OIM has no IPv6, or the
+credentials are unreadable.
 """
 
 import tempfile
@@ -39,7 +40,7 @@ from library.vars import TEST_CASES as TC
 @pytest.fixture(scope="module", name="lab")
 def _lab():
     """Return the OIM identity and MinIO credentials, or skip the module."""
-    lab, reason = ds.live_lab()
+    lab, reason = ds.live_lab(require_minio_provider=True)
     if lab is None:
         pytest.skip(reason)
     return lab

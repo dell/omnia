@@ -29,12 +29,13 @@ from typing import Dict, List, Union
 
 import yaml
 
+from .local_registry_lab_func import local_registry, source_repository
+
 REPO_ROOT = Path(__file__).resolve().parents[4]
 IBM = REPO_ROOT / "src/image_build_manager"
 ROLE = IBM / "roles/build_os_images"
 REGCTL = "/usr/local/bin/regctl"
-LOCAL = os.environ.get("OMNIA_LOCAL_REGISTRY", "localhost:5000")
-SOURCE = os.environ.get("OMNIA_PROVENANCE_SOURCE", "oim/rhel-x86_64-base-imgth")
+LOCAL = local_registry()
 GROUP = "login_fvt"
 
 
@@ -50,7 +51,7 @@ def new_run() -> Dict[str, str]:
     """Create the fixture image of one functional group and return its names."""
     host_name = f"zz-fvt-lab/{secrets.token_hex(4)}"
     repo = f"{host_name}/rhel-{GROUP}-imgth"
-    regctl("image", "copy", f"{LOCAL}/{SOURCE}:10.2", f"{LOCAL}/{repo}:10.2")
+    regctl("image", "copy", f"{LOCAL}/{source_repository(LOCAL)}:10.2", f"{LOCAL}/{repo}:10.2")
     return {"host_name": host_name, "repo": repo, "ref": f"{LOCAL}/{repo}"}
 
 

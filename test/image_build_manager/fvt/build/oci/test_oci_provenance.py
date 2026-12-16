@@ -37,6 +37,7 @@ import os
 
 import pytest
 
+from library.functions.local_registry_lab_func import lab_skip_reason
 from library.functions import TestLogger
 from library.functions.oci_provenance_func import (
     ANNOTATION_KEYS,
@@ -64,6 +65,14 @@ from library.vars import TEST_CASES as TC
 JOB_ID = "fvt-provenance-job"
 GROUP = "login_node_rhel_10_2_x86_64"
 TAGS = ["10.2", "2.3.0.0", "a1b2c3d4"]
+
+@pytest.fixture(scope="module", autouse=True)
+def _registry_lab():
+    """Skip the module when the local registry or its base image is not available."""
+    reason = lab_skip_reason()
+    if reason:
+        pytest.skip(reason)
+
 
 
 def _fixture(tags):
