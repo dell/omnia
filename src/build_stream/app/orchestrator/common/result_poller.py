@@ -1163,22 +1163,11 @@ class ResultPoller:
             return
 
         if result.status == "success":
+            self._retire_cleaned_job(result.job_id)
             self._image_group_repo.update_status(
                 image_group_id=image_group.id,
                 new_status=ImageGroupStatus.CLEANED,
             )
-            try:
-                job = self._job_repo.find_by_id(JobId(result.job_id))
-                if job is not None:
-                    job.tombstone()
-                    self._job_repo.save(job)
-            except Exception as exc:  # pylint: disable=broad-except
-                log_secure_info(
-                    "warning",
-                    f"Cleanup result: failed to tombstone job "
-                    f"job_id={result.job_id}: {exc}",
-                    job_id=str(result.job_id),
-                )
             log_secure_info(
                 "info",
                 f"Cleanup completed: job_id={result.job_id} finalized to "
@@ -1241,6 +1230,27 @@ class ResultPoller:
                 f"job_id={result.job_id}",
                 job_id=str(result.job_id),
             )
+
+    def _retire_cleaned_job(self, job_id) -> None:
+        """Cancel and tombstone the cleaned job before its group is CLEANED.
+
+        A failure is re-raised so the result stays in the queue and is retried
+        while the ImageGroup is still ``CLEANING``.
+        """
+        try:
+            job = self._job_repo.find_by_id(JobId(job_id))
+            if job is not None:
+                JobStateHelper.retire_cleaned_job(self._job_repo, job)
+        except Exception as exc:
+            if getattr(self._job_repo, "session", None):
+                self._job_repo.session.rollback()
+            log_secure_info(
+                "error",
+                f"Cleanup result: failed to cancel and tombstone job "
+                f"job_id={job_id}; the result will be retried: {exc}",
+                job_id=str(job_id),
+            )
+            raise
 
     # ------------------------------------------------------------------
     # S12: Restart completion — persist node_results.json as artifact

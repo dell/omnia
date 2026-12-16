@@ -393,7 +393,7 @@ class TestLiveProbeContracts:
             '"errors": 0, "fg_tests": ["fg_test"]}'
         )
         status_json = '{"stage_result": "passed", "image_group_status": "READY"}'
-        log_text = "Line 1: BSM_FVT_EXECUTE_V120 fg_validate fg_test\nLine 2: passed\n"
+        log_text = "Line 1: BSM_FVT_EXECUTE_V128 fg_validate fg_test\nLine 2: passed\n"
 
         def mock_cmd(_host, _cmd, path=""):
             mock_res = MagicMock()

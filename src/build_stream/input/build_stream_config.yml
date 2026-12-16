@@ -105,6 +105,13 @@ gitlab_default_branch: "main"
 # Default: 443
 gitlab_https_port: 443
 
+# Hosted mode only. SHA256 fingerprint of the GitLab host SSH key, from
+# 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' on the GitLab host console.
+# When set, Omnia refuses a host whose key does not match. When empty, the key
+# is trusted on first contact and its fingerprint is printed as a warning.
+# Example: "SHA256:EnG98yczwDtpSD1+gC7O7GGnS1yanlY/EPxNXh253r0"
+gitlab_host_key_fingerprint: ""
+
 # Minimum free disk (GB) validated before install
 # Default: 20
 gitlab_min_storage_gb: 20
