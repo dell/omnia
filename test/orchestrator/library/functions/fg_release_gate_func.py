@@ -144,12 +144,16 @@ Fetcher = Callable[[str, str, Optional[str]], Any]
 
 def _https_fetch(url: str, token: str, ca_file: Optional[str]) -> Any:
     """GET one GitLab API URL and return its JSON body; errors never include the token."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported URL scheme: {parsed.scheme}")
     request = urllib.request.Request(url, headers={"PRIVATE-TOKEN": token,
                                                    "Accept": "application/json"})
     context = ssl.create_default_context(cafile=ca_file) if ca_file else (
         ssl.create_default_context())
     try:
-        with urllib.request.urlopen(request, timeout=20, context=context) as response:
+        # URL scheme validated above (http or https)
+        with urllib.request.urlopen(request, timeout=20, context=context) as response:  # nosec B310
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"GitLab API returned HTTP {exc.code}") from None
