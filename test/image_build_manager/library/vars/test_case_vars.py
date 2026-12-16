@@ -635,4 +635,70 @@ TEST_CASES = {
         "id": "IMGBM_NFT_024",
         "title": "TC-NFT-005: IPv6 rules mirror IPv4 for ports 9000 and 5000 (Req-SEC-C-1)",
     },
+    # ── ER-IMG-001 Story 1924: IPv6 images, IPv4-only behaviour and cleanup ──
+    "ds_package_groups_provide_tooling": {
+        "id": "IMGBM_FVT_VALIDATE_V040",
+        "title": "TC-FVT-010: the configured package groups provide the IPv6 tooling",
+    },
+    "ds_missing_component_named": {
+        "id": "IMGBM_FVT_VALIDATE_V041",
+        "title": "TC-FVT-010: a missing component fails naming it and every image",
+    },
+    "ds_cleanup_removes_both_families": {
+        "id": "IMGBM_FVT_VALIDATE_V042",
+        "title": "TC-FVT-011: cleanup removes the published ports of both families",
+    },
+    "ds_retained_subnet_keeps_exposure": {
+        "id": "IMGBM_FVT_VALIDATE_V043",
+        "title": "TC-FVT-011: a retained Podman IPv6 subnet keeps the exposure",
+    },
+    "ds_exposure_ends_without_subnet": {
+        "id": "IMGBM_FVT_VALIDATE_V044",
+        "title": "TC-FVT-011: the exposure ends on a network without an IPv6 subnet",
+    },
+    "ds_ipv4_only_hostnames_no_ipv6": {
+        "id": "IMGBM_FVT_VALIDATE_V045",
+        "title": "TC-FVT-012: IPv4-only mode uses hostnames and serves no IPv6",
+    },
+    "ds_previous_certificate_fails_tls": {
+        "id": "IMGBM_FVT_VALIDATE_V046",
+        "title": "TC-FVT-012: an image trusting the previous Pulp certificate fails TLS",
+    },
+    # ── Hostname mode (ER-IMG-001 FR-2.1, FR-3.1): IPv4-only and dual-stack ──
+    "oim_name_resolves": {
+        "id": "IMGBM_FVT_PRECHECK_V006",
+        "title": "Verify the OIM name resolves to the declared IPv4 and IPv6 addresses",
+    },
+    "admin_ipv6_assigned": {
+        "id": "IMGBM_FVT_PRECHECK_V007",
+        "title": "Verify SYSTEM_ADMIN_NIC_IPV6, when declared, is assigned to an interface",
+    },
+    "services_by_name": {
+        "id": "IMGBM_FVT_PREPARE_V013",
+        "title": "Verify the registry and MinIO answer by the OIM name over each declared family",
+    },
+    "status_hostname_endpoints": {
+        "id": "IMGBM_FVT_BUILD_V034",
+        "title": "Verify build_status.yml records hostname endpoints and the boot endpoint rule",
+    },
+    "ds_failures_stop_naming_component": {
+        "id": "IMGBM_NFT_025",
+        "title": "TC-NFT-004: failures stop the run naming the component and leak no secret",
+    },
+    "ds_no_success_status_after_failed_endpoint": {
+        "id": "IMGBM_NFT_026",
+        "title": "TC-NFT-004: no success status after a failed endpoint verification",
+    },
+    "ds_rerun_is_idempotent": {
+        "id": "IMGBM_NFT_027",
+        "title": "TC-NFT-004: an unchanged rerun keeps containers and images",
+    },
+    "ds_run_output_lists_families_and_endpoints": {
+        "id": "IMGBM_NFT_028",
+        "title": "TC-NFT-006: the run output lists the served families and the endpoints",
+    },
+    "ds_rollback_and_upgrade": {
+        "id": "IMGBM_NFT_029",
+        "title": "TC-NFT-007: rollback by removing the IPv6 value and the certificate upgrade",
+    },
 }
