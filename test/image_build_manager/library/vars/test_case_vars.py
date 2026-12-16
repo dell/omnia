@@ -548,7 +548,7 @@ TEST_CASES = {
     },
     "ds_transfer_budget_breach_reported": {
         "id": "IMGBM_NFT_016",
-        "title": "TC-NFT-001: a breach of a budget is reported with the measured value and the baseline",
+        "title": "TC-NFT-001: a budget breach is reported with the measured value and baseline",
     },
     "ds_build_duration_within_budget": {
         "id": "IMGBM_NFT_017",
@@ -560,7 +560,7 @@ TEST_CASES = {
     },
     "ds_boot_fetch_at_scale": {
         "id": "IMGBM_NFT_019",
-        "title": "TC-NFT-003: boot image fetch for 500 and 2,000 simulated nodes over IPv4 and IPv6",
+        "title": "TC-NFT-003: boot image fetch for 500 and 2,000 simulated nodes, both families",
     },
     "ds_security_exposure_and_auth_parity": {
         "id": "IMGBM_NFT_020",
@@ -568,7 +568,7 @@ TEST_CASES = {
     },
     "ds_security_inputs_never_reach_a_shell": {
         "id": "IMGBM_NFT_021",
-        "title": "TC-NFT-005: S3 endpoint inputs are never interpolated through a shell (Req-SEC-I-2)",
+        "title": "TC-NFT-005: S3 endpoint inputs never reach a shell (Req-SEC-I-2)",
     },
     "ds_security_credentials_not_exposed": {
         "id": "IMGBM_NFT_022",
