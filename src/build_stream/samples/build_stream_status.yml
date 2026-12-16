@@ -30,7 +30,7 @@
 #   gitlab_host     -- IP where GitLab CE is deployed
 #   gitlab_https_port -- HTTPS port
 #   gitlab_url      -- Full GitLab HTTPS URL
-#   build_stream_host -- IP where BSM API runs (OIM server)
+#   build_stream_host -- build_stream_host input: hostname, IPv4 or IPv6 of the BSM API
 #   build_stream_port -- BSM API listen port
 #   bsm_api_url     -- Full BSM API base URL
 # ============================================================================

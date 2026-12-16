@@ -29,7 +29,7 @@ gitlab_https_port: 443             # HTTPS port
 gitlab_url: "https://10.0.0.50:443"  # Full GitLab HTTPS URL
 
 # --- BuildStream Manager (BSM) API ---
-build_stream_host: "10.0.0.100"   # IP where BSM API runs (OIM server)
+build_stream_host: "10.0.0.100"   # build_stream_host input: hostname, IPv4 or IPv6 of the BSM API
 build_stream_port: 8010           # BSM API listen port
 bsm_api_url: "https://10.0.0.100:8010"  # Full BSM API base URL
 ```
@@ -42,7 +42,7 @@ bsm_api_url: "https://10.0.0.100:8010"  # Full BSM API base URL
 | `gitlab_host` | string (IP) | IP address of the deployed GitLab CE instance. | Operators, CI/CD runners, build_manager (if catalog push is via GitLab). |
 | `gitlab_https_port` | int | HTTPS port GitLab listens on. | Operators, GitLab API consumers. |
 | `gitlab_url` | string (URL) | Fully qualified HTTPS URL for GitLab. Ready to use in browser or API calls. | Operators, downstream automation. |
-| `build_stream_host` | string (IP) | IP of the BSM FastAPI server. | Operators, playbook-watcher, CI/CD pipelines. |
+| `build_stream_host` | string (hostname, IPv4 or IPv6) | The `build_stream_host` input naming the BSM FastAPI server; `bsm_api_url` brackets an IPv6 literal. | Operators, playbook-watcher, CI/CD pipelines. |
 | `build_stream_port` | int | TCP port BSM listens on. | Operators, playbook-watcher, CI/CD pipelines. |
 | `bsm_api_url` | string (URL) | Full base URL for the BSM REST API. | CI/CD pipelines (`.gitlab-ci-build.yml`, `.gitlab-ci-deploy.yml`), monitoring. |
 
