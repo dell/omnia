@@ -273,47 +273,47 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     # NFT: resilience and security
     # =================================================================
     "gitlab_cancel_then_create_new_job": {
-        "id": "BSM_NFT_RESILIENCE_001",
+        "id": "BSM_NFT_001",
         "title": "Cancel GitLab pipeline and create an independent BSM job",
     },
     "bsm_container_restart_recovery": {
-        "id": "BSM_NFT_RESILIENCE_002",
+        "id": "BSM_NFT_002",
         "title": "Verify BSM container and persisted job recover after restart",
     },
     "bsm_restart_during_active_stage": {
-        "id": "BSM_NFT_RESILIENCE_003",
+        "id": "BSM_NFT_003",
         "title": "Verify active BSM job survives API container restart",
     },
     "watcher_restart_during_queued_request": {
-        "id": "BSM_NFT_RESILIENCE_004",
+        "id": "BSM_NFT_004",
         "title": "Verify watcher restart preserves queued job isolation",
     },
     "protected_endpoints_reject_invalid_tokens": {
-        "id": "BSM_NFT_SECURITY_001",
+        "id": "BSM_NFT_005",
         "title": "Verify protected endpoints reject invalid bearer tokens",
     },
     "scope_authorization_enforced": {
-        "id": "BSM_NFT_SECURITY_002",
+        "id": "BSM_NFT_006",
         "title": "Verify read-only OAuth scope cannot mutate jobs",
     },
     "upload_path_and_filename_protection": {
-        "id": "BSM_NFT_SECURITY_003",
+        "id": "BSM_NFT_007",
         "title": "Verify upload whitelist blocks path traversal",
     },
     "oversized_upload_rejected_without_partial_state": {
-        "id": "BSM_NFT_SECURITY_004",
+        "id": "BSM_NFT_008",
         "title": "Verify oversized upload leaves no partial artifact",
     },
     "secret_redaction_in_logs_and_responses": {
-        "id": "BSM_NFT_SECURITY_005",
+        "id": "BSM_NFT_009",
         "title": "Verify authentication secrets are absent from logs",
     },
     "postgres_quadlet_permissions": {
-        "id": "BSM_NFT_SECURITY_006",
+        "id": "BSM_NFT_010",
         "title": "Verify omnia_postgres quadlet is 0600 root:root",
     },
     "build_stream_quadlet_permissions": {
-        "id": "BSM_NFT_SECURITY_007",
+        "id": "BSM_NFT_011",
         "title": "Verify omnia_build_stream quadlet is 0600 root:root",
     },
 
@@ -912,7 +912,7 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "Verify GitLab runner connectivity and CA trust for validate stage",
     },
     "gitlab_runner_token_redaction": {
-        "id": "BSM_NFT_008",
+        "id": "BSM_NFT_014",
         "title": "Verify zero GitLab credentials or CA material in logs, report or console",
     },
 
@@ -926,12 +926,12 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "Verify validate stage result resilience on external GitLab token expiry",
     },
     "nft_oci_redaction": {
-        "id": "BSM_NFT_OCI_001",
+        "id": "BSM_NFT_012",
         "title": "NFT-009: No regctl command line in the build logs carries an unredacted "
                  "credential",
     },
     "nft_oci_action_lines": {
-        "id": "BSM_NFT_OCI_002",
+        "id": "BSM_NFT_013",
         "title": "NFT-009: Each OCI push or package line names its tags and digest",
     },
     # --- Execute: OCI image name (ER-BSM-004, suite oci_metadata) ---
