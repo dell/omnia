@@ -1,0 +1,60 @@
+.:53 {
+    # Enable readiness endpoint.
+    #ready
+
+    # Bind Prometheus metrics endpoint.
+    prometheus 0.0.0.0:9153
+
+    # Bind to specific IP address(es).
+    bind 172.16.107.254
+    # Specify DNS forwarders.
+    forward . 10.10.10.10
+
+    # Generate DNS records based on BMC and node data in SMD.
+    coresmd {
+        # Base URI of OpenCHAMI cluster. The SMD base endpoint is appended to this
+        # when requesting node and BMC data from SMD.
+        smd_url https://omniacp.omnia.test:8443
+
+        # Path to CA certificate bundle to use when verifying TLS for smd_url.
+        ca_cert /root_ca/root_ca.crt
+
+        # Frequency to update the SMD data cache.
+        cache_duration 30s
+
+        # DNS zone configurations based on records generated from SMD data.
+        zone omnia.test {
+            # Besides generating DNS records for nodes based on xname, a custom
+            # record format can be specified based on the node ID. For instance:
+            #
+            # nodes de{03d}
+            #
+            # will produce:
+            #
+            # de001.openchami.cluster
+            #
+            # for node ID 1 and domain openchami.cluster.
+            nodes nid{03d}
+        }
+    }
+}
+
+
+slurm-control-node1.omnia.test:53 {
+    bind 172.16.107.254
+    hosts /dev/null {
+        172.16.107.52 slurm-control-node1.omnia.test
+        ttl 60
+        no_reverse
+        reload 0
+    }
+}
+login-node1.omnia.test:53 {
+    bind 172.16.107.254
+    hosts /dev/null {
+        172.16.108.44 login-node1.omnia.test
+        ttl 60
+        no_reverse
+        reload 0
+    }
+}
