@@ -16,7 +16,10 @@
 The fixture under ``datasets/golden_ipv4_only`` keeps the pre-ER-ORCH-013
 names (``subnet``, ``primary_oim_admin_ip``, ``ADMIN_IP``, ``BMC_IP``, old
 additional-subnet keys). ``expected/`` holds the artifacts rendered from the
-same inputs by the previous release's templates. This test renders the
+same inputs by the previous release's templates, stored verbatim as
+``<artifact>.golden`` snapshots: they are template output compared as exact
+text, not Ansible content, so they carry no ``.yaml`` extension for the
+linters to pick up. This test renders the
 current templates after the current alias normalization and requires the
 result to equal the golden files, apart from the deltas D1-D6 of FR-8.1
 (none of which applies to these artifacts in ipv4-only mode).
@@ -43,6 +46,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 ROLES = REPO_ROOT / "src" / "orchestrator" / "roles"
 PLUGINS_ROOT = REPO_ROOT / "src" / "orchestrator" / "plugins"
 FIXTURE = REPO_ROOT / "test" / "orchestrator" / "datasets" / "golden_ipv4_only"
+GOLDEN_SUFFIX = ".golden"
 if str(PLUGINS_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGINS_ROOT))
 
@@ -99,7 +103,8 @@ def environment(template_root: Path) -> jinja2.Environment:
 
 def load_inputs() -> tuple[dict, list[dict]]:
     """Return the legacy merged network_data and the legacy mapping rows."""
-    networks = yaml.safe_load((FIXTURE / "network_spec.yml").read_text(encoding="utf-8"))["Networks"]
+    spec = (FIXTURE / "network_spec.yml").read_text(encoding="utf-8")
+    networks = yaml.safe_load(spec)["Networks"]
     network_data: dict = {}
     for entry in networks:
         network_data.update(entry)
@@ -110,7 +115,9 @@ def load_inputs() -> tuple[dict, list[dict]]:
     return network_data, rows
 
 
-def render_all(template_root: Path, network_data: dict, rows: list[dict], fields: dict) -> dict[str, str]:
+def render_all(
+    template_root: Path, network_data: dict, rows: list[dict], fields: dict
+) -> dict[str, str]:
     """Render every artifact the way the playbooks feed the templates."""
     admin = network_data["admin_network"]
     admin_ip = admin[fields["admin_ip"]]
@@ -155,7 +162,7 @@ def unlisted_differences(rendered: dict[str, str], expected_dir: Path) -> list[s
     """Return one readable entry per artifact that differs from its golden file."""
     problems = []
     for name, text in rendered.items():
-        golden = (expected_dir / name).read_text(encoding="utf-8")
+        golden = (expected_dir / f"{name}{GOLDEN_SUFFIX}").read_text(encoding="utf-8")
         if text != golden:
             diff = "".join(
                 difflib.unified_diff(
@@ -184,8 +191,10 @@ def test_legacy_inputs_render_like_the_ipv4_only_release():
 def test_unlisted_difference_fails_naming_the_artifact(tmp_path):
     """Unlisted difference fails the comparison naming the artifact and the difference."""
     for name in ARTIFACTS:
-        (tmp_path / name).write_text((FIXTURE / "expected" / name).read_text(encoding="utf-8"))
-    corefile = tmp_path / "Corefile"
+        snapshot = f"{name}{GOLDEN_SUFFIX}"
+        text = (FIXTURE / "expected" / snapshot).read_text(encoding="utf-8")
+        (tmp_path / snapshot).write_text(text)
+    corefile = tmp_path / f"Corefile{GOLDEN_SUFFIX}"
     corefile.write_text(corefile.read_text().replace("172.16.107.52", "172.16.107.99"))
     problems = unlisted_differences(current_render(), tmp_path)
     assert len(problems) == 1

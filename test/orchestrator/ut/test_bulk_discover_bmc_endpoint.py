@@ -46,7 +46,7 @@ NO_ANSWER = "URL error: [Errno 111] Connection refused"
 OK = True
 
 
-class FakeRedfish:
+class FakeRedfish:  # pylint: disable=too-few-public-methods
     """Records every request and answers per address from a script."""
 
     def __init__(self, answers):
@@ -67,7 +67,7 @@ class FakeRedfish:
         return (True, {"Members": []})
 
 
-class Env:
+class Env:  # pylint: disable=too-few-public-methods
     """Patches the transport and the TCP connect for one test."""
 
     def __init__(self, monkeypatch, answers, tcp_ok):
@@ -87,7 +87,7 @@ class Env:
         result = mod._discover_single_node(
             hostname, ipv4, "root", "secret", 5, DEFAULTS, [], ipv6, report,
         )
-        return result, (report[0] if report else None)
+        return result, report[0]
 
 
 def test_ipv6_first_when_both_addresses_answer(monkeypatch):
@@ -155,7 +155,7 @@ def test_ipv4_only_node_is_not_probed(monkeypatch):
     """A node without BMC_IPV6 uses IPv4 and no TCP connect is made."""
     env = Env(monkeypatch, {IPV4: OK}, tcp_ok=True)
     result, entry = env.run(ipv6="")
-    assert result[3] is None and env.tcp_probes == []
+    assert result[3] is None and not env.tcp_probes
     assert set(env.redfish.calls) == {IPV4}
     assert entry["family"] == "ipv4" and entry["fallback"] is False
 
