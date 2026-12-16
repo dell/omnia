@@ -419,6 +419,11 @@
             nodeRegistration:
               criSocket: unix:///var/run/crio/crio.sock
               name: "{{ node_ip }}"
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+              # The standalone kubelet that runs the node-local HAProxy static pod holds port 10250
+              ignorePreflightErrors:
+                - Port-10250
+{% endif %}
             JOINCFG
             sed -i 's/^            //' "$JOIN_BASE/{{ node_ip }}/join.yaml"
             chmod 0600 "$JOIN_BASE/{{ node_ip }}/join.yaml"
@@ -457,6 +462,11 @@
             nodeRegistration:
               criSocket: unix:///var/run/crio/crio.sock
               name: "{{ node_ip }}"
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+              # The standalone kubelet that runs the node-local HAProxy static pod holds port 10250
+              ignorePreflightErrors:
+                - Port-10250
+{% endif %}
             patches:
               directory: "{{ kubeadm_patch_dir }}"
             JOINCFG
