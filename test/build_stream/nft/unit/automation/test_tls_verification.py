@@ -507,34 +507,41 @@ class TestHostedGitLabCertificates:
 
 @needs_openssl
 class TestBuildStreamServiceCertificate:
-    """S3: the BSM self-signed certificate is a server leaf, not a CA."""
+    """S3: the BSM self-signed certificate is a server leaf, not a CA.
 
-    TASK = "Generate self-signed SSL certificate (only if needed)"
+    ER-BSM-006 FR-1.2: the certificate is generated only on a fresh install (or
+    after the operator removed it); an installed certificate that is expiring,
+    CA:TRUE or lacks serverAuth stops the run instead of being regenerated.
+    """
+
+    TASK = "Generate self-signed API certificate (fresh install or after cleanup)"
+    SAN = "DNS:oim.omnia.test,DNS:localhost,IP:127.0.0.1"
+
+    @staticmethod
+    def _cert_identity():
+        path = BS / "plugins" / "module_utils" / "build_stream_api" / "cert_identity.py"
+        spec = importlib.util.spec_from_file_location("bsm_tls_cert_identity", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
 
     @pytest.fixture
     def generated(self, tmp_path):
         """Run the role's openssl command for the BSM self-signed certificate."""
-        command = _render(
-            _task(BSM / "tasks" / "deploy_build_stream.yml", self.TASK)["ansible.builtin.command"],
-            build_stream_ssl_days=30,
-            build_stream_ssl_key=str(tmp_path / "bs_key.pem"),
-            build_stream_ssl_cert=str(tmp_path / "bs_cert.pem"),
-            ansible_hostname="oim", build_stream_host_ip=HOST_IP,
-            ansible_default_ipv4={"address": HOST_IP},
-        )
-        _run(shlex.split(command))
+        argv = _task(BSM / "tasks" / "deploy_build_stream.yml", self.TASK)[
+            "ansible.builtin.command"]["argv"]
+        context = {
+            "build_stream_ssl_days": 30,
+            "build_stream_ssl_key": str(tmp_path / "bs_key.pem"),
+            "build_stream_ssl_cert": str(tmp_path / "bs_cert.pem"),
+            "build_stream_ssl_subject": "oim.omnia.test",
+            "build_stream_ssl_san": self.SAN,
+        }
+        _run([_render(str(arg), **context) for arg in argv])
         return tmp_path
 
-    @staticmethod
-    def _usage_ok(cert):
-        role_vars = yaml.safe_load(_text(BSM / "vars" / "main.yml"))
-        result = subprocess.run(  # nosec B603 - fixed openssl argv
-            ["openssl", "x509", "-noout", "-ext", "basicConstraints,extendedKeyUsage",
-             "-in", str(cert)], capture_output=True, text=True, check=False, timeout=60,
-        )
-        rendered = _render(role_vars["build_stream_ssl_usage_ok"],
-                           cert_usage={"rc": result.returncode, "stdout": result.stdout})
-        return rendered.strip() == "True"
+    def _usage_ok(self, cert):
+        return self._cert_identity().is_server_leaf(str(cert))
 
     def test_certificate_is_a_server_leaf(self, generated):
         """GIVEN a new BSM certificate THEN it is CA:FALSE, serverAuth and names localhost."""
@@ -549,17 +556,20 @@ class TestBuildStreamServiceCertificate:
         assert _handshake((generated / "bs_cert.pem", generated / "bs_key.pem"),
                           generated / "bs_cert.pem", "localhost")
 
-    def test_certificate_renews_before_expiry(self):
-        """GIVEN the BSM certificate THEN it is regenerated at least 30 days before expiry."""
-        role_vars = yaml.safe_load(_text(BSM / "vars" / "main.yml"))
-        assert role_vars["build_stream_ssl_renew_before_seconds"] >= 30 * 86400
-        check = _task(BSM / "tasks" / "deploy_build_stream.yml",
-                      "Check certificate expiration and validity")
-        assert "build_stream_ssl_renew_before_seconds" in check["ansible.builtin.shell"]
+    def test_installed_certificate_is_flagged_before_expiry(self, generated):
+        """GIVEN the BSM certificate THEN an installed one is flagged at least 30 days before expiry."""
+        cert_identity = self._cert_identity()
+        assert cert_identity.EXPIRY_WINDOW_SECONDS >= 30 * 86400
+        assert cert_identity.expires_soon(str(generated / "bs_cert.pem"))  # 30-day certificate
 
-    def test_earlier_release_certificate_is_regenerated(self, tmp_path):
-        """GIVEN a CA:TRUE certificate from an earlier release THEN regeneration is required."""
-        _run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    def test_earlier_release_certificate_stops_the_run(self, tmp_path):
+        """GIVEN a CA:TRUE certificate from an earlier release THEN it is invalid, not regenerated."""
+        _run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "400",
               "-subj", "/CN=oim", "-addext", "basicConstraints=critical,CA:TRUE",
+              "-addext", "subjectAltName=DNS:oim,DNS:localhost,IP:127.0.0.1",
               "-keyout", str(tmp_path / "k"), "-out", str(tmp_path / "c")])
         assert not self._usage_ok(tmp_path / "c")
+        state = self._cert_identity().certificate_state(
+            str(tmp_path / "c"), str(tmp_path / "k"), ["oim", "localhost"], ["127.0.0.1"])
+        assert state["state"] == "invalid" and state["missing"] == []
+        assert any("not a TLS server leaf" in reason for reason in state["reasons"])

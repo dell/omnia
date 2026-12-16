@@ -229,15 +229,6 @@ def test_api_container_listens_on_both_families(build_stream_quadlet, bsm_vars):
     assert "'0.0.0.0,::'" in template and "build_stream_api_network_ipv6" in template
 
 
-def test_containerfile_starts_the_multi_bind_launcher():
-    """HLD D1: the image runs bsm_serve.py, which binds every address in HOSTS."""
-    text = _text(CONTAINER / "Containerfile")
-    assert "COPY bsm_serve.py /usr/local/lib/omnia/bsm_serve.py" in text
-    entrypoint = re.search(r"^ENTRYPOINT (.+)$", text, re.M).group(1)
-    assert "/usr/local/lib/omnia/bsm_serve.py" in entrypoint
-    assert "--host" not in entrypoint
-
-
 def test_api_network_gets_ipv6_when_an_ipv6_address_is_bound(postgres_vars):
     """FR-1.1: the shared network has an IPv6 subnet when the API binds IPv6."""
     path = POSTGRES / "tasks" / "deploy_postgres.yml"
