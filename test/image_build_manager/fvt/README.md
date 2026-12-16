@@ -125,6 +125,25 @@ skips them:
 | IMGBM_FVT_VALIDATE_V038 | `test_an_ipv6_boot_endpoint_is_rejected_as_ipv4_only` (2 cases) | TC-FVT-018 | An IPv6 `boot_endpoint_url`, bracketed or not. | Fails saying it must be reachable over IPv4. |
 | IMGBM_FVT_VALIDATE_V039 | `test_orchestrator_and_node_scenarios_need_the_lab` (2 cases) | TC-FVT-009, 018 | Documents the cases that need Orchestrator (ER-ORCH-013) or a PXE-booting node. | Reported as skipped with the reason. |
 
+### Dual-stack images and cleanup (ER-IMG-001, Story 1924)
+
+Run with `./run_validation.sh fvt_image_build_manager validate exec --suite dual_stack` (deploy-marked,
+real role tasks and modules; the cleanup and exposure cases use throw-away stand-ins and never touch
+the lab's MinIO, registry or Podman network).
+
+| TC ID | Test | ER case | Validation | Pass criteria |
+|-------|------|---------|------------|---------------|
+| IMGBM_FVT_VALIDATE_V040 | `test_the_configured_package_groups_provide_the_tooling_for_every_architecture` (2 cases) | TC-FVT-010 | Runs the real tooling task on the project's `package_groups.yml` per architecture. | Every image provides NetworkManager, nmcli and the cloud-init integration. |
+| IMGBM_FVT_VALIDATE_V041 | `test_a_missing_component_fails_naming_the_component_and_every_group` (2 cases) | TC-FVT-010 | Removes cloud-init, then NetworkManager, from the base and every group. | The build fails naming the component for the base image and each group; restoring it passes. |
+| IMGBM_FVT_VALIDATE_V042 | `test_cleanup_removes_the_published_ports_for_both_families` | TC-FVT-011 | Runs the real cleanup tasks against a stand-in Quadlet service. | The port answers on IPv4 and IPv6 before and on neither after; unit file and container are gone. |
+| IMGBM_FVT_VALIDATE_V043 | `test_a_retained_podman_ipv6_subnet_keeps_the_exposure_and_setup_says_so` | TC-FVT-011 | A published port on the default network, and the setup advisory in `omnia.sh`. | The port answers on IPv6 while the subnet exists; the advisory names the residual exposure and the steps. |
+| IMGBM_FVT_VALIDATE_V044 | `test_the_exposure_ends_when_the_network_has_no_ipv6_subnet` | TC-FVT-011 | The same port on a network without and with an IPv6 subnet. | IPv6 is refused without a subnet and accepted with one. |
+| IMGBM_FVT_VALIDATE_V045 | `test_ipv4_only_mode_uses_the_hostname_endpoints_and_serves_no_ipv6` | TC-FVT-012 | Real run-output and registry-host tasks with no IPv6 declared. | "serves no IPv6" for MinIO and the registry; the registry host is the OIM name. |
+| IMGBM_FVT_VALIDATE_V046 | `test_an_image_trusting_the_previous_pulp_certificate_fails_tls_and_the_operator_is_told` | TC-FVT-012 | A local HTTPS endpoint with a new certificate; the real transition-plan task of Repo Manager. | The old trust anchor fails (curl 60), the new passes, and the plan says to rebuild images. |
+
+TC-FVT-012 "IPv4-only without hostname" is `IMGBM_FVT_VALIDATE_V033` and "IPv4-only uses hostname
+endpoint" is `V032`.
+
 ## Prepare test cases
 
 These cases verify the infrastructure created by the `prepare` flow.
