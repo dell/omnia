@@ -83,6 +83,12 @@ RUN apk del .build-deps py3.13-pip && \
 COPY init_s3cfg.sh /usr/local/bin/init_s3cfg.sh
 RUN chmod +x /usr/local/bin/init_s3cfg.sh
 
+# ── Multi-bind launcher (ER-BSM-006 FR-1.1, HLD D1) ─────────
+# Binds every address in HOSTS (IPv4 and IPv6 as separate sockets) and runs
+# one uvicorn server on all of them; HOST remains the single-address fallback.
+COPY bsm_serve.py /usr/local/lib/omnia/bsm_serve.py
+RUN chmod 0644 /usr/local/lib/omnia/bsm_serve.py
+
 # -------------------------------------------------------
 # APP SOURCE: Code is NOT embedded in the image.
 # It is deployed to NFS via copy-input.sh (called by
@@ -134,4 +140,4 @@ HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD curl -fsS --cacert "${SSL_CERTFILE}" https://localhost:${PORT:-8443}/health || exit 1
 
 # ── Entrypoint ───────────────────────────────────────────────
-ENTRYPOINT ["/bin/bash", "-c", "/usr/local/bin/init_s3cfg.sh || echo 'WARNING: S3 config init failed' >&2; exec python3 -Xfrozen_modules=off -m uvicorn main:app --host \"${HOST:?HOST env required}\" --port \"${PORT:?PORT env required}\" --ssl-keyfile \"${SSL_KEYFILE}\" --ssl-certfile \"${SSL_CERTFILE}\" --ssl-ciphers \"${SSL_CIPHERS}\""]
+ENTRYPOINT ["/bin/bash", "-c", "/usr/local/bin/init_s3cfg.sh || echo 'WARNING: S3 config init failed' >&2; exec python3 -Xfrozen_modules=off /usr/local/lib/omnia/bsm_serve.py"]

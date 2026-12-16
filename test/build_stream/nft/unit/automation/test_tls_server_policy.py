@@ -50,10 +50,17 @@ def _containerfile_ciphers():
 
 
 def test_bsm_listener_gets_only_aead_tls12_suites():
-    """GIVEN the Containerfile THEN uvicorn is started with a forward-secret AEAD list."""
+    """GIVEN the Containerfile THEN uvicorn is started with a forward-secret AEAD list.
+
+    The multi-bind launcher (ER-BSM-006 FR-1.1) passes SSL_CIPHERS to uvicorn and
+    refuses to start without it, so uvicorn's CBC/SHA-1 default is never used.
+    """
     ciphers = _containerfile_ciphers()
     assert all(AEAD_SUITE.match(suite) for suite in ciphers.split(":")), ciphers
-    assert '--ssl-ciphers \\"${SSL_CIPHERS}\\"' in CONTAINERFILE.read_text(encoding="utf-8")
+    assert "/usr/local/lib/omnia/bsm_serve.py" in CONTAINERFILE.read_text(encoding="utf-8")
+    launcher = (CONTAINERFILE.parent / "bsm_serve.py").read_text(encoding="utf-8")
+    assert 'ssl_ciphers=tls["SSL_CIPHERS"]' in launcher
+    assert '"SSL_CIPHERS"' in launcher and "DEFAULT_CIPHERS" not in launcher
 
 
 def test_gitlab_nginx_serves_only_modern_tls():
