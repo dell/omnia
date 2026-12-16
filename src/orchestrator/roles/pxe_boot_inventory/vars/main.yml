@@ -13,7 +13,6 @@
 # limitations under the License.
 ---
 pxe_boot_inventory_required_columns:
-  - BMC_IPV4
   - ADMIN_IPV4
   - BMC_MAC
   - ADMIN_MAC
@@ -39,10 +38,11 @@ pxe_boot_inventory_missing_column_msg: >-
   {{ item }}.
 pxe_boot_inventory_invalid_address_msg: >-
   Invalid PXE inventory row for {{ item.HOSTNAME | default('unknown host') }}.
-  BMC_IPV4 and ADMIN_IPV4 must contain valid IPv4 addresses.
+  ADMIN_IPV4 must be a valid IPv4 address, and the node needs BMC_IPV4 (IPv4)
+  or BMC_IPV6 (a global unicast or unique-local IPv6 address) for its iDRAC.
 pxe_boot_inventory_duplicate_address_msg: >-
-  PXE inventory {{ pxeboot_inventory_source }} contains duplicate BMC_IPV4 or
-  ADMIN_IPV4 values. Every node must have unique addresses.
+  PXE inventory {{ pxeboot_inventory_source }} contains duplicate BMC_IPV4,
+  BMC_IPV6 or ADMIN_IPV4 values. Every node must have unique addresses.
 pxe_boot_inventory_missing_identity_msg: >-
   SMD Hardware Inventory is missing Service Tag identities for:
   {{ _pxeboot_identity_result.planned_inventory_xnames | join(', ') }}. Run the
@@ -68,7 +68,7 @@ pxe_boot_inventory_selection_msg: >-
   {{ _pxeboot_identity_result.nodes | length }} mapped nodes that require
   reprovisioning.
 pxe_boot_inventory_no_hosts_msg: >-
-  No BMC hosts found in {{ pxeboot_inventory_source }}. Ensure the BMC_IPV4 column
+  No BMC hosts found in {{ pxeboot_inventory_source }}. Ensure BMC_IPV4 or BMC_IPV6
   is populated.
 
 # Actionable error messages surfaced (no_log tasks). Printed with no_log: false.

@@ -212,6 +212,8 @@
              if item in (pxe_boot_failed_bmc_ips | default([]))
              else ('ssh_cloud_init'
                    if enable_node_registration | bool else 'not_run') }}
+        bmc_family: "{{ hostvars[item].bmc_family_used | default('ipv4') }}"
+        bmc_fallback: "{{ hostvars[item].bmc_fallback_used | default(false) | bool }}"
 
 - name: Reconcile PXE lifecycle status
   orchestrator_status_reconcile:

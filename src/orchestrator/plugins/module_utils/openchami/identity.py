@@ -323,8 +323,16 @@ class SMDIdentityResolver:
             "BMC_MAC": set(),
             "ADMIN_IPV4": set(),
             "BMC_IPV4": set(),
+            "BMC_IPV6": set(),
         }
         for node in nodes:
+            bmc_ipv4 = _column(node, "BMC_IPV4").strip()
+            bmc_ipv6 = str(node.get("BMC_IPV6", "") or "").strip()
+            if not bmc_ipv4 and not bmc_ipv6:
+                raise IdentityError(
+                    "Each PXE mapping row needs BMC_IPV4 or BMC_IPV6 "
+                    f"(SERVICE_TAG {node.get('SERVICE_TAG', '')!r})"
+                )
             values = {
                 "SERVICE_TAG": normalize_service_tag(
                     node.get("SERVICE_TAG", "")
@@ -332,9 +340,13 @@ class SMDIdentityResolver:
                 "ADMIN_MAC": normalize_mac(node.get("ADMIN_MAC", "")),
                 "BMC_MAC": normalize_mac(node.get("BMC_MAC", "")),
                 "ADMIN_IPV4": normalize_ip(_column(node, "ADMIN_IPV4")),
-                "BMC_IPV4": normalize_ip(_column(node, "BMC_IPV4")),
+                # An iDRAC may have only one family (ER-ORCH-013 FR-1.5).
+                "BMC_IPV4": normalize_ip(bmc_ipv4) if bmc_ipv4 else None,
+                "BMC_IPV6": normalize_ip(bmc_ipv6) if bmc_ipv6 else None,
             }
             for field, value in values.items():
+                if value is None:
+                    continue
                 if value in seen[field]:
                     raise IdentityConflict(f"Duplicate {field} value {value!r}")
                 seen[field].add(value)
@@ -475,10 +487,9 @@ class SMDIdentityResolver:
                     f"{actual_component}, not {expected_component}"
                 )
 
-        expected_ips = {
-            normalize_ip(_column(node, "ADMIN_IPV4")): xname,
-            normalize_ip(_column(node, "BMC_IPV4")): node_bmc_xname(xname),
-        }
+        expected_ips = {normalize_ip(_column(node, "ADMIN_IPV4")): xname}
+        if _column(node, "BMC_IPV4").strip():
+            expected_ips[normalize_ip(_column(node, "BMC_IPV4"))] = node_bmc_xname(xname)
         for interface in interface_by_mac.values():
             component_id = str(interface.get("ComponentID", "")).strip()
             for address in interface.get("IPAddresses", []) or []:
