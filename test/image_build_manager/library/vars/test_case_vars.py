@@ -541,6 +541,59 @@ TEST_CASES = {
         "id": "IMGBM_FVT_PREPARE_V012",
         "title": "TC-FVT-016: the per-family health tasks pass against the running MinIO",
     },
+    # ── ER-IMG-001 dual-stack MinIO and S3 endpoint (Story 1925): validate ──
+    "ds_podman_network_without_ipv6": {
+        "id": "IMGBM_FVT_VALIDATE_V027",
+        "title": "TC-FVT-002: a Podman network without an IPv6 subnet stops the run with the fix",
+    },
+    "ds_ipv6_exposure_failure_named": {
+        "id": "IMGBM_FVT_VALIDATE_V028",
+        "title": "TC-FVT-002/016: a failing IPv6 exposure names the address and port 9000",
+    },
+    "ds_environment_check_not_wider": {
+        "id": "IMGBM_FVT_VALIDATE_V029",
+        "title": "TC-FVT-016: the environment check rejects link-local and off-interface IPv6",
+    },
+    "ds_bracketed_endpoint_accepted": {
+        "id": "IMGBM_FVT_VALIDATE_V030",
+        "title": "TC-FVT-003: a bracketed IPv6 endpoint is accepted and recorded unchanged",
+    },
+    "ds_unbracketed_endpoint_rejected": {
+        "id": "IMGBM_FVT_VALIDATE_V031",
+        "title": "TC-FVT-003: an unbracketed IPv6 endpoint is rejected with the fix",
+    },
+    "ds_hostname_recorded": {
+        "id": "IMGBM_FVT_VALIDATE_V032",
+        "title": "TC-FVT-008: endpoint_url is the hostname in dual-stack and IPv4-only mode",
+    },
+    "ds_no_hostname_stops_before_build": {
+        "id": "IMGBM_FVT_VALIDATE_V033",
+        "title": "TC-FVT-008: no hostname stops the run before any status is written",
+    },
+    "ds_minio_boot_endpoint_empty": {
+        "id": "IMGBM_FVT_VALIDATE_V034",
+        "title": "TC-FVT-009: the local MinIO records an empty boot_endpoint_url",
+    },
+    "ds_external_ipv6_without_boot_endpoint": {
+        "id": "IMGBM_FVT_VALIDATE_V035",
+        "title": "TC-FVT-018: an IPv6 S3 without a boot endpoint records it empty",
+    },
+    "ds_external_ipv6_with_ipv4_boot_endpoint": {
+        "id": "IMGBM_FVT_VALIDATE_V036",
+        "title": "TC-FVT-018: an IPv6 S3 with an IPv4 boot endpoint records both",
+    },
+    "ds_unused_boot_endpoint_ignored": {
+        "id": "IMGBM_FVT_VALIDATE_V037",
+        "title": "TC-FVT-018: an unused boot_endpoint_url is ignored with a warning and a pause",
+    },
+    "ds_ipv6_boot_endpoint_rejected": {
+        "id": "IMGBM_FVT_VALIDATE_V038",
+        "title": "TC-FVT-018: an IPv6 boot_endpoint_url is rejected as IPv4-only",
+    },
+    "ds_orchestrator_and_node_scenarios": {
+        "id": "IMGBM_FVT_VALIDATE_V039",
+        "title": "TC-FVT-009/018: Orchestrator and node PXE scenarios need the lab",
+    },
     # ── ER-IMG-001 dual-stack MinIO and S3 endpoint (Story 1925): nft ──
     "ds_ipv6_transfer_within_budget": {
         "id": "IMGBM_NFT_015",
