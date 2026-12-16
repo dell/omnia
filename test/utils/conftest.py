@@ -333,7 +333,9 @@ def pytest_runtest_makereport(item, call):
         if result.failed:
             teardown_report = get_current_report()
             if teardown_report:
-                teardown_report.record_teardown_failure(item.name, str(result.longrepr))
+                teardown_report.record_teardown_failure(
+                    item.name, str(result.longrepr), node_id=item.nodeid
+                )
         return
 
     if result.when not in {"call", "setup"}:
@@ -381,6 +383,7 @@ def pytest_runtest_makereport(item, call):
     if report:
         result_entry = {
             "test_name": item.name,
+            "node_id": item.nodeid,
             "status": status,
             "duration": getattr(result, "duration", 0),
             "details": details,

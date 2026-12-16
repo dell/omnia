@@ -133,6 +133,7 @@ report.add_result(
 | Parameter | Type | Required? | What to give | Example |
 |-----------|------|-----------|--------------|---------|
 | `tc_id` | `str` | No | Stable test-case ID stored in JSON and shown with the HTML test name. | `"IMGBM_FVT_BUILD_V006"` |
+| `node_id` | `str` | No | Full pytest node ID (`item.nodeid`). It tells apart tests that share a short name and is used to find the result of a teardown failure. | `"fvt/a/test_x.py::test_y[1]"` |
 | `test_name` | `str` | **Yes** | Name of the test. | `"test_s3_images_x86_64"` |
 | `passed` | `bool` | No | `True` for pass, `False` for fail. Only used if `status` is not given. | `True` |
 | `status` | `str` | No | `"PASSED"`, `"FAILED"`, or `"SKIPPED"`. Overrides `passed`. | `"PASSED"` |
@@ -149,16 +150,22 @@ A domain `conftest.py` records one result per test through `pytest_runtest_maker
 | `call` passed, failed or skipped | `PASSED`, `FAILED` or `SKIPPED` |
 | `setup` skipped (marker, fixture skip) | `SKIPPED` with the skip reason |
 | `setup` failed or errored (for example a fixture raises) | `FAILED` with the error. A setup error is never silently dropped. |
-| `teardown` failed after the test body ran | The test's result becomes `FAILED` and the teardown error is appended to its error text, using `report.record_teardown_failure(test_name, error)`. With no earlier result, a new `FAILED` result is added. |
+| `teardown` failed after the test body ran | The test's result becomes `FAILED` and the teardown error is appended to its error text, using `report.record_teardown_failure(test_name, error, node_id=item.nodeid)`. The result is found by the full pytest node ID (its latest attempt), so two tests that share a short name are never mixed up. Without a node ID the test name and `tc_id` decide, and a bare name only matches when a single result has it. With no matching result, a new `FAILED` result is added. |
 | `xfail` (expected failure) | `SKIPPED` with the details line `expected failure (xfail): <reason>` |
 
 ### Retries keep their history
 
-When a test is saved again in the same run (same `run_id`, module, test name and `tc_id`),
-the new result replaces the old one. The replaced attempts are kept on the new result
-as `previous_attempts` (`status` and `timestamp` of each) and the HTML shows a
-`retried, earlier: FAILED` tag next to the test name, so a flaky test that failed once
-and then passed is not shown as a clean pass.
+When a test is saved again in the same run (same `run_id`, module and the same test:
+the pytest `node_id`, else test name and `tc_id`), the new result replaces the old one.
+The replaced attempts are kept on the new result as `previous_attempts`: the `status` and
+`timestamp` of each, and for an attempt that did not pass a short `cause` (one line,
+redacted, at most 240 characters, taken from the error or the output). A result that
+passed after an earlier failure also gets `"passed_on_retry": true`.
+
+The HTML shows such a test with a `PASSED ON RETRY` badge and a `passed on retry,
+earlier: FAILED` tag, and the expanded row lists the earlier attempts with their cause, so
+a flaky test is not shown as a clean pass and the first failure is not lost. The counts
+still treat it as one passed test.
 
 ### Skip classification
 
@@ -220,6 +227,11 @@ When generating the HTML report, the following data is automatically redacted:
 - **Passwords/secrets/keys/tokens** — field values replaced with `***REDACTED***`
 - **NFS share paths** — replaced with `***REDACTED***`
 - **Hostnames/domain names** — field values replaced with `***REDACTED***`
+
+The same redaction is applied to the free-text fields of the **JSON** report before it
+is written: `details`, `error`, the values of `detail_fields`, the `cause` of
+`previous_attempts` and `playbook_logs` (also in results saved by earlier runs). Server
+keys, IPs and hostnames stay as they are, because they identify the target.
 
 This ensures no sensitive infrastructure information leaks into shared reports.
 
@@ -312,7 +324,7 @@ record_playbook_failure(
 
 ### Behavior
 
-- Skips only when this same failure (`playbook_<command_type>_<module>`) is already in the report for the run, so calling it twice adds nothing. A module that already has test results still gets the playbook failure recorded, because a playbook can fail after some tests passed.
+- Skips only when this same failure is already in the report: same run, module, command (`playbook_<command_type>_<module>`), **target (`server_ip`)** and content, so calling it twice adds nothing. Another target's failure, or a different attempt of the same target (it replaces the earlier result, which stays in `previous_attempts`), is recorded. A module that already has test results still gets the playbook failure recorded, because a playbook can fail after some tests passed.
 - Creates a `TestReport` with the given parameters
 - Reads the log file (if provided) and extracts failure context
 - Adds a single FAILED result with playbook failure details
