@@ -1,0 +1,22 @@
+# Legacy IPv4-only network_spec.yml (pre-ER-ORCH-013 field names) for the
+# FR-8.1 golden comparison. Do not modernize: this fixture must keep the old names.
+Networks:
+  - admin_network:
+      oim_nic_name: "eno1"
+      subnet: "172.16.107.0"
+      netmask_bits: "24"
+      primary_oim_admin_ip: "172.16.107.254"
+      primary_oim_bmc_ip: "172.17.107.254"
+      router: "172.16.107.254"
+      dynamic_range: "172.16.107.201-172.16.107.250"
+      dns: ["10.10.10.10"]
+      ntp_servers: []
+      additional_subnets:
+        - subnet: "172.16.108.0"
+          netmask_bits: "24"
+          router: "172.16.108.1"
+          dynamic_range: "172.16.108.100-172.16.108.200"
+  - ib_network:
+      ipv4_subnet: "192.168.0.0"
+      ipv4_netmask_bits: "24"
+      dns: []

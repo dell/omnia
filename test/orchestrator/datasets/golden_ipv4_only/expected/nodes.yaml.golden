@@ -1,0 +1,37 @@
+nodes:
+- name: slurm-control-node1
+  xname: x1000c0s0b0n0
+  description: ABCD12
+  nid: 2
+  group: slurm_control_node_rhel_10_2_x86_64
+  bmc_mac: aa:bb:cc:dd:ff:01
+  bmc_ip: 172.17.107.52
+  interfaces:
+  - mac_addr: aa:bb:cc:dd:ee:01
+    ip_addrs:
+    - network: management
+      ip_addr: 172.16.107.52
+- name: nid1
+  xname: x1000c0s0b1n0
+  description: ABCD34
+  nid: 1
+  group: slurm_node_rhel_10_2_x86_64
+  bmc_mac: aa:bb:cc:dd:ff:02
+  bmc_ip: 172.17.107.43
+  interfaces:
+  - mac_addr: aa:bb:cc:dd:ee:02
+    ip_addrs:
+    - network: management
+      ip_addr: 172.16.107.43
+- name: login-node1
+  xname: x1000c0s0b2n0
+  description: ABCD35
+  nid: 2
+  group: slurm_node_rhel_10_2_x86_64
+  bmc_mac: aa:bb:cc:dd:ff:03
+  bmc_ip: 172.17.107.44
+  interfaces:
+  - mac_addr: aa:bb:cc:dd:ee:03
+    ip_addrs:
+    - network: management
+      ip_addr: 172.16.108.44

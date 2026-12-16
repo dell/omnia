@@ -1,0 +1,4 @@
+FUNCTIONAL_GROUP_NAME,GROUP_NAME,SERVICE_TAG,PARENT_SERVICE_TAG,HOSTNAME,ADMIN_MAC,ADMIN_IP,BMC_MAC,BMC_IP,IB_NIC_NAME,IB_IPV4,IB_IPV6
+slurm_control_node_rhel_10_2_x86_64,grp0,ABCD12,,slurm-control-node1,aa:bb:cc:dd:ee:01,172.16.107.52,aa:bb:cc:dd:ff:01,172.17.107.52,,,
+slurm_node_rhel_10_2_x86_64,grp1,ABCD34,,nid1,aa:bb:cc:dd:ee:02,172.16.107.43,aa:bb:cc:dd:ff:02,172.17.107.43,,,
+slurm_node_rhel_10_2_x86_64,grp1,ABCD35,,login-node1,aa:bb:cc:dd:ee:03,172.16.108.44,aa:bb:cc:dd:ff:03,172.17.107.44,,,

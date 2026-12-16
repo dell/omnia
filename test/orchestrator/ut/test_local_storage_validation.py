@@ -98,7 +98,7 @@ def _project_dir(tmp_path: Path) -> Path:
             SERVICE_TAG=f"T{number}",
             HOSTNAME=host,
             ADMIN_MAC=f"aa:bb:cc:dd:ee:{number:02d}",
-            ADMIN_IP=admin_ip,
+            ADMIN_IPV4=admin_ip,
         )
         lines.append(",".join(values[header] for header in CANONICAL_HEADERS))
     (tmp_path / "pxe_mapping_file.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
