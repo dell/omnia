@@ -335,8 +335,8 @@ cadence:
             )
 
     @pytest.mark.unit
-    def test_hosted_still_requires_ipv4_host(self, temp_dir):
-        """TC-UT-001-022: hosted keeps the IPv4 gitlab_host contract."""
+    def test_hosted_requires_a_host_value(self, temp_dir):
+        """TC-UT-001-022: hosted rejects an empty gitlab_host with the shared rule message."""
         config_file = temp_dir / "build_stream_config.yml"
         config_file.write_text(
             "enable_build_stream: true\ngitlab_mode: hosted\n"
@@ -344,7 +344,40 @@ cadence:
             encoding="utf-8",
         )
 
-        with pytest.raises(ValueError, match="IPv4"):
+        with pytest.raises(ValueError, match="gitlab_host '' is invalid"):
+            load_cadence_config(
+                str(config_file), str(temp_dir / "missing.yml"), strict=True
+            )
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("value", ["gitlab.omnia.test", "172.16.107.60", "fd00::60"])
+    def test_hosted_accepts_every_host_form(self, temp_dir, value):
+        """ER-BSM-006 FR-2.1: the scheduler accepts a hostname, IPv4 or IPv6 gitlab_host."""
+        config_file = temp_dir / "build_stream_config.yml"
+        config_file.write_text(
+            "enable_build_stream: true\ngitlab_mode: hosted\n"
+            f"gitlab_host: '{value}'\ncadence:\n  enabled: true\n",
+            encoding="utf-8",
+        )
+
+        result = load_cadence_config(
+            str(config_file), str(temp_dir / "missing.yml"), strict=True
+        )
+
+        assert result["gitlab_host"] == value
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("value", ["[fd00::60]", "fe80::1", "gitlab_host.local"])
+    def test_hosted_rejects_invalid_forms_with_the_shared_message(self, temp_dir, value):
+        """ER-BSM-006 FR-2.1: the scheduler rejects what the schema rejects, with one message."""
+        config_file = temp_dir / "build_stream_config.yml"
+        config_file.write_text(
+            "enable_build_stream: true\ngitlab_mode: hosted\n"
+            f"gitlab_host: '{value}'\ncadence:\n  enabled: true\n",
+            encoding="utf-8",
+        )
+
+        with pytest.raises(ValueError, match="Use a DNS hostname"):
             load_cadence_config(
                 str(config_file), str(temp_dir / "missing.yml"), strict=True
             )

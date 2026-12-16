@@ -35,6 +35,7 @@ ER Reference: ER-BSM-002 — AC-008, AC-009, AC-015
 """
 
 import base64
+import importlib.util
 import json
 import logging
 import os
@@ -79,10 +80,25 @@ EXTERNAL_GITLAB_URL_PATTERN = re.compile(
     r"^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?"
     r"(/[A-Za-z0-9._~/-]*)?$"
 )
-IPV4_PATTERN = re.compile(
-    r"^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}"
-    r"(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
+# One host rule for gitlab_host (ER-BSM-006 FR-2.1): the scheduler applies the
+# same rule and message as the schema validation and the playbook checks.
+# host_rule.py uses the standard library only and ships in the source tree
+# that the root watcher runs from.
+HOST_RULE_PATH = (
+    Path(__file__).resolve().parents[2] / "plugins" / "module_utils"
+    / "input_validation" / "validators" / "host_rule.py"
 )
+
+
+def _load_host_rule():
+    """Load the shared host rule module by file path."""
+    spec = importlib.util.spec_from_file_location("bsm_host_rule", HOST_RULE_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+host_rule = _load_host_rule()
 
 # Cadence parameters reported by the per-cycle reload when they change
 RELOAD_LOGGED_KEYS = (
@@ -392,15 +408,10 @@ def _load_gitlab_config_fields(
         host = data["gitlab_host"]
         if not isinstance(host, str):
             raise ValueError("gitlab_host must be a string")
-        if (
-            mode == GITLAB_MODE_HOSTED
-            and data.get("enable_build_stream") is True
-            and not IPV4_PATTERN.fullmatch(host)
-        ):
-            raise ValueError(
-                "gitlab_host must be a valid IPv4 address when BuildStream "
-                "is enabled"
-            )
+        if mode == GITLAB_MODE_HOSTED and data.get("enable_build_stream") is True:
+            kind, message = host_rule.check_host("gitlab_host", host)
+            if kind is None:
+                raise ValueError(message)
         config["gitlab_host"] = host
 
     if mode == GITLAB_MODE_EXTERNAL:
@@ -752,7 +763,9 @@ def _gitlab_url_from(config: Dict[str, Any]) -> str:
         return config.get("gitlab_external_url", "")
     gitlab_host = config.get("gitlab_host", "")
     gitlab_port = config.get("gitlab_https_port", 443)
-    return f"https://{gitlab_host}:{gitlab_port}" if gitlab_host else ""
+    if not gitlab_host:
+        return ""
+    return f"https://{host_rule.url_host(gitlab_host)}:{gitlab_port}"
 
 
 def _hosted_gitlab_ca_path() -> Path:
