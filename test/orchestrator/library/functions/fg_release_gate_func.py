@@ -143,16 +143,20 @@ Fetcher = Callable[[str, str, Optional[str]], Any]
 
 
 def _https_fetch(url: str, token: str, ca_file: Optional[str]) -> Any:
-    """GET one GitLab API URL and return its JSON body; errors never include the token."""
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError(f"Unsupported URL scheme: {parsed.scheme}")
+    """GET one GitLab API URL over HTTPS and return its JSON body.
+
+    Only https:// URLs built from the operator-configured instances are opened; file://,
+    ftp:// and any other scheme are refused before the request is made. Errors never
+    include the token.
+    """
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise RuntimeError("GitLab API URL must use https")
     request = urllib.request.Request(url, headers={"PRIVATE-TOKEN": token,
                                                    "Accept": "application/json"})
     context = ssl.create_default_context(cafile=ca_file) if ca_file else (
         ssl.create_default_context())
     try:
-        # URL scheme validated above (http or https)
+        # nosec B310 - scheme is pinned to https above; the host comes from operator config.
         with urllib.request.urlopen(request, timeout=20, context=context) as response:  # nosec B310
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:

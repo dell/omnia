@@ -393,6 +393,12 @@ class TestCadenceEvidenceGate:
         assert result["success"] is False
         assert "is not a GitLab pipeline ID" in result["error"]
 
+    def test_api_fetch_refuses_non_https_schemes(self):
+        """R7 (Bandit B310): file:// and http:// URLs are refused before any request."""
+        for url in ("file:///etc/passwd", "http://gitlab.example/api/v4/projects/1"):
+            with pytest.raises(RuntimeError, match="must use https"):
+                gate._https_fetch(url, "token", None)  # pylint: disable=protected-access
+
     def test_canonical_instance(self):
         """URL spelling does not create a different instance."""
         assert canonical_instance(" https://gitlab.example ") == canonical_instance(

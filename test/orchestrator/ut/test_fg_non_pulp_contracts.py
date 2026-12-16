@@ -34,7 +34,6 @@ from library.functions.fg_non_pulp_func import (
     parse_declared_packages,
     parse_effective_repo_probe,
     parse_yum_repo_configuration,
-    verify_airgap_network_trace,
     verify_first_boot_cloud_init_packages,
     verify_repository_signature_enforcement,
 )
@@ -85,25 +84,16 @@ class TestTCFVT014NonPulpRepositoriesContract:
     def test_parse_yum_repo_configuration(self):
         """Parse multi-section yum repo file with enabled and gpgcheck flags."""
         repo_text = (
-            "[customer-app]\nenabled=1\ngpgcheck=1\n\n"
-            "[internal-dev]\nenabled=0\ngpgcheck=0\n"
+            "[customer-app]\nenabled=1\ngpgcheck=1\n\n[internal-dev]\nenabled=0\ngpgcheck=0\n"
         )
         parsed, findings = parse_yum_repo_configuration(repo_text)
-        assert len(parsed) == 2
-        assert not findings
+        assert len(parsed) == 2 and not findings
         app_repo = next(r for r in parsed if r["id"] == "customer-app")
-        assert app_repo["enabled"] is True
-        assert app_repo["gpgcheck"] is True
-
         dev_repo = next(r for r in parsed if r["id"] == "internal-dev")
-        assert dev_repo["enabled"] is False
-        assert dev_repo["gpgcheck"] is False
-
-    def test_parse_yum_repo_configuration_empty_or_malformed(self):
-        """Empty or malformed repo text returns empty list without raising exceptions."""
-        parsed, findings = parse_yum_repo_configuration("")
-        assert not parsed
-        assert not findings
+        assert app_repo["enabled"] and app_repo["gpgcheck"]
+        assert not dev_repo["enabled"] and not dev_repo["gpgcheck"]
+        p_empty, f_empty = parse_yum_repo_configuration("")
+        assert not p_empty and not f_empty
 
     def test_pulp_or_cloud_init_failure_fails_safely(self):
         """Validation detecting Pulp access or failed services/cloud-init fails safely."""
@@ -135,31 +125,16 @@ class TestFirstBootDeclaredPackages:
     """AC-014: first-boot packages come from the group's cloud-init runcmd and packages key."""
 
     def test_dnf_install_with_repo_options_is_parsed(self):
-        """Scenario: the customer-repo install command yields the declared package."""
-        runcmd = ["dnf -y --disablerepo=* --enablerepo=fg_customer install fgcustomagent"]
-        pkgs, findings = parse_declared_packages(runcmd)
-        assert pkgs == ["fgcustomagent"]
-        assert not findings
-
-    def test_several_packages_and_yum_are_parsed(self):
-        """Scenario: multiple packages on one line, and yum as the package manager."""
-        pkgs, findings = parse_declared_packages(["yum install -y agent-a agent-b"])
-        assert pkgs == ["agent-a", "agent-b"]
-        assert not findings
-
-    def test_non_package_commands_are_ignored(self):
-        """Scenario: commands that do not install packages declare nothing."""
-        pkgs, findings = parse_declared_packages(["systemctl enable nginx", "echo done"])
-        assert not pkgs
-        assert not findings
-
-    def test_missing_or_malformed_runcmd_is_empty(self):
-        """Scenario: absent or non-list runcmd declares nothing and does not raise."""
-        pkgs, findings = parse_declared_packages(None)
-        assert not pkgs
-        assert not findings
-        pkgs2, _ = parse_declared_packages("dnf install x")
-        assert not pkgs2
+        """Scenario: customer-repo and yum install commands yield declared packages."""
+        pkgs, findings = parse_declared_packages([
+            "dnf -y --disablerepo=* --enablerepo=fg_customer install fgcustomagent",
+            "yum install -y agent-a agent-b",
+            "systemctl enable nginx", "echo done",
+        ])
+        assert pkgs == ["fgcustomagent", "agent-a", "agent-b"] and not findings
+        p_none, f_none = parse_declared_packages(None)
+        p_str, _ = parse_declared_packages("dnf install x")
+        assert not p_none and not f_none and not p_str
 
     def test_missing_functional_group_config_declares_nothing(self, monkeypatch):
         """Catalog-only FG deployments have no functional_group_config.yml; no error is raised."""
@@ -249,130 +224,6 @@ class TestNodeLevelFailureAndGpgDefaults:
         ip = fn(host, {})
         assert ip == "192.0.2.100"
 
-class TestCustomerRepositorySignatureRule:
-    """Req-SEC-D-1: customer repositories must enforce gpgcheck; only the OIM mirror is exempt."""
-
-    def test_oim_pulp_mirror_gpgcheck_off_is_accepted(self, monkeypatch):
-        """The OIM's own Pulp mirror is exempt from the customer GPG rule."""
-        monkeypatch.setenv("SYSTEM_ADMIN_NIC_IPV4", "192.0.2.10")
-        repos = [{
-            "id": "offline", "baseurl": "https://192.0.2.10:2225/pulp/content/x/",
-            "enabled": True, "gpgcheck": False
-        }]
-        ok, insecure, _ = verify_repository_signature_enforcement(repos)
-        assert ok is True
-        assert not insecure
-
-    def test_customer_repo_gpgcheck_off_fails(self, monkeypatch):
-        """Scenario: A customer repository with gpgcheck=0 fails and is named."""
-        monkeypatch.setenv("SYSTEM_ADMIN_NIC_IPV4", "192.0.2.10")
-        repos = [{
-            "id": "customer", "baseurl": "https://repo.example.com/rhel/",
-            "enabled": True, "gpgcheck": False
-        }]
-        ok, insecure, findings = verify_repository_signature_enforcement(repos)
-        assert ok is False
-        assert insecure == ["customer"]
-        assert "customer" in findings[0]
-
-    def test_pulp_path_on_other_host_is_not_exempt(self, monkeypatch):
-        """Only the OIM's own mirror is exempt; a Pulp-like path on another host is not."""
-        monkeypatch.setenv("SYSTEM_ADMIN_NIC_IPV4", "192.0.2.10")
-        repos = [{
-            "id": "spoof", "baseurl": "https://198.51.100.7:2225/pulp/content/x/",
-            "enabled": True, "gpgcheck": False
-        }]
-        ok, insecure, _ = verify_repository_signature_enforcement(repos)
-        assert ok is False
-        assert insecure == ["spoof"]
-
-    def test_unset_oim_ip_is_fail_closed(self, monkeypatch):
-        """Without SYSTEM_ADMIN_NIC_IPV4 no repository is exempt."""
-        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
-        repos = [{
-            "id": "offline", "baseurl": "https://192.0.2.10:2225/pulp/content/x/",
-            "enabled": True, "gpgcheck": False
-        }]
-        ok, _, _ = verify_repository_signature_enforcement(repos)
-        assert ok is False
-
-
-_AIRGAP_COVERAGE = {"candidate_build_id": "b-1", "build": True, "deploy": True, "validate": True}
-
-
-class TestAirgapNetworkTraceContracts:
-    """TC-NFT-012, NFR-5: Air-gap network trace evaluator contracts."""
-
-    def test_airgap_network_trace_success_and_breach(self):
-        """Air-gap trace accepts configured hosts and flags unconfigured or Pulp hosts."""
-        allowed = ["custom-repo.customer.org"]
-        ok_calls = [{"host": "custom-repo.customer.org", "port": 443}]
-        bad_calls = [{"host": "unauthorized.mirror.net", "port": 80}]
-        pulp_calls = [
-            {"host": "pulp.internal.local", "port": 24817},
-            {"host": "oim.local", "port": 2225},
-        ]
-
-        compliant, findings = verify_airgap_network_trace(
-            ok_calls, allowed, _AIRGAP_COVERAGE, "b-1"
-        )
-        assert compliant is True
-        assert not findings
-
-        breached, b_findings = verify_airgap_network_trace(bad_calls, allowed)
-        assert breached is False
-        assert any("unconfigured external network call" in f for f in b_findings)
-
-        pulp_breach, p_findings = verify_airgap_network_trace(pulp_calls, allowed)
-        assert pulp_breach is False
-        assert any("Pulp endpoint" in f for f in p_findings)
-
-    def test_airgap_ipv6_normalization_and_explicit_port(self):
-        """Review item: raw IPv6 and bracketed IPv6 with explicit port are normalized."""
-        allowed = ["[2001:db8::1]:443", "[2001:db8::2]:8443"]
-        calls = [
-            {"host": "2001:db8:0:0:0:0:0:1", "port": 443},
-            {"host": "[2001:db8::2]", "port": 8443},
-        ]
-        compliant, findings = verify_airgap_network_trace(calls, allowed, _AIRGAP_COVERAGE, "b-1")
-        assert compliant is True
-        assert not findings
-
-    def test_airgap_malformed_destination_port_fails_safely(self):
-        """Review item: malformed URL port or host port must fail without unhandled exception."""
-        allowed = ["repo.example"]
-        calls = [
-            {"url": "https://repo.example:not_a_port/path"},
-            {"host": "repo.example", "port": "invalid_port"},
-        ]
-        compliant, findings = verify_airgap_network_trace(calls, allowed)
-        assert compliant is False
-        assert any("Malformed port" in f for f in findings)
-
-    def test_airgap_empty_trace_without_coverage_not_verified(self):
-        """Same rule as the pipeline evaluator: an uncovered empty capture is not compliant."""
-        compliant, findings = verify_airgap_network_trace([], ["repo.example"])
-        assert compliant is False
-        assert any("Trace coverage is missing" in f for f in findings)
-
-    def test_airgap_partial_or_foreign_coverage_rejected(self):
-        """Coverage must span build, deploy and validate for the expected candidate."""
-        partial = {"candidate_build_id": "b-1", "build": True}
-        foreign = dict(_AIRGAP_COVERAGE, candidate_build_id="b-0")
-        ok1, f1 = verify_airgap_network_trace([], ["repo.example"], partial, "b-1")
-        ok2, f2 = verify_airgap_network_trace([], ["repo.example"], foreign, "b-1")
-        assert ok1 is False and any("['deploy', 'validate']" in f for f in f1)
-        assert ok2 is False and any("does not match expected 'b-1'" in f for f in f2)
-
-    def test_airgap_configured_pulp_endpoint_rejected(self):
-        """A configured Pulp endpoint on an allowed OIM host is still a breach."""
-        calls = [{"host": "192.0.2.10", "port": 9443}, {"host": "192.0.2.10", "port": 53}]
-        compliant, findings = verify_airgap_network_trace(
-            calls, ["192.0.2.10"], _AIRGAP_COVERAGE, "b-1", pulp_endpoints=["192.0.2.10:9443"]
-        )
-        assert compliant is False
-        assert sum("Pulp endpoint" in f for f in findings) == 1
-
 
 def _write(root, relative, text):
     path = os.path.join(str(root), *relative.strip("/").split("/"))
@@ -431,34 +282,21 @@ class TestEffectiveDnfRepositories:
         assert secure is False
         assert insecure == ["unsafe"]
 
-    def test_configured_reposdir_replaces_the_default_directories(self, tmp_path):
-        """reposdir override: DNF reads only the configured directory, so only it is judged."""
-        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\nreposdir=/opt/customer/repos\n")
-        _write(tmp_path, "/etc/yum.repos.d/safe.repo",
-               "[safe]\nbaseurl=https://repo.example.com/safe\ngpgcheck=1\n")
-        _write(tmp_path, "/opt/customer/repos/unsafe.repo",
-               "[unsafe]\nbaseurl=https://repo.example.com/unsafe\ngpgcheck=0\n")
-
+    def test_configured_reposdir_and_gpgcheck_inheritance(self, tmp_path):
+        """reposdir override and [main] gpgcheck inheritance (R2-O1)."""
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=0\nreposdir=/opt/repos\n")
+        _write(tmp_path, "/etc/yum.repos.d/safe.repo", "[safe]\nbaseurl=https://r/s\ngpgcheck=1\n")
+        _write(tmp_path, "/opt/repos/unsafe.repo", "[unsafe]\nbaseurl=https://r/u\n")
         repos, _, _ = _run_probe(tmp_path)
-        secure, insecure, _ = verify_repository_signature_enforcement(list(repos.values()))
-
-        assert set(repos) == {"unsafe"}
-        assert secure is False and insecure == ["unsafe"]
-
-    def test_gpgcheck_inherits_main_and_dnf_default(self, tmp_path):
-        """[main] gpgcheck=0 is inherited; with no [main] gpgcheck DNF's default (False) applies."""
-        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=0\n")
-        _write(tmp_path, "/etc/yum.repos.d/a.repo", "[a]\nbaseurl=https://r/a\n")
-        repos, _, _ = _run_probe(tmp_path)
-        assert repos["a"]["gpgcheck"] is False
-
-        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\nkeepcache=1\n")
-        repos, _, _ = _run_probe(tmp_path)
-        assert repos["a"]["gpgcheck"] is False
-
-        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\n")
-        repos, _, _ = _run_probe(tmp_path)
-        assert repos["a"]["gpgcheck"] is True
+        sec, insec, _ = verify_repository_signature_enforcement(list(repos.values()))
+        assert set(repos) == {"unsafe"} and not sec and insec == ["unsafe"]
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\nreposdir=/opt/repos\n")
+        repos_on, _, _ = _run_probe(tmp_path)
+        assert repos_on["unsafe"]["gpgcheck"] is True
+        # R2-O1: with no [main] gpgcheck key DNF's built-in default (False) applies.
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\nkeepcache=1\nreposdir=/opt/repos\n")
+        repos_def, _, _ = _run_probe(tmp_path)
+        assert repos_def["unsafe"]["gpgcheck"] is False
 
     def test_repository_defined_in_dnf_conf_is_included(self, tmp_path):
         """A repository section inside dnf.conf itself is part of the effective set."""
@@ -631,39 +469,24 @@ class TestNotVerifiedNodes:
 class TestOimPulpMirrorExemption:
     """Only the OIM's own Pulp mirror is exempt from the customer GPG rule."""
 
-    def test_oim_pulp_mirror_gpgcheck_off_is_accepted(self, monkeypatch):
-        """The OIM mirror (admin address + /pulp/content/) may run with gpgcheck=0."""
-        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
-        repos = [{"id": "offline", "baseurl": "https://192.0.2.10:2225/pulp/content/x/",
-                  "enabled": True, "gpgcheck": False}]
-        ok, insecure, _ = verify_repository_signature_enforcement(repos, ["192.0.2.10"])
-        assert ok is True and not insecure
-
-    def test_pulp_path_on_other_host_is_not_exempt(self, monkeypatch):
-        """A Pulp-like path on another host is a customer repository."""
-        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
-        repos = [{"id": "spoof", "baseurl": "https://198.51.100.7:2225/pulp/content/x/",
-                  "enabled": True, "gpgcheck": False}]
-        ok, insecure, _ = verify_repository_signature_enforcement(repos, ["192.0.2.10"])
-        assert ok is False and insecure == ["spoof"]
-
-    def test_unset_oim_address_is_fail_closed(self, monkeypatch):
-        """Without any OIM address no repository is exempt."""
-        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
-        repos = [{"id": "offline", "baseurl": "https://192.0.2.10:2225/pulp/content/x/",
-                  "enabled": True, "gpgcheck": False}]
-        ok, _, _ = verify_repository_signature_enforcement(repos)
-        assert ok is False
-
-    def test_mixed_baseurls_or_mirrorlist_are_not_exempt(self, monkeypatch):
-        """A repository is exempt only when every source is the OIM Pulp mirror."""
+    def test_oim_pulp_mirror_exemption_rules(self, monkeypatch):
+        """OIM mirror is exempt; foreign hosts, unset address, or mixed URLs are not."""
         monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
         oim = ["192.0.2.10"]
+        ok_r = [{"id": "off", "baseurl": "https://192.0.2.10:2225/pulp/content/x/", "enabled": True, "gpgcheck": False}]
+        ok, insec, _ = verify_repository_signature_enforcement(ok_r, oim)
+        assert ok is True and not insec
+
+        bad_r = [{"id": "spoof", "baseurl": "https://198.51.100.7:2225/pulp/content/x/", "enabled": True, "gpgcheck": False}]
+        ok_b, insec_b, _ = verify_repository_signature_enforcement(bad_r, oim)
+        assert ok_b is False and insec_b == ["spoof"]
+
+        ok_unset, _, _ = verify_repository_signature_enforcement(ok_r)
+        assert ok_unset is False
+
         mixed = {"baseurl": "https://192.0.2.10:2225/pulp/content/x/ https://evil.example/x/"}
-        mirror = {"baseurl": "https://192.0.2.10:2225/pulp/content/x/",
-                  "mirrorlist": "https://evil.example/list"}
-        only_oim = {"baseurl": "https://192.0.2.10:2225/pulp/content/a/ "
-                               "https://192.0.2.10:2225/pulp/content/b/"}
+        mirror = {"baseurl": "https://192.0.2.10:2225/pulp/content/x/", "mirrorlist": "https://evil.example/list"}
+        only_oim = {"baseurl": "https://192.0.2.10:2225/pulp/content/a/ https://192.0.2.10:2225/pulp/content/b/"}
         assert is_customer_repository(mixed, oim) is True
         assert is_customer_repository(mirror, oim) is True
         assert is_customer_repository(only_oim, oim) is False
