@@ -255,6 +255,15 @@
         - admin_nic_ipv6 | default('') | length > 0
         - minio_console_ipv6.status | default(-1) != 200
 
+    - name: Report the address families MinIO serves
+      ansible.builtin.debug:
+        msg:
+          - "MinIO serves IPv4 at http://{{ admin_nic_ip }}:{{ minio_port }} (console {{ minio_console_port }})"
+          - >-
+            {{ ('MinIO serves IPv6 at http://[' ~ admin_nic_ipv6 ~ ']:' ~ minio_port ~ ' (console ' ~ minio_console_port ~ ')')
+               if admin_nic_ipv6 | default('') | length > 0
+               else 'MinIO serves no IPv6: no OIM IPv6 is declared' }}
+
     - name: Install s3cmd and configure S3 buckets
       ansible.builtin.include_tasks: s3_bucket.yml
 

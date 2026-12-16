@@ -463,6 +463,52 @@ UT_TEST_CASE_IDS = {
             244: "test_hostname_resolving_to_both_families_passes",
         },
     ),
+    **_module_cases(
+        "test_ipv6_er_unit_cases.py",
+        {
+            254: "test_load_config_reads_the_oim_identity_from_the_environment",
+            255: "test_load_config_derives_the_name_when_the_export_is_absent",
+            256: "test_load_config_falls_back_to_the_documented_defaults",
+            257: "test_minio_and_registry_publish_only_their_own_ports_on_all_addresses",
+            258: "test_ipv6_probes_are_skipped_in_ipv4_only_mode_and_ipv4_still_runs",
+            259: "test_registry_host_is_the_oim_hostname_never_an_address",
+            260: "test_registry_host_falls_back_to_the_fqdn_of_the_short_name_and_domain",
+            261: "test_s3_endpoint_is_the_hostname_for_minio_and_passed_through_for_external",
+            262: "test_endpoint_url_forms_are_accepted_or_rejected",
+            263: "test_no_any_interface_fallback_when_the_admin_ipv4_is_on_no_interface",
+            264: "test_an_ipv6_on_no_interface_fails_naming_the_available_addresses",
+            265: "test_every_documented_message_of_the_story_exists_in_the_role_variables",
+            266: "test_a_missing_input_changes_no_state_before_the_check_fails",
+        },
+    ),
+    **_module_cases(
+        "test_er_img_001_case_map.py",
+        {
+            267: "test_every_mapped_test_exists_in_its_file",
+            268: "test_every_er_case_has_at_least_one_test_in_each_listed_file",
+            269: "test_the_readme_table_lists_every_mapped_test",
+        },
+    ),
+    **_module_cases(
+        "test_image_tooling_validation.py",
+        {
+            270: "test_the_requirements_name_the_three_components_for_rhel",
+            271: "test_a_complete_base_satisfies_every_image",
+            272: "test_a_group_can_supply_what_the_base_lacks_but_the_base_image_still_fails",
+            273: "test_architecture_suffixes_and_blank_entries_are_normalised",
+            274: "test_a_similarly_named_package_does_not_satisfy_a_component",
+            275: "test_each_catalog_base_version_is_checked_on_its_own",
+            276: "test_os_family_maps_the_rhel_family_and_leaves_others_unvalidated",
+            277: "test_the_message_names_each_image_with_the_components_it_lacks",
+            278: "test_the_role_task_passes_a_complete_configuration",
+            279: "test_the_role_task_fails_naming_the_functional_group_and_the_component",
+            280: "test_the_role_task_points_at_the_catalog_in_catalog_mode",
+            281: "test_an_unknown_os_is_reported_as_not_validated_never_as_passed",
+            282: "test_the_validation_runs_between_resolution_and_the_repository_fetch",
+            283: "test_the_run_lists_the_address_families_each_service_serves",
+            284: "test_the_run_lists_the_endpoints_written_to_build_status",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

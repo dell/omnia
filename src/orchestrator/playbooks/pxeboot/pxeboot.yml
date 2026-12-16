@@ -132,12 +132,18 @@
   tasks:
     - name: Report iDRAC reboot failure
       ansible.builtin.debug:
-        msg: "[FAILED] {{ inventory_hostname }}: {{ reboot_state }}"
+        msg: >-
+          [FAILED] {{ hostname_node | default(inventory_hostname) }}
+          (iDRAC {{ bmc_family_used | default('ipv4') }} {{ bmc_target | default(inventory_hostname) }}{{
+          ', fell back to IPv4' if bmc_fallback_used | default(false) | bool else '' }}): {{ reboot_state }}
       when: reboot_failed
 
     - name: Show passed iDRACs
       ansible.builtin.debug:
-        msg: "[OK] {{ inventory_hostname }}: {{ reboot_state }}"
+        msg: >-
+          [OK] {{ hostname_node | default(inventory_hostname) }}
+          (iDRAC {{ bmc_family_used | default('ipv4') }} {{ bmc_target | default(inventory_hostname) }}{{
+          ', fell back to IPv4' if bmc_fallback_used | default(false) | bool else '' }}): {{ reboot_state }}
       when: not reboot_failed
 
     - name: Fail if reboot failed (when node-registration disabled)
