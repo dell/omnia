@@ -37,6 +37,7 @@ must be supplied before running `build_stream.yml`.
 | `gitlab_project_visibility` | enum | Optional | `"private"` | `private` \| `internal` \| `public`. |
 | `gitlab_default_branch` | string | Optional | `"main"` | Default branch for repo and API ops. |
 | `gitlab_https_port` | int (1-65535) | Optional | `443` | HTTPS port exposed via GitLab NGINX. Must not conflict with other services. |
+| `gitlab_host_key_fingerprint` | string (`SHA256:` + 43 base64 characters) | Optional | `""` | Hosted mode. Pins the GitLab host SSH key; a host whose key does not match is refused. When empty, the key is trusted on first contact and its fingerprint is printed as a warning. |
 | `gitlab_min_storage_gb` | int | Optional | `20` | Minimum free disk (GB) validated before install. |
 | `gitlab_min_memory_gb` | int | Optional | `4` | Minimum RAM (GB). Increase for production. |
 | `gitlab_min_cpu_cores` | int | Optional | `2` | Minimum CPU cores. |

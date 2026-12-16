@@ -22,9 +22,11 @@
 
 """Unit tests for common ResultPoller."""
 
+import copy
 import json
 import uuid
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -37,13 +39,16 @@ from core.artifacts.value_objects import (
 )
 from core.image_group.entities import ImageGroup
 from core.image_group.value_objects import ImageGroupId, ImageGroupStatus
-from core.jobs.entities import Stage
+from core.jobs.entities import Job, Stage
 from core.jobs.value_objects import (
+    ClientId,
     JobId,
+    JobState,
     StageName,
     StageState,
 )
 from core.localrepo.entities import PlaybookResult
+from core.localrepo.services import PlaybookQueueResultService
 from orchestrator.common.result_poller import ResultPoller
 
 
@@ -838,20 +843,143 @@ class TestRestartFailureDoesNotMarkImageGroupFailed:
         assert saved_stage.stage_state == StageState.FAILED
 
 
+@pytest.mark.unit
 class TestCleanupResultHandling:
     """Regression tests: cleanup playbook results must finalize the
     CleanupJobUseCase's async submission, since "cleanup" is not a
     pipeline Stage and would otherwise raise inside the generic
     Stage-based dispatch (StageName("cleanup") is not a valid StageType)."""
 
+    @staticmethod
+    def _finalize_cleanup(job_state):
+        """Run a successful cleanup result for a real Job in ``job_state``."""
+        job_id = JobId(str(uuid.uuid4()))
+        client = ClientId(str(uuid.uuid4()))
+        job = Job(job_id=job_id, client_id=client, request_client_id=str(client),
+                  job_state=job_state)
+        job_repo = MockJobRepo()
+        job_repo.save(job)
+
+        ig_repo = MockImageGroupRepo()
+        ig_repo.save(ImageGroup(
+            id=ImageGroupId("cleanup-test-group"),
+            job_id=job_id,
+            status=ImageGroupStatus.CLEANING,
+        ))
+        poller = ResultPoller(
+            result_service=MockResultService(),
+            job_repo=job_repo,
+            stage_repo=MockStageRepo(),
+            audit_repo=MockAuditRepo(),
+            uuid_generator=MockUUIDGenerator(),
+            poll_interval=1,
+            image_group_repo=ig_repo,
+        )
+        poller._on_result_received(PlaybookResult(
+            job_id=str(job_id),
+            stage_name="cleanup",
+            request_id=str(uuid.uuid4()),
+            status="success",
+            exit_code=0,
+        ))
+        return job_repo.find_by_id(job_id), ig_repo.find_by_job_id(job_id)
+
+    @pytest.mark.parametrize("job_state", [JobState.CREATED, JobState.IN_PROGRESS])
+    def test_cleanup_success_cancels_non_terminal_job(self, job_state):
+        """Issue 1477: a cleaned job must not stay CREATED or IN_PROGRESS."""
+        job, image_group = self._finalize_cleanup(job_state)
+
+        assert image_group.status == ImageGroupStatus.CLEANED
+        assert job.tombstoned is True
+        assert job.job_state == JobState.CANCELLED
+
+    @pytest.mark.parametrize(
+        "job_state", [JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED]
+    )
+    def test_cleanup_success_keeps_terminal_job_state(self, job_state):
+        """Issue 1477: COMPLETED and FAILED jobs keep their state when cleaned."""
+        job, image_group = self._finalize_cleanup(job_state)
+
+        assert image_group.status == ImageGroupStatus.CLEANED
+        assert job.tombstoned is True
+        assert job.job_state == job_state
+
+    def test_job_save_failure_keeps_result_queued_until_retry_succeeds(self):
+        """A failed job update leaves the group CLEANING and the result
+        unarchived; the next poll finalizes both."""
+        job_id = JobId(str(uuid.uuid4()))
+        client = ClientId(str(uuid.uuid4()))
+        stored = Job(job_id=job_id, client_id=client, request_client_id=str(client),
+                     job_state=JobState.IN_PROGRESS)
+
+        class FailingOnceJobRepo:
+            """Stores copies and fails the first save, like a lost DB write."""
+
+            def __init__(self):
+                self.session = MagicMock()
+                self.fail_next_save = True
+
+            def find_by_id(self, _job_id):
+                return copy.deepcopy(stored_jobs["job"])
+
+            def save(self, job):
+                if self.fail_next_save:
+                    self.fail_next_save = False
+                    raise RuntimeError("database unavailable")
+                stored_jobs["job"] = copy.deepcopy(job)
+
+        stored_jobs = {"job": stored}
+        job_repo = FailingOnceJobRepo()
+        ig_repo = MockImageGroupRepo()
+        ig_repo.save(ImageGroup(
+            id=ImageGroupId("cleanup-test-group"),
+            job_id=job_id,
+            status=ImageGroupStatus.CLEANING,
+        ))
+        audit_repo = MockAuditRepo()
+        poller = ResultPoller(
+            result_service=MockResultService(),
+            job_repo=job_repo,
+            stage_repo=MockStageRepo(),
+            audit_repo=audit_repo,
+            uuid_generator=MockUUIDGenerator(),
+            poll_interval=1,
+            image_group_repo=ig_repo,
+        )
+
+        result_repo = MagicMock()
+        result_repo.is_available.return_value = True
+        result_repo.get_unprocessed_results.return_value = [Path("/results/cleanup.json")]
+        result_repo.read_result.return_value = PlaybookResult(
+            job_id=str(job_id),
+            stage_name="cleanup",
+            request_id=str(uuid.uuid4()),
+            status="success",
+            exit_code=0,
+        )
+        queue = PlaybookQueueResultService(result_repo=result_repo)
+
+        assert queue.poll_results(callback=poller._on_result_received) == 0
+        result_repo.archive_result.assert_not_called()
+        job_repo.session.rollback.assert_called_once()
+        assert ig_repo.find_by_job_id(job_id).status == ImageGroupStatus.CLEANING
+        assert stored_jobs["job"].job_state == JobState.IN_PROGRESS
+        assert stored_jobs["job"].tombstoned is False
+        assert not audit_repo._events
+
+        assert queue.poll_results(callback=poller._on_result_received) == 1
+        result_repo.archive_result.assert_called_once()
+        assert ig_repo.find_by_job_id(job_id).status == ImageGroupStatus.CLEANED
+        assert stored_jobs["job"].job_state == JobState.CANCELLED
+        assert stored_jobs["job"].tombstoned is True
+        assert [e.event_type for e in audit_repo._events] == ["JOB_CLEANED"]
+
     def test_cleanup_success_transitions_cleaning_to_cleaned_and_tombstones_job(self):
         job_id = JobId(str(uuid.uuid4()))
+        client = ClientId(str(uuid.uuid4()))
 
         job_repo = MockJobRepo()
-        job = type(
-            "FakeJob", (), {"job_id": job_id, "tombstoned": False,
-                             "tombstone": lambda self: setattr(self, "tombstoned", True)}
-        )()
+        job = Job(job_id=job_id, client_id=client, request_client_id=str(client))
         job_repo.save(job)
 
         ig_repo = MockImageGroupRepo()

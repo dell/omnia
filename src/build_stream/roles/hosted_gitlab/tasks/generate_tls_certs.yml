@@ -42,6 +42,80 @@
              _server_cert_stat.stat.exists and _server_key_stat.stat.exists)
       }}
 
+# A CA from an earlier release has no pathlen limit and no keyUsage, so it fails
+# strict X.509 verification. It is re-created with the same key, which keeps
+# the key on disk unchanged; every trust copy below is then refreshed.
+- name: Inspect the existing CA certificate
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop:
+    - [openssl, x509, -noout, -ext, "basicConstraints,keyUsage", -in, "{{ gitlab_ca_cert_file }}"]
+    - [openssl, x509, -noout, -checkend, "{{ gitlab_cert_renew_before_seconds }}", -in, "{{ gitlab_ca_cert_file }}"]
+  register: _ca_cert_checks
+  changed_when: false
+  failed_when: false
+  when: _ca_cert_stat.stat.exists and _ca_key_stat.stat.exists
+
+- name: Determine if the CA certificate must be re-created
+  ansible.builtin.set_fact:
+    _ca_cert_needs_upgrade: >-
+      {{
+        _ca_cert_stat.stat.exists and _ca_key_stat.stat.exists and (
+          (_ca_cert_checks.results | selectattr('rc', 'defined')
+           | rejectattr('rc', 'equalto', 0) | list | length > 0) or
+          'pathlen:0' not in _ca_cert_checks.results[0].stdout | default('') or
+          'Certificate Sign' not in _ca_cert_checks.results[0].stdout | default('')
+        )
+      }}
+
+- name: Inspect the existing server certificate extensions
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -noout
+      - -ext
+      - basicConstraints,extendedKeyUsage,subjectAltName
+      - -in
+      - "{{ gitlab_cert_dir }}/{{ gitlab_host }}.crt"
+  register: _server_cert_ext
+  changed_when: false
+  failed_when: false
+  when: _server_cert_stat.stat.exists
+
+# Verification is enforced, so an expiring certificate or one that no longer
+# chains to the CA would stop every GitLab call.
+- name: Check the server certificate chains to the CA and is not expiring
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop:
+    - [openssl, verify, -CAfile, "{{ gitlab_ca_cert_file }}", -purpose, sslserver, "{{ _server_cert_file }}"]
+    - [openssl, x509, -noout, -checkend, "{{ gitlab_cert_renew_before_seconds }}", -in, "{{ _server_cert_file }}"]
+  vars:
+    _server_cert_file: "{{ gitlab_cert_dir }}/{{ gitlab_host }}.crt"
+  register: _server_cert_validity
+  changed_when: false
+  failed_when: false
+  when: _server_cert_stat.stat.exists and _ca_cert_stat.stat.exists
+
+# A server certificate from an earlier release has no CA:FALSE or serverAuth,
+# and one issued for another address does not name gitlab_host. Re-issue it
+# from the existing CA so every trust copy stays valid.
+- name: Determine if the server certificate must be re-issued
+  ansible.builtin.set_fact:
+    _server_cert_needs_reissue: >-
+      {{
+        _server_cert_stat.stat.exists and (
+          _ca_cert_needs_upgrade or
+          _server_cert_ext.rc != 0 or
+          'CA:FALSE' not in _server_cert_ext.stdout or
+          'TLS Web Server Authentication' not in _server_cert_ext.stdout or
+          not (_server_cert_ext.stdout is search(gitlab_cert_san_pattern, multiline=True)) or
+          (_server_cert_validity.results | default([]) | selectattr('rc', 'defined')
+           | rejectattr('rc', 'equalto', 0) | list | length > 0)
+        )
+      }}
+
 - name: Display certificate status
   ansible.builtin.debug:
     msg: "{{ gitlab_cert_status_msg }}"
@@ -54,23 +128,28 @@
     creates: "{{ gitlab_cert_dir }}/ca.key"
   when: _certs_need_generation
 
+# pathlen:0 lets the CA sign only end-entity certificates; keyUsage limits it
+# to certificate and CRL signing (also required by strict X.509 verification).
+# A new CA key always gets a new CA certificate, or signing would fail.
 - name: Generate CA certificate
   ansible.builtin.command: >
     openssl req -x509 -new -nodes
     -key {{ gitlab_cert_dir }}/ca.key
     -sha256 -days {{ gitlab_ca_validity_days }}
     -subj "{{ gitlab_ca_subject }}"
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0"
+    -addext "keyUsage=critical,keyCertSign,cRLSign"
+    -addext "subjectKeyIdentifier=hash"
     -out {{ gitlab_cert_dir }}/ca.crt
-  args:
-    creates: "{{ gitlab_cert_dir }}/ca.crt"
-  when: _certs_need_generation
+  changed_when: true
+  when: not (_ca_cert_stat.stat.exists and _ca_key_stat.stat.exists) or _ca_cert_needs_upgrade
 
 - name: Write SAN config from template
   ansible.builtin.template:
     src: san.cnf.j2
     dest: "{{ gitlab_cert_dir }}/san.cnf"
     mode: '0644'
-  when: _certs_need_generation
+  when: _certs_need_generation or _server_cert_needs_reissue
 
 - name: Generate server key
   ansible.builtin.command: >
@@ -79,15 +158,24 @@
     creates: "{{ gitlab_cert_dir }}/{{ gitlab_host }}.key"
   when: _certs_need_generation
 
+- name: Restrict the private keys to root
+  ansible.builtin.file:
+    path: "{{ gitlab_cert_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: '0600'
+  loop:
+    - ca.key
+    - "{{ gitlab_host }}.key"
+
 - name: Generate CSR
   ansible.builtin.command: >
     openssl req -new
     -key {{ gitlab_cert_dir }}/{{ gitlab_host }}.key
     -out {{ gitlab_cert_dir }}/{{ gitlab_host }}.csr
     -config {{ gitlab_cert_dir }}/san.cnf
-  args:
-    creates: "{{ gitlab_cert_dir }}/{{ gitlab_host }}.csr"
-  when: _certs_need_generation
+  changed_when: true
+  when: _certs_need_generation or _server_cert_needs_reissue
 
 - name: Sign server certificate
   ansible.builtin.command: >
@@ -99,11 +187,10 @@
     -out {{ gitlab_cert_dir }}/{{ gitlab_host }}.crt
     -days {{ gitlab_cert_validity_days }}
     -sha256
-    -extensions req_ext
+    -extensions server_ext
     -extfile {{ gitlab_cert_dir }}/san.cnf
-  args:
-    creates: "{{ gitlab_cert_dir }}/{{ gitlab_host }}.crt"
-  when: _certs_need_generation
+  changed_when: true
+  when: _certs_need_generation or _server_cert_needs_reissue
 
 - name: Install certs to GitLab SSL dir
   ansible.builtin.copy:
@@ -114,17 +201,34 @@
   loop:
     - { src: "{{ gitlab_host }}.crt", dest: "{{ gitlab_host }}.crt", mode: "0644" }
     - { src: "{{ gitlab_host }}.key", dest: "{{ gitlab_host }}.key", mode: "0600" }
+  notify: Reload GitLab NGINX
 
 - name: Copy CA to runner certs dir
   ansible.builtin.copy:
-    src: "{{ gitlab_cert_dir }}/ca.crt"
+    src: "{{ gitlab_ca_cert_file }}"
     dest: "{{ gitlab_runner_config_path }}/certs/{{ gitlab_host }}.crt"
     remote_src: true
     mode: '0644'
+  register: _gitlab_runner_ca_copy
+
+# The playbook watcher and the pxe_buildstream_manager role call the hosted
+# GitLab from the OIM; they verify against this copy.
+- name: Publish the hosted GitLab CA to the OIM
+  ansible.builtin.fetch:
+    src: "{{ gitlab_ca_cert_file }}"
+    dest: "{{ gitlab_oim_ca_cert_path }}"
+    flat: true
+
+- name: Set the OIM hosted GitLab CA permissions
+  ansible.builtin.file:
+    path: "{{ gitlab_oim_ca_cert_path }}"
+    mode: '0644'
+  delegate_to: localhost
+  connection: local
 
 - name: Trust CA system-wide (RHEL/CentOS)
   ansible.builtin.copy:
-    src: "{{ gitlab_cert_dir }}/ca.crt"
+    src: "{{ gitlab_ca_cert_file }}"
     dest: "/etc/pki/ca-trust/source/anchors/gitlab-ca.crt"
     remote_src: true
     mode: '0644'

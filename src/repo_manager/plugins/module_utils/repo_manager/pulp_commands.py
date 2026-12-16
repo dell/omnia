@@ -465,6 +465,22 @@ pulp_container_commands = {
     "delete_distribution": _template("container", "distribution", "destroy", "--name", "%s"),
     "list_remotes": _template("container", "remote", "list", "--limit", "1000"),
     "delete_remote": _template("container", "remote", "destroy", "--name", "%s"),
+    "destroy_repository_version": _template(
+        "container", "repository", "version", "destroy",
+        "--repository", "%s", "--version", "%s",
+    ),
+    "distribution_pin_version": _template(
+        "container", "distribution", "update", "--name", "%s",
+        "--repository", "%s", "--version", "%s",
+    ),
+    "distribution_follow_repository": _template(
+        "container", "distribution", "update", "--name", "%s",
+        "--repository", "%s",
+    ),
+    # Partial update: only include_tags changes; URL, auth and TLS are kept.
+    "update_remote_include_tags": _template(
+        "container", "remote", "update", "--name", "%s", "--include-tags", "%s",
+    ),
 }
 
 
