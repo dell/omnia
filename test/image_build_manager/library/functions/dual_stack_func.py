@@ -302,6 +302,17 @@ def open_ports(address: str, ports: Iterable[int]) -> List[int]:
     return sorted(port for port in ports if tcp_open(family, address, port))
 
 
+def published_ports(containers: Iterable[str]) -> List[int]:
+    """Return the sorted host ports that the named containers publish (``podman port``)."""
+    ports = set()
+    for name in containers:
+        proc = subprocess.run(["podman", "port", name], capture_output=True, text=True, check=False)
+        ports.update(
+            int(line.rsplit(":", 1)[1]) for line in proc.stdout.splitlines() if ":" in line
+        )
+    return sorted(ports)
+
+
 def curl_status(url: str, family_flag: str = "", extra: Tuple[str, ...] = ()) -> str:
     """Return the HTTP status ``curl`` reports for *url* (``000`` when it cannot connect)."""
     command = ["curl", "-g", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "15"]
