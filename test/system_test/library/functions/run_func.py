@@ -179,7 +179,7 @@ def mark_failed(step: str, error: str) -> str:
     if not run.get("run_id"):
         return ""
     if not (run.get("failed") or {}).get("step"):
-        run["failed"] = {"step": step, "error": (error or "").splitlines()[0][:300] if error
-                         else "", "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        run["failed"] = {"step": step, "error": error.splitlines()[0][:300] if error else "",
+                         "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         _save(run)
     return RUN_MSGS["marked_failed"].format(run_id=run["run_id"], step=run["failed"]["step"])

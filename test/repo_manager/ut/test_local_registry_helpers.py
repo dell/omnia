@@ -18,7 +18,12 @@ The registries section the tests write, the URL guard of the Pulp sync and the c
 creates the registry are checked without a target.
 """
 
+import shutil
+import socket
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -137,7 +142,8 @@ class FakeLab:
         if stale_registry:
             self.paths.add(lr.DIRECTORY)
 
-    def __call__(self, _host, command):  # pylint: disable=too-many-return-statements
+    # pylint: disable-next=too-many-return-statements,too-many-branches
+    def __call__(self, _host, command):
         """Answer one command of the lifecycle."""
         ok = SimpleNamespace(rc=0, stdout="", stderr="")
         bad = SimpleNamespace(rc=1, stdout="", stderr="no")
@@ -173,6 +179,9 @@ class FakeLab:
             self.container = False
             self.paths.discard(lr.DIRECTORY)
             self.events.append("registry removed")
+            return ok
+        if command.startswith("bash -c") and "deadline=" in command:
+            self.events.append("ready")
             return ok
         if command.startswith(("ip ", "sed -n")):
             return ok
@@ -238,6 +247,72 @@ class LabLifecycleTest(unittest.TestCase):
         self.assertIn("could not be saved", str(lab.run()))
         self.assertEqual(lab.paths, set())
         self.assertNotIn("restored", lab.events)
+
+
+class ReadinessDeadlineTest(unittest.TestCase):
+    """wait_until_ready is bounded by one elapsed-time deadline, not by a count of probes."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Create a throw-away CA file that curl can load; skip without openssl or curl."""
+        if not (shutil.which("openssl") and shutil.which("curl")):
+            raise unittest.SkipTest("openssl and curl are needed")
+        cls.directory = tempfile.mkdtemp(prefix="rm-fvt-ready-")
+        certs = Path(cls.directory) / "certs"
+        certs.mkdir()
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+             "-keyout", str(certs / "ca.key"), "-out", str(certs / "ca.crt"),
+             "-subj", "/CN=localhost"],
+            check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the CA directory."""
+        shutil.rmtree(cls.directory, ignore_errors=True)
+
+    @staticmethod
+    def run_locally(_host, command):
+        """Run a command of the helper on this machine instead of a target."""
+        proc = subprocess.run(
+            ["bash", "-c", command], capture_output=True, text=True, check=False
+        )
+        return SimpleNamespace(rc=proc.returncode, stdout=proc.stdout, stderr=proc.stderr)
+
+    def wait(self, port, seconds):
+        """Call wait_until_ready against localhost:*port*; return (error, elapsed seconds)."""
+        started = time.time()
+        error = None
+        with patch.object(lr, "run_on_host", self.run_locally), \
+                patch.object(lr, "DIRECTORY", self.directory):
+            try:
+                lr.wait_until_ready(object(), {"name": "localhost"}, seconds=seconds, port=port)
+            except RuntimeError as caught:
+                error = str(caught)
+        return error, time.time() - started
+
+    def test_a_listener_that_never_answers_cannot_stretch_the_wait(self):
+        """A stalled connection is cut at the deadline; the old loop allowed 120 probes of 3 s."""
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(16)
+        self.addCleanup(server.close)
+        error, elapsed = self.wait(server.getsockname()[1], seconds=2)
+        self.assertIsNotNone(error)
+        self.assertLess(elapsed, 4.5, f"took {elapsed:.1f}s for a 2 s deadline")
+        self.assertRegex(error, r"after [23]s \(last status 000\)")
+
+    def test_a_refused_port_fails_at_the_deadline_with_the_real_elapsed_time(self):
+        """A port nobody listens on is retried until the deadline and the error says how long."""
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        error, elapsed = self.wait(port, seconds=2)
+        self.assertIsNotNone(error)
+        self.assertGreaterEqual(elapsed, 1.9)
+        self.assertLess(elapsed, 4.0)
+        self.assertRegex(error, r"after [23]s \(last status 000\)")
 
 
 if __name__ == "__main__":

@@ -95,7 +95,12 @@ options:
         type: int
         default: 1000
     verify_ssl:
-        description: Whether to verify SSL certificates
+        description:
+            - Whether to verify SSL certificates for OME/OMRS connections.
+            - "SECURITY WARNING: The default is false for backward compatibility"
+            - "with self-signed certificates common in enterprise OME/OMRS."
+            - "This default will change to true in a future release."
+            - "Set verify_ssl: true in production environments."
         required: false
         type: bool
         default: false
@@ -164,6 +169,20 @@ DISCOVERY_MECHANISMS = {
     "omrs": {"api_prefix": "/api/v1", "label": "OMRS"},
 }
 
+# Allowed OME inventory type identifiers used in the DeviceService endpoint.
+# Only these values may be interpolated into the URL path to prevent injection.
+_ALLOWED_INVENTORY_TYPES = frozenset({
+    "deviceLocation",
+    "serverNetworkInterfaces",
+    "deviceNics",
+    "deviceCapabilities",
+    "serverProcessors",
+    "serverMemory",
+    "deviceSoftware",
+    "deviceFru",
+    "deviceManagement",
+})
+
 
 class OMEClient:
     """Client for the Dell OpenManage Enterprise (OME) and Dell OpenManage Rack Scale (OMRS) REST API."""
@@ -172,6 +191,8 @@ class OMEClient:
     MAX_RETRIES = 3
     # Initial backoff delay in seconds; doubles on each retry
     BACKOFF_BASE = 2
+    # (connect, read) timeout in seconds for every HTTP call to the console
+    HTTP_TIMEOUT = (30, 120)
 
     def __init__(self, ip, username, password, verify_ssl=False, page_size=200, module=None,
                  discovery_mechanism=DEFAULT_DISCOVERY_MECHANISM):
@@ -196,7 +217,11 @@ class OMEClient:
         if not verify_ssl:
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
             if module:
-                module.warn("SSL verification disabled — connections are not secure")
+                module.warn(
+                    "SSL verification disabled — connections are not secure. "
+                    "Set verify_ssl: true in production. The default will "
+                    "change to true in a future release."
+                )
             else:
                 logger.warning("SSL verification disabled — connections are not secure")
 
@@ -211,7 +236,8 @@ class OMEClient:
         headers = {"Content-Type": "application/json"}
 
         try:
-            response = self.session.post(auth_url, json=auth_payload, headers=headers)
+            response = self.session.post(auth_url, json=auth_payload, headers=headers,
+                                         timeout=self.HTTP_TIMEOUT)
         finally:
             # Clear password from memory after authentication attempt
             self.password = None
@@ -228,7 +254,7 @@ class OMEClient:
         if self.auth_token:
             try:
                 logout_url = f"{self.api_url}/SessionService/Sessions('current')"
-                self.session.delete(logout_url)
+                self.session.delete(logout_url, timeout=self.HTTP_TIMEOUT)
             except Exception:
                 pass
             self.session.cookies.clear()
@@ -236,6 +262,7 @@ class OMEClient:
     def _request_with_retry(self, method, url, **kwargs):
         """Execute an HTTP request with retry on transient failures (5xx / timeout)."""
         last_exc = None
+        kwargs.setdefault("timeout", self.HTTP_TIMEOUT)
         for attempt in range(1, self.MAX_RETRIES + 1):
             try:
                 response = self.session.request(method, url, allow_redirects=False, **kwargs)
@@ -356,9 +383,14 @@ class OMEClient:
 
     def get_device_inventory(self, device_id, inventory_type):
         """Get specific inventory type for a device."""
+        if inventory_type not in _ALLOWED_INVENTORY_TYPES:
+            raise ValueError(
+                f"Unsupported inventory type '{inventory_type}'; "
+                f"allowed: {sorted(_ALLOWED_INVENTORY_TYPES)}"
+            )
         url = f"{self.api_url}/DeviceService/Devices({device_id})/InventoryDetails('{inventory_type}')"
         try:
-            response = self.session.get(url)
+            response = self.session.get(url, timeout=self.HTTP_TIMEOUT)
             if response.status_code == 200:
                 data = response.json()
                 # OME may return a list instead of a dict for some inventory types
@@ -373,7 +405,7 @@ class OMEClient:
     def get_device_management_info(self, device_id):
         """Get device management info including iDRAC details."""
         url = f"{self.api_url}/DeviceService/Devices({device_id})/DeviceManagement"
-        response = self.session.get(url)
+        response = self.session.get(url, timeout=self.HTTP_TIMEOUT)
         if response.status_code == 200:
             return response.json().get("value", [])
         return []

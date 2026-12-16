@@ -218,6 +218,28 @@ verification.
 
 ---
 
+### 13a. SELinux on provisioned nodes
+
+RHEL-family nodes boot with `selinux=1 enforcing=0` (Permissive). Enforcing mode
+is not yet supported for the Kubernetes and Slurm roles.
+
+On a node, check:
+
+```bash
+getenforce                              # Permissive
+cat /etc/omnia-selinux-relabel          # ok = image labels were written
+ls -Z /usr/bin/bash /usr/sbin/sshd      # shell_exec_t / sshd_exec_t, not fusefs_t or unlabeled_t
+ausearch -m avc,user_avc -ts boot       # denials to review before Enforcing
+```
+
+If the marker says `failed` or `skipped`, or files show `fusefs_t`, the image
+build host could not store labels. Check the "Warn when SELinux labels cannot be
+written" message in the Image Build Manager output; the build host needs
+`/var/lib/containers` on local xfs (`ftype=1`) or ext4. To disable SELinux on
+nodes, set `boot_kernel_params: "selinux=0"` and re-provision.
+
+---
+
 ### 14. OpenLDAP container does not become healthy
 
 ```bash
