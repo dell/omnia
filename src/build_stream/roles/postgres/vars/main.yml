@@ -24,6 +24,8 @@ postgres_image_tag: "16.16"
 # Multi-arch index digest of docker.io/library/postgres:16.16
 postgres_image_digest: "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a"
 postgres_image_ref: "{{ postgres_image }}:{{ postgres_image_tag }}@{{ postgres_image_digest }}"
+postgres_image_pull_retries: 5
+postgres_image_pull_delay: 10
 postgres_port: 5432
 
 # Dedicated Podman network shared with omnia_build_stream (no host networking).

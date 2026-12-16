@@ -503,6 +503,7 @@ def test_local_minio_records_an_empty_boot_endpoint(lab_identity):
                 "initrd": "boot-images/initramfs.img",
                 "image": image,
                 "boot_svc_params_metadata_svc": "",
+                "boot_svc_params_security": "",
                 "boot_svc_nodes": [],
             },
         )
