@@ -240,7 +240,7 @@ the provision phase first.
 
 | File | Purpose |
 |---|---|
-| `orchestrator_inventory.yml` | Ansible inventory grouped by functional group, including administrative addresses and Kubernetes VIP data. `kube_vip_group` is written only when the cluster has a floating VIP (single admin subnet); multi-subnet clusters have no VIP and no `kube_vip_group`. |
+| `orchestrator_inventory.yml` | Ansible inventory grouped by functional group, including administrative addresses and Kubernetes VIP data. `kube_vip_group` holds the floating VIP of a single-subnet (kube-vip) cluster. Multi-subnet clusters have no VIP: the group is still written, with a blank `ansible_host` (`""`), so the inventory structure is the same in both modes. |
 | `bmc_group_data.csv` | BMC inventory exported with BMC address, group name, and parent-group data. |
 
 Telemetry may consume `orchestrator_inventory.yml` through its
