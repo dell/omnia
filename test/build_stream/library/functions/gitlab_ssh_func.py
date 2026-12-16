@@ -33,7 +33,6 @@ from library.vars.common_vars import (
     CMDS,
     GITLAB_CA_CERT,
     GITLAB_KNOWN_HOSTS,
-    GITLAB_ROOT_TOKEN_FILE,
     GITLAB_SSH_KEY,
 )
 
@@ -146,7 +145,10 @@ def gitlab_tls(host) -> ssl.SSLContext:
 
 
 def get_gitlab_root_token(host) -> Dict[str, Any]:
-    """Get the GitLab root access token from the GitLab server.
+    """Get the GitLab root access token from vault-encrypted credentials.
+
+    The token is read from build_stream_credentials.yml (Ansible Vault encrypted)
+    on the OIM, decrypted using ansible-vault with the vault key file.
 
     Args:
         host: Testinfra host connection.
@@ -154,27 +156,65 @@ def get_gitlab_root_token(host) -> Dict[str, Any]:
     Returns:
         Dict with keys: success, token, error.
     """
-    ssh_result = ssh_to_gitlab(
+    input_path = resolve_build_stream_input_path(host)
+    cred_file = f"{input_path}/build_stream_credentials.yml"
+    vault_key = f"{input_path}/.build_stream_credentials_key"
+
+    # Check if the credentials file exists
+    check_result = run_on_host(
         host,
-        f"cat {GITLAB_ROOT_TOKEN_FILE} 2>/dev/null",
+        f"test -f {shlex.quote(cred_file)} && test -f {shlex.quote(vault_key)}",
     )
-    if ssh_result["success"] and ssh_result["stdout"].strip():
-        return {
-            "success": True,
-            "token": ssh_result["stdout"].strip(),
-            "error": "",
-        }
-    if not ssh_result["success"]:
+    if not check_result["success"]:
         return {
             "success": False,
             "token": "",
-            "error": ssh_result["error"],
+            "error": f"Credentials file or vault key not found at {cred_file}",
         }
-    return {
-        "success": False,
-        "token": "",
-        "error": "Root token not found",
-    }
+
+    # Decrypt the vault-encrypted file using ansible-vault
+    decrypt_result = run_on_host(
+        host,
+        f"ansible-vault view {shlex.quote(cred_file)} "
+        f"--vault-password-file {shlex.quote(vault_key)}",
+    )
+    if not decrypt_result["success"]:
+        return {
+            "success": False,
+            "token": "",
+            "error": f"Failed to decrypt credentials: {decrypt_result['error']}",
+        }
+
+    # Parse the decrypted YAML to extract gitlab_root_password
+    try:
+        import yaml
+        credentials = yaml.safe_load(decrypt_result["stdout"])
+        if not isinstance(credentials, dict):
+            return {
+                "success": False,
+                "token": "",
+                "error": "Decrypted credentials are not a dictionary",
+            }
+
+        token = credentials.get("gitlab_root_password", "")
+        if not token:
+            return {
+                "success": False,
+                "token": "",
+                "error": "gitlab_root_password not found in credentials",
+            }
+
+        return {
+            "success": True,
+            "token": token,
+            "error": "",
+        }
+    except (yaml.YAMLError, ValueError) as exc:
+        return {
+            "success": False,
+            "token": "",
+            "error": f"Failed to parse credentials YAML: {exc}",
+        }
 
 
 def gitlab_package_installed(host, package: str) -> bool:

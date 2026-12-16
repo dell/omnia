@@ -196,6 +196,16 @@ def validate_csv_structure(csv_file_path, logger=None, allowed_dir=None):
         raise ValueError(error_msg) from e
 
 
+def is_valid_project_name(name):
+    """Return True when name is a single safe path segment."""
+    return bool(
+        name
+        and name not in (".", "..")
+        and os.path.basename(name) == name
+        and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,254}', name)
+    )
+
+
 def createlogger(project_name, log_dir, tag_name=None):
     """
     Creates a logger object for the given project name and tag name.
@@ -208,15 +218,18 @@ def createlogger(project_name, log_dir, tag_name=None):
     Returns:
         logging.Logger: The logger object.
     """
+    if not is_valid_project_name(project_name):
+        raise ValueError("project_name is not a valid single-segment name")
+    if tag_name is not None and not is_valid_project_name(tag_name):
+        raise ValueError("tag_name is not a valid single-segment name")
+
     if tag_name:
         log_filename = f"{tag_name}_validation_omnia_{project_name}.log"
     else:
         log_filename = f"validation_omnia_{project_name}.log"
 
-    log_file_path = os.path.join(log_dir, project_name, log_filename)
-    log_file_path = os.path.realpath(log_file_path)
-    real_log_base = os.path.realpath(log_dir)
-    if not log_file_path.startswith(real_log_base + os.sep):
+    log_file_path = os.path.realpath(os.path.join(log_dir, project_name, log_filename))
+    if not is_path_within(log_file_path, os.path.realpath(log_dir)):
         raise ValueError(
             f"Log path escapes the log directory: {log_file_path}"
         )
@@ -272,12 +285,7 @@ def main():
 
     # Validate project_name is a single safe path segment to prevent
     # path traversal via crafted values like "../../etc".
-    if (
-        not project_name
-        or project_name in (".", "..")
-        or os.path.basename(project_name) != project_name
-        or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,254}', project_name)
-    ):
+    if not is_valid_project_name(project_name):
         module.fail_json(
             msg="project_name is not a valid single-segment name"
         )
@@ -302,8 +310,13 @@ def main():
     if input_project_dir:
         input_dir_path = input_project_dir
         # Derive omnia_base_dir and project_name for any legacy consumers
-        omnia_base_dir = os.path.dirname(input_dir_path)
-        project_name = os.path.basename(input_dir_path)
+        normalized_input_dir = input_dir_path.rstrip("/") or input_dir_path
+        omnia_base_dir = os.path.dirname(normalized_input_dir)
+        project_name = os.path.basename(normalized_input_dir)
+        if not is_valid_project_name(project_name):
+            module.fail_json(
+                msg="project_name is not a valid single-segment name"
+            )
     else:
         input_dir_path = os.path.join(omnia_base_dir, project_name)
     input_files = []

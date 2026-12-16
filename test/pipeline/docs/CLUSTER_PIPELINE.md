@@ -126,7 +126,7 @@ exist before the clone. All of them need the cluster variables
 | `inputs` | Copies the inputs (below); refuses an input folder that holds a symbolic link |
 | `credentials <domain>` | Fetches the domain credentials from OpenBao and encrypts them on the OIM |
 | `deploy <domain>` | `credentials`, then every playbook tag with `./omnia.sh --run <domain> --tags <tag>` |
-| `pxeboot` | `./omnia.sh --run orchestrator --tags pxeboot`; its own stage between `orchestrator` and `test_orchestrator` (skip words `pxeboot`, `orchestrator`, `deploy`) |
+| `pxeboot` | `./omnia.sh --run orchestrator --tags pxeboot`; its own stage between `orchestrator` and `test_orchestrator` (skip words `pxeboot`, `orchestrator`, `deploy`). With `allow_degraded_pxeboot` (default `true`) a run in which only some nodes failed is accepted as a warning, see [Degraded PXE boot](#degraded-pxe-boot) |
 | `stage <domain> <tag>` | `fvt_<domain> <tag> exec` |
 | `verify <domain\|main>` | The test config and credentials, then the verify command |
 | `prepare-base` | Build stream pipeline: the credentials of `repo_manager`, `image_build_manager` and `orchestrator`, then `./omnia.sh --prepare-base`; blocked when a cleanup failed |
@@ -135,6 +135,51 @@ exist before the clone. All of them need the cluster variables
 
 Domain and tag names are checked against fixed lists and patterns before they reach a command.
 `DRY_RUN=true` makes every command print what it would run on the OIM and change nothing.
+
+---
+
+## Degraded PXE boot
+
+The orchestrator playbook finishes the whole PXE boot, writes its reports, and only then fails the
+run when any node failed to boot or register. Before, one failed node stopped the pipeline, so
+`test_orchestrator`, `telemetry` and the other later stages never ran.
+
+With `allow_degraded_pxeboot` (default `true`) the `pxeboot` job reads the PXE boot report of its own
+run on the OIM (`failed_nodes.json` and `pxe_mapping_file.csv`) and accepts the failed nodes only
+when **all** of these hold:
+
+1. the report was written by this run: before the run the job records the clock of the OIM and
+   the `run_id` of the report that is already there (a report that exists but cannot be read stops
+   the check), and afterwards the report must be the PXE boot phase, carry a different `run_id`,
+   and have a timestamp between the start of the run and now;
+2. it covers every node of the PXE mapping, none is unverified, and the counts add up (a playbook
+   that stopped halfway through the boots, or before them, leaves no such report);
+3. every failed node is a node of the PXE mapping;
+4. every functional group that has a minimum still has at least that many working nodes;
+5. the bootstrap control plane is up (see below).
+
+**The bootstrap control plane.** Omnia starts the Kubernetes cluster (`kubeadm init`) on one
+control plane, the "first" one, and the other control planes wait for the join command it
+saves. Omnia picks it by renaming the first `service_kube_control_plane_*` row of the PXE
+mapping to `service_kube_control_plane_first_*` (or keeps a `service_kube_control_plane_first_*`
+row you wrote yourself). The pipeline picks the same node in the same way, and a failure of that
+node is never accepted: without it the cluster cannot form, whatever the other control planes
+do. With a single control plane (no HA) that node is the only control plane, so the minimum
+already covers it. Setting `service_kube_control_plane: 0` in `pxeboot_min_nodes` turns this
+check off together with the control plane minimum.
+
+The minimum per functional group is `pipeline.pxeboot_min_nodes` (variable `PXEBOOT_MIN_NODES`).
+The built-in defaults are `service_kube_control_plane: 1` and `service_kube_node: 1`; an entry
+of yours is added, or replaces the default of the same name (`0` = no minimum). A name matches a
+functional group by its start (`service_kube_node` matches `service_kube_node_rhel_10_2_x86_64`),
+so your own groups, such as `fg_webserver`, work the same way. A group with a minimum that is not
+in the PXE mapping is ignored, and a group without a minimum (Slurm, login, flexible groups, ...)
+never stops the pipeline; its failed nodes are only reported.
+
+When the failed nodes are accepted, the job ends with exit code 77, which the job is allowed to
+fail with: it shows as a warning, the later stages run, and the summary email and the HTML report
+list the failed nodes and what is left per group (the verdict stays PASSED). In every other case,
+or with `allow_degraded_pxeboot: "false"`, the stage fails as before.
 
 ---
 
@@ -166,7 +211,10 @@ OIM (both resolved from the Omnia venv). The catalog `clusters/<cluster>/inputs/
 is copied to `<data>/catalog/` when present. The stage fails if no domain folder exists or a copy
 fails. The project layout is `clusters/<cluster>/inputs/src/<domain>/`, `inputs/src/main/` (omnia.env and
 catalog) and `inputs/test/<domain>/`; a project with the older `inputs/<domain>/` layout is still read
-(`inputs/src/` wins).
+(`inputs/src/` wins). With a `dataset` set for the cluster (`pipeline.dataset` in
+`pipeline_config.yml`), the same layout is read from `clusters/<cluster>/inputs/<dataset>/`, and
+only that dataset is copied; `initialization` stops when the dataset folder is not in the project
+(see [CONFIGURATION.md](CONFIGURATION.md#datasets)).
 `pxe_mapping_file.csv` is given mode 640, which the orchestrator validation requires, and
 `secret.yaml` mode 600.
 

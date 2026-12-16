@@ -92,6 +92,46 @@ PROTECTED_PATHS = ("/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib6
                    "/sys", "/tmp",  # nosec B108
                    "/usr", "/var")  # deny list entries, never used as a path
 STATUS_DIR = "pipeline_job_status"
+DEGRADED_FILE = f"{STATUS_DIR}/degraded/pxeboot.json"
+# Exit code of the pxeboot job when some nodes failed but every functional group still meets its
+# minimum. The job is allowed to fail with it (pipeline_render.py), so the later stages run.
+PXEBOOT_DEGRADED_EXIT = 77
+PXEBOOT_DEFAULT_MIN = {"service_kube_control_plane": 1, "service_kube_node": 1}
+# Omnia starts the Kubernetes cluster on one control plane, the "first" one: the row of the PXE
+# mapping whose group is service_kube_control_plane_first_*, else the first row of a
+# service_kube_control_plane_* group (orchestrator_common/normalize_pxe_functional_groups.yml).
+PXE_CONTROL_PLANE_FIRST = re.compile(
+    r"^service_kube_control_plane_first_(?:(?:rhel|rocky|ubuntu|sles)(?:_[0-9]+)+_)?"
+    r"(?:x86_64|aarch64)$")
+PXE_CONTROL_PLANE = re.compile(
+    r"^service_kube_control_plane_(?:(?:rhel|rocky|ubuntu|sles)(?:_[0-9]+)+_)?"
+    r"(?:x86_64|aarch64)$")
+PXEBOOT_MIN_ITEM = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]{0,63})=(\d{1,3})$")
+# Runs on the OIM: reads the PXE boot report of the run and the PXE mapping, prints one JSON line.
+PXEBOOT_REPORT = r"""import calendar, csv, json, sys, time
+mapping, report_file, started, previous = sys.argv[1:5]
+try:
+    with open(report_file, encoding="utf-8") as handle:
+        report = json.load(handle)
+    with open(mapping, newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    stamp = calendar.timegm(time.strptime(report["timestamp"], "%Y-%m-%dT%H:%M:%SZ"))
+    failed = [{"hostname": str(n.get("hostname", "")), "admin_ip": str(n.get("admin_ip", "")),
+               "bmc_ip": str(n.get("bmc_ip", "")), "stage": str(n.get("failure_stage", ""))}
+              for n in report.get("failed_nodes") or []]
+    nodes = [{"hostname": r.get("HOSTNAME", ""), "admin_ip": r.get("ADMIN_IP", ""),
+              "bmc_ip": r.get("BMC_IP", ""), "group": r.get("FUNCTIONAL_GROUP_NAME", "")}
+             for r in rows]
+    fresh = (int(started) - 5 <= stamp <= int(time.time()) + 5
+             and str(report.get("run_id", "")) not in ("", previous))
+    print(json.dumps({"phase": report.get("phase"), "fresh": fresh,
+                      "total": report.get("total_nodes"), "success": report.get("success_count"),
+                      "failure": report.get("failure_count"),
+                      "unverified": report.get("unverified_count"), "failed": failed,
+                      "nodes": nodes}))
+except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+    print(json.dumps({"error": type(exc).__name__}))
+"""
 ERROR_DIR = f"{STATUS_DIR}/errors"
 MAX_REASON = 600
 COMMIT_FILE = "actual_commit_sha.txt"
@@ -154,11 +194,27 @@ class Layout:
     New layout: inputs/src/<domain>/ (the input files of a domain), inputs/src/main/omnia.env,
     inputs/src/main/catalog_rhel.json and inputs/test/<domain>/. Older projects keep
     inputs/<domain>/, inputs/omnia.env and catalogs/catalog_rhel.json (inputs/test is the same).
+
+    A cluster can hold several datasets, each a full set of inputs: with DATASET (the
+    ``dataset`` of the cluster in pipeline_config.yml) set, the same layout is read from
+    inputs/<dataset>/ instead of inputs/. Without a dataset nothing changes.
     """
 
-    def __init__(self, cluster: str):
+    def __init__(self, cluster: str, dataset: Optional[str] = None):
+        self.dataset = _env("DATASET") if dataset is None else dataset
         self.cluster_root = f"clusters/{cluster}"
         self.root = f"{self.cluster_root}/inputs"
+        if self.dataset:
+            if not SAFE_NAME.match(self.dataset):
+                _fail(f"DATASET {self.dataset!r} is not a plain name. HOW TO FIX: set the dataset "
+                      "of the cluster in pipeline_config.yml to the name of a folder under "
+                      f"{self.root}/")
+            self.root = f"{self.root}/{self.dataset}"
+            if not os.path.isdir(self.root):
+                _fail(f"dataset {self.dataset} of cluster {cluster} not found: {self.root}/ is not "
+                      "in the project. HOW TO FIX: push the dataset (setup_gitlab_project.py "
+                      "--upload-dir --cluster ... --dataset ...) or correct the dataset name in "
+                      "pipeline_config.yml")
         self.new = os.path.isdir(f"{self.root}/src")
 
     def domain_dir(self, domain: str) -> str:
@@ -173,8 +229,12 @@ class Layout:
 
     @property
     def catalog(self) -> str:
-        return (f"{self.root}/src/main/catalog_rhel.json" if self.new
-                else f"{self.cluster_root}/catalogs/catalog_rhel.json")
+        if self.new:
+            return f"{self.root}/src/main/catalog_rhel.json"
+        own = f"{self.root}/catalog_rhel.json"
+        if self.dataset and os.path.isfile(own):
+            return own
+        return f"{self.cluster_root}/catalogs/catalog_rhel.json"
 
     @property
     def storage_config(self) -> str:
@@ -182,7 +242,8 @@ class Layout:
 
     @property
     def name(self) -> str:
-        return "inputs/src and inputs/test" if self.new else "inputs/<domain> (older layout)"
+        kind = "inputs/src and inputs/test" if self.new else "inputs/<domain> (older layout)"
+        return f"{kind} of dataset {self.dataset}" if self.dataset else kind
 
 
 ACTIVATE = """DATA=$(grep '^OMNIA_DATA_PATH=' {install}/src/main/omnia.env 2>/dev/null | cut -d= -f2)
@@ -388,11 +449,16 @@ def init() -> int:
             _fail(f"{name} is empty or has unsafe characters. HOW TO FIX: set the CI/CD variable")
     layout = Layout(cluster)
     if not os.path.isfile(layout.env_file):
-        _fail(f"{layout.env_file} not found in the project")
+        found = sorted(d for d in (os.listdir(layout.root) if os.path.isdir(layout.root) else [])
+                       if os.path.isdir(f"{layout.root}/{d}/src")) if not layout.dataset else []
+        hint = (f". HOW TO FIX: the cluster has datasets ({', '.join(found)}); set pipeline.dataset "
+                "in pipeline_config.yml to one of them") if found else ""
+        _fail(f"{layout.env_file} not found in the project{hint}")
     present = [d for d in DOMAIN_STEPS if os.path.isdir(layout.domain_dir(d))]
     _say(f"Cluster {cluster}: OIM {_env('PIPELINE_TARGET_IP')}, user {_env('PIPELINE_TARGET_USER')}")
     _say(f"Omnia {_env('OMNIA_REPO')} branch {_env('OMNIA_BRANCH')} at {install_path()}")
     _say(f"Project layout: {layout.name}")
+    _say(f"Dataset: {layout.dataset or '(none, the inputs folder of the cluster)'}")
     _say(f"Input folders in the project: {', '.join(present) or 'none'}")
     rc, _ = remote("echo SSH connection successful", retry=True)
     return rc
@@ -1162,17 +1228,203 @@ def deploy(domain: str) -> int:
     return 0
 
 
+def pxeboot_minimums() -> Dict[str, int]:
+    """Return the minimum of nodes that must come up per functional group.
+
+    The defaults (one Kubernetes control plane and one Kubernetes node) plus PXEBOOT_MIN_NODES, a
+    comma list of <functional group name or prefix>=<number>; an entry of the user wins over the
+    default of the same name, and 0 means no minimum.
+    """
+    minimums = dict(PXEBOOT_DEFAULT_MIN)
+    for item in [x for x in re.split(r"[ ,]+", _env("PXEBOOT_MIN_NODES").strip()) if x]:
+        match = PXEBOOT_MIN_ITEM.match(item)
+        if not match:
+            _fail(f"PXEBOOT_MIN_NODES entry {item!r} is not <functional group>=<number>. HOW TO "
+                  "FIX: pxeboot_min_nodes in pipeline_config.yml, for example "
+                  "service_kube_node=1")
+        minimums[match.group(1)] = int(match.group(2))
+    return minimums
+
+
+def bootstrap_nodes(nodes: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Return the node(s) Omnia bootstraps the Kubernetes cluster on, in the way Omnia picks them.
+
+    The nodes of an explicit service_kube_control_plane_first_* group; without one, the first
+    node, in the order of the PXE mapping, of a service_kube_control_plane_* group.
+    """
+    explicit = [n for n in nodes if PXE_CONTROL_PLANE_FIRST.match(n.get("group", ""))]
+    if explicit:
+        return explicit
+    return next(([n] for n in nodes if PXE_CONTROL_PLANE.match(n.get("group", ""))), [])
+
+
+def pxeboot_assessment(report: Dict[str, Any],
+                       minimums: Dict[str, int]) -> Tuple[bool, str, Dict[str, Any]]:
+    """Decide whether the failed nodes of a PXE boot run can be accepted.
+
+    Accepted only when this run reached the end of the PXE boot phase, every node of the PXE
+    mapping was handled (none missing or unverified), only whole nodes failed, and every
+    functional group with a minimum still has that many working nodes. A group named in the
+    minimums that is not in the mapping is ignored.
+    """
+    if "error" in report:
+        return False, f"the PXE boot report of the run could not be read ({report['error']})", {}
+    nodes, failed = report.get("nodes") or [], report.get("failed") or []
+    total = report.get("total")
+    checks = (
+        (report.get("phase") == "pxeboot", "the report is not a PXE boot report"),
+        (report.get("fresh") is True, "the PXE boot report was not written by this run (an earlier "
+                                      "report, or a time out of range), so the playbook stopped "
+                                      "before it reached the PXE boot report"),
+        (isinstance(total, int) and total == len(nodes) > 0,
+         "the PXE boot report does not cover every node of the PXE mapping"),
+        (report.get("unverified") == 0, "some nodes were not verified"),
+        (isinstance(report.get("failure"), int) and report["failure"] == len(failed) >= 1
+         and report.get("success") == (total or 0) - report["failure"],
+         "the node counts of the PXE boot report do not add up"),
+    )
+    for good, why in checks:
+        if not good:
+            return False, why, {}
+    index: Dict[str, str] = {}
+    for node in nodes:
+        for key in ("hostname", "admin_ip", "bmc_ip"):
+            if node.get(key):
+                index.setdefault(node[key], node.get("group", ""))
+    down: Dict[str, int] = {}
+    listed = []
+    for node in failed:
+        group = next((index[node[k]] for k in ("hostname", "admin_ip", "bmc_ip")
+                      if node.get(k) and node[k] in index), "")
+        if not group:
+            return False, "a failed node is not in the PXE mapping", {}
+        down[group] = down.get(group, 0) + 1
+        listed.append({"hostname": node.get("hostname") or node.get("admin_ip", ""),
+                       "group": group, "stage": node.get("stage", "")})
+    first = bootstrap_nodes(nodes) if minimums.get("service_kube_control_plane", 1) else []
+    keys = ("hostname", "admin_ip", "bmc_ip")
+    for node in first:
+        ids = {node[k] for k in keys if node.get(k)}
+        if any(ids & {n[k] for k in keys if n.get(k)} for n in failed):
+            name = node.get("hostname") or node.get("admin_ip")
+            return False, (f"the bootstrap control plane {name} ({node.get('group')}) failed: "
+                           "Omnia starts the Kubernetes cluster on it and the other control "
+                           "planes wait for it, so the cluster cannot form"), {}
+    counts: Dict[str, int] = {}
+    for node in nodes:
+        counts[node.get("group", "")] = counts.get(node.get("group", ""), 0) + 1
+    groups: Dict[str, Dict[str, int]] = {}
+    short = []
+    for name, minimum in sorted(minimums.items()):
+        members = [g for g in counts if g == name or g.startswith(name + "_")]
+        if not members:
+            continue
+        have = sum(counts[g] - down.get(g, 0) for g in members)
+        groups[name] = {"working": have, "nodes": sum(counts[g] for g in members), "minimum": minimum}
+        if minimum and have < minimum:
+            short.append(f"{name} has {have} working node(s), the minimum is {minimum}")
+    if short:
+        return False, "; ".join(short), {"failed": listed, "groups": groups}
+    return True, "", {"failed": listed, "groups": groups,
+                      "bootstrap": [n.get("hostname") or n.get("admin_ip", "") for n in first]}
+
+
+def _pxeboot_snapshot() -> Tuple[str, str]:
+    """Return (OIM clock, run_id of the PXE boot report already there) before the run.
+
+    The clock bounds the timestamp of the report this run writes, the run_id lets the report
+    of an earlier run be told apart from it ("-" when there was none). ("", "") when they cannot
+    be read, or when a report is there but unreadable: the failed nodes are then not accepted.
+    """
+    try:
+        data, project = _resolve_layout()
+    except SystemExit:
+        return "", ""
+    report = shlex.quote(f"{data}/orchestrator/output/{project}/failed_nodes.json")
+    rc, out = remote(f"""python3 - {report} <<'PYEOF'
+import json, os, sys, time
+run_id = "-"
+if os.path.exists(sys.argv[1]):
+    try:
+        with open(sys.argv[1], encoding="utf-8") as handle:
+            run_id = str(json.load(handle).get("run_id", "")) or "unreadable"
+    except (OSError, ValueError, AttributeError):
+        run_id = "unreadable"
+print(int(time.time()), run_id)
+PYEOF
+""", capture=True, retry=True)
+    parts = out.strip().splitlines()[-1].split() if out.strip() else []
+    if rc or len(parts) != 2 or not parts[0].isdigit() or parts[1] == "unreadable":
+        return "", ""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", parts[1]):
+        return "", ""
+    return parts[0], parts[1]
+
+
+def _degraded_pxeboot(rc: int, started: str, previous: str) -> int:
+    """After a failed pxeboot run: accept the failed nodes when the minimums are still met."""
+    minimums = pxeboot_minimums()
+    if not started.isdigit():
+        _say("PXE boot failed and the start time on the OIM is unknown, so the failed nodes "
+             "are not checked: the stage stays failed")
+        return rc
+    data, project = _resolve_layout()
+    script = (f"python3 - {shlex.quote(f'{data}/orchestrator/input/{project}/pxe_mapping_file.csv')} "
+              f"{shlex.quote(f'{data}/orchestrator/output/{project}/failed_nodes.json')} "
+              f"{shlex.quote(started)} {shlex.quote(previous or '-')} "
+              f"<<'PYEOF'\n{PXEBOOT_REPORT}PYEOF\n")
+    rc2, out = remote(script, capture=True, retry=True)
+    line = next((x for x in reversed(out.splitlines()) if x.startswith("{")), "")
+    try:
+        report = json.loads(line) if line and not rc2 else {"error": "no answer from the OIM"}
+    except ValueError:
+        report = {"error": "unreadable answer from the OIM"}
+    ok, why, details = pxeboot_assessment(report, minimums)
+    if not ok:
+        _say(f"PXE boot failed and is not accepted as degraded: {why}. The stage stays failed")
+        return rc
+    names = ", ".join(f"{n['hostname']} ({n['group']})" for n in details["failed"])
+    left = ", ".join(f"{g}: {v['working']}/{v['nodes']} (minimum {v['minimum']})"
+                     for g, v in details["groups"].items())
+    boot = ", ".join(details.get("bootstrap") or [])
+    message = (f"PXE boot degraded: {names} failed; still working per group: {left}"
+               + (f"; bootstrap control plane {boot} is up" if boot else ""))
+    _say(f"WARNING: {message}. Every functional group meets its minimum, so the pipeline goes on")
+    os.makedirs(os.path.dirname(DEGRADED_FILE), exist_ok=True)
+    with open(DEGRADED_FILE, "w", encoding="utf-8") as handle:
+        json.dump({"message": message, **details}, handle)
+    try:
+        os.remove(f"{ERROR_DIR}/{_env('CI_JOB_NAME')}.txt")
+    except OSError:
+        pass
+    return PXEBOOT_DEGRADED_EXIT
+
+
 def pxeboot() -> int:
     """Orchestrator pxeboot stage: ./omnia.sh --run orchestrator --tags pxeboot.
 
     A stage of its own after the orchestrator stage. GitLab runs it only when the orchestrator
     stage passed, and the orchestrator verify stage only when this one passed. The credentials
     were put on the OIM by the orchestrator stage.
+
+    With ALLOW_DEGRADED_PXEBOOT (default true) a run in which only some nodes failed to boot or
+    register still lets the pipeline go on when every functional group keeps its minimum of
+    working nodes (see pxeboot_minimums): the job then ends with PXEBOOT_DEGRADED_EXIT, which
+    the job is allowed to fail with, and a warning goes to the summary and the report.
     """
     apply_cluster()
     require_cleanups_ok()
+    allow = (_env("ALLOW_DEGRADED_PXEBOOT") or "true").lower() == "true"
+    dry = _env("DRY_RUN").lower() == "true"
+    started, previous = "", ""
+    if allow and not dry:
+        pxeboot_minimums()
+        started, previous = _pxeboot_snapshot()
     _say("===== orchestrator: pxeboot (omnia.sh --run orchestrator --tags pxeboot) =====")
-    return _omnia_run("orchestrator", "pxeboot")
+    rc = _omnia_run("orchestrator", "pxeboot")
+    if rc == 0 or not allow or dry:
+        return rc
+    return _degraded_pxeboot(rc, started, previous)
 
 
 def prepare_base() -> int:
@@ -1218,6 +1470,16 @@ cd {shlex.quote(target)}
 export CI_PIPELINE_ID={shlex.quote(_env("CI_PIPELINE_ID", "0"))}
 {_run_id_script()}{command}
 """, command)
+
+
+def _degraded_marker() -> Optional[Dict[str, Any]]:
+    """Return what the pxeboot job left when it accepted failed nodes (see _degraded_pxeboot)."""
+    try:
+        with open(DEGRADED_FILE, encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) and data.get("message") else None
+    except (OSError, ValueError):
+        return None
 
 
 def _statuses() -> List[Tuple[str, str, str]]:
@@ -1307,8 +1569,10 @@ def _build_html_report(jobs: List[Dict[str, Any]]) -> Optional[Tuple[str, bytes,
     if os.path.isfile(COMMIT_FILE):
         with open(COMMIT_FILE, encoding="utf-8") as handle:
             commit = handle.read().strip()
-    info = {"cluster": _env("CLUSTER"), "mode": _env("PIPELINE_MODE"), "domains": _env("DOMAINS"),
+    info = {"cluster": _env("CLUSTER"), "dataset": _env("DATASET"), "mode": _env("PIPELINE_MODE"),
+            "domains": _env("DOMAINS"),
             "repo": _env("OMNIA_REPO"), "branch": _env("OMNIA_BRANCH"), "commit": commit,
+            "warnings": (_degraded_marker() or {}).get("message", ""),
             "pipeline_url": _env("CI_PIPELINE_URL"), "pipeline_id": pipeline_id,
             "user": _env("GITLAB_USER_LOGIN"), "trigger_time": _env("CI_PIPELINE_CREATED_AT"),
             "generated": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())}
@@ -1392,8 +1656,10 @@ def _send_summary_email(jobs: List[Tuple[str, str, str]], reports: List[Tuple[st
     if os.path.isfile(COMMIT_FILE):
         with open(COMMIT_FILE, encoding="utf-8") as handle:
             commit = handle.read().strip()
-    info = {"cluster": _env("CLUSTER"), "mode": _env("PIPELINE_MODE"), "domains": _env("DOMAINS"),
+    info = {"cluster": _env("CLUSTER"), "dataset": _env("DATASET"), "mode": _env("PIPELINE_MODE"),
+            "domains": _env("DOMAINS"),
             "repo": _env("OMNIA_REPO"), "branch": _env("OMNIA_BRANCH"), "commit": commit,
+            "warnings": (_degraded_marker() or {}).get("message", ""),
             "pipeline_url": _env("CI_PIPELINE_URL"), "job_url": _env("CI_JOB_URL"),
             "trigger_time": _env("CI_PIPELINE_CREATED_AT")}
     order = [x for x in _env("PIPELINE_JOB_ORDER").split(",") if x]
@@ -1424,6 +1690,15 @@ def summary() -> int:
     api = {j["name"]: (j["name"], j["status"], j["url"] or local.get(j["name"], ("", "", ""))[2])
            for j in details}
     jobs = list(({**local, **api}).values())
+    degraded = _degraded_marker()
+    if degraded and any(n == "pxeboot" and st == "failed" for n, st, _ in jobs):
+        _say(f"WARNING: {degraded['message']}")
+        jobs = [(n, "warning" if n == "pxeboot" else st, url) for n, st, url in jobs]
+        for item in details:
+            if item.get("name") == "pxeboot":
+                item["status"] = "warning"
+    else:
+        degraded = None
     width = max([len(n) for n, _, _ in jobs] + [4])
     _say(f"Pipeline summary, cluster {_env('CLUSTER')}")
     for name, status, _ in jobs:

@@ -26,6 +26,7 @@ from core.cleanup.exceptions import (
     CleanupNfsFailedError,
     CleanupS3FailedError,
     CleanupStateInvalidError,
+    CleanupSubmissionFailedError,
 )
 from core.jobs.exceptions import (
     IdempotencyConflictError,
@@ -403,6 +404,10 @@ async def get_job(
         409: {"description": "Image group in active state", "model": ErrorResponse},
         412: {"description": "Already cleaned", "model": ErrorResponse},
         500: {"description": "Internal error", "model": ErrorResponse},
+        503: {
+            "description": "Cleanup request could not be queued; retry",
+            "model": ErrorResponse,
+        },
     },
 )
 async def delete_job(  # pylint: disable=too-many-arguments
@@ -555,6 +560,23 @@ async def delete_job(  # pylint: disable=too-many-arguments
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=_build_error_response(
                 "CLEANUP_S3_FAILED",
+                e.message,
+                correlation_id.value,
+            ).model_dump(),
+        ) from e
+
+    except CleanupSubmissionFailedError as e:
+        log_secure_info(
+            "error",
+            f"Delete job failed: job_id={job_id}, "
+            f"reason=cleanup_submission_failed, status=503",
+            job_id=job_id,
+            end_section=True,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_build_error_response(
+                "CLEANUP_SUBMISSION_FAILED",
                 e.message,
                 correlation_id.value,
             ).model_dump(),
