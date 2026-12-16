@@ -50,6 +50,11 @@ def pxe_mapping_deprecated_columns(rows: Any) -> list[str]:
     return pxe_mapping_fields.used_deprecated_columns(rows)
 
 
+def pxe_ipv6_allowed(value: Any) -> bool:
+    """Return True when ``value`` is a global-unicast or unique-local IPv6 address."""
+    return pxe_mapping_fields.is_global_or_ula(value)
+
+
 def pxe_bmc_endpoints(rows: Any) -> list[dict[str, Any]]:
     """Add the iDRAC address choice (BMC_IPV6 first, BMC_IPV4 otherwise) to each row."""
     if not isinstance(rows, list):
@@ -65,5 +70,6 @@ class FilterModule:
         return {
             "normalize_pxe_mapping": normalize_pxe_mapping,
             "pxe_bmc_endpoints": pxe_bmc_endpoints,
+            "pxe_ipv6_allowed": pxe_ipv6_allowed,
             "pxe_mapping_deprecated_columns": pxe_mapping_deprecated_columns,
         }

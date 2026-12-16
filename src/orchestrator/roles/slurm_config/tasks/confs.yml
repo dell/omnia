@@ -152,6 +152,20 @@
     - bulk_discovery is defined
     - bulk_discovery is not skipped
 
+- name: Show the iDRAC address family used by the Slurm hardware discovery
+  ansible.builtin.debug:
+    msg: |-
+      iDRAC address family used by the Slurm hardware discovery:
+      {% for entry in bulk_discovery.bmc_endpoint_report %}
+      {% set note = ' (IPv4 fallback)' if entry.fallback else '' %}
+      {% set status = ' ' ~ entry.http_status if entry.http_status else '' %}
+        {{ entry.hostname }}: {{ entry.family }}{{ note }}, {{ entry.result }}{{ status }}
+      {% endfor %}
+  when:
+    - bulk_discovery is defined
+    - bulk_discovery is not skipped
+    - bulk_discovery.bmc_endpoint_report | default([]) | length > 0
+
 - name: Warn about unreachable nodes (homogeneous mode)
   ansible.builtin.debug:
     msg: >-
@@ -189,6 +203,20 @@
       sockets: "{{ default_sockets }}"
   register: bulk_discovery
   when: discovery_mode == 'heterogeneous'
+
+- name: Show the iDRAC address family used by the Slurm hardware discovery
+  ansible.builtin.debug:
+    msg: |-
+      iDRAC address family used by the Slurm hardware discovery:
+      {% for entry in bulk_discovery.bmc_endpoint_report %}
+      {% set note = ' (IPv4 fallback)' if entry.fallback else '' %}
+      {% set status = ' ' ~ entry.http_status if entry.http_status else '' %}
+        {{ entry.hostname }}: {{ entry.family }}{{ note }}, {{ entry.result }}{{ status }}
+      {% endfor %}
+  when:
+    - bulk_discovery is defined
+    - bulk_discovery is not skipped
+    - bulk_discovery.bmc_endpoint_report | default([]) | length > 0
 
 - name: Display validation failures (heterogeneous mode)
   ansible.builtin.debug:

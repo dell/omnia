@@ -39,7 +39,7 @@ pxe_boot_inventory_missing_column_msg: >-
 pxe_boot_inventory_invalid_address_msg: >-
   Invalid PXE inventory row for {{ item.HOSTNAME | default('unknown host') }}.
   ADMIN_IPV4 must be a valid IPv4 address, and the node needs BMC_IPV4 (IPv4)
-  or BMC_IPV6 (IPv6) for its iDRAC.
+  or BMC_IPV6 (a global unicast or unique-local IPv6 address) for its iDRAC.
 pxe_boot_inventory_duplicate_address_msg: >-
   PXE inventory {{ pxeboot_inventory_source }} contains duplicate BMC_IPV4,
   BMC_IPV6 or ADMIN_IPV4 values. Every node must have unique addresses.

@@ -98,7 +98,7 @@
           - >-
             (item.BMC_IPV6 | default('') | trim | length == 0)
             or ('/' not in (item.BMC_IPV6 | trim)
-                and (item.BMC_IPV6 | trim | ansible.utils.ipv6('address')) is not false)
+                and (item.BMC_IPV6 | trim | pxe_ipv6_allowed))
         fail_msg: "{{ pxe_boot_inventory_invalid_address_msg }}"
         quiet: true
       loop: "{{ _pxeboot_csv.list }}"

@@ -20,6 +20,7 @@ names are accepted for one release and are mapped to the new names here.
 
 from __future__ import annotations
 
+import ipaddress
 from typing import Any, Iterable
 
 CANONICAL_HEADERS = (
@@ -160,6 +161,21 @@ def bmc_endpoint(row: dict[str, Any]) -> dict[str, str]:
     tag = str(row.get("SERVICE_TAG", "") or "").strip()
     host_key = ipv4 or (f"bmc-{tag}" if tag and ipv6 else "")
     return {"endpoint": endpoint, "family": family, "fallback": fallback, "host_key": host_key}
+
+
+def is_global_or_ula(value: Any) -> bool:
+    """Return True for a global-unicast or unique-local IPv6 address (ER-ORCH-013 FR-1.5).
+
+    Link-local, loopback, multicast, unspecified and malformed values are
+    rejected, as in the mapping validator.
+    """
+    try:
+        addr = ipaddress.IPv6Address(str(value).strip())
+    except ValueError:
+        return False
+    if addr.is_multicast or addr.is_link_local or addr.is_loopback or addr.is_unspecified:
+        return False
+    return addr.is_global or addr.is_private
 
 
 def with_bmc_endpoints(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

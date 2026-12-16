@@ -539,7 +539,8 @@ def _discover_single_node(hostname, bmc_ip, username, password,
             "ThreadsPerCore": default_threads,
             "RealMemory": default_memory,
         }
-        return (hostname, node_params, [], f"iDRAC unreachable at {address}")
+        tried = [bmc_ipv6, address] if fallback else [address]
+        return (hostname, node_params, [], f"iDRAC unreachable at {', '.join(tried)}")
 
     # ── Step 4: Build node_params ──
     sockets = max(len(cpus), 1)
