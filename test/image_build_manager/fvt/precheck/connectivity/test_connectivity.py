@@ -35,6 +35,7 @@ from library.functions import (
     check_admin_ip,
     check_omnia_setup,
 )
+from library.functions.hostname_mode_func import check_admin_ipv6, check_name_resolution
 from library.vars import TEST_CASES as TC
 from library.messages import (
     TEST_LOG_MSGS as LOG,
@@ -145,3 +146,38 @@ def test_omnia_setup(host):
     assert result["success"], ASSERT["omnia_setup_incomplete"].format(
         error=result.get("error", "omnia.sh setup incomplete"),
     )
+
+
+@pytest.mark.sanity
+@pytest.mark.order(6)
+def test_oim_name_resolves(host):
+    """Verify the OIM name resolves to the declared IPv4 and IPv6 addresses (hostname mode)."""
+    tc = TC["oim_name_resolves"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_name_resolution(host)
+
+    if result["success"]:
+        tl.passed("The OIM name resolves to every declared address", result["details"])
+    else:
+        tl.failed("The OIM name does not resolve to the declared addresses", result["details"])
+
+    assert result["success"], result["error"]
+
+
+@pytest.mark.sanity
+@pytest.mark.order(7)
+def test_admin_ipv6_assigned(host):
+    """Verify SYSTEM_ADMIN_NIC_IPV6, when declared, is assigned to a local interface."""
+    tc = TC["admin_ipv6_assigned"]
+    tl = TestLogger(tc["title"], tc["id"])
+    result = check_admin_ipv6(host)
+
+    if not result["declared"]:
+        tl.skipped("SYSTEM_ADMIN_NIC_IPV6 is not set: IPv4-only mode")
+        pytest.skip("SYSTEM_ADMIN_NIC_IPV6 is not set: IPv4-only mode")
+    if result["success"]:
+        tl.passed("The declared admin IPv6 is assigned", result["details"])
+    else:
+        tl.failed("The declared admin IPv6 is not assigned", result["details"])
+
+    assert result["success"], result["error"]

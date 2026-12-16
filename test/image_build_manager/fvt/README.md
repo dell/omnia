@@ -55,6 +55,8 @@ command; `verify` runs only the verification cases.
 | 3 | IMGBM_FVT_PRECHECK_V003 | `test_hostname_domain` | sanity | Compares the target hostname and domain with `omnia.env`. | Short hostname and domain match the configured values. |
 | 4 | IMGBM_FVT_PRECHECK_V004 | `test_admin_ip_assigned` | sanity | Compares `SYSTEM_ADMIN_NIC_IPV4` with local interface addresses. | Configured admin IP is assigned to an interface on the execution OIM. |
 | 5 | IMGBM_FVT_PRECHECK_V005 | `test_omnia_setup` | sanity | Checks the system-wide environment files created by `omnia.sh`. | `/etc/omnia/omnia.env` and `/etc/profile.d/omnia-env.sh` exist. |
+| 6 | IMGBM_FVT_PRECHECK_V006 | `test_oim_name_resolves` | sanity | Resolves the OIM name (`SYSTEM_OIM_HOSTNAME`, else hostname and domain) with `getent ahosts`. | The name resolves to the declared IPv4 and, when declared, the IPv6 address (hostname mode, both stack modes). |
+| 7 | IMGBM_FVT_PRECHECK_V007 | `test_admin_ipv6_assigned` | sanity | Reads `SYSTEM_ADMIN_NIC_IPV6` and the interface addresses. | The declared IPv6 is assigned; skipped in IPv4-only mode. |
 
 ## Validate test cases
 
@@ -138,6 +140,7 @@ These cases verify the infrastructure created by the `prepare` flow.
 | 6 | IMGBM_FVT_PREPARE_V006 | `test_registry_reachable` | sanity | Calls the configured registry HTTP catalog endpoint. | Endpoint responds successfully and its repositories can be listed. |
 | 7 | IMGBM_FVT_PREPARE_V008 | `test_registry_image_version` | sanity | Inspects the running registry container image. | The active container uses `docker.io/library/registry:3.1.2@sha256:82f6ff4a…` (tag and digest from the deploy_registry role vars). |
 | 8 | IMGBM_FVT_PREPARE_V007 | `test_s3_buckets_after_prepare` | sanity | Lists required S3 buckets through `s3cmd` and reports each bucket name. | Both `s3://boot-images` and `s3://efi` are present. |
+| 9 | IMGBM_FVT_PREPARE_V013 | `test_services_reachable_by_name` | sanity | Calls the registry (and MinIO, for the minio provider) by the OIM name with `curl -4`, and `curl -6` when IPv6 is declared. | Every probe answers HTTP 200. |
 
 ### Dual-stack prepare suite (ER-IMG-001, Story 1925)
 
@@ -170,6 +173,7 @@ before artifact verification.
 | 8 | IMGBM_FVT_BUILD_V008 | `test_registry_images_x86_64` | registry | x86_64, sanity | Compares expected x86_64 base/compute repositories with the registry catalog. | All expected x86_64 repositories are present; skips when none are configured. |
 | 9 | IMGBM_FVT_BUILD_V009 | `test_registry_images_aarch64` | registry | aarch64, sanity | Compares expected AArch64 base/compute repositories with the registry catalog. | All expected AArch64 repositories are present; skips when none are configured. |
 | 10 | IMGBM_FVT_BUILD_V010 | `test_build_status` | registry | sanity | Parses the active project's `build_status.yml` and resolves its producing image engine. | File exists, is valid YAML, reports `overall_status: success`, and declares a supported `image_build_type` (or is an unambiguous suffix-based legacy manifest). |
+| 11 | IMGBM_FVT_BUILD_V034 | `test_build_status_hostname_endpoints` | registry | sanity | Compares `build_status.yml` with the configured S3 provider. | minio: `endpoint_url` is `http://<OIM name>:9000` and `boot_endpoint_url` is empty; an external S3 is passed through unchanged (boot endpoint only for an IPv6 literal); local OCI references start with `<OIM name>:5000/`. Skipped before the first build. |
 | 11 | IMGBM_FVT_BUILD_V011 | `test_functional_groups_x86_64` | registry | x86_64, sanity | Compares configured x86_64 functional groups with the build manifest. | Every configured x86_64 group appears in `build_status.yml`. |
 | 12 | IMGBM_FVT_BUILD_V012 | `test_functional_groups_aarch64` | registry | aarch64, sanity | Compares configured AArch64 functional groups with the build manifest. | Every configured AArch64 group appears in `build_status.yml`; skips when none are configured. |
 | 13 | IMGBM_FVT_BUILD_V015 | `test_registry_naming_image_thrillhouse_x86_64` | naming | x86_64, sanity | Inspects x86_64 registry repositories for Image Thrillhouse naming. | At least one current artifact ends in `-imgth`; skips when no current artifact exists. |
@@ -361,3 +365,12 @@ Run from `test/image_build_manager/`:
 
 `verify` never executes a playbook. The untagged form excludes cleanup and
 deploy cases. Cleanup scenarios run only when explicitly selected.
+
+## Hostname mode
+
+Every client addresses MinIO and the registry by the OIM name in IPv4-only and in dual-stack mode;
+only the IPv6 parts depend on the mode. `IMGBM_FVT_PRECHECK_V006`, `V007`, `IMGBM_FVT_PREPARE_V013`
+and `IMGBM_FVT_BUILD_V034` check that rule in both modes. The OCI lab tests (`fvt/build/oci`) copy
+from the base image the last build pushed and address the registry by the OIM name; they skip with
+a reason when there is no registry or no such image. Override with `OMNIA_LOCAL_REGISTRY`
+(`host:port`) and `OMNIA_PROVENANCE_SOURCE` (`repository`, tag `10.2`).

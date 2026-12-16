@@ -1,0 +1,24 @@
+cluster_name: "omniacp"
+cluster_domain: "omnia.test"
+cluster_boot_ip: "172.16.107.254"
+cluster_boot_interface: "eno1"
+coredhcp_dhcp_pool: "172.16.107.201 172.16.107.250"
+coredhcp_netmask: "255.255.255.0"
+coredhcp_router: "172.16.107.254"
+coredhcp_lease_duration: "3600s"
+openchami_work_dir: "/opt/omnia/openchami"
+cluster_shortname: "nid"
+cluster_nidlength: 3
+dns_enabled: True
+
+# Multi-subnet support (coresmd rule-level subnet: match keys)
+coredhcp_subnets:
+  - cidr: "172.16.108.0/24"
+    router: "172.16.108.1"
+    netmask_bits: "24"
+
+# Multi-subnet bootloop pools (bootloop subnet_pool= directives)
+coredhcp_subnet_pools:
+  - cidr: "172.16.108.0/24"
+    start: "172.16.108.100"
+    end: "172.16.108.200"
