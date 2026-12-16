@@ -19,6 +19,10 @@
 reboot_status: "PXE boot initiated but not completed."
 reboot_failed: false
 
+# Seconds to wait for a TCP connect to the iDRAC IPv6 address before using
+# BMC_IPV4 (credential-free family selection, ER-ORCH-013 FR-1.5).
+idrac_pxe_boot_ipv6_connect_timeout: 5
+
 # Messages
 lc_check_fail_msg: "Failed. iDRAC is not ready. Retry again after iDRAC is ready"
 pxe_provisioning_fail_msg: >-
