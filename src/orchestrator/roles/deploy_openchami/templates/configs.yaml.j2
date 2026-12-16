@@ -2,9 +2,9 @@ cluster_name: "{{ oim_node_name }}"
 cluster_domain: "{{ domain_name | regex_replace('^' + oim_node_name + '\\.', '') }}"
 cluster_boot_ip: "{{ admin_nic_ip }}"
 cluster_boot_interface: "{{ admin_nic }}"
-coredhcp_dhcp_pool: "{{ network_data.admin_network.dynamic_range | split('-') | first }} {{ network_data.admin_network.dynamic_range | split('-') | last }}"
-coredhcp_netmask: "{{ (admin_nic_ip + '/' + network_data.admin_network.netmask_bits) | ansible.utils.ipaddr('netmask') }}"
-coredhcp_router: "{{ network_data.admin_network.router }}"
+coredhcp_dhcp_pool: "{{ network_data.admin_network.ipv4_dynamic_range | split('-') | first }} {{ network_data.admin_network.ipv4_dynamic_range | split('-') | last }}"
+coredhcp_netmask: "{{ (admin_nic_ip + '/' + network_data.admin_network.ipv4_netmask_bits) | ansible.utils.ipaddr('netmask') }}"
+coredhcp_router: "{{ network_data.admin_network.ipv4_router }}"
 coredhcp_lease_duration: "{{ default_lease_time }}s"
 openchami_work_dir: "{{ openchami_work_dir }}"
 cluster_shortname: "nid"
@@ -16,17 +16,17 @@ dns_enabled: {{ dns_enabled | default(true) | bool }}
 # Multi-subnet support (coresmd rule-level subnet: match keys)
 coredhcp_subnets:
 {% for s in additional %}
-  - cidr: "{{ s.subnet }}/{{ s.netmask_bits }}"
-    router: "{{ s.router }}"
-    netmask_bits: "{{ s.netmask_bits }}"
+  - cidr: "{{ s.ipv4_subnet }}/{{ s.ipv4_netmask_bits }}"
+    router: "{{ s.ipv4_router }}"
+    netmask_bits: "{{ s.ipv4_netmask_bits }}"
 {% endfor %}
 
 # Multi-subnet bootloop pools (bootloop subnet_pool= directives)
 coredhcp_subnet_pools:
 {% for s in additional %}
-  - cidr: "{{ s.subnet }}/{{ s.netmask_bits }}"
-    start: "{{ s.dynamic_range | split('-') | first }}"
-    end: "{{ s.dynamic_range | split('-') | last }}"
+  - cidr: "{{ s.ipv4_subnet }}/{{ s.ipv4_netmask_bits }}"
+    start: "{{ s.ipv4_dynamic_range | split('-') | first }}"
+    end: "{{ s.ipv4_dynamic_range | split('-') | last }}"
 {% endfor %}
 {% else %}
 coredhcp_subnets: []

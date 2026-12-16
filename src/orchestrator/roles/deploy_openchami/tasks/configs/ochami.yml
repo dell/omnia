@@ -161,6 +161,11 @@
     - hostvars['localhost']['pxe_mapping_file_path'] is defined
     - hostvars['localhost']['pxe_mapping_file_path'] | length > 0
 
+- name: Use canonical PXE mapping column names
+  ansible.builtin.set_fact:
+    _mapping_nodes: "{{ _mapping_nodes | normalize_pxe_mapping }}"
+  when: _mapping_nodes is not skipped
+
 - name: Drop coredhcp config file
   ansible.builtin.template:
     src: coredhcp/coredhcp.yaml.j2

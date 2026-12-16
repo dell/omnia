@@ -524,4 +524,115 @@ TEST_CASES = {
         "title": "NFT-005: A 10 GiB image pushes within timeout_seconds; a short timeout is "
                  "retried then reported",
     },
+    # ── ER-IMG-001 dual-stack MinIO and S3 endpoint (Story 1925): prepare ──
+    "ds_minio_lists_bucket_by_every_address": {
+        "id": "IMGBM_FVT_PREPARE_V009",
+        "title": "TC-FVT-001: MinIO lists boot-images by hostname, IPv4 and bracketed IPv6",
+    },
+    "ds_ipv6_ports_mirror_ipv4": {
+        "id": "IMGBM_FVT_PREPARE_V010",
+        "title": "TC-FVT-001: the ports reachable over IPv6 equal those over IPv4",
+    },
+    "ds_s3cmd_bracketed_ipv6_listing": {
+        "id": "IMGBM_FVT_PREPARE_V011",
+        "title": "TC-FVT-017: s3cmd keeps the brackets and lists a bucket over IPv6",
+    },
+    "ds_health_checks_pass_on_both_families": {
+        "id": "IMGBM_FVT_PREPARE_V012",
+        "title": "TC-FVT-016: the per-family health tasks pass against the running MinIO",
+    },
+    # ── ER-IMG-001 dual-stack MinIO and S3 endpoint (Story 1925): validate ──
+    "ds_podman_network_without_ipv6": {
+        "id": "IMGBM_FVT_VALIDATE_V027",
+        "title": "TC-FVT-002: a Podman network without an IPv6 subnet stops the run with the fix",
+    },
+    "ds_ipv6_exposure_failure_named": {
+        "id": "IMGBM_FVT_VALIDATE_V028",
+        "title": "TC-FVT-002/016: a failing IPv6 exposure names the address and port 9000",
+    },
+    "ds_environment_check_not_wider": {
+        "id": "IMGBM_FVT_VALIDATE_V029",
+        "title": "TC-FVT-016: the environment check rejects link-local and off-interface IPv6",
+    },
+    "ds_bracketed_endpoint_accepted": {
+        "id": "IMGBM_FVT_VALIDATE_V030",
+        "title": "TC-FVT-003: a bracketed IPv6 endpoint is accepted and recorded unchanged",
+    },
+    "ds_unbracketed_endpoint_rejected": {
+        "id": "IMGBM_FVT_VALIDATE_V031",
+        "title": "TC-FVT-003: an unbracketed IPv6 endpoint is rejected with the fix",
+    },
+    "ds_hostname_recorded": {
+        "id": "IMGBM_FVT_VALIDATE_V032",
+        "title": "TC-FVT-008: endpoint_url is the hostname in dual-stack and IPv4-only mode",
+    },
+    "ds_no_hostname_stops_before_build": {
+        "id": "IMGBM_FVT_VALIDATE_V033",
+        "title": "TC-FVT-008: no hostname stops the run before any status is written",
+    },
+    "ds_minio_boot_endpoint_empty": {
+        "id": "IMGBM_FVT_VALIDATE_V034",
+        "title": "TC-FVT-009: the local MinIO records an empty boot_endpoint_url",
+    },
+    "ds_external_ipv6_without_boot_endpoint": {
+        "id": "IMGBM_FVT_VALIDATE_V035",
+        "title": "TC-FVT-018: an IPv6 S3 without a boot endpoint records it empty",
+    },
+    "ds_external_ipv6_with_ipv4_boot_endpoint": {
+        "id": "IMGBM_FVT_VALIDATE_V036",
+        "title": "TC-FVT-018: an IPv6 S3 with an IPv4 boot endpoint records both",
+    },
+    "ds_unused_boot_endpoint_ignored": {
+        "id": "IMGBM_FVT_VALIDATE_V037",
+        "title": "TC-FVT-018: an unused boot_endpoint_url is ignored with a warning and a pause",
+    },
+    "ds_ipv6_boot_endpoint_rejected": {
+        "id": "IMGBM_FVT_VALIDATE_V038",
+        "title": "TC-FVT-018: an IPv6 boot_endpoint_url is rejected as IPv4-only",
+    },
+    "ds_orchestrator_and_node_scenarios": {
+        "id": "IMGBM_FVT_VALIDATE_V039",
+        "title": "TC-FVT-009/018: Orchestrator and node PXE scenarios need the lab",
+    },
+    # ── ER-IMG-001 dual-stack MinIO and S3 endpoint (Story 1925): nft ──
+    "ds_ipv6_transfer_within_budget": {
+        "id": "IMGBM_NFT_015",
+        "title": "TC-NFT-001: image upload and download over IPv6 within 10% of IPv4",
+    },
+    "ds_transfer_budget_breach_reported": {
+        "id": "IMGBM_NFT_016",
+        "title": "TC-NFT-001: a budget breach is reported with the measured value and baseline",
+    },
+    "ds_build_duration_within_budget": {
+        "id": "IMGBM_NFT_017",
+        "title": "TC-NFT-002: dual-stack build duration within 5% of the IPv4-only build",
+    },
+    "ds_build_duration_breach_reported": {
+        "id": "IMGBM_NFT_018",
+        "title": "TC-NFT-002: a build-duration breach is reported with the measured value",
+    },
+    "ds_boot_fetch_at_scale": {
+        "id": "IMGBM_NFT_019",
+        "title": "TC-NFT-003: boot image fetch for 500 and 2,000 simulated nodes, both families",
+    },
+    "ds_security_exposure_and_auth_parity": {
+        "id": "IMGBM_NFT_020",
+        "title": "TC-NFT-005: IPv6 exposure and authentication mirror IPv4 (Req-SEC-I-1)",
+    },
+    "ds_security_inputs_never_reach_a_shell": {
+        "id": "IMGBM_NFT_021",
+        "title": "TC-NFT-005: S3 endpoint inputs never reach a shell (Req-SEC-I-2)",
+    },
+    "ds_security_credentials_not_exposed": {
+        "id": "IMGBM_NFT_022",
+        "title": "TC-NFT-005: MinIO credentials appear in no output or artifact (Req-SEC-I-3)",
+    },
+    "ds_security_no_host_level_proxy": {
+        "id": "IMGBM_NFT_023",
+        "title": "TC-NFT-005: no host-level proxy serves ports 9000, 9001 or 5000 (Req-SEC-I-4)",
+    },
+    "ds_security_firewall_rules_mirror": {
+        "id": "IMGBM_NFT_024",
+        "title": "TC-NFT-005: IPv6 rules mirror IPv4 for ports 9000 and 5000 (Req-SEC-C-1)",
+    },
 }

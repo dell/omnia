@@ -89,7 +89,7 @@
 
         - name: Promote CSV result to read_mapping_file fact
           ansible.builtin.set_fact:
-            read_mapping_file: "{{ _preamble_csv_result }}"
+            read_mapping_file: "{{ _preamble_csv_result | normalize_pxe_mapping }}"
           when: _preamble_csv_result is defined and _preamble_csv_result is not skipped
       always:
         - name: Clean up temp mapping file
@@ -115,9 +115,9 @@
 
     - name: Set network facts from network_spec
       ansible.builtin.set_fact:
-        admin_nic_ip: "{{ network_data.admin_network.primary_oim_admin_ip }}"
+        admin_nic_ip: "{{ network_data.admin_network.primary_oim_admin_ipv4 }}"
         admin_nic: "{{ network_data.admin_network.oim_nic_name }}"
-        admin_netmask_bits: "{{ network_data.admin_network.netmask_bits }}"
+        admin_netmask_bits: "{{ network_data.admin_network.ipv4_netmask_bits }}"
         ib_network_ipv4_subnet: >-
           {{ network_data.ib_network.ipv4_subnet | default(network_data.ib_network.subnet | default('')) }}
         ib_network_ipv4_netmask_bits: >-

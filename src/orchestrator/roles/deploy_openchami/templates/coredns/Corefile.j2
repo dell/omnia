@@ -60,7 +60,7 @@
     bind {{ cluster_boot_ip }}{% if admin_ipv6 | default('') | length > 0 %} {{ admin_ipv6 }}{% endif %}
 
     hosts /dev/null {
-        {{ node.ADMIN_IP }} {{ node.HOSTNAME }}.{{ cluster_domain }}
+        {{ node.ADMIN_IPV4 }} {{ node.HOSTNAME }}.{{ cluster_domain }}
 {% if node.ADMIN_IPV6 | default('') | length > 0 %}
         {{ node.ADMIN_IPV6 }} {{ node.HOSTNAME }}.{{ cluster_domain }}
 {% endif %}

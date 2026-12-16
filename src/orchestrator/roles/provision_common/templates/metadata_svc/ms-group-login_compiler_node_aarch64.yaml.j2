@@ -318,7 +318,6 @@
         - mkdir -p {{ slurm_slurmd_spool_dir_effective }}
         - chmod {{ file_mode_755 }} {{ slurm_slurmd_spool_dir_effective }}
         - chown -R {{ slurm_user }}:{{ slurm_user }} {{ slurm_slurmd_spool_dir_effective }}
-        - setenforce 0
         - systemctl enable firewalld
         - systemctl start firewalld
         - firewall-cmd --permanent --add-service=ssh
@@ -357,8 +356,8 @@
           echo "[INFO] Admin IP: $ADMIN_IP, Netmask: /$NETMASK_BITS, PXE Subnet: $PXE_SUBNET"
           firewall-cmd --zone=trusted --add-source="$PXE_SUBNET" --permanent
 {% for extra in hostvars['localhost']['admin_additional_subnets'] | default([]) %}
-          echo "[INFO] Adding additional admin subnet {{ extra.subnet }}/{{ extra.netmask_bits }} to trusted zone"
-          firewall-cmd --zone=trusted --add-source="{{ extra.subnet }}/{{ extra.netmask_bits }}" --permanent
+          echo "[INFO] Adding additional admin subnet {{ extra.ipv4_subnet }}/{{ extra.ipv4_netmask_bits }} to trusted zone"
+          firewall-cmd --zone=trusted --add-source="{{ extra.ipv4_subnet }}/{{ extra.ipv4_netmask_bits }}" --permanent
 {% endfor %}
           '
 
@@ -403,7 +402,6 @@
         - firewall-cmd --permanent --add-port={{ ldap_ssl_port }}/tcp
         - firewall-cmd --reload
 
-        - setenforce 0
         - authselect select sssd with-mkhomedir --force
         - sudo systemctl enable --now oddjobd.service
         - sudo systemctl enable --now sssd

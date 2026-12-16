@@ -43,6 +43,12 @@
   ansible.builtin.debug:
     msg: "System environment validation: {{ 'PASSED' if env_validation is succeeded else 'FAILED' }}"
 
+- name: Check the installed Pulp TLS certificate before anything is changed
+  ansible.builtin.include_tasks: check_pulp_certificate.yml
+  when: >-
+    (ansible_run_tags | default(['all'])
+     | intersect(precheck_environment_pulp_certificate_tags) | length) > 0
+
 - name: Check if repo_manager has upstream dependencies
   ansible.builtin.set_fact:
     repo_manager_has_upstream: false

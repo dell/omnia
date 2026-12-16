@@ -184,7 +184,7 @@ pulp_server_port: 2225
 | `pulp_server_hostname` | hostname string | No | `SYSTEM_OIM_HOSTNAME` | Endpoint hostname used in every Pulp URL, `CONTENT_ORIGIN` and `repo_status.yml`; added to the certificate as a DNS SAN |
 | `pulp_server_ipv4` | IPv4 string | No | `SYSTEM_ADMIN_NIC_IPV4` | IPv4 bind address of the Pulp container; never used as a URL |
 | `pulp_server_ip` | IPv4 string | No | | Deprecated alias of `pulp_server_ipv4`, accepted for one release with a warning; setting both with different values fails |
-| `pulp_server_ipv6` | IPv6 string | No | `SYSTEM_ADMIN_NIC_IPV6` | Adds an IPv6 bind and an IP SAN. Global unicast or unique-local, assigned to the admin NIC; link-local, loopback and multicast are rejected |
+| `pulp_server_ipv6` | IPv6 string | No | `SYSTEM_ADMIN_NIC_IPV6` | Adds an IPv6 bind and an IP SAN. Only global unicast (`2000::/3`) and unique-local (`fc00::/7`), assigned to the admin NIC; every other range, including link-local, loopback, multicast, IPv4-mapped and reserved addresses, is rejected |
 
 **Precedence**: an explicit value in this file overrides the OIM identity from
 `omnia.sh` setup (`SYSTEM_OIM_HOSTNAME`, `SYSTEM_ADMIN_NIC_IPV4`,

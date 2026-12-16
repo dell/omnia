@@ -29,8 +29,8 @@ ADMIN_NIC_IP="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
 {% set ipv4_re = '^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$' %}
 declare -A ADMIN_IB_NIC_NAME_MAP=(
 {% for mac, node in hostvars['localhost']['read_mapping_file']['dict'].items() -%}
-{% if node.ADMIN_IP is defined and node.ADMIN_IP | trim | length > 0 and node.ADMIN_IP | trim is regex(ipv4_re) and node.IB_NIC_NAME is defined and node.IB_NIC_NAME | trim | length > 0 and node.IB_NIC_NAME | trim is regex(ib_nic_name_re) %}
-  ["{{ node.ADMIN_IP | trim }}"]="{{ node.IB_NIC_NAME | trim }}"
+{% if node.ADMIN_IPV4 is defined and node.ADMIN_IPV4 | trim | length > 0 and node.ADMIN_IPV4 | trim is regex(ipv4_re) and node.IB_NIC_NAME is defined and node.IB_NIC_NAME | trim | length > 0 and node.IB_NIC_NAME | trim is regex(ib_nic_name_re) %}
+  ["{{ node.ADMIN_IPV4 | trim }}"]="{{ node.IB_NIC_NAME | trim }}"
 {%- endif %}
 {%- endfor %}
 )
@@ -38,8 +38,8 @@ declare -A ADMIN_IB_NIC_NAME_MAP=(
 declare -A ADMIN_IB_IP_MAP=(
 {% for mac, node in hostvars['localhost']['read_mapping_file']['dict'].items() -%}
 {% set ib_ipv4_val = node.IB_IPV4 | default(node.IB_IP | default('')) %}
-{% if node.ADMIN_IP is defined and node.ADMIN_IP | trim | length > 0 and node.ADMIN_IP | trim is regex(ipv4_re) and ib_ipv4_val | trim | length > 0 and ib_ipv4_val | trim is regex(ipv4_re) and node.IB_NIC_NAME is defined and node.IB_NIC_NAME | trim is regex(ib_nic_name_re) %}
-  ["{{ node.ADMIN_IP | trim }}"]="{{ ib_ipv4_val | trim }}"
+{% if node.ADMIN_IPV4 is defined and node.ADMIN_IPV4 | trim | length > 0 and node.ADMIN_IPV4 | trim is regex(ipv4_re) and ib_ipv4_val | trim | length > 0 and ib_ipv4_val | trim is regex(ipv4_re) and node.IB_NIC_NAME is defined and node.IB_NIC_NAME | trim is regex(ib_nic_name_re) %}
+  ["{{ node.ADMIN_IPV4 | trim }}"]="{{ ib_ipv4_val | trim }}"
 {%- endif %}
 {%- endfor %}
 )
@@ -48,8 +48,8 @@ declare -A ADMIN_IB_IP_MAP=(
 declare -A ADMIN_IB_IPV6_MAP=(
 {% for mac, node in hostvars['localhost']['read_mapping_file']['dict'].items() -%}
 {% set ib_ipv6_val = node.IB_IPV6 | default('') %}
-{% if node.ADMIN_IP is defined and node.ADMIN_IP | trim | length > 0 and node.ADMIN_IP | trim is regex(ipv4_re) and ib_ipv6_val | trim | length > 0 and ib_ipv6_val | trim is regex(ipv6_re) and node.IB_NIC_NAME is defined and node.IB_NIC_NAME | trim is regex(ib_nic_name_re) %}
-  ["{{ node.ADMIN_IP | trim }}"]="{{ ib_ipv6_val | trim }}"
+{% if node.ADMIN_IPV4 is defined and node.ADMIN_IPV4 | trim | length > 0 and node.ADMIN_IPV4 | trim is regex(ipv4_re) and ib_ipv6_val | trim | length > 0 and ib_ipv6_val | trim is regex(ipv6_re) and node.IB_NIC_NAME is defined and node.IB_NIC_NAME | trim is regex(ib_nic_name_re) %}
+  ["{{ node.ADMIN_IPV4 | trim }}"]="{{ ib_ipv6_val | trim }}"
 {%- endif %}
 {%- endfor %}
 )

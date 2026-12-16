@@ -65,8 +65,8 @@ MARKERS: List[str] = [
 
 SUITES: Dict[str, List[str]] = {
     "precheck": ["connectivity"],
-    "validate": ["status", "contract", "contract_cleanup", "contract_orchestrator"],
-    "prepare": ["container", "s3"],
+    "validate": ["status", "contract", "contract_cleanup", "contract_orchestrator", "dual_stack"],
+    "prepare": ["container", "s3", "dual_stack"],
     "build": [
         "s3", "registry", "naming",
         "image_verification", "catalog_reuse",
@@ -79,7 +79,7 @@ SUITES: Dict[str, List[str]] = {
 # executions and assertions.  It must not also execute build/test_playbook.py.
 SUITE_EXEC_OWNERS: Dict[str, List[str]] = {
     "build": ["catalog_reuse"],
-    "validate": ["contract", "contract_cleanup", "contract_orchestrator"],
+    "validate": ["contract", "contract_cleanup", "contract_orchestrator", "dual_stack"],
 }
 
 # =====================================================================

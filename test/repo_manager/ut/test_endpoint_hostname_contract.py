@@ -17,6 +17,10 @@
 Covers FR-1.1 (IPv6 ownership/class validation), FR-2.1 (hostname resolution
 and hostname-only URLs), FR-2.2 (endpoint fields in repo_status.yml) and
 FR-3.1 (certificate regeneration instead of an IPv4 URL fallback).
+
+ER-REPO-001 test cases: TC-UT-002 (read_endpoint_config), TC-UT-003 (pulp_endpoint_authority),
+TC-UT-006 (generate_local_repo_access) and TC-UT-007 (URL/host validator); the class
+docstrings name the case each class implements.
 """
 
 import importlib.util
@@ -55,7 +59,10 @@ def run_validate(*extra, hostname="localhost", ipv4="127.0.0.1"):
 
 
 class TestValidateEndpoint(unittest.TestCase):
-    """FR-1.1 and FR-2.1 validation helper."""
+    """FR-1.1 and FR-2.1 validation helper.
+
+    ER test case TC-UT-002 (read_endpoint_config): IPv6 class, ownership and hostname resolution.
+    """
 
     def test_hostname_resolving_to_declared_ipv4_passes(self):
         """Verify hostname resolving to declared ipv4 passes."""
@@ -76,7 +83,8 @@ class TestValidateEndpoint(unittest.TestCase):
 
     def test_rejected_ipv6_classes_name_field_and_accepted_classes(self):
         """Verify rejected ipv6 classes name field and accepted classes."""
-        for value in ("fe80::1", "::1", "ff02::1", "::"):
+        for value in ("fe80::1", "::1", "ff02::1", "::", "::ffff:10.0.0.5", "4000::1", "fec0::1",
+                      "fe00::1", "100::1", "8000::1"):
             code, out = run_validate("--ipv6", value)
             self.assertEqual(code, 1, value)
             self.assertIn("pulp_server_ipv6", out)
@@ -134,7 +142,10 @@ def make_generator(module, hostname, ipv6):
 
 
 class TestStatusModule(unittest.TestCase):
-    """FR-2.1 and FR-2.2 status generation."""
+    """FR-2.1 and FR-2.2 status generation.
+
+    ER test case TC-UT-006 (generate_local_repo_access): hostname URLs and the additive fields.
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -175,7 +186,10 @@ class TestStatusModule(unittest.TestCase):
 
 
 class TestPlaybookContracts(unittest.TestCase):
-    """FR-2.1 and FR-3.1 task contracts."""
+    """FR-2.1 and FR-3.1 task contracts.
+
+    ER test case TC-UT-003 (pulp_endpoint_authority): the hostname is the only URL authority.
+    """
 
     def test_ipv4_ownership_check_is_unconditional(self):
         """Verify ipv4 ownership check is unconditional."""
@@ -220,17 +234,22 @@ def schema_errors(document):
 
 
 class TestEndpointSchema(unittest.TestCase):
-    """FR-2.3 and FR-6.1 schema rules."""
+    """FR-2.3 and FR-6.1 schema rules.
+
+    ER test case TC-UT-002 (read_endpoint_config): every schema branch, the alias and its warning.
+    """
 
     def test_rejected_ipv6_classes(self):
         """Verify rejected ipv6 classes."""
-        for value in ("fe80::1", "fea0::1", "::1", "ff02::1", "::"):
+        for value in ("fe80::1", "fea0::1", "::1", "ff02::1", "::", "::ffff:10.0.0.5", "4000::1",
+                      "fec0::1", "fe00::1", "8000::1", "e000::1", "1fff::1"):
             document = {"pulp_server_port": 2225, "pulp_server_ipv6": value}
             self.assertTrue(schema_errors(document), value)
 
     def test_accepted_ipv6_classes(self):
         """Verify accepted ipv6 classes."""
-        for value in ("fd00::150", "2001:db8::1"):
+        for value in ("fd00::150", "FD00::150", "2001:db8::1", "fc00::1", "fdff::1", "2000::1",
+                      "3fff::1"):
             document = {"pulp_server_port": 2225, "pulp_server_ipv6": value}
             self.assertEqual(schema_errors(document), [], value)
 
@@ -257,7 +276,10 @@ class TestEndpointSchema(unittest.TestCase):
 
 
 class TestUrlAndFirewallContracts(unittest.TestCase):
-    """FR-2.4 and FR-1.1 contracts."""
+    """FR-2.4 and FR-1.1 contracts.
+
+    ER test case TC-UT-007 (URL/host validator): bracketed IPv6 in URLs and derived host:port.
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -558,6 +580,69 @@ PODMAN_NETWORKS = {
     "subnet_without_flag": {"ipv6_enabled": False, "subnets": [{"subnet": "10.88.0.0/16"},
                                                                {"subnet": "fd00:99::/64"}]},
 }
+
+
+class TestHostnameFallbackFromEnvironment(unittest.TestCase):
+    """The OIM canonical name when only omnia.env was sourced (FR-2.1, ER-MAIN-002).
+
+    ER test cases TC-UT-002 (read_endpoint_config) and TC-UT-003 (pulp_endpoint_authority).
+    The production task runs unchanged in a one-task playbook with a controlled environment.
+    """
+
+    TASK = "Resolve system hostname and IPv6 fallbacks from environment"
+
+    @classmethod
+    def setUpClass(cls):
+        """Build the one-task playbook from the production task file."""
+        if shutil.which("ansible-playbook") is None:
+            raise unittest.SkipTest("ansible-playbook is required")
+        tasks = yaml.safe_load(READ_ENDPOINT.read_text(encoding="utf-8"))
+        task = next(item for item in tasks if item.get("name") == cls.TASK)
+        cls.directory = Path(tempfile.mkdtemp())
+        cls.playbook = cls.directory / "hostname.yml"
+        cls.playbook.write_text(yaml.safe_dump([{
+            "hosts": "localhost", "gather_facts": False,
+            "tasks": [task, {"ansible.builtin.debug": {
+                "msg": "HOST=[{{ _env_oim_hostname }}] IPV6=[{{ _env_admin_ipv6 }}]"}}],
+        }]), encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the temporary playbook."""
+        shutil.rmtree(cls.directory, ignore_errors=True)
+
+    def resolve(self, **environment):
+        """Run the task with only *environment* set and return the printed values."""
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.directory),
+               "ANSIBLE_LOCALHOST_WARNING": "False", **environment}
+        result = subprocess.run(["ansible-playbook", str(self.playbook)], capture_output=True,
+                                text=True, env=env, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def test_the_exported_oim_name_wins(self):
+        """SYSTEM_OIM_HOSTNAME is used as is when omnia.sh or omnia-cli exported it."""
+        out = self.resolve(SYSTEM_OIM_HOSTNAME="pulp.omnia.test", SYSTEM_HOSTNAME="oim",
+                           SYSTEM_DOMAIN_NAME="omnia.cluster")
+        self.assertIn("HOST=[pulp.omnia.test]", out)
+
+    def test_name_is_built_from_hostname_and_domain_without_the_export(self):
+        """A run that only sourced omnia.env derives <hostname>.<domain>."""
+        out = self.resolve(SYSTEM_HOSTNAME="omniacp", SYSTEM_DOMAIN_NAME="omnia.test")
+        self.assertIn("HOST=[omniacp.omnia.test]", out)
+
+    def test_a_hostname_without_a_domain_is_not_a_name(self):
+        """Half a name is no name: the hostname stays empty so the precheck names the input."""
+        self.assertIn("HOST=[]", self.resolve(SYSTEM_HOSTNAME="omniacp"))
+        self.assertIn("HOST=[]", self.resolve(SYSTEM_DOMAIN_NAME="omnia.test"))
+
+    def test_nothing_set_leaves_the_name_empty(self):
+        """With no identity at all the name is empty and the IPv6 stays empty too."""
+        self.assertIn("HOST=[] IPV6=[]", self.resolve())
+
+    def test_the_admin_ipv6_is_read_from_the_environment(self):
+        """The IPv6 fallback is unchanged."""
+        self.assertIn("IPV6=[fd00::150]", self.resolve(SYSTEM_ADMIN_NIC_IPV6="fd00::150"))
 
 
 @unittest.skipUnless(shutil.which("ansible-playbook"), "ansible-playbook required")

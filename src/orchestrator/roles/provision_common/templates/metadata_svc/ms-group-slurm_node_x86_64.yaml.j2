@@ -360,8 +360,8 @@
             echo "[INFO] Admin IP: $ADMIN_IP, Netmask: /$NETMASK_BITS, PXE Subnet: $PXE_SUBNET"
             firewall-cmd --zone=trusted --add-source="$PXE_SUBNET" --permanent
 {% for extra in hostvars['localhost']['admin_additional_subnets'] | default([]) %}
-            echo "[INFO] Adding additional admin subnet {{ extra.subnet }}/{{ extra.netmask_bits }} to trusted zone"
-            firewall-cmd --zone=trusted --add-source="{{ extra.subnet }}/{{ extra.netmask_bits }}" --permanent
+            echo "[INFO] Adding additional admin subnet {{ extra.ipv4_subnet }}/{{ extra.ipv4_netmask_bits }} to trusted zone"
+            firewall-cmd --zone=trusted --add-source="{{ extra.ipv4_subnet }}/{{ extra.ipv4_netmask_bits }}" --permanent
 {% endfor %}
 
             # Configure MPI OOB port range to match firewall-allowed SrunPortRange.
@@ -535,7 +535,6 @@
         - firewall-cmd --permanent --add-port={{ ldap_starttls_port }}/tcp || echo "Firewall LDAP port configuration failed (non-critical)"
         - firewall-cmd --permanent --add-port={{ ldap_ssl_port }}/tcp || echo "Firewall LDAP SSL port configuration failed (non-critical)"
         - firewall-cmd --reload || echo "Firewall reload failed (non-critical)"
-        - setenforce 0 || echo "SELinux disable failed (may already be disabled)"
         - authselect select sssd with-mkhomedir --force
         - sudo systemctl enable --now oddjobd.service
         - sudo systemctl enable --now sssd
