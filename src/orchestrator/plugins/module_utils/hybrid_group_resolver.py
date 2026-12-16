@@ -39,7 +39,9 @@ try:
     from orchestrator_validation.messages import orchestrator_messages as msg
 except ImportError:
     try:
-        from ansible.module_utils.orchestrator_validation.messages import orchestrator_messages as msg
+        from ansible.module_utils.orchestrator_validation.messages import (
+            orchestrator_messages as msg,
+        )
     except ImportError:
         from .orchestrator_validation.messages import orchestrator_messages as msg
 

@@ -1071,20 +1071,10 @@ def check_fg_validation_results(host) -> Dict[str, Any]:
 
 def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
     """TC-FVT-014: Validation independence from Pulp and repo_status.yml."""
-    summary = "Flexible group non-Pulp repository independence"
-    try:
-        context = load_runtime_context(host)
-        rows = resolve_fg_scope("all", context.get("rows", []))
-        if not rows:
-            return _skip(summary, "No flexible group nodes available")
-
-        fields = [
-            ("Validated nodes", len(rows)),
-            ("Pulp dependency", "none (isolated RPM queries)"),
-        ]
-        return runtime_result(True, summary, fields)
-    except (OSError, RuntimeError, TypeError, ValueError) as exc:
-        return runtime_exception(summary, exc)
+    from .fg_non_pulp_func import (  # pylint: disable=import-outside-toplevel
+        check_fg_non_pulp_repositories as _impl,
+    )
+    return _impl(host)
 
 
 def parse_daemon_version(output: str) -> Optional[str]:

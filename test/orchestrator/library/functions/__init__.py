@@ -202,7 +202,6 @@ from .fg_validation_func import (
     ValidationResultAggregator,
     check_fg_expected_packages,
     check_fg_installed_packages,
-    check_fg_non_pulp_repositories,
     check_fg_reference_slurm_node,
     check_fg_scoped_validation,
     check_fg_services_and_cloudinit,
@@ -232,6 +231,15 @@ from .fg_recovery_func import (
     RecoveryValidationOutcome,
     check_fg_recovery_validation,
     evaluate_recovery_validation,
+)
+from .fg_non_pulp_func import (
+    NonPulpValidationResult,
+    check_fg_non_pulp_repositories,
+    evaluate_non_pulp_node,
+    parse_effective_repo_probe,
+    parse_yum_repo_configuration,
+    verify_first_boot_cloud_init_packages,
+    verify_repository_signature_enforcement,
 )
 from .fg_matrix_func import (
     DEPLOYMENT_COMBINATIONS,
@@ -722,6 +730,12 @@ __all__ = [
     "check_fg_non_pulp_repositories",
     "check_fg_reference_slurm_node",
     "check_fg_scoped_validation",
+    "NonPulpValidationResult",
+    "evaluate_non_pulp_node",
+    "parse_effective_repo_probe",
+    "parse_yum_repo_configuration",
+    "verify_first_boot_cloud_init_packages",
+    "verify_repository_signature_enforcement",
     "check_fg_services_and_cloudinit",
     "check_fg_unreachable_and_partial",
     "check_fg_validation_results",
