@@ -433,6 +433,20 @@ def fetch_orchestrator_outputs(
         client.close()
 
 
+def oim_repo_host(env: Dict[str, str], status: Any, oim_cfg: Dict[str, Any]) -> str:
+    """Return the host to publish OIM1's Pulp by: the name in repo_status.yml, else the OIM name.
+
+    The IPv4 address is the last resort, for an OIM whose environment names no host at all.
+    """
+    published = ((status or {}).get("repo_manager") or {}).get("hostname") if isinstance(status, dict) else ""
+    if published:
+        return str(published)
+    name = env.get("SYSTEM_OIM_HOSTNAME") or ""
+    if not name and env.get("SYSTEM_HOSTNAME") and env.get("SYSTEM_DOMAIN_NAME"):
+        name = f"{env['SYSTEM_HOSTNAME']}.{env['SYSTEM_DOMAIN_NAME']}"
+    return name or env.get("SYSTEM_ADMIN_NIC_IPV4", oim_cfg["ip"])
+
+
 def configure_telemetry_packages(
     oim_cfg: Dict[str, Any], password: str,
     packages_path: str = "",
@@ -459,6 +473,7 @@ def configure_telemetry_packages(
                 "error": f"SSH to OIM1 failed: {exc}"}
     try:
         env = _remote_env(client, oim_cfg)
+        status = {}
         # Derive repo_url from OIM1's repo_status.yml if not provided
         if not repo_url:
             oim1_data = env.get("OMNIA_DATA_PATH", "/opt/omnia")
@@ -470,10 +485,12 @@ def configure_telemetry_packages(
                 status = yaml.safe_load(raw)
                 if isinstance(status, dict):
                     repo_url = status.get("repo_url", "")
-        # Fallback to admin IP if repo_url still not found
+        # Fallback to the OIM name: the hostname contract publishes Pulp by name, never by address
         if not repo_url:
-            admin_ip = env.get("SYSTEM_ADMIN_NIC_IPV4", oim_cfg["ip"])
-            repo_url = f"https://{admin_ip}:2225/pulp/content/offline_repo/cluster/x86_64/rhel/10.2"
+            repo_url = (
+                f"https://{oim_repo_host(env, status, oim_cfg)}:2225"
+                "/pulp/content/offline_repo/cluster/x86_64/rhel/10.2"
+            )
         # Read OIM1's storage_config to find the NFS mount points
         if not k8s_mount or not slurm_mount:
             oim1_data = env.get("OMNIA_DATA_PATH", "/opt/omnia")

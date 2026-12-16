@@ -3,6 +3,7 @@ pytest-testinfra==10.2.2
 pyyaml==6.0.3
 ansible-core==2.21.6
 jsonschema==4.26.0
+netaddr==1.3.0
 paramiko==3.5.1
 pylint==3.3.9
 ../plugins/dist/omnia_auto-1.0.0-py3-none-any.whl

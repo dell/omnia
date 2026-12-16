@@ -664,4 +664,21 @@ TEST_CASES = {
         "id": "IMGBM_FVT_VALIDATE_V046",
         "title": "TC-FVT-012: an image trusting the previous Pulp certificate fails TLS",
     },
+    # ── Hostname mode (ER-IMG-001 FR-2.1, FR-3.1): IPv4-only and dual-stack ──
+    "oim_name_resolves": {
+        "id": "IMGBM_FVT_PRECHECK_V006",
+        "title": "Verify the OIM name resolves to the declared IPv4 and IPv6 addresses",
+    },
+    "admin_ipv6_assigned": {
+        "id": "IMGBM_FVT_PRECHECK_V007",
+        "title": "Verify SYSTEM_ADMIN_NIC_IPV6, when declared, is assigned to an interface",
+    },
+    "services_by_name": {
+        "id": "IMGBM_FVT_PREPARE_V013",
+        "title": "Verify the registry and MinIO answer by the OIM name over each declared family",
+    },
+    "status_hostname_endpoints": {
+        "id": "IMGBM_FVT_BUILD_V034",
+        "title": "Verify build_status.yml records hostname endpoints and the boot endpoint rule",
+    },
 }

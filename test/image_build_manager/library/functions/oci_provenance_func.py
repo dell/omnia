@@ -29,9 +29,10 @@ import tempfile
 from pathlib import Path
 from typing import Dict, List
 
+from .local_registry_lab_func import local_registry, source_repository
+
 REGCTL = os.environ.get("OMNIA_REGCTL_BIN", "/usr/local/bin/regctl")
-LOCAL_REGISTRY = os.environ.get("OMNIA_LOCAL_REGISTRY", "localhost:5000")
-SOURCE_REPO = os.environ.get("OMNIA_PROVENANCE_SOURCE", "oim/rhel-x86_64-base-imgth")
+LOCAL_REGISTRY = local_registry()
 FIXTURE_NAMESPACE = "zz-fvt-provenance"
 CREATED_FORMAT = '{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}'
 ANNOTATION_KEYS = [
@@ -62,7 +63,7 @@ def new_fixture_repo() -> str:
 def copy_fixture(repo: str, tag: str) -> str:
     """Copy the source image into the disposable repository and return its reference."""
     dest = f"{LOCAL_REGISTRY}/{repo}:{tag}"
-    _regctl("image", "copy", f"{LOCAL_REGISTRY}/{SOURCE_REPO}:10.2", dest)
+    _regctl("image", "copy", f"{LOCAL_REGISTRY}/{source_repository(LOCAL_REGISTRY)}:10.2", dest)
     return dest
 
 
