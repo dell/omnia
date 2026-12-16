@@ -1,6 +1,7 @@
 # Container Image List
 # This file contains container images to be downloaded as SIF files
-# Format: <registry>/<namespace>/<image>:<tag>
+# Format: <registry>/<namespace>/<image>:<tag>[@sha256:<digest>]
+# With a digest, the tag is pulled only if Pulp serves that digest for it.
 # Lines starting with # are comments and will be ignored
 # Empty lines are also ignored
 #
@@ -10,4 +11,4 @@
 #   ghcr.io/apptainer/apptainer:latest
 
 # Default HPC Benchmarks image
-nvcr.io/nvidia/hpc-benchmarks:25.09
+{{ (hostvars['localhost']['catalog_image_refs'] | default({})).get('nvcr.io/nvidia/hpc-benchmarks:25.09', 'nvcr.io/nvidia/hpc-benchmarks:25.09') }}

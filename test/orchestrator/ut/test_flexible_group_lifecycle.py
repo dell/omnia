@@ -200,6 +200,71 @@ def test_planner_remove_detects_noop_when_records_already_absent():
     assert "no existing SMD, BSS, or metadata records" in plan["reason"]
 
 
+def test_reconciler_inspect_ownership_fails_closed_when_bss_or_smd_exists_without_metadata():
+    """AC-006: Refuse removal when BSS or SMD records exist without metadata ownership proof."""
+    from module_utils.openchami.reconciler import OpenChamiReconciler
+
+    target = "fg_unowned_rhel_10_2_x86_64"
+
+    class FakeMetadata:
+        def groups(self):
+            return []  # Metadata group absent!
+
+    class FakeBoot:
+        def boot_configurations(self):
+            return [{"metadata": {"name": target}, "spec": {}}]
+
+    class FakeSMD:
+        def groups(self):
+            return []
+
+    reconciler = object.__new__(OpenChamiReconciler)
+    reconciler.metadata = FakeMetadata()
+    reconciler.boot = FakeBoot()
+    reconciler.smd = FakeSMD()
+
+    # BSS exists under target name, but metadata does not exist
+    evidence = reconciler.inspect_metadata_group_ownership(target, "my_project")
+    assert evidence["owned"] is False
+    assert evidence["ambiguous"] is True
+    assert evidence["exists"] is False
+    assert "Unproven ownership" in evidence["reason"]
+
+    # Passing this evidence to plan_remove MUST raise OwnershipAmbiguityError
+    with pytest.raises(OwnershipAmbiguityError) as exc_info:
+        LifecyclePlanner.plan_remove(
+            target_group=target,
+            mapped_nodes=[],
+            ownership_evidence=evidence,
+        )
+    assert "Unproven ownership" in str(exc_info.value)
+
+
+def test_reconciler_inspect_ownership_idempotent_when_fully_absent():
+    """AC-006: Fully absent records (metadata, BSS, SMD all absent) are recognized as safe no-op."""
+    from module_utils.openchami.reconciler import OpenChamiReconciler
+
+    target = "fg_already_deleted_rhel_10_2_x86_64"
+
+    class FakeClient:
+        def groups(self):
+            return []
+
+        def boot_configurations(self):
+            return []
+
+    reconciler = object.__new__(OpenChamiReconciler)
+    reconciler.metadata = FakeClient()
+    reconciler.boot = FakeClient()
+    reconciler.smd = FakeClient()
+
+    evidence = reconciler.inspect_metadata_group_ownership(target, "my_project")
+    assert evidence["owned"] is True
+    assert evidence["ambiguous"] is False
+    assert evidence["exists"] is False
+    assert "does not exist in Metadata Service, BSS, or SMD" in evidence["reason"]
+
+
 def test_planner_configure_scopes():
     """Verify configure-only plans for boot, cloud_init, and both scopes."""
     target = "fg_web_rhel_10_2_x86_64"

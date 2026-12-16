@@ -298,7 +298,8 @@ THEMES: Dict[str, Dict] = {
             "verify_telemetry": (
                 "Telemetry Verification",
                 "PowerScale telemetry deployment, metrics, logs, and "
-                "CSI driver health after reboot"),
+                "CSI driver health after reboot; Kafka local-storage PVCs "
+                "still bound on the TopoLVM StorageClass"),
         },
         "fvt_settings": {},
     },
@@ -522,9 +523,10 @@ THEMES: Dict[str, Dict] = {
                 "Verify Kubernetes cluster health: node membership, "
                 "services, control plane, system pods, VIP, etcd and storage"),
             "k8s_telemetry": (
-                "Telemetry (Offline)",
-                "Deploy and verify telemetry in offline mode "
-                "(nodes pull packages from Pulp, no internet required)"),
+                "Telemetry (Offline + Kafka Local Storage)",
+                "Deploy telemetry in offline mode, then verify Kafka "
+                "local-storage sanity (PVCs bound on TopoLVM, placement, "
+                "security context, non-Kafka PVCs, static node pools)"),
             "k8s_token_renew": (
                 "Renew Tokens",
                 "Run the bootstrap token refresh script and verify "

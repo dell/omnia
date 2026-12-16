@@ -503,4 +503,25 @@ TEST_CASES = {
         "id": "IMGBM_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy image_build_manager (complete playbook, no tags)",
     },
+    "nft_budget_timings": {
+        "id": "IMGBM_NFT_010",
+        "title": "NFT-004: Packaging, precheck and deletion within their time budgets",
+    },
+    "nft_error_classification": {
+        "id": "IMGBM_NFT_011",
+        "title": "NFT-008: Each registry fault yields one error class with its remediation",
+    },
+    "nft_registry_recovery": {
+        "id": "IMGBM_NFT_012",
+        "title": "NFT-007: A registry outage is recovered by a retry that reproduces the digest",
+    },
+    "nft_outage_retry_defect": {
+        "id": "IMGBM_NFT_013",
+        "title": "NFT-007: A connection refused during an outage is retried as transient",
+    },
+    "nft_large_push": {
+        "id": "IMGBM_NFT_014",
+        "title": "NFT-005: A 10 GiB image pushes within timeout_seconds; a short timeout is "
+                 "retried then reported",
+    },
 }
