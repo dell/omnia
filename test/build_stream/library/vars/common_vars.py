@@ -94,7 +94,7 @@ REQUIRED_SRC_FILES = ["build_stream_config.yml"]
 BSM_HEALTH_PATH = "/health"
 
 # Keys read from build_stream_config.yml on the target host
-BSM_HOST_IP_KEY = "build_stream_host_ip"
+BSM_HOST_KEY = "build_stream_host"
 BSM_PORT_KEY = "build_stream_port"
 
 # =============================================================================

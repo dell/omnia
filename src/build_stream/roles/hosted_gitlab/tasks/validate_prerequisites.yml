@@ -61,14 +61,14 @@
     fail_msg: "{{ gitlab_storage_insufficient_msg }}"
 
 - name: Check connectivity to build stream host
-  when: build_stream_host_ip is defined and build_stream_host_ip | length > 0
-  ansible.builtin.command: ping -c 3 -W 2 {{ build_stream_host_ip | quote }}
+  when: build_stream_host is defined and build_stream_host | length > 0
+  ansible.builtin.command: ping -c 3 -W 2 {{ build_stream_host | quote }}
   register: build_stream_host_ping
   changed_when: false
   failed_when: false
 
 - name: Validate build stream host connectivity
-  when: build_stream_host_ip is defined and build_stream_host_ip | length > 0
+  when: build_stream_host is defined and build_stream_host | length > 0
   ansible.builtin.assert:
     that:
       - build_stream_host_ping.rc == 0

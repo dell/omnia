@@ -80,9 +80,14 @@ external_gitlab_config_format_msg: >-
 external_gitlab_token_missing_msg: >-
   gitlab_api_token is empty. Run the credential utility to populate gitlab_api_token
   (personal access token with api and write_repository scopes).
+external_gitlab_bs_cert_not_refreshed_msg: >-
+  The external GitLab does not hold the Build Stream API certificate that this OIM serves
+  (CI/CD variable BSM_API_CERT). The hostname API URL was not published, so pipelines were
+  not pointed at the API. Rerun the execute step; if it fails again, check the variable and
+  the certificate file on the OIM.
 external_gitlab_bs_creds_missing_msg: >-
-  Build stream auth username/password or build_stream_host_ip is empty. Run the credential
-  utility and set build_stream_host_ip before configuring the external GitLab.
+  Build stream auth username/password or build_stream_host is empty. Run the credential
+  utility and set build_stream_host before configuring the external GitLab.
 external_gitlab_collision_msg: >-
   A project named '{{ gitlab_project_name }}' already exists in namespace
   '{{ gitlab_project_namespace }}' but is not managed by Omnia (the '{{ external_gitlab_project_marker }}'
