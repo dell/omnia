@@ -27,6 +27,7 @@ import shutil
 
 import pytest
 
+from library.functions.local_registry_lab_func import lab_skip_reason
 from library.functions.oci_role_harness_func import (
     GROUP,
     LOCAL,
@@ -45,6 +46,14 @@ ANNOTATION_KEYS = (
     "io.dell.omnia.build_job_id",
 )
 pytestmark = [pytest.mark.x86_64, pytest.mark.sanity]
+
+@pytest.fixture(scope="module", autouse=True)
+def _registry_lab():
+    """Skip the module when the local registry or its base image is not available."""
+    reason = lab_skip_reason()
+    if reason:
+        pytest.skip(reason)
+
 
 
 @pytest.fixture(name="lab")

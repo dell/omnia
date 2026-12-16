@@ -39,6 +39,17 @@ IMAGE_BUILD_DATA_PATH = os.environ.get("IMAGE_BUILD_MANAGER_DATA_PATH") or os.pa
 )
 TARGET_INPUT_DIR = Path(IMAGE_BUILD_DATA_PATH) / "input" / PROJECT_NAME
 CA_PLACEHOLDER = "@CA_FILE@"
+# A complete block under every variant: the variants name only the keys they change, so they hold on
+# a target whose own external_oci_registry section is absent or commented out (a local-only lab).
+BASE_REGISTRY = {
+    "registry_type": "harbor",
+    "registry_protocol": "https",
+    "registry_hostname": "harbor.example.test",
+    "registry_port": 443,
+    "namespace_name": "omnia",
+    "auth_type": "basic",
+    "tls_verify": True,
+}
 
 # (case id, registry overrides or None for an absent section, top-level overrides,
 #  expected success, expected output fragments, expected log fragment)
@@ -77,7 +88,11 @@ def _write_variant(root: Path, registry: Optional[Dict[str, Any]], top: Dict[str
     if registry is None:
         config.pop("external_oci_registry", None)
     else:
-        config["external_oci_registry"] = {**config.get("external_oci_registry", {}), **registry}
+        config["external_oci_registry"] = {
+            **BASE_REGISTRY,
+            **config.get("external_oci_registry", {}),
+            **registry,
+        }
     config.update(top)
     (input_dir / "image_build_config.yml").write_text(
         yaml.safe_dump(config, sort_keys=False), encoding="utf-8"

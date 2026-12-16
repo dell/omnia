@@ -73,13 +73,15 @@ def _walk(tasks: Iterable[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:
                 yield from _walk(task[section])
 
 
-def role_tasks(role: str, file_name: str, names: List[str]) -> List[Dict[str, Any]]:
+def role_tasks(
+    role: str, file_name: str, names: List[str], roles_dir: Path = ROLES
+) -> List[Dict[str, Any]]:
     """Return copies of the named tasks of a role task file, in the order of *names*.
 
     The task is taken as written (conditions, messages and module arguments); a template
     source is made absolute so the task can run outside the role.
     """
-    path = ROLES / role / "tasks" / file_name
+    path = roles_dir / role / "tasks" / file_name
     found = {
         task["name"]: task
         for task in _walk(yaml.safe_load(path.read_text("utf-8")))
@@ -94,7 +96,7 @@ def role_tasks(role: str, file_name: str, names: List[str]) -> List[Dict[str, An
         task.pop("notify", None)
         template = task.get("ansible.builtin.template")
         if isinstance(template, dict) and not os.path.isabs(str(template.get("src", ""))):
-            template["src"] = str(ROLES / role / "templates" / template["src"])
+            template["src"] = str(roles_dir / role / "templates" / template["src"])
         picked.append(task)
     return picked
 
@@ -381,7 +383,6 @@ def within_budget(measured: float, baseline: float, percent: float) -> bool:
     return measured <= baseline * (1 + percent / 100.0)
 
 
-
 # --------------------------------------------------------------------------- measurements
 def budget_verdict(name: str, measured: float, baseline: float, percent: float) -> Tuple[bool, str]:
     """Return (within budget, a sentence with the measured value and the baseline)."""
@@ -559,11 +560,39 @@ class IPv4OnlyHealthServer:
         self.server.server_close()
 
 
-def live_lab() -> Tuple[Optional[Dict[str, Any]], str]:
-    """Return (lab, "") for a dual-stack OIM with a running MinIO, else (None, reason to skip)."""
+def configured_s3_provider() -> str:
+    """Return the S3 provider of the project's image_build_config.yml (minio when not set)."""
+    root = os.environ.get("IMAGE_BUILD_MANAGER_DATA_PATH") or (
+        (env_value("OMNIA_DATA_PATH") or "/opt/omnia") + "/image_build_manager"
+    )
+    project = (
+        os.environ.get("OMNIA_PROJECT_NAME") or env_value("OMNIA_PROJECT_NAME") or "project_default"
+    )
+    try:
+        config = yaml.safe_load(
+            Path(root, "input", project, "image_build_config.yml").read_text("utf-8")
+        )
+    except (OSError, yaml.YAMLError):
+        return "minio"
+    section = (config or {}).get("s3_configurations") or {}
+    return str(section.get("provider") or "minio").strip().lower()
+
+
+def live_lab(require_minio_provider: bool = False) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Return (lab, "") for a dual-stack OIM with a running MinIO, else (None, reason to skip).
+
+    With *require_minio_provider* the project's S3 provider must be minio, because only then does
+    prepare create the buckets the check reads; an external provider (powerscale) leaves the local
+    MinIO unused, and the checks of the local MinIO do not apply.
+    """
     ident = oim_identity()
     if not (ident["name"] and ident["ipv4"] and ident["ipv6"]):
         return None, "the OIM must declare a hostname, an IPv4 and an IPv6 address"
+    if require_minio_provider and configured_s3_provider() != "minio":
+        return (
+            None,
+            "the S3 provider is not minio, so the local MinIO is not the storage under test",
+        )
     if not container_running("minio-server"):
         return None, "MinIO (minio-server) is not running; run prepare first"
     credentials = minio_credentials()
