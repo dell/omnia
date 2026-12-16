@@ -51,6 +51,7 @@ from ._pxeboot_helpers import (
     runtime_exception,
     runtime_result,
 )
+from ._dnf_repo_probe import EFFECTIVE_REPO_PROBE_COMMAND, parse_effective_repo_probe
 from ._workload_helpers import optional_skip as _skip
 from .fg_validation_func import (
     _check_build_status_origin,
@@ -80,10 +81,27 @@ class NonPulpValidationResult:
     cloud_init_passed: bool = True
     services_passed: bool = True
     pulp_independent: bool = True
+    verified: bool = True
 
     def to_node_record(self) -> NodeValidationRecord:
-        """Convert result into standard Orchestrator validation node record format."""
+        """Convert result into standard Orchestrator validation node record format.
+
+        A node that could not be inspected fails the packages stage with the reason, and its
+        service and cloud-init stages are reported as not evaluated instead of failed.
+        """
         pf = list(self.findings) if not self.success else []
+        if not self.verified:
+            unchecked = {"result": "not_evaluated", "findings": []}
+            stages = {
+                "packages": {"result": "failed", "findings": pf,
+                             "declared_extras": list(self.declared_extras)},
+                "services": dict(unchecked),
+                "cloud_init": dict(unchecked),
+                "functional": {"result": "failed", "findings": []},
+            }
+            return NodeValidationRecord(
+                self.hostname, f"TAG_{self.hostname}", self.functional_group, stages
+            )
         stages = {
             "packages": {"result": self.package_status if self.success else "failed",
                          "findings": pf, "declared_extras": list(self.declared_extras)},
@@ -126,16 +144,18 @@ def verify_first_boot_cloud_init_packages(
 
 def parse_yum_repo_configuration(
     repo_content: str,
-    default_gpgcheck: bool = True,
+    default_gpgcheck: bool = False,
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
-    """Parse YUM/DNF repository INI files into structured repo descriptors.
+    """Parse YUM/DNF repository INI text into structured repo descriptors.
 
-    Handles duplicate sections across separate repo files as configuration findings
-    rather than dropping all entries (C1).
+    Duplicate section names inside ``repo_content`` are reported as findings instead of
+    dropping every entry. Duplicates across separate files are detected by the effective
+    repository probe (``EFFECTIVE_REPO_PROBE_SCRIPT``), which reads each file separately.
 
     Args:
-        repo_content: Raw text content of .repo files (or single file).
-        default_gpgcheck: Default gpgcheck setting (derived from /etc/dnf/dnf.conf [main]).
+        repo_content: Raw text content of one or more repository sections.
+        default_gpgcheck: Inherited gpgcheck value; DNF's built-in default is False
+            (dnf.conf(5)), overridden by ``[main] gpgcheck``.
 
     Returns:
         Tuple of (repos_list, parsing_findings).
@@ -181,18 +201,24 @@ def parse_yum_repo_configuration(
 def is_customer_repository(repo: Dict[str, Any], allowed_oim_ips: Sequence[str] = ()) -> bool:
     """Return False only for this OIM's own Pulp mirror.
 
-    The mirror is identified by the OIM admin address and a /pulp/content/ path.
-    Every other repository, including unknown hosts and empty baseurl, is a customer
-    repository and must enable gpgcheck.
+    The mirror is identified by the OIM admin address and a /pulp/content/ path on every
+    baseurl. A repository with any other baseurl, a mirrorlist or metalink, an unknown host,
+    or an empty baseurl is a customer repository and must enable gpgcheck.
     """
-    parts = urlsplit(str(repo.get("baseurl", "")).strip())
-    oim_candidates = set(allowed_oim_ips)
+    if str(repo.get("mirrorlist") or "").strip() or str(repo.get("metalink") or "").strip():
+        return True
+    urls = str(repo.get("baseurl", "")).split()
+    oim_candidates = {ip.strip() for ip in allowed_oim_ips if str(ip).strip()}
     env_ip = os.getenv("SYSTEM_ADMIN_NIC_IPV4", "").strip()
     if env_ip:
         oim_candidates.add(env_ip)
-    if parts.hostname and oim_candidates and parts.hostname in oim_candidates:
-        return not parts.path.startswith("/pulp/content/")
-    return True
+    if not urls or not oim_candidates:
+        return True
+    for url in urls:
+        parts = urlsplit(url)
+        if parts.hostname not in oim_candidates or not parts.path.startswith("/pulp/content/"):
+            return True
+    return False
 
 
 def verify_repository_signature_enforcement(
@@ -402,46 +428,33 @@ def _resolve_oim_admin_ip(host, context: Dict[str, Any]) -> str:
     return env_ip
 
 
-def _resolve_dnf_default_gpgcheck(host, row: Dict[str, str]) -> Tuple[bool, Optional[str]]:
-    """Read /etc/dnf/dnf.conf on the node to determine default gpgcheck setting (R2-O1).
-
-    Per dnf.conf(5), built-in default is False (0). If unreadable, reports not verified.
-    """
-    dnf_cmd = remote_command(host, row, "cat /etc/dnf/dnf.conf 2>/dev/null")
-    if dnf_cmd.rc != 0:
-        return False, f"Failed to read /etc/dnf/dnf.conf (exit {dnf_cmd.rc})"
-    if not dnf_cmd.stdout.strip():
-        return False, None
-    parser = configparser.ConfigParser(interpolation=None)
-    try:
-        parser.read_file(io.StringIO(dnf_cmd.stdout))
-        if parser.has_option("main", "gpgcheck"):
-            return parser.get("main", "gpgcheck").strip().lower() in ("1", "true", "yes"), None
-    except (configparser.Error, UnicodeDecodeError) as exc:
-        return False, f"Error parsing /etc/dnf/dnf.conf: {exc}"
-    return False, None
-
-
-def _read_all_node_repo_configs(
+def _read_effective_repo_configs(
     host,
     row: Dict[str, str],
-    default_gpgcheck: bool,
 ) -> Tuple[bool, List[Dict[str, Any]], List[str]]:
-    """Read each .repo file on the node individually to detect duplicate sections cleanly."""
-    list_cmd = remote_command(host, row, "ls -1 /etc/yum.repos.d/*.repo 2>/dev/null || true")
-    if list_cmd.rc != 0 or not list_cmd.stdout.strip():
-        return False, [], ["No repository configuration files found or read failed on node"]
-    all_repos: List[Dict[str, Any]] = []
-    all_findings: List[str] = []
-    for rf in (f.strip() for f in list_cmd.stdout.splitlines() if f.strip()):
-        cat_cmd = remote_command(host, row, f"cat '{rf}' 2>/dev/null")
-        if cat_cmd.rc != 0:
-            all_findings.append(f"Failed to read repository file '{rf}'")
-            continue
-        repos, findings = parse_yum_repo_configuration(cat_cmd.stdout, default_gpgcheck)
-        all_repos += repos
-        all_findings += findings
-    return True, all_repos, all_findings
+    """Return (read_ok, repos, findings) for DNF's effective repositories on one node."""
+    probe = remote_command(host, row, EFFECTIVE_REPO_PROBE_COMMAND)
+    if probe.rc != 0:
+        return False, [], [f"Effective DNF repository probe failed (exit {probe.rc})"]
+    repos, findings = parse_effective_repo_probe(probe.stdout)
+    if repos is None:
+        return False, [], findings
+    if not repos:
+        return False, [], ["No DNF repositories are configured on the node"]
+    return True, repos, findings
+
+
+def _not_verified_result(row: Dict[str, str], fg: str, reason: str) -> NonPulpValidationResult:
+    """Return a failed result for a node whose configuration could not be inspected."""
+    return NonPulpValidationResult(
+        success=False,
+        hostname=row.get("HOSTNAME", "unknown"),
+        functional_group=fg,
+        origin="unverifiable",
+        package_status="unverifiable",
+        findings=[reason],
+        verified=False,
+    )
 
 
 def _process_node_non_pulp(
@@ -461,50 +474,13 @@ def _process_node_non_pulp(
     rpm_cmd = remote_command(host, row, "rpm -qa --qf '%{NAME}|%{VERSION}-%{RELEASE}\\n'")
     if rpm_cmd.rc != 0:
         err = f"Failed to query installed RPMs (exit {rpm_cmd.rc})"
-        res = NonPulpValidationResult(
-            success=False,
-            hostname=row.get("HOSTNAME", "unknown"),
-            functional_group=fg,
-            origin="unverifiable",
-            package_status="unverifiable",
-            findings=[err],
-            cloud_init_passed=False,
-            services_passed=False,
-            pulp_independent=True,
-        )
-        return res, f"✗ not verified: {err}"
+        return _not_verified_result(row, fg, err), f"✗ not verified: {err}"
 
     installed_pkgs = parse_rpm_query_output(rpm_cmd.stdout)
-    default_gpg, dnf_err = _resolve_dnf_default_gpgcheck(host, row)
-    if dnf_err:
-        res = NonPulpValidationResult(
-            success=False,
-            hostname=row.get("HOSTNAME", "unknown"),
-            functional_group=fg,
-            origin="unverifiable",
-            package_status="unverifiable",
-            findings=[dnf_err],
-            cloud_init_passed=False,
-            services_passed=False,
-            pulp_independent=True,
-        )
-        return res, f"✗ not verified: {dnf_err}"
-
-    read_ok, repo_configs, repo_read_findings = _read_all_node_repo_configs(host, row, default_gpg)
+    read_ok, repo_configs, repo_read_findings = _read_effective_repo_configs(host, row)
     if not read_ok:
         err = "; ".join(repo_read_findings)
-        res = NonPulpValidationResult(
-            success=False,
-            hostname=row.get("HOSTNAME", "unknown"),
-            functional_group=fg,
-            origin="unverifiable",
-            package_status="unverifiable",
-            findings=[err],
-            cloud_init_passed=False,
-            services_passed=False,
-            pulp_independent=True,
-        )
-        return res, f"✗ not verified: {err}"
+        return _not_verified_result(row, fg, err), f"✗ not verified: {err}"
 
     ci_ok, _ = direct_cloud_init_probe(host, row)
     services_ok, _ = _check_node_services_and_ci(host, row)

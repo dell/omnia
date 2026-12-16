@@ -20,12 +20,19 @@
 
 """Unit contract tests for FG non-Pulp repository validation (AC-014, AC-013, AC-025)."""
 
+import json
+import os
+import subprocess
+import sys
 from types import SimpleNamespace
 
 from library.functions import fg_non_pulp_func as fg_non_pulp_module
+from library.functions._dnf_repo_probe import EFFECTIVE_REPO_PROBE_SCRIPT
 from library.functions.fg_non_pulp_func import (
     evaluate_non_pulp_node,
+    is_customer_repository,
     parse_declared_packages,
+    parse_effective_repo_probe,
     parse_yum_repo_configuration,
     verify_first_boot_cloud_init_packages,
     verify_repository_signature_enforcement,
@@ -198,36 +205,6 @@ class TestFirstBootDeclaredPackages:
 class TestNodeLevelFailureAndGpgDefaults:
     """R2-O1, R2-O2, R2-O3: Node-level failure handling, DNF defaults, and OIM resolution."""
 
-    def test_resolve_dnf_default_gpgcheck_absent_defaults_to_false(self, monkeypatch):
-        """When gpgcheck is absent in dnf.conf, default is False per dnf.conf(5) (R2-O1)."""
-        host = SimpleNamespace()
-        row = {"HOSTNAME": "node-1"}
-        cmd_result = SimpleNamespace(rc=0, stdout="[main]\nkeepcache=1\n")
-        monkeypatch.setattr(
-            fg_non_pulp_module, "remote_command",
-            lambda _h, _r, _cmd: cmd_result
-        )
-
-        fn = getattr(fg_non_pulp_module, "_resolve_dnf_default_gpgcheck")
-        default_val, err = fn(host, row)
-        assert default_val is False
-        assert err is None
-
-    def test_resolve_dnf_default_gpgcheck_unreadable_reports_not_verified(self, monkeypatch):
-        """When /etc/dnf/dnf.conf cannot be read (rc!=0), it returns not verified (R2-O1)."""
-        host = SimpleNamespace()
-        row = {"HOSTNAME": "node-1"}
-        cmd_result = SimpleNamespace(rc=1, stdout="")
-        monkeypatch.setattr(
-            fg_non_pulp_module, "remote_command",
-            lambda _h, _r, _cmd: cmd_result
-        )
-
-        fn = getattr(fg_non_pulp_module, "_resolve_dnf_default_gpgcheck")
-        default_val, err = fn(host, row)
-        assert default_val is False
-        assert "Failed to read /etc/dnf/dnf.conf" in err
-
     def test_process_node_rpm_qa_failure_returns_not_verified(self, monkeypatch):
         """rpm -qa failure returns not verified without fabricated findings (R2-O3, R2-O5)."""
         host = SimpleNamespace()
@@ -250,33 +227,6 @@ class TestNodeLevelFailureAndGpgDefaults:
         assert "✗ not verified" in msg
         assert not any("Cloud-init execution did not reach" in f for f in res.findings)
 
-    def test_process_node_repo_read_failure_returns_not_verified(self, monkeypatch):
-        """Repo listing or read failure returns not verified cleanly (R2-O3, R2-O5)."""
-        host = SimpleNamespace()
-        row = {"HOSTNAME": "node-1", "EXPECTED_FUNCTIONAL_GROUP": "fg_1"}
-
-        def mock_remote(_h, _r, cmd):
-            if "rpm -qa" in cmd:
-                return SimpleNamespace(rc=0, stdout="pkg-a|1.0-1\n")
-            if "cat /etc/dnf/dnf.conf" in cmd:
-                return SimpleNamespace(rc=0, stdout="[main]\ngpgcheck=1\n")
-            if "ls -1 /etc/yum.repos.d" in cmd:
-                return SimpleNamespace(rc=1, stdout="")
-            return SimpleNamespace(rc=0, stdout="")
-
-        monkeypatch.setattr(fg_non_pulp_module, "remote_command", mock_remote)
-        monkeypatch.setattr(
-            fg_non_pulp_module, "_declared_first_boot_packages",
-            lambda _h, _fg: (["pkg-a"], [])
-        )
-
-        fn = getattr(fg_non_pulp_module, "_process_node_non_pulp")
-        res, msg = fn(host, row, None, {}, ["192.0.2.1"])
-        assert res.success is False
-        assert res.origin == "unverifiable"
-        assert "✗ not verified" in msg
-        assert any("No repository configuration files found" in f for f in res.findings)
-
     def test_resolve_oim_admin_ip_from_network_spec(self, monkeypatch):
         """OIM admin IP is extracted from network_spec admin_network (R2-O2)."""
         host = SimpleNamespace()
@@ -297,3 +247,298 @@ class TestNodeLevelFailureAndGpgDefaults:
         fn = getattr(fg_non_pulp_module, "_resolve_oim_admin_ip")
         ip = fn(host, {})
         assert ip == "192.0.2.100"
+
+
+def _write(root, relative, text):
+    path = os.path.join(str(root), *relative.strip("/").split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def _run_probe(root, extra_env=None, pythonpath=None):
+    """Run the node-side probe locally against a fake filesystem root."""
+    env = dict(os.environ)
+    env["OMNIA_REPO_PROBE_ROOT"] = str(root)
+    env.setdefault("OMNIA_REPO_PROBE_FORCE_FILES", "1")
+    env.pop("PYTHONPATH", None)
+    if pythonpath:
+        env["PYTHONPATH"] = str(pythonpath)
+    env.update(extra_env or {})
+    done = subprocess.run(
+        [sys.executable, "-c", EFFECTIVE_REPO_PROBE_SCRIPT],
+        capture_output=True, text=True, env=env, check=False, timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    repos, findings = parse_effective_repo_probe(done.stdout)
+    assert repos is not None, findings
+    return {r["id"]: r for r in repos}, findings, done.stdout
+
+
+def _probe_payload(root):
+    """Run the probe in file mode and return the parsed (repos, findings), repos may be None."""
+    env = dict(os.environ, OMNIA_REPO_PROBE_ROOT=str(root), OMNIA_REPO_PROBE_FORCE_FILES="1")
+    env.pop("PYTHONPATH", None)
+    done = subprocess.run(
+        [sys.executable, "-c", EFFECTIVE_REPO_PROBE_SCRIPT],
+        capture_output=True, text=True, env=env, check=False, timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    return parse_effective_repo_probe(done.stdout)
+
+
+class TestEffectiveDnfRepositories:
+    """R4/R5: V727 inspects DNF's effective repositories, not only /etc/yum.repos.d."""
+
+    def test_unsafe_repo_in_other_default_reposdir_is_caught(self, tmp_path):
+        """Safe repo in /etc/yum.repos.d plus gpgcheck=0 repo in /etc/yum/repos.d -> caught."""
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\n")
+        _write(tmp_path, "/etc/yum.repos.d/safe.repo",
+               "[safe]\nbaseurl=https://repo.example.com/safe\ngpgcheck=1\n")
+        _write(tmp_path, "/etc/yum/repos.d/unsafe.repo",
+               "[unsafe]\nbaseurl=https://repo.example.com/unsafe\ngpgcheck=0\n")
+
+        repos, findings, _ = _run_probe(tmp_path)
+        secure, insecure, _ = verify_repository_signature_enforcement(list(repos.values()))
+
+        assert not findings
+        assert set(repos) == {"safe", "unsafe"}
+        assert secure is False
+        assert insecure == ["unsafe"]
+
+    def test_configured_reposdir_replaces_the_default_directories(self, tmp_path):
+        """reposdir override: DNF reads only the configured directory, so only it is judged."""
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\nreposdir=/opt/customer/repos\n")
+        _write(tmp_path, "/etc/yum.repos.d/safe.repo",
+               "[safe]\nbaseurl=https://repo.example.com/safe\ngpgcheck=1\n")
+        _write(tmp_path, "/opt/customer/repos/unsafe.repo",
+               "[unsafe]\nbaseurl=https://repo.example.com/unsafe\ngpgcheck=0\n")
+
+        repos, _, _ = _run_probe(tmp_path)
+        secure, insecure, _ = verify_repository_signature_enforcement(list(repos.values()))
+
+        assert set(repos) == {"unsafe"}
+        assert secure is False and insecure == ["unsafe"]
+
+    def test_gpgcheck_inherits_main_and_dnf_default(self, tmp_path):
+        """[main] gpgcheck=0 is inherited; with no [main] gpgcheck DNF's default (False) applies."""
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=0\n")
+        _write(tmp_path, "/etc/yum.repos.d/a.repo", "[a]\nbaseurl=https://r/a\n")
+        repos, _, _ = _run_probe(tmp_path)
+        assert repos["a"]["gpgcheck"] is False
+
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\nkeepcache=1\n")
+        repos, _, _ = _run_probe(tmp_path)
+        assert repos["a"]["gpgcheck"] is False
+
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\n")
+        repos, _, _ = _run_probe(tmp_path)
+        assert repos["a"]["gpgcheck"] is True
+
+    def test_repository_defined_in_dnf_conf_is_included(self, tmp_path):
+        """A repository section inside dnf.conf itself is part of the effective set."""
+        _write(tmp_path, "/etc/dnf/dnf.conf",
+               "[main]\ngpgcheck=1\n\n[inline]\nbaseurl=https://r/inline\ngpgcheck=0\n")
+
+        repos, _, _ = _run_probe(tmp_path)
+
+        assert "main" not in repos
+        assert repos["inline"]["gpgcheck"] is False
+
+    def test_duplicate_repo_id_across_files_is_reported(self, tmp_path):
+        """The same repository ID in two files is reported (R2-O9)."""
+        _write(tmp_path, "/etc/yum.repos.d/one.repo", "[dup]\nbaseurl=https://r/1\ngpgcheck=1\n")
+        _write(tmp_path, "/etc/distro.repos.d/two.repo", "[dup]\nbaseurl=https://r/2\ngpgcheck=1\n")
+
+        _, findings, _ = _run_probe(tmp_path)
+
+        assert any("Duplicate repository id 'dup'" in f for f in findings)
+
+    def test_unparsable_repo_file_is_reported(self, tmp_path):
+        """A malformed .repo file is a finding, not a silent skip."""
+        _write(tmp_path, "/etc/yum.repos.d/bad.repo", "baseurl=https://r/no-section\n")
+
+        _, findings, _ = _run_probe(tmp_path)
+
+        assert any("Cannot parse" in f and "bad.repo" in f for f in findings)
+
+    def test_dnf_api_is_preferred_when_available(self, tmp_path):
+        """With the DNF Python API present the probe reports DNF's own effective values."""
+        fake = tmp_path / "fakepkgs" / "dnf"
+        fake.mkdir(parents=True)
+        (fake / "__init__.py").write_text(
+            "class _Repo:\n"
+            "    def __init__(self, rid, gpg):\n"
+            "        self.id, self.enabled, self.gpgcheck = rid, True, gpg\n"
+            "        self.baseurl = ['https://r/' + rid]\n"
+            "        self.mirrorlist, self.metalink = None, None\n"
+            "class _Repos:\n"
+            "    def all(self):\n"
+            "        return [_Repo('api-safe', True), _Repo('api-unsafe', False)]\n"
+            "class _Conf:\n"
+            "    def read(self):\n"
+            "        return None\n"
+            "class Base:\n"
+            "    def __init__(self):\n"
+            "        self.conf, self.repos = _Conf(), _Repos()\n"
+            "    def read_all_repos(self):\n"
+            "        return None\n",
+            encoding="utf-8",
+        )
+
+        repos, _, stdout = _run_probe(
+            tmp_path, {"OMNIA_REPO_PROBE_FORCE_FILES": "0"}, tmp_path / "fakepkgs"
+        )
+
+        assert '"source": "dnf-api"' in stdout
+        assert repos["api-unsafe"]["gpgcheck"] is False
+        assert repos["api-safe"]["gpgcheck"] is True
+
+    def test_probe_output_validation(self):
+        """Missing, invalid or malformed probe output leaves the node not verified."""
+        marker = "OMNIA_EFFECTIVE_REPOS="
+        assert parse_effective_repo_probe("noise only")[0] is None
+        assert parse_effective_repo_probe(marker + "{not json")[0] is None
+        assert parse_effective_repo_probe(marker + json.dumps({"repos": [{"id": ""}]}))[0] is None
+        repos, findings = parse_effective_repo_probe(
+            "warning\n" + marker + json.dumps(
+                {"source": "files", "complete": True, "repos": [], "findings": ["f1"]})
+        )
+        assert repos == [] and findings == ["f1"]
+        assert parse_effective_repo_probe(
+            marker + json.dumps({"source": "other", "complete": True, "repos": []}))[0] is None
+        assert parse_effective_repo_probe(
+            marker + json.dumps({"source": "files", "repos": []}))[0] is None
+
+    def test_dnf5_repository_override_is_not_verified(self, tmp_path):
+        """R6: a DNF5 override (config-manager setopt) the file view ignores is not a pass."""
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\n")
+        _write(tmp_path, "/etc/yum.repos.d/safe.repo",
+               "[safe]\nbaseurl=https://repo.example.com/safe\ngpgcheck=1\n")
+        _write(tmp_path, "/etc/dnf/repos.override.d/99-config_manager.repo",
+               "[safe]\ngpgcheck=0\n")
+
+        repos, findings = _probe_payload(tmp_path)
+
+        assert repos is None
+        assert any("not verified" in f and "repos.override.d" in f for f in findings)
+
+    def test_dnf5_binary_makes_file_view_incomplete(self, tmp_path):
+        """R6: on a DNF5 node without the DNF4 API the file view is never trusted."""
+        _write(tmp_path, "/etc/yum.repos.d/safe.repo",
+               "[safe]\nbaseurl=https://repo.example.com/safe\ngpgcheck=1\n")
+        _write(tmp_path, "/usr/bin/dnf5", "#!/bin/sh\n")
+
+        repos, findings = _probe_payload(tmp_path)
+
+        assert repos is None
+        assert any("/usr/bin/dnf5" in f for f in findings)
+
+
+class TestNotVerifiedNodes:
+    """R2-O5 / R5: nodes that cannot be inspected fail without fabricated stage results."""
+
+    def test_probe_failure_returns_not_verified(self, monkeypatch):
+        """A failing effective-repository probe marks the node not verified."""
+        def remote(_h, _r, cmd):
+            if "rpm -qa" in cmd:
+                return SimpleNamespace(rc=0, stdout="pkg-a|1.0-1\n")
+            return SimpleNamespace(rc=127, stdout="")
+        monkeypatch.setattr(fg_non_pulp_module, "remote_command", remote)
+        monkeypatch.setattr(fg_non_pulp_module, "_declared_first_boot_packages",
+                            lambda _h, _fg: ([], []))
+
+        fn = getattr(fg_non_pulp_module, "_process_node_non_pulp")
+        res, msg = fn(SimpleNamespace(), {"HOSTNAME": "n1", "EXPECTED_FUNCTIONAL_GROUP": "fg_1"},
+                      None, {}, ["192.0.2.1"])
+
+        assert res.success is False and res.verified is False
+        assert "Effective DNF repository probe failed (exit 127)" in msg
+
+    def test_node_without_repositories_returns_not_verified(self, monkeypatch):
+        """A probe that finds no repositories at all leaves the node not verified."""
+        marker = "OMNIA_EFFECTIVE_REPOS="
+
+        def remote(_h, _r, cmd):
+            if "rpm -qa" in cmd:
+                return SimpleNamespace(rc=0, stdout="pkg-a|1.0-1\n")
+            return SimpleNamespace(rc=0, stdout=marker + json.dumps(
+                {"source": "dnf-api", "complete": True, "repos": []}))
+        monkeypatch.setattr(fg_non_pulp_module, "remote_command", remote)
+        monkeypatch.setattr(fg_non_pulp_module, "_declared_first_boot_packages",
+                            lambda _h, _fg: ([], []))
+
+        fn = getattr(fg_non_pulp_module, "_process_node_non_pulp")
+        res, msg = fn(SimpleNamespace(), {"HOSTNAME": "n1", "EXPECTED_FUNCTIONAL_GROUP": "fg_1"},
+                      None, {}, ["192.0.2.1"])
+
+        assert res.verified is False
+        assert "No DNF repositories are configured" in msg
+
+    def test_not_verified_record_does_not_claim_service_or_cloud_init_failure(self):
+        """The node record fails packages and marks unchecked stages as not evaluated."""
+        res = getattr(fg_non_pulp_module, "_not_verified_result")(
+            {"HOSTNAME": "n1"}, "fg_1", "probe failed"
+        )
+
+        stages = res.to_node_record().stages
+
+        assert stages["packages"]["result"] == "failed"
+        assert stages["packages"]["findings"] == ["probe failed"]
+        assert stages["services"] == {"result": "not_evaluated", "findings": []}
+        assert stages["cloud_init"] == {"result": "not_evaluated", "findings": []}
+
+    def test_unresolved_oim_address_is_not_verified(self, monkeypatch):
+        """Without an OIM admin address no node is judged; the check is not verified."""
+        monkeypatch.setattr(fg_non_pulp_module, "load_runtime_context",
+                            lambda _h: {"rows": [{"HOSTNAME": "n1",
+                                                  "EXPECTED_FUNCTIONAL_GROUP": "fg_1"}]})
+        monkeypatch.setattr(fg_non_pulp_module, "resolve_fg_scope", lambda _s, rows: rows)
+        monkeypatch.setattr(fg_non_pulp_module, "_resolve_build_status", lambda _h: None)
+        monkeypatch.setattr(fg_non_pulp_module, "_resolve_oim_admin_ip", lambda _h, _c: "")
+
+        result = fg_non_pulp_module.check_fg_non_pulp_repositories(SimpleNamespace())
+
+        assert result["success"] is False
+        assert "Unable to resolve OIM admin address" in str(result["details"]["fields"])
+
+
+class TestOimPulpMirrorExemption:
+    """Only the OIM's own Pulp mirror is exempt from the customer GPG rule."""
+
+    def test_oim_pulp_mirror_gpgcheck_off_is_accepted(self, monkeypatch):
+        """The OIM mirror (admin address + /pulp/content/) may run with gpgcheck=0."""
+        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
+        repos = [{"id": "offline", "baseurl": "https://192.0.2.10:2225/pulp/content/x/",
+                  "enabled": True, "gpgcheck": False}]
+        ok, insecure, _ = verify_repository_signature_enforcement(repos, ["192.0.2.10"])
+        assert ok is True and not insecure
+
+    def test_pulp_path_on_other_host_is_not_exempt(self, monkeypatch):
+        """A Pulp-like path on another host is a customer repository."""
+        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
+        repos = [{"id": "spoof", "baseurl": "https://198.51.100.7:2225/pulp/content/x/",
+                  "enabled": True, "gpgcheck": False}]
+        ok, insecure, _ = verify_repository_signature_enforcement(repos, ["192.0.2.10"])
+        assert ok is False and insecure == ["spoof"]
+
+    def test_unset_oim_address_is_fail_closed(self, monkeypatch):
+        """Without any OIM address no repository is exempt."""
+        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
+        repos = [{"id": "offline", "baseurl": "https://192.0.2.10:2225/pulp/content/x/",
+                  "enabled": True, "gpgcheck": False}]
+        ok, _, _ = verify_repository_signature_enforcement(repos)
+        assert ok is False
+
+    def test_mixed_baseurls_or_mirrorlist_are_not_exempt(self, monkeypatch):
+        """A repository is exempt only when every source is the OIM Pulp mirror."""
+        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
+        oim = ["192.0.2.10"]
+        mixed = {"baseurl": "https://192.0.2.10:2225/pulp/content/x/ https://evil.example/x/"}
+        mirror = {"baseurl": "https://192.0.2.10:2225/pulp/content/x/",
+                  "mirrorlist": "https://evil.example/list"}
+        only_oim = {"baseurl": "https://192.0.2.10:2225/pulp/content/a/ "
+                               "https://192.0.2.10:2225/pulp/content/b/"}
+        assert is_customer_repository(mixed, oim) is True
+        assert is_customer_repository(mirror, oim) is True
+        assert is_customer_repository(only_oim, oim) is False
