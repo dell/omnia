@@ -346,9 +346,7 @@ def remove_duplicates_from_trans(trans):
                 type_ = item.get("type")
 
                 if type_ == "image":
-                    # Use digest if present, otherwise use tag
-                    identifier = item.get("digest") or item.get("tag")
-                    key = (item.get("package"), identifier)
+                    key = (item.get("package"), item.get("tag"), item.get("digest"))
 
                 elif type_ == "pip_module":
                     key = item.get("package")

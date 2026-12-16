@@ -5,7 +5,7 @@ Wants=local-fs.target network-online.target
 
 [Container]
 ContainerName=minio-server
-Image={{ minio_image }}:{{ minio_release_tag }}
+Image={{ minio_image }}:{{ minio_release_tag }}{{ ('@' ~ minio_image_digest) if minio_image_digest | default('') else '' }}
 # Volumes
 Volume={{ data_s3_dir }}:/data:Z
 

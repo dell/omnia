@@ -185,6 +185,35 @@ def create_registry(host, who: Dict[str, str], image: str) -> None:
     result = _sh(host, " && ".join(steps) + " 2>&1")
     if result.rc != 0:
         raise RuntimeError(f"registry could not be created: {result.stdout[-400:]}")
+    wait_until_ready(host, who)
+
+
+def wait_until_ready(host, who: Dict[str, str], seconds: int = 30, port: int = PORT) -> None:
+    """Wait until the registry answers HTTP 200 on /v2/ over verified TLS, or fail with its log.
+
+    ``podman run -d`` returns as soon as the container starts, before the registry has bound its
+    port and loaded the certificate, so the first probe would otherwise race the start.
+
+    One elapsed-time deadline bounds the wait: each probe is capped by the time that remains, so a
+    listener that accepts a connection and never answers cannot stretch it past *seconds* (plus
+    under a second of rounding), and the error reports the time that really passed.
+    """
+    url = shlex.quote(f"https://{who['name']}:{port}/v2/")
+    probe = (
+        "now() { echo $(( ${EPOCHREALTIME/./} / 1000 )); }; start=$(now); code=000; "
+        f"deadline=$((start + {seconds * 1000})); "
+        'while :; do remaining=$((deadline - $(now))); [ "$remaining" -le 0 ] && break; '
+        '[ "$remaining" -gt 3000 ] && remaining=3000; '
+        "limit=$((remaining / 1000)).$(printf '%03d' $((remaining % 1000))); "
+        "code=$(curl -s -o /dev/null -w '%{http_code}' --max-time \"$limit\" "
+        f"--cacert {ca_file()} {url}); "
+        '[ "$code" = 200 ] && exit 0; sleep 0.25; done; '
+        f'echo "no HTTP 200 from {port} after $((($(now) - start) / 1000))s (last status $code)"; '
+        f"podman logs --tail 20 {NAME} 2>&1; exit 1"
+    )
+    result = _sh(host, f"bash -c {shlex.quote(probe)}")
+    if result.rc != 0:
+        raise RuntimeError(f"registry did not become ready: {result.stdout[-600:]}")
 
 
 def remove_registry(host) -> None:

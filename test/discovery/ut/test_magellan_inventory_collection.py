@@ -467,7 +467,8 @@ class TestMain:
         assert [s["idrac_ip"] for s in exited.result["servers"]] == ["10.0.0.1", "10.0.0.2"]
         assert exited.result["server_count"] == 2
         assert "failed_servers" not in exited.result
-        assert module.warnings == []
+        # Only the expected SSL-disabled warning (verify_ssl defaults to false)
+        assert all("SSL verification disabled" in w for w in module.warnings)
 
     def test_unreachable_servers_are_reported_when_others_succeed(self, run_main):
         results = {"10.0.0.1": {"idrac_ip": "10.0.0.1"}, "10.0.0.2": ValueError("HTTP 401")}
