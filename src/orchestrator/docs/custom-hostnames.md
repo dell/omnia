@@ -19,7 +19,7 @@ When you use custom hostnames in the PXE mapping file, Omnia automatically:
 Simply use your desired hostname in the `HOSTNAME` column of `pxe_mapping_file.csv`:
 
 ```csv
-FUNCTIONAL_GROUP_NAME,GROUP_NAME,SERVICE_TAG,HOSTNAME,ADMIN_MAC,ADMIN_IP,BMC_MAC,BMC_IP
+FUNCTIONAL_GROUP_NAME,GROUP_NAME,SERVICE_TAG,HOSTNAME,ADMIN_MAC,ADMIN_IPV4,BMC_MAC,BMC_IPV4
 slurm_node_rhel_10_2_x86_64,grp1,ABCD12,gpu-worker-01,aa:bb:cc:dd:ee:ff,172.16.107.43,aa:bb:cc:dd:ee:gg,172.17.107.43
 slurm_node_rhel_10_2_x86_64,grp2,ABCD34,nid1000,aa:bb:cc:dd:ee:hh,172.16.107.44,aa:bb:cc:dd:ee:ii,172.17.107.44
 login_node_rhel_10_2_x86_64,grp3,ABCD56,login-server,aa:bb:cc:dd:ee:jj,172.16.107.45,aa:bb:cc:dd:ee:kk,172.17.107.45

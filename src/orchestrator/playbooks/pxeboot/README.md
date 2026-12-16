@@ -24,8 +24,9 @@ verify that every node performed a fresh boot and completed cloud-init.
 
 2. **PXE mapping file**: `pxe_mapping_file.csv` must exist in orchestrator input directory
    - Location: `$ORCHESTRATOR_DATA_PATH/input/$OMNIA_PROJECT_NAME/pxe_mapping_file.csv`
-   - Retain all 11 header columns in the documented order, including columns
-     whose values are optional
+   - Use the canonical 14-column header (see [pxe_mapping_file.csv Format](#pxe_mapping_filecsv-format)).
+     Columns are read by name, so their order is not significant, and the
+     optional columns may be left out of the header
 
 3. **Configuration file**: `set_pxe_boot_config.yml` (optional, uses defaults if missing)
    - Location: `$ORCHESTRATOR_DATA_PATH/input/$OMNIA_PROJECT_NAME/set_pxe_boot_config.yml`
@@ -125,20 +126,46 @@ the current provisioning boot should use PXE.
 ### pxe_mapping_file.csv Format
 
 ```csv
-FUNCTIONAL_GROUP_NAME,GROUP_NAME,SERVICE_TAG,PARENT_SERVICE_TAG,HOSTNAME,ADMIN_MAC,ADMIN_IP,BMC_MAC,BMC_IP,IB_NIC_NAME,IB_IPV4,IB_IPV6
-slurm_control_node_x86_64,grp0,ABCD12,,node1,aa:bb:cc:dd:ee:ff,172.16.1.10,xx:yy:zz:aa:bb:cc,172.17.1.10,,,
-slurm_node_x86_64,grp1,ABCD34,,node2,aa:bb:cc:dd:ee:gg,172.16.1.11,xx:yy:zz:aa:bb:dd,172.17.1.11,InfiniBand.Slot.7-1,192.168.0.11,fd00:1b::11
+FUNCTIONAL_GROUP_NAME,GROUP_NAME,SERVICE_TAG,PARENT_SERVICE_TAG,HOSTNAME,ADMIN_MAC,ADMIN_IPV4,BMC_MAC,BMC_IPV4,IB_NIC_NAME,IB_IPV4,IB_IPV6,ADMIN_IPV6,BMC_IPV6
+slurm_control_node_x86_64,grp0,ABCD12,,node1,aa:bb:cc:dd:ee:ff,172.16.1.10,xx:yy:zz:aa:bb:cc,172.17.1.10,,,,,
+slurm_node_x86_64,grp1,ABCD34,,node2,aa:bb:cc:dd:ee:gg,172.16.1.11,xx:yy:zz:aa:bb:dd,172.17.1.11,InfiniBand.Slot.7-1,192.168.0.11,fd00:1b::11,fd00:40:7::11,fd00:10:43:1::14
 ```
 
-**Required header order:**
+**Canonical header (files that Omnia writes, and the shipped examples):**
 
 `FUNCTIONAL_GROUP_NAME`, `GROUP_NAME`, `SERVICE_TAG`, `PARENT_SERVICE_TAG`,
-`HOSTNAME`, `ADMIN_MAC`, `ADMIN_IP`, `BMC_MAC`, `BMC_IP`, `IB_NIC_NAME`,
-`IB_IPV4`, `IB_IPV6`.
+`HOSTNAME`, `ADMIN_MAC`, `ADMIN_IPV4`, `BMC_MAC`, `BMC_IPV4`, `IB_NIC_NAME`,
+`IB_IPV4`, `IB_IPV6`, `ADMIN_IPV6`, `BMC_IPV6`.
 
-All headers must be present. `PARENT_SERVICE_TAG`, `IB_NIC_NAME`, `IB_IPV4`,
-and `IB_IPV6` may be empty. `SERVICE_TAG`, `ADMIN_MAC`, `ADMIN_IP`, `BMC_MAC`,
-and `BMC_IP` must be populated and unique.
+**How the file is read:**
+
+- Columns are located by name, so the order of the columns in a file you write
+  is not significant. A trailing `XNAME` column (written by Discovery) is
+  accepted.
+- The first nine columns (`FUNCTIONAL_GROUP_NAME` to `BMC_IPV4`) are required.
+  `IB_NIC_NAME`, `IB_IPV4`, `IB_IPV6`, `ADMIN_IPV6` and `BMC_IPV6` may be left
+  out of the header; they are then read as empty.
+- `PARENT_SERVICE_TAG` and the optional columns may be empty. `SERVICE_TAG`,
+  `ADMIN_MAC`, `ADMIN_IPV4` and `BMC_MAC` must be populated and unique.
+- The old column names `ADMIN_IP`, `BMC_IP` and `IB_IP` are still accepted for
+  this release with a deprecation warning. A header that has an old and a new
+  name for the same column fails validation.
+
+**iDRAC address (`BMC_IPV4` and `BMC_IPV6`):**
+
+- Each node needs at least one of `BMC_IPV4` and `BMC_IPV6`, and each address
+  must be unique in its column.
+- The PXE boot utility reaches the iDRAC over `BMC_IPV6` when it is set and
+  over `BMC_IPV4` otherwise. When both are set, a credential-free TCP connect
+  to `[BMC_IPV6]:443` picks the family, and the read-only Lifecycle Controller
+  probe falls back once to `BMC_IPV4` when the IPv6 address gives no HTTP
+  answer. The boot and power commands use the family that was chosen and are
+  not retried on the other family.
+- A node with only `BMC_IPV6` (an empty `BMC_IPV4`) is reached over IPv6 with no
+  fallback. Its limits in this release: it is not registered as a
+  RedfishEndpoint in SMD, it is left out of `bmc_group_data.csv` (Telemetry),
+  and it is not supported by the Build Stream restart path. Validation passes
+  with a notice naming such a node.
 
 The parser follows CSV quoting rules. Invalid or duplicate BMC/admin addresses
 fail before any Redfish operation is attempted.
@@ -276,7 +303,8 @@ FAILED! => No BMC hosts found in pxe_mapping_file.csv
 ```
 
 **Solution**: Ensure all required named columns are present and every row has
-unique, valid `BMC_IP` and `ADMIN_IP` values.
+unique, valid `ADMIN_IPV4` values and at least one valid `BMC_IPV4` or
+`BMC_IPV6` value.
 
 ### Node-registration timeout
 

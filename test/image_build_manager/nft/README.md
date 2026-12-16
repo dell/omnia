@@ -28,6 +28,16 @@ identifies the test level, and `SEQ` is a stable three-digit sequence.
 | IMGBM_NFT_007 | `test_credential_canary_absent` | Security | The external registry password appears in no probe output, on failure or success (NFR-3, TC-NFT-001) | Canary absent; a planted control value is detected |
 | IMGBM_NFT_008 | `test_session_configuration_protected` | Security | The session regctl configuration is `0600`, root-owned, and removed after the run (TC-NFT-002) | Protected and removed; a `0644` control is rejected |
 | IMGBM_NFT_009 | `test_unsafe_registry_input_rejected` (4 cases) | Security | Host and namespace values with `;`, `..`, or `$(` are rejected before any command runs (TC-NFT-003) | Validation fails naming the field; no `regctl` run |
+| IMGBM_NFT_015 | `test_ipv6_transfer_within_ten_percent_of_ipv4` | Performance | TC-NFT-001: median upload and download of a disposable object over IPv6 are within 10% of IPv4 (3 repetitions, `IBM_NFT_TRANSFER_MIB`, default 128) |
+| IMGBM_NFT_016 | `test_a_budget_breach_is_reported_with_the_measured_value_and_baseline` | Performance | TC-NFT-001 scenario 2: a breach is reported with the measured value and the baseline |
+| IMGBM_NFT_017 | `test_dual_stack_build_duration_within_five_percent_of_ipv4_only` | Performance | TC-NFT-002: median dual-stack build within 5% of the IPv4-only build; reads `IBM_NFT_BUILD_TIMINGS` (JSON `{"ipv4_only": [..], "dual_stack": [..]}`) and skips without it |
+| IMGBM_NFT_018 | `test_a_build_duration_breach_is_reported_with_the_measured_value` | Performance | TC-NFT-002 scenario 2: a build 6% slower fails naming both durations |
+| IMGBM_NFT_019 | `test_boot_image_fetch_at_scale_over_ipv4_and_ipv6` (500 and 2,000 nodes) | Scale | TC-NFT-003: simulated nodes fetch a public object concurrently; none fails over either family and IPv6 p95 is within 10% (0.25 s minimum slack) of IPv4 |
+| IMGBM_NFT_020 | `test_ipv6_exposure_and_authentication_mirror_ipv4` | Security | Req-SEC-I-1: the same ports answer over both families, anonymous and authenticated results match |
+| IMGBM_NFT_021 | `test_s3_endpoint_inputs_never_reach_a_shell` | Security | Req-SEC-I-2: no role passes an S3 endpoint through a shell and injected values run nothing |
+| IMGBM_NFT_022 | `test_minio_credentials_appear_in_no_output_or_artifact` | Security | Req-SEC-I-3: the MinIO secret is in no output or log file and not in error text |
+| IMGBM_NFT_023 | `test_no_host_level_proxy_serves_the_minio_and_registry_ports` | Security | Req-SEC-I-4: only the container runtime listens on 9000, 9001 and 5000 |
+| IMGBM_NFT_024 | `test_ipv6_firewall_rules_mirror_ipv4_for_ports_9000_and_5000` | Security | Req-SEC-C-1: equal IPv4 and IPv6 DNAT rule counts and no family-specific rich rule |
 
 
 ---

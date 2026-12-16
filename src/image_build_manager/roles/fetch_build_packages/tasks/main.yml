@@ -124,5 +124,21 @@
       rhel_tag={{ rhel_tag }}
     verbosity: 1
 
+# Every image needs the tooling for post-boot static IPv6, whatever the stack mode (FR-4.1).
+- name: Validate the IPv6 network tooling of every image
+  validate_image_tooling:
+    base_packages: "{{ base_image_packages | default([]) }}"
+    base_packages_by_version: "{{ base_image_packages_by_version | default({}) }}"
+    functional_groups: "{{ compute_images_dict | default({}) }}"
+    requirements: "{{ image_ipv6_tooling_requirements }}"
+    os_type: "{{ cluster_os_type | default(hostvars['localhost']['cluster_os_type'] | default('rhel')) }}"
+    package_source: "{{ _pkg_source }}"
+  register: _image_tooling
+
+- name: Report that the IPv6 tooling was not validated for this OS
+  ansible.builtin.debug:
+    msg: "WARNING: {{ _image_tooling.msg }}"
+  when: not (_image_tooling.validated | bool)
+
 - name: Fetch repo manager endpoint repos
   ansible.builtin.include_tasks: fetch_repo_manager_repos.yml

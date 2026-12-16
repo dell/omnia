@@ -24,13 +24,16 @@ Two kinds of check share this module:
   root credentials read from its quadlet; no secret is printed or kept.
 """
 
+import concurrent.futures
 import contextlib
 import copy
+import http.client
 import http.server
 import json
 import os
 import re
 import socket
+import statistics
 import subprocess
 import tempfile
 import threading
@@ -342,12 +345,189 @@ def dummy_interface() -> Iterator[str]:
         subprocess.run(["ip", "link", "del", DUMMY_IFACE], capture_output=True, check=False)
 
 
+def main_ipv6_accepts(address: str) -> bool:
+    """Return whether ER-MAIN-002's ``oim_ipv6_class_check`` (omnia.sh) accepts *address*."""
+    script = str(REPO_ROOT / "src" / "main" / "omnia.sh")
+    proc = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f"source {script} >/dev/null 2>&1; oim_ipv6_class_check \"$1\"",
+            "_",
+            address,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.stdout.strip().splitlines()[-1].startswith("OK:")
+
+
 def interface_exists(name: str = DUMMY_IFACE) -> bool:
     """Return whether a network interface of that name exists."""
     return (
         subprocess.run(["ip", "link", "show", name], capture_output=True, check=False).returncode
         == 0
     )
+
+
+def median_seconds(samples: List[float]) -> float:
+    """Return the median of timed samples."""
+    return statistics.median(samples)
+
+
+def within_budget(measured: float, baseline: float, percent: float) -> bool:
+    """Return whether *measured* is at most *percent* percent above *baseline*."""
+    return measured <= baseline * (1 + percent / 100.0)
+
+
+
+# --------------------------------------------------------------------------- measurements
+def budget_verdict(name: str, measured: float, baseline: float, percent: float) -> Tuple[bool, str]:
+    """Return (within budget, a sentence with the measured value and the baseline)."""
+    ok = within_budget(measured, baseline, percent)
+    limit = baseline * (1 + percent / 100.0)
+    return ok, (
+        f"{name}: measured {measured:.2f}s, baseline {baseline:.2f}s, "
+        f"limit {limit:.2f}s (+{percent:g}%): {'within budget' if ok else 'BREACH'}"
+    )
+
+
+@contextlib.contextmanager
+def temp_bucket(
+    authority: str,
+    credentials: Tuple[str, str],
+    public_read: bool = False,
+) -> Iterator[str]:
+    """Create a disposable bucket on MinIO, optionally public-read, and always remove it."""
+    name = "zz-nft-" + os.urandom(3).hex()
+    with s3cfg_file(authority, credentials) as config:
+        made = s3cmd(config, "mb", f"s3://{name}")
+        if made.returncode != 0:
+            raise RuntimeError(f"cannot create bucket {name}: {made.stderr.strip()[:120]}")
+        try:
+            if public_read:
+                policy = {
+                    "Version": "2012-10-17",
+                    "Statement": [
+                        {
+                            "Effect": "Allow",
+                            "Principal": "*",
+                            "Action": ["s3:GetObject"],
+                            "Resource": [f"arn:aws:s3:::{name}/*"],
+                        }
+                    ],
+                }
+                with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+                    json.dump(policy, handle)
+                try:
+                    s3cmd(config, "setpolicy", handle.name, f"s3://{name}")
+                finally:
+                    os.unlink(handle.name)
+            yield name
+        finally:
+            s3cmd(config, "rb", "--force", "--recursive", f"s3://{name}")
+
+
+def fetch_load(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    authority: str, bucket: str, key: str, nodes: int, size: int, concurrency: int = 400
+) -> Dict[str, Any]:
+    """Fetch an object *nodes* times with up to *concurrency* simultaneous clients.
+
+    Each request is a fresh connection, as a PXE-booting node's would be. Returns the number of
+    complete downloads, the failures, the wall time and the p50 and p95 latency in seconds.
+    """
+    host, _, port = authority.rpartition(":")
+
+    def one(_index: int) -> Tuple[bool, float]:
+        started = time.time()
+        try:
+            conn = http.client.HTTPConnection(host.strip("[]"), int(port), timeout=60)
+            conn.request("GET", f"/{bucket}/{key}")
+            response = conn.getresponse()
+            body = response.read()
+            conn.close()
+            return response.status == 200 and len(body) == size, time.time() - started
+        except OSError:
+            return False, time.time() - started
+
+    started = time.time()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(concurrency, nodes)) as pool:
+        results = list(pool.map(one, range(nodes)))
+    latencies = sorted(latency for _, latency in results)
+    return {
+        "nodes": nodes,
+        "ok": sum(1 for good, _ in results if good),
+        "failed": sum(1 for good, _ in results if not good),
+        "seconds": time.time() - started,
+        "p50": latencies[len(latencies) // 2],
+        "p95": latencies[int(len(latencies) * 0.95)],
+    }
+
+
+def listeners(port: int) -> List[str]:
+    """Return the names of the processes that listen on TCP *port* (either family)."""
+    proc = subprocess.run(["ss", "-H", "-ltnp"], capture_output=True, text=True, check=False)
+    names = []
+    for line in proc.stdout.splitlines():
+        fields = line.split()
+        if len(fields) > 3 and fields[3].rsplit(":", 1)[-1] == str(port):
+            names += re.findall(r'\(\("([^"]+)"', line)
+    return sorted(set(names))
+
+
+def dnat_rule_counts(port: int) -> Dict[str, int]:
+    """Count the nftables DNAT rules for host TCP *port* per family (netavark hostport rules)."""
+    proc = subprocess.run(["nft", "list", "ruleset"], capture_output=True, text=True, check=False)
+    counts = {"ip": 0, "ip6": 0}
+    pattern = re.compile(rf"tcp dport (?:{port}|\d+-\d+) dnat (ip6?) to")
+    for line in proc.stdout.splitlines():
+        match = pattern.search(line)
+        if not match:
+            continue
+        span = re.search(r"tcp dport (\d+)(?:-(\d+))?", line)
+        low, high = int(span.group(1)), int(span.group(2) or span.group(1))
+        if low <= port <= high:
+            counts[match.group(1)] += 1
+    return counts
+
+
+def firewalld_rich_rules() -> List[str]:
+    """Return the firewalld rich rules of the default zone (empty when firewalld is not running)."""
+    proc = subprocess.run(
+        ["firewall-cmd", "--list-rich-rules"], capture_output=True, text=True, check=False
+    )
+    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+
+SHELL_MODULES = (
+    "ansible.builtin.shell",
+    "ansible.builtin.command",
+    "ansible.builtin.raw",
+    "shell",
+    "command",
+    "raw",
+)
+
+
+def shell_interpolations(variable_names: Iterable[str]) -> List[str]:
+    """Return role tasks that put one of *variable_names* into a shell or command string.
+
+    A task that passes the value through ``argv`` is safe and is not reported.
+    """
+    pattern = re.compile("|".join(re.escape(name) for name in variable_names))
+    found = []
+    for path in sorted(ROLES.glob("*/tasks/*.yml")):
+        for task in _walk(yaml.safe_load(path.read_text("utf-8")) or []):
+            for module in SHELL_MODULES:
+                if module not in task:
+                    continue
+                args = task[module]
+                if isinstance(args, dict) and "argv" in args:
+                    continue
+                if pattern.search(yaml.safe_dump(args)):
+                    found.append(f"{path.relative_to(ROLES)}: {task.get('name')}")
+    return found
 
 
 class IPv4OnlyHealthServer:
