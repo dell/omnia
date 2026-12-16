@@ -235,13 +235,17 @@ from .fg_recovery_func import (
 from .fg_non_pulp_func import (
     NonPulpValidationResult,
     check_fg_non_pulp_repositories,
-    check_fg_pipeline_evidence_dual_gitlab,
-    check_fg_release_qualification_single_build,
     evaluate_non_pulp_node,
     parse_yum_repo_configuration,
     verify_airgap_network_trace,
     verify_first_boot_cloud_init_packages,
     verify_repository_signature_enforcement,
+)
+from .fg_release_gate_func import (
+    check_fg_pipeline_evidence_dual_gitlab,
+    check_fg_release_qualification_single_build,
+    evaluate_cadence_artifact,
+    evaluate_release_suite,
 )
 from .fg_matrix_func import (
     DEPLOYMENT_COMBINATIONS,
@@ -735,6 +739,8 @@ __all__ = [
     "NonPulpValidationResult",
     "check_fg_pipeline_evidence_dual_gitlab",
     "check_fg_release_qualification_single_build",
+    "evaluate_cadence_artifact",
+    "evaluate_release_suite",
     "evaluate_non_pulp_node",
     "parse_yum_repo_configuration",
     "verify_airgap_network_trace",

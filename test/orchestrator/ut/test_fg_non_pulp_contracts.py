@@ -21,16 +21,18 @@
 """Unit contract tests for FG non-Pulp repository validation (AC-014, AC-013, AC-025)."""
 
 import json
+import os
+import subprocess
+import sys
 from types import SimpleNamespace
 
 from library.functions import fg_non_pulp_func as fg_non_pulp_module
+from library.functions._dnf_repo_probe import EFFECTIVE_REPO_PROBE_SCRIPT
 from library.functions.fg_non_pulp_func import (
-    RELEASE_SUITE_MEMBERS,
-    check_fg_pipeline_evidence_dual_gitlab,
-    check_fg_release_qualification_single_build,
     evaluate_non_pulp_node,
-    evaluate_release_suite,
+    is_customer_repository,
     parse_declared_packages,
+    parse_effective_repo_probe,
     parse_yum_repo_configuration,
     verify_airgap_network_trace,
     verify_first_boot_cloud_init_packages,
@@ -204,36 +206,6 @@ class TestFirstBootDeclaredPackages:
 class TestNodeLevelFailureAndGpgDefaults:
     """R2-O1, R2-O2, R2-O3: Node-level failure handling, DNF defaults, and OIM resolution."""
 
-    def test_resolve_dnf_default_gpgcheck_absent_defaults_to_false(self, monkeypatch):
-        """When gpgcheck is absent in dnf.conf, default is False per dnf.conf(5) (R2-O1)."""
-        host = SimpleNamespace()
-        row = {"HOSTNAME": "node-1"}
-        cmd_result = SimpleNamespace(rc=0, stdout="[main]\nkeepcache=1\n")
-        monkeypatch.setattr(
-            fg_non_pulp_module, "remote_command",
-            lambda _h, _r, _cmd: cmd_result
-        )
-
-        fn = getattr(fg_non_pulp_module, "_resolve_dnf_default_gpgcheck")
-        default_val, err = fn(host, row)
-        assert default_val is False
-        assert err is None
-
-    def test_resolve_dnf_default_gpgcheck_unreadable_reports_not_verified(self, monkeypatch):
-        """When /etc/dnf/dnf.conf cannot be read (rc!=0), it returns not verified (R2-O1)."""
-        host = SimpleNamespace()
-        row = {"HOSTNAME": "node-1"}
-        cmd_result = SimpleNamespace(rc=1, stdout="")
-        monkeypatch.setattr(
-            fg_non_pulp_module, "remote_command",
-            lambda _h, _r, _cmd: cmd_result
-        )
-
-        fn = getattr(fg_non_pulp_module, "_resolve_dnf_default_gpgcheck")
-        default_val, err = fn(host, row)
-        assert default_val is False
-        assert "Failed to read /etc/dnf/dnf.conf" in err
-
     def test_process_node_rpm_qa_failure_returns_not_verified(self, monkeypatch):
         """rpm -qa failure returns not verified without fabricated findings (R2-O3, R2-O5)."""
         host = SimpleNamespace()
@@ -256,33 +228,6 @@ class TestNodeLevelFailureAndGpgDefaults:
         assert "✗ not verified" in msg
         assert not any("Cloud-init execution did not reach" in f for f in res.findings)
 
-    def test_process_node_repo_read_failure_returns_not_verified(self, monkeypatch):
-        """Repo listing or read failure returns not verified cleanly (R2-O3, R2-O5)."""
-        host = SimpleNamespace()
-        row = {"HOSTNAME": "node-1", "EXPECTED_FUNCTIONAL_GROUP": "fg_1"}
-
-        def mock_remote(_h, _r, cmd):
-            if "rpm -qa" in cmd:
-                return SimpleNamespace(rc=0, stdout="pkg-a|1.0-1\n")
-            if "cat /etc/dnf/dnf.conf" in cmd:
-                return SimpleNamespace(rc=0, stdout="[main]\ngpgcheck=1\n")
-            if "ls -1 /etc/yum.repos.d" in cmd:
-                return SimpleNamespace(rc=1, stdout="")
-            return SimpleNamespace(rc=0, stdout="")
-
-        monkeypatch.setattr(fg_non_pulp_module, "remote_command", mock_remote)
-        monkeypatch.setattr(
-            fg_non_pulp_module, "_declared_first_boot_packages",
-            lambda _h, _fg: (["pkg-a"], [])
-        )
-
-        fn = getattr(fg_non_pulp_module, "_process_node_non_pulp")
-        res, msg = fn(host, row, None, {}, ["192.0.2.1"])
-        assert res.success is False
-        assert res.origin == "unverifiable"
-        assert "✗ not verified" in msg
-        assert any("No repository configuration files found" in f for f in res.findings)
-
     def test_resolve_oim_admin_ip_from_network_spec(self, monkeypatch):
         """OIM admin IP is extracted from network_spec admin_network (R2-O2)."""
         host = SimpleNamespace()
@@ -304,220 +249,8 @@ class TestNodeLevelFailureAndGpgDefaults:
         ip = fn(host, {})
         assert ip == "192.0.2.100"
 
-class TestReleaseGateAndNegativeCases:
-    """Release-gate and negative-case contracts (AC-013, AC-025, Req-SEC-D-1)."""
-
-    def test_release_gate_off_skips_suite_check(self, monkeypatch):
-        """Scenario: a non-release run does not claim release evidence."""
-        monkeypatch.delenv("OMNIA_RELEASE_GATE", raising=False)
-        result = check_fg_release_qualification_single_build(None)
-        assert result["skipped"] is True
-        assert result["success"] is True
-
-    def test_release_gate_without_results_fails(self, monkeypatch):
-        """Scenario: a release gate with no suite evidence is not evidenced."""
-        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.delenv("OMNIA_RELEASE_SUITE_RESULTS", raising=False)
-        monkeypatch.delenv("OMNIA_CANDIDATE_BUILD_ID", raising=False)
-        result = check_fg_release_qualification_single_build(None)
-        assert result["success"] is False
-        assert "not evidenced" in result["error"]
-
-    def test_release_suite_passes_on_one_build(self, monkeypatch, tmp_path):
-        """Scenario: All members pass on one build."""
-        results = [
-            {"member": m, "build_id": "b-1", "status": "passed", "job_url": f"https://job/{m}"}
-            for m in RELEASE_SUITE_MEMBERS
-        ]
-        path = tmp_path / "suite.json"
-        path.write_text(json.dumps(results), encoding="utf-8")
-        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
-        monkeypatch.setenv("OMNIA_RELEASE_SUITE_RESULTS", str(path))
-        assert check_fg_release_qualification_single_build(None)["success"] is True
-
-    def test_release_suite_order_independence(self):
-        """Review item R2-G3: evaluate_release_suite is independent of row order."""
-        results_fwd = [
-            {"member": m, "build_id": "b-1", "status": "passed", "job_url": f"https://job/{m}"}
-            for m in RELEASE_SUITE_MEMBERS
-        ]
-        results_rev = list(reversed(results_fwd))
-        acc_fwd, find_fwd = evaluate_release_suite(results_fwd, "b-1")
-        acc_rev, find_rev = evaluate_release_suite(results_rev, "b-1")
-        assert acc_fwd is True and acc_rev is True
-        assert find_fwd == find_rev
-
-    def test_release_suite_conflicting_attempts_rejected(self):
-        """Review item R2-G3: duplicate conflicting attempts for the same member fail suite."""
-        results = [
-            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "https://job/1"}
-            for m in RELEASE_SUITE_MEMBERS
-        ]
-        results.append({
-            "member": RELEASE_SUITE_MEMBERS[0], "build_id": "b-1",
-            "status": "failed", "job_url": "https://job/1",
-        })
-        acc, findings = evaluate_release_suite(results, "b-1")
-        assert acc is False
-        assert any("conflicting attempt statuses" in f for f in findings)
-
-    def test_release_suite_blank_build_id_rejected(self):
-        """Review item R2-G3: blank or empty build_id is rejected as finding."""
-        results = [
-            {"member": m, "build_id": "", "status": "passed", "job_url": "https://job/1"}
-            for m in RELEASE_SUITE_MEMBERS
-        ]
-        acc, findings = evaluate_release_suite(results, "b-1")
-        assert acc is False
-        assert any("empty or blank build_id" in f for f in findings)
-
-    def test_release_suite_entry_lacking_provenance_rejected(self):
-        """Review item R2-G2: suite entries without pipeline_id/job_url/report_path are rejected."""
-        results = [
-            {"member": m, "build_id": "b-1", "status": "passed"}
-            for m in RELEASE_SUITE_MEMBERS
-        ]
-        acc, findings = evaluate_release_suite(results, "b-1")
-        assert acc is False
-        assert any("lacks run identity provenance" in f for f in findings)
-
-    def test_release_suite_entry_invalid_provenance_rejected(self):
-        """Review item R3-G3: invalid format for provenance is rejected."""
-        results = [
-            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "invalid_format"}
-            for m in RELEASE_SUITE_MEMBERS
-        ]
-        acc, findings = evaluate_release_suite(results, "b-1")
-        assert acc is False
-        assert any("invalid provenance format" in f for f in findings)
-
-    def test_release_suite_mixed_builds_rejected(self, monkeypatch, tmp_path):
-        """Scenario: Mixed-build evidence is not accepted."""
-        results = [
-            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "https://job/1"}
-            for m in RELEASE_SUITE_MEMBERS
-        ]
-        results[0]["build_id"] = "b-0"
-        path = tmp_path / "suite.json"
-        path.write_text(json.dumps(results), encoding="utf-8")
-        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
-        monkeypatch.setenv("OMNIA_RELEASE_SUITE_RESULTS", str(path))
-        result = check_fg_release_qualification_single_build(None)
-        assert result["success"] is False
-        assert "non-candidate build(s)" in result["error"]
-
-    def test_release_suite_missing_member_rejected(self, monkeypatch, tmp_path):
-        """Scenario: A required member with no result fails the suite."""
-        results = [
-            {"member": m, "build_id": "b-1", "status": "passed", "job_url": "https://job/1"}
-            for m in RELEASE_SUITE_MEMBERS[:-1]
-        ]
-        path = tmp_path / "suite.json"
-        path.write_text(json.dumps(results), encoding="utf-8")
-        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
-        monkeypatch.setenv("OMNIA_RELEASE_SUITE_RESULTS", str(path))
-        result = check_fg_release_qualification_single_build(None)
-        assert result["success"] is False
-        assert "missing required members" in result["error"]
-
-    def test_pipeline_gate_off_skips(self, monkeypatch):
-        """Scenario: Outside a release gate, pipeline evidence is not claimed."""
-        monkeypatch.delenv("OMNIA_RELEASE_GATE", raising=False)
-        assert check_fg_pipeline_evidence_dual_gitlab(None)["skipped"] is True
-
-    def test_pipeline_missing_cadence_artifact_fails(self, monkeypatch):
-        """Scenario: Gate enabled without cadence artifact reports not evidenced (R3-G1)."""
-        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
-        monkeypatch.delenv("OMNIA_CADENCE_EVIDENCE_PATH", raising=False)
-        res = check_fg_pipeline_evidence_dual_gitlab(None)
-        assert res["success"] is False
-        assert "not evidenced" in res["error"]
-
-    def test_pipeline_both_modes_from_artifact_passes(self, monkeypatch, tmp_path):
-        """Scenario: Complete cadence artifact with both modes passes (R3-G1)."""
-        artifact = {
-            "candidate_build_id": "b-1",
-            "hosted_run": {
-                "instance_url": "https://gitlab.hosted.local",
-                "pipeline_id": "101",
-                "stages": {"initialization": "passed", "build-images": "passed",
-                           "deploy": "passed", "validate": "passed", "summary": "passed"},
-                "fg_test_results": {"test_fg_expected_packages": "passed"},
-            },
-            "external_run": {
-                "instance_url": "https://gitlab.external.local",
-                "pipeline_id": "202",
-                "stages": {"initialization": "passed", "build-images": "passed",
-                           "deploy": "passed", "validate": "passed", "summary": "passed"},
-                "fg_test_results": {"test_fg_expected_packages": "passed"},
-            },
-        }
-        art_path = tmp_path / "cadence.json"
-        art_path.write_text(json.dumps(artifact), encoding="utf-8")
-        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
-        monkeypatch.setenv("OMNIA_CADENCE_EVIDENCE_PATH", str(art_path))
-        assert check_fg_pipeline_evidence_dual_gitlab(None)["success"] is True
-
-    def test_pipeline_same_instance_rejected(self, monkeypatch, tmp_path):
-        """Review item R2-G1, R2-G3: Same GitLab instance URL for both modes is rejected."""
-        artifact = {
-            "candidate_build_id": "b-1",
-            "hosted_run": {
-                "instance_url": "https://gitlab.same.local",
-                "pipeline_id": "101",
-                "stages": {"initialization": "passed", "build-images": "passed",
-                           "deploy": "passed", "validate": "passed", "summary": "passed"},
-                "fg_test_results": {"test_fg_expected_packages": "passed"},
-            },
-            "external_run": {
-                "instance_url": "https://gitlab.same.local",
-                "pipeline_id": "202",
-                "stages": {"initialization": "passed", "build-images": "passed",
-                           "deploy": "passed", "validate": "passed", "summary": "passed"},
-                "fg_test_results": {"test_fg_expected_packages": "passed"},
-            },
-        }
-        art_path = tmp_path / "cadence.json"
-        art_path.write_text(json.dumps(artifact), encoding="utf-8")
-        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
-        monkeypatch.setenv("OMNIA_CADENCE_EVIDENCE_PATH", str(art_path))
-        res = check_fg_pipeline_evidence_dual_gitlab(None)
-        assert res["success"] is False
-        assert "distinct GitLab instance" in res["error"]
-
-    def test_pipeline_stage_failure_in_artifact_rejected(self, monkeypatch, tmp_path):
-        """Review item R3-G1: Failed cadence stage in artifact rejects qualification."""
-        artifact = {
-            "candidate_build_id": "b-1",
-            "hosted_run": {
-                "instance_url": "https://gitlab.hosted.local",
-                "pipeline_id": "101",
-                "stages": {"initialization": "passed", "deploy": "failed",
-                           "build-images": "passed", "validate": "passed", "summary": "passed"},
-                "fg_test_results": {"test_fg_expected_packages": "passed"},
-            },
-            "external_run": {
-                "instance_url": "https://gitlab.external.local",
-                "pipeline_id": "202",
-                "stages": {"initialization": "passed", "build-images": "passed",
-                           "deploy": "passed", "validate": "passed", "summary": "passed"},
-                "fg_test_results": {"test_fg_expected_packages": "passed"},
-            },
-        }
-        art_path = tmp_path / "cadence.json"
-        art_path.write_text(json.dumps(artifact), encoding="utf-8")
-        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
-        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
-        monkeypatch.setenv("OMNIA_CADENCE_EVIDENCE_PATH", str(art_path))
-        res = check_fg_pipeline_evidence_dual_gitlab(None)
-        assert res["success"] is False
-        assert "Cadence stage 'deploy' failed" in res["error"]
+class TestCustomerRepositorySignatureRule:
+    """Req-SEC-D-1: customer repositories must enforce gpgcheck; only the OIM mirror is exempt."""
 
     def test_oim_pulp_mirror_gpgcheck_off_is_accepted(self, monkeypatch):
         """The OIM's own Pulp mirror is exempt from the customer GPG rule."""
@@ -564,6 +297,9 @@ class TestReleaseGateAndNegativeCases:
         assert ok is False
 
 
+_AIRGAP_COVERAGE = {"candidate_build_id": "b-1", "build": True, "deploy": True, "validate": True}
+
+
 class TestAirgapNetworkTraceContracts:
     """TC-NFT-012, NFR-5: Air-gap network trace evaluator contracts."""
 
@@ -577,7 +313,9 @@ class TestAirgapNetworkTraceContracts:
             {"host": "oim.local", "port": 2225},
         ]
 
-        compliant, findings = verify_airgap_network_trace(ok_calls, allowed)
+        compliant, findings = verify_airgap_network_trace(
+            ok_calls, allowed, _AIRGAP_COVERAGE, "b-1"
+        )
         assert compliant is True
         assert not findings
 
@@ -596,7 +334,7 @@ class TestAirgapNetworkTraceContracts:
             {"host": "2001:db8:0:0:0:0:0:1", "port": 443},
             {"host": "[2001:db8::2]", "port": 8443},
         ]
-        compliant, findings = verify_airgap_network_trace(calls, allowed)
+        compliant, findings = verify_airgap_network_trace(calls, allowed, _AIRGAP_COVERAGE, "b-1")
         assert compliant is True
         assert not findings
 
@@ -610,3 +348,322 @@ class TestAirgapNetworkTraceContracts:
         compliant, findings = verify_airgap_network_trace(calls, allowed)
         assert compliant is False
         assert any("Malformed port" in f for f in findings)
+
+    def test_airgap_empty_trace_without_coverage_not_verified(self):
+        """Same rule as the pipeline evaluator: an uncovered empty capture is not compliant."""
+        compliant, findings = verify_airgap_network_trace([], ["repo.example"])
+        assert compliant is False
+        assert any("Trace coverage is missing" in f for f in findings)
+
+    def test_airgap_partial_or_foreign_coverage_rejected(self):
+        """Coverage must span build, deploy and validate for the expected candidate."""
+        partial = {"candidate_build_id": "b-1", "build": True}
+        foreign = dict(_AIRGAP_COVERAGE, candidate_build_id="b-0")
+        ok1, f1 = verify_airgap_network_trace([], ["repo.example"], partial, "b-1")
+        ok2, f2 = verify_airgap_network_trace([], ["repo.example"], foreign, "b-1")
+        assert ok1 is False and any("['deploy', 'validate']" in f for f in f1)
+        assert ok2 is False and any("does not match expected 'b-1'" in f for f in f2)
+
+    def test_airgap_configured_pulp_endpoint_rejected(self):
+        """A configured Pulp endpoint on an allowed OIM host is still a breach."""
+        calls = [{"host": "192.0.2.10", "port": 9443}, {"host": "192.0.2.10", "port": 53}]
+        compliant, findings = verify_airgap_network_trace(
+            calls, ["192.0.2.10"], _AIRGAP_COVERAGE, "b-1", pulp_endpoints=["192.0.2.10:9443"]
+        )
+        assert compliant is False
+        assert sum("Pulp endpoint" in f for f in findings) == 1
+
+
+def _write(root, relative, text):
+    path = os.path.join(str(root), *relative.strip("/").split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def _run_probe(root, extra_env=None, pythonpath=None):
+    """Run the node-side probe locally against a fake filesystem root."""
+    env = dict(os.environ)
+    env["OMNIA_REPO_PROBE_ROOT"] = str(root)
+    env.setdefault("OMNIA_REPO_PROBE_FORCE_FILES", "1")
+    env.pop("PYTHONPATH", None)
+    if pythonpath:
+        env["PYTHONPATH"] = str(pythonpath)
+    env.update(extra_env or {})
+    done = subprocess.run(
+        [sys.executable, "-c", EFFECTIVE_REPO_PROBE_SCRIPT],
+        capture_output=True, text=True, env=env, check=False, timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    repos, findings = parse_effective_repo_probe(done.stdout)
+    assert repos is not None, findings
+    return {r["id"]: r for r in repos}, findings, done.stdout
+
+
+def _probe_payload(root):
+    """Run the probe in file mode and return the parsed (repos, findings), repos may be None."""
+    env = dict(os.environ, OMNIA_REPO_PROBE_ROOT=str(root), OMNIA_REPO_PROBE_FORCE_FILES="1")
+    env.pop("PYTHONPATH", None)
+    done = subprocess.run(
+        [sys.executable, "-c", EFFECTIVE_REPO_PROBE_SCRIPT],
+        capture_output=True, text=True, env=env, check=False, timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    return parse_effective_repo_probe(done.stdout)
+
+
+class TestEffectiveDnfRepositories:
+    """R4/R5: V727 inspects DNF's effective repositories, not only /etc/yum.repos.d."""
+
+    def test_unsafe_repo_in_other_default_reposdir_is_caught(self, tmp_path):
+        """Safe repo in /etc/yum.repos.d plus gpgcheck=0 repo in /etc/yum/repos.d -> caught."""
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\n")
+        _write(tmp_path, "/etc/yum.repos.d/safe.repo",
+               "[safe]\nbaseurl=https://repo.example.com/safe\ngpgcheck=1\n")
+        _write(tmp_path, "/etc/yum/repos.d/unsafe.repo",
+               "[unsafe]\nbaseurl=https://repo.example.com/unsafe\ngpgcheck=0\n")
+
+        repos, findings, _ = _run_probe(tmp_path)
+        secure, insecure, _ = verify_repository_signature_enforcement(list(repos.values()))
+
+        assert not findings
+        assert set(repos) == {"safe", "unsafe"}
+        assert secure is False
+        assert insecure == ["unsafe"]
+
+    def test_configured_reposdir_replaces_the_default_directories(self, tmp_path):
+        """reposdir override: DNF reads only the configured directory, so only it is judged."""
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\nreposdir=/opt/customer/repos\n")
+        _write(tmp_path, "/etc/yum.repos.d/safe.repo",
+               "[safe]\nbaseurl=https://repo.example.com/safe\ngpgcheck=1\n")
+        _write(tmp_path, "/opt/customer/repos/unsafe.repo",
+               "[unsafe]\nbaseurl=https://repo.example.com/unsafe\ngpgcheck=0\n")
+
+        repos, _, _ = _run_probe(tmp_path)
+        secure, insecure, _ = verify_repository_signature_enforcement(list(repos.values()))
+
+        assert set(repos) == {"unsafe"}
+        assert secure is False and insecure == ["unsafe"]
+
+    def test_gpgcheck_inherits_main_and_dnf_default(self, tmp_path):
+        """[main] gpgcheck=0 is inherited; with no [main] gpgcheck DNF's default (False) applies."""
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=0\n")
+        _write(tmp_path, "/etc/yum.repos.d/a.repo", "[a]\nbaseurl=https://r/a\n")
+        repos, _, _ = _run_probe(tmp_path)
+        assert repos["a"]["gpgcheck"] is False
+
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\nkeepcache=1\n")
+        repos, _, _ = _run_probe(tmp_path)
+        assert repos["a"]["gpgcheck"] is False
+
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\n")
+        repos, _, _ = _run_probe(tmp_path)
+        assert repos["a"]["gpgcheck"] is True
+
+    def test_repository_defined_in_dnf_conf_is_included(self, tmp_path):
+        """A repository section inside dnf.conf itself is part of the effective set."""
+        _write(tmp_path, "/etc/dnf/dnf.conf",
+               "[main]\ngpgcheck=1\n\n[inline]\nbaseurl=https://r/inline\ngpgcheck=0\n")
+
+        repos, _, _ = _run_probe(tmp_path)
+
+        assert "main" not in repos
+        assert repos["inline"]["gpgcheck"] is False
+
+    def test_duplicate_repo_id_across_files_is_reported(self, tmp_path):
+        """The same repository ID in two files is reported (R2-O9)."""
+        _write(tmp_path, "/etc/yum.repos.d/one.repo", "[dup]\nbaseurl=https://r/1\ngpgcheck=1\n")
+        _write(tmp_path, "/etc/distro.repos.d/two.repo", "[dup]\nbaseurl=https://r/2\ngpgcheck=1\n")
+
+        _, findings, _ = _run_probe(tmp_path)
+
+        assert any("Duplicate repository id 'dup'" in f for f in findings)
+
+    def test_unparsable_repo_file_is_reported(self, tmp_path):
+        """A malformed .repo file is a finding, not a silent skip."""
+        _write(tmp_path, "/etc/yum.repos.d/bad.repo", "baseurl=https://r/no-section\n")
+
+        _, findings, _ = _run_probe(tmp_path)
+
+        assert any("Cannot parse" in f and "bad.repo" in f for f in findings)
+
+    def test_dnf_api_is_preferred_when_available(self, tmp_path):
+        """With the DNF Python API present the probe reports DNF's own effective values."""
+        fake = tmp_path / "fakepkgs" / "dnf"
+        fake.mkdir(parents=True)
+        (fake / "__init__.py").write_text(
+            "class _Repo:\n"
+            "    def __init__(self, rid, gpg):\n"
+            "        self.id, self.enabled, self.gpgcheck = rid, True, gpg\n"
+            "        self.baseurl = ['https://r/' + rid]\n"
+            "        self.mirrorlist, self.metalink = None, None\n"
+            "class _Repos:\n"
+            "    def all(self):\n"
+            "        return [_Repo('api-safe', True), _Repo('api-unsafe', False)]\n"
+            "class _Conf:\n"
+            "    def read(self):\n"
+            "        return None\n"
+            "class Base:\n"
+            "    def __init__(self):\n"
+            "        self.conf, self.repos = _Conf(), _Repos()\n"
+            "    def read_all_repos(self):\n"
+            "        return None\n",
+            encoding="utf-8",
+        )
+
+        repos, _, stdout = _run_probe(
+            tmp_path, {"OMNIA_REPO_PROBE_FORCE_FILES": "0"}, tmp_path / "fakepkgs"
+        )
+
+        assert '"source": "dnf-api"' in stdout
+        assert repos["api-unsafe"]["gpgcheck"] is False
+        assert repos["api-safe"]["gpgcheck"] is True
+
+    def test_probe_output_validation(self):
+        """Missing, invalid or malformed probe output leaves the node not verified."""
+        marker = "OMNIA_EFFECTIVE_REPOS="
+        assert parse_effective_repo_probe("noise only")[0] is None
+        assert parse_effective_repo_probe(marker + "{not json")[0] is None
+        assert parse_effective_repo_probe(marker + json.dumps({"repos": [{"id": ""}]}))[0] is None
+        repos, findings = parse_effective_repo_probe(
+            "warning\n" + marker + json.dumps(
+                {"source": "files", "complete": True, "repos": [], "findings": ["f1"]})
+        )
+        assert repos == [] and findings == ["f1"]
+        assert parse_effective_repo_probe(
+            marker + json.dumps({"source": "other", "complete": True, "repos": []}))[0] is None
+        assert parse_effective_repo_probe(
+            marker + json.dumps({"source": "files", "repos": []}))[0] is None
+
+    def test_dnf5_repository_override_is_not_verified(self, tmp_path):
+        """R6: a DNF5 override (config-manager setopt) the file view ignores is not a pass."""
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\n")
+        _write(tmp_path, "/etc/yum.repos.d/safe.repo",
+               "[safe]\nbaseurl=https://repo.example.com/safe\ngpgcheck=1\n")
+        _write(tmp_path, "/etc/dnf/repos.override.d/99-config_manager.repo",
+               "[safe]\ngpgcheck=0\n")
+
+        repos, findings = _probe_payload(tmp_path)
+
+        assert repos is None
+        assert any("not verified" in f and "repos.override.d" in f for f in findings)
+
+    def test_dnf5_binary_makes_file_view_incomplete(self, tmp_path):
+        """R6: on a DNF5 node without the DNF4 API the file view is never trusted."""
+        _write(tmp_path, "/etc/yum.repos.d/safe.repo",
+               "[safe]\nbaseurl=https://repo.example.com/safe\ngpgcheck=1\n")
+        _write(tmp_path, "/usr/bin/dnf5", "#!/bin/sh\n")
+
+        repos, findings = _probe_payload(tmp_path)
+
+        assert repos is None
+        assert any("/usr/bin/dnf5" in f for f in findings)
+
+
+class TestNotVerifiedNodes:
+    """R2-O5 / R5: nodes that cannot be inspected fail without fabricated stage results."""
+
+    def test_probe_failure_returns_not_verified(self, monkeypatch):
+        """A failing effective-repository probe marks the node not verified."""
+        def remote(_h, _r, cmd):
+            if "rpm -qa" in cmd:
+                return SimpleNamespace(rc=0, stdout="pkg-a|1.0-1\n")
+            return SimpleNamespace(rc=127, stdout="")
+        monkeypatch.setattr(fg_non_pulp_module, "remote_command", remote)
+        monkeypatch.setattr(fg_non_pulp_module, "_declared_first_boot_packages",
+                            lambda _h, _fg: ([], []))
+
+        fn = getattr(fg_non_pulp_module, "_process_node_non_pulp")
+        res, msg = fn(SimpleNamespace(), {"HOSTNAME": "n1", "EXPECTED_FUNCTIONAL_GROUP": "fg_1"},
+                      None, {}, ["192.0.2.1"])
+
+        assert res.success is False and res.verified is False
+        assert "Effective DNF repository probe failed (exit 127)" in msg
+
+    def test_node_without_repositories_returns_not_verified(self, monkeypatch):
+        """A probe that finds no repositories at all leaves the node not verified."""
+        marker = "OMNIA_EFFECTIVE_REPOS="
+
+        def remote(_h, _r, cmd):
+            if "rpm -qa" in cmd:
+                return SimpleNamespace(rc=0, stdout="pkg-a|1.0-1\n")
+            return SimpleNamespace(rc=0, stdout=marker + json.dumps(
+                {"source": "dnf-api", "complete": True, "repos": []}))
+        monkeypatch.setattr(fg_non_pulp_module, "remote_command", remote)
+        monkeypatch.setattr(fg_non_pulp_module, "_declared_first_boot_packages",
+                            lambda _h, _fg: ([], []))
+
+        fn = getattr(fg_non_pulp_module, "_process_node_non_pulp")
+        res, msg = fn(SimpleNamespace(), {"HOSTNAME": "n1", "EXPECTED_FUNCTIONAL_GROUP": "fg_1"},
+                      None, {}, ["192.0.2.1"])
+
+        assert res.verified is False
+        assert "No DNF repositories are configured" in msg
+
+    def test_not_verified_record_does_not_claim_service_or_cloud_init_failure(self):
+        """The node record fails packages and marks unchecked stages as not evaluated."""
+        res = getattr(fg_non_pulp_module, "_not_verified_result")(
+            {"HOSTNAME": "n1"}, "fg_1", "probe failed"
+        )
+
+        stages = res.to_node_record().stages
+
+        assert stages["packages"]["result"] == "failed"
+        assert stages["packages"]["findings"] == ["probe failed"]
+        assert stages["services"] == {"result": "not_evaluated", "findings": []}
+        assert stages["cloud_init"] == {"result": "not_evaluated", "findings": []}
+
+    def test_unresolved_oim_address_is_not_verified(self, monkeypatch):
+        """Without an OIM admin address no node is judged; the check is not verified."""
+        monkeypatch.setattr(fg_non_pulp_module, "load_runtime_context",
+                            lambda _h: {"rows": [{"HOSTNAME": "n1",
+                                                  "EXPECTED_FUNCTIONAL_GROUP": "fg_1"}]})
+        monkeypatch.setattr(fg_non_pulp_module, "resolve_fg_scope", lambda _s, rows: rows)
+        monkeypatch.setattr(fg_non_pulp_module, "_resolve_build_status", lambda _h: None)
+        monkeypatch.setattr(fg_non_pulp_module, "_resolve_oim_admin_ip", lambda _h, _c: "")
+
+        result = fg_non_pulp_module.check_fg_non_pulp_repositories(SimpleNamespace())
+
+        assert result["success"] is False
+        assert "Unable to resolve OIM admin address" in str(result["details"]["fields"])
+
+
+class TestOimPulpMirrorExemption:
+    """Only the OIM's own Pulp mirror is exempt from the customer GPG rule."""
+
+    def test_oim_pulp_mirror_gpgcheck_off_is_accepted(self, monkeypatch):
+        """The OIM mirror (admin address + /pulp/content/) may run with gpgcheck=0."""
+        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
+        repos = [{"id": "offline", "baseurl": "https://192.0.2.10:2225/pulp/content/x/",
+                  "enabled": True, "gpgcheck": False}]
+        ok, insecure, _ = verify_repository_signature_enforcement(repos, ["192.0.2.10"])
+        assert ok is True and not insecure
+
+    def test_pulp_path_on_other_host_is_not_exempt(self, monkeypatch):
+        """A Pulp-like path on another host is a customer repository."""
+        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
+        repos = [{"id": "spoof", "baseurl": "https://198.51.100.7:2225/pulp/content/x/",
+                  "enabled": True, "gpgcheck": False}]
+        ok, insecure, _ = verify_repository_signature_enforcement(repos, ["192.0.2.10"])
+        assert ok is False and insecure == ["spoof"]
+
+    def test_unset_oim_address_is_fail_closed(self, monkeypatch):
+        """Without any OIM address no repository is exempt."""
+        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
+        repos = [{"id": "offline", "baseurl": "https://192.0.2.10:2225/pulp/content/x/",
+                  "enabled": True, "gpgcheck": False}]
+        ok, _, _ = verify_repository_signature_enforcement(repos)
+        assert ok is False
+
+    def test_mixed_baseurls_or_mirrorlist_are_not_exempt(self, monkeypatch):
+        """A repository is exempt only when every source is the OIM Pulp mirror."""
+        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
+        oim = ["192.0.2.10"]
+        mixed = {"baseurl": "https://192.0.2.10:2225/pulp/content/x/ https://evil.example/x/"}
+        mirror = {"baseurl": "https://192.0.2.10:2225/pulp/content/x/",
+                  "mirrorlist": "https://evil.example/list"}
+        only_oim = {"baseurl": "https://192.0.2.10:2225/pulp/content/a/ "
+                               "https://192.0.2.10:2225/pulp/content/b/"}
+        assert is_customer_repository(mixed, oim) is True
+        assert is_customer_repository(mirror, oim) is True
+        assert is_customer_repository(only_oim, oim) is False

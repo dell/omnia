@@ -228,7 +228,8 @@ def test_tcnft012_airgap_non_pulp_operation():
         {"host": "internal-harbor.customer.org", "port": 443},
     ]
     allowed = ["custom-repo.customer.org", "internal-harbor.customer.org"]
-    compliant, findings = verify_airgap_network_trace(calls, allowed)
+    coverage = {"candidate_build_id": "b-1", "build": True, "deploy": True, "validate": True}
+    compliant, findings = verify_airgap_network_trace(calls, allowed, coverage, "b-1")
     assert compliant is True
     assert not findings
 
@@ -237,6 +238,8 @@ def test_tcnft012_airgap_non_pulp_operation():
         {"host": "custom-repo.customer.org", "port": 443},
         {"host": "pulp.oim.local", "port": 24817},
     ]
-    compliant, findings = verify_airgap_network_trace(breach_calls, allowed)
+    compliant, findings = verify_airgap_network_trace(
+        breach_calls, allowed, coverage, "b-1"
+    )
     assert compliant is False
     assert any("Pulp endpoint" in f for f in findings)

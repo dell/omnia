@@ -37,12 +37,11 @@ from __future__ import annotations
 import configparser
 import io
 import ipaddress
-import json
 import os
 import posixpath
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit
 
 from ._prepare_helpers import read_yaml_mapping
@@ -53,6 +52,7 @@ from ._pxeboot_helpers import (
     runtime_exception,
     runtime_result,
 )
+from ._dnf_repo_probe import EFFECTIVE_REPO_PROBE_COMMAND, parse_effective_repo_probe
 from ._workload_helpers import optional_skip as _skip
 from .fg_validation_func import (
     _check_build_status_origin,
@@ -82,10 +82,27 @@ class NonPulpValidationResult:
     cloud_init_passed: bool = True
     services_passed: bool = True
     pulp_independent: bool = True
+    verified: bool = True
 
     def to_node_record(self) -> NodeValidationRecord:
-        """Convert result into standard Orchestrator validation node record format."""
+        """Convert result into standard Orchestrator validation node record format.
+
+        A node that could not be inspected fails the packages stage with the reason, and its
+        service and cloud-init stages are reported as not evaluated instead of failed.
+        """
         pf = list(self.findings) if not self.success else []
+        if not self.verified:
+            unchecked = {"result": "not_evaluated", "findings": []}
+            stages = {
+                "packages": {"result": "failed", "findings": pf,
+                             "declared_extras": list(self.declared_extras)},
+                "services": dict(unchecked),
+                "cloud_init": dict(unchecked),
+                "functional": {"result": "failed", "findings": []},
+            }
+            return NodeValidationRecord(
+                self.hostname, f"TAG_{self.hostname}", self.functional_group, stages
+            )
         stages = {
             "packages": {"result": self.package_status if self.success else "failed",
                          "findings": pf, "declared_extras": list(self.declared_extras)},
@@ -128,16 +145,18 @@ def verify_first_boot_cloud_init_packages(
 
 def parse_yum_repo_configuration(
     repo_content: str,
-    default_gpgcheck: bool = True,
+    default_gpgcheck: bool = False,
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
-    """Parse YUM/DNF repository INI files into structured repo descriptors.
+    """Parse YUM/DNF repository INI text into structured repo descriptors.
 
-    Handles duplicate sections across separate repo files as configuration findings
-    rather than dropping all entries (C1).
+    Duplicate section names inside ``repo_content`` are reported as findings instead of
+    dropping every entry. Duplicates across separate files are detected by the effective
+    repository probe (``EFFECTIVE_REPO_PROBE_SCRIPT``), which reads each file separately.
 
     Args:
-        repo_content: Raw text content of .repo files (or single file).
-        default_gpgcheck: Default gpgcheck setting (derived from /etc/dnf/dnf.conf [main]).
+        repo_content: Raw text content of one or more repository sections.
+        default_gpgcheck: Inherited gpgcheck value; DNF's built-in default is False
+            (dnf.conf(5)), overridden by ``[main] gpgcheck``.
 
     Returns:
         Tuple of (repos_list, parsing_findings).
@@ -183,18 +202,24 @@ def parse_yum_repo_configuration(
 def is_customer_repository(repo: Dict[str, Any], allowed_oim_ips: Sequence[str] = ()) -> bool:
     """Return False only for this OIM's own Pulp mirror.
 
-    The mirror is identified by the OIM admin address and a /pulp/content/ path.
-    Every other repository, including unknown hosts and empty baseurl, is a customer
-    repository and must enable gpgcheck.
+    The mirror is identified by the OIM admin address and a /pulp/content/ path on every
+    baseurl. A repository with any other baseurl, a mirrorlist or metalink, an unknown host,
+    or an empty baseurl is a customer repository and must enable gpgcheck.
     """
-    parts = urlsplit(str(repo.get("baseurl", "")).strip())
-    oim_candidates = set(allowed_oim_ips)
+    if str(repo.get("mirrorlist") or "").strip() or str(repo.get("metalink") or "").strip():
+        return True
+    urls = str(repo.get("baseurl", "")).split()
+    oim_candidates = {ip.strip() for ip in allowed_oim_ips if str(ip).strip()}
     env_ip = os.getenv("SYSTEM_ADMIN_NIC_IPV4", "").strip()
     if env_ip:
         oim_candidates.add(env_ip)
-    if parts.hostname and oim_candidates and parts.hostname in oim_candidates:
-        return not parts.path.startswith("/pulp/content/")
-    return True
+    if not urls or not oim_candidates:
+        return True
+    for url in urls:
+        parts = urlsplit(url)
+        if parts.hostname not in oim_candidates or not parts.path.startswith("/pulp/content/"):
+            return True
+    return False
 
 
 def verify_repository_signature_enforcement(
@@ -404,46 +429,33 @@ def _resolve_oim_admin_ip(host, context: Dict[str, Any]) -> str:
     return env_ip
 
 
-def _resolve_dnf_default_gpgcheck(host, row: Dict[str, str]) -> Tuple[bool, Optional[str]]:
-    """Read /etc/dnf/dnf.conf on the node to determine default gpgcheck setting (R2-O1).
-
-    Per dnf.conf(5), built-in default is False (0). If unreadable, reports not verified.
-    """
-    dnf_cmd = remote_command(host, row, "cat /etc/dnf/dnf.conf 2>/dev/null")
-    if dnf_cmd.rc != 0:
-        return False, f"Failed to read /etc/dnf/dnf.conf (exit {dnf_cmd.rc})"
-    if not dnf_cmd.stdout.strip():
-        return False, None
-    parser = configparser.ConfigParser(interpolation=None)
-    try:
-        parser.read_file(io.StringIO(dnf_cmd.stdout))
-        if parser.has_option("main", "gpgcheck"):
-            return parser.get("main", "gpgcheck").strip().lower() in ("1", "true", "yes"), None
-    except (configparser.Error, UnicodeDecodeError) as exc:
-        return False, f"Error parsing /etc/dnf/dnf.conf: {exc}"
-    return False, None
-
-
-def _read_all_node_repo_configs(
+def _read_effective_repo_configs(
     host,
     row: Dict[str, str],
-    default_gpgcheck: bool,
 ) -> Tuple[bool, List[Dict[str, Any]], List[str]]:
-    """Read each .repo file on the node individually to detect duplicate sections cleanly."""
-    list_cmd = remote_command(host, row, "ls -1 /etc/yum.repos.d/*.repo 2>/dev/null || true")
-    if list_cmd.rc != 0 or not list_cmd.stdout.strip():
-        return False, [], ["No repository configuration files found or read failed on node"]
-    all_repos: List[Dict[str, Any]] = []
-    all_findings: List[str] = []
-    for rf in (f.strip() for f in list_cmd.stdout.splitlines() if f.strip()):
-        cat_cmd = remote_command(host, row, f"cat '{rf}' 2>/dev/null")
-        if cat_cmd.rc != 0:
-            all_findings.append(f"Failed to read repository file '{rf}'")
-            continue
-        repos, findings = parse_yum_repo_configuration(cat_cmd.stdout, default_gpgcheck)
-        all_repos += repos
-        all_findings += findings
-    return True, all_repos, all_findings
+    """Return (read_ok, repos, findings) for DNF's effective repositories on one node."""
+    probe = remote_command(host, row, EFFECTIVE_REPO_PROBE_COMMAND)
+    if probe.rc != 0:
+        return False, [], [f"Effective DNF repository probe failed (exit {probe.rc})"]
+    repos, findings = parse_effective_repo_probe(probe.stdout)
+    if repos is None:
+        return False, [], findings
+    if not repos:
+        return False, [], ["No DNF repositories are configured on the node"]
+    return True, repos, findings
+
+
+def _not_verified_result(row: Dict[str, str], fg: str, reason: str) -> NonPulpValidationResult:
+    """Return a failed result for a node whose configuration could not be inspected."""
+    return NonPulpValidationResult(
+        success=False,
+        hostname=row.get("HOSTNAME", "unknown"),
+        functional_group=fg,
+        origin="unverifiable",
+        package_status="unverifiable",
+        findings=[reason],
+        verified=False,
+    )
 
 
 def _process_node_non_pulp(
@@ -463,50 +475,13 @@ def _process_node_non_pulp(
     rpm_cmd = remote_command(host, row, "rpm -qa --qf '%{NAME}|%{VERSION}-%{RELEASE}\\n'")
     if rpm_cmd.rc != 0:
         err = f"Failed to query installed RPMs (exit {rpm_cmd.rc})"
-        res = NonPulpValidationResult(
-            success=False,
-            hostname=row.get("HOSTNAME", "unknown"),
-            functional_group=fg,
-            origin="unverifiable",
-            package_status="unverifiable",
-            findings=[err],
-            cloud_init_passed=False,
-            services_passed=False,
-            pulp_independent=True,
-        )
-        return res, f"✗ not verified: {err}"
+        return _not_verified_result(row, fg, err), f"✗ not verified: {err}"
 
     installed_pkgs = parse_rpm_query_output(rpm_cmd.stdout)
-    default_gpg, dnf_err = _resolve_dnf_default_gpgcheck(host, row)
-    if dnf_err:
-        res = NonPulpValidationResult(
-            success=False,
-            hostname=row.get("HOSTNAME", "unknown"),
-            functional_group=fg,
-            origin="unverifiable",
-            package_status="unverifiable",
-            findings=[dnf_err],
-            cloud_init_passed=False,
-            services_passed=False,
-            pulp_independent=True,
-        )
-        return res, f"✗ not verified: {dnf_err}"
-
-    read_ok, repo_configs, repo_read_findings = _read_all_node_repo_configs(host, row, default_gpg)
+    read_ok, repo_configs, repo_read_findings = _read_effective_repo_configs(host, row)
     if not read_ok:
         err = "; ".join(repo_read_findings)
-        res = NonPulpValidationResult(
-            success=False,
-            hostname=row.get("HOSTNAME", "unknown"),
-            functional_group=fg,
-            origin="unverifiable",
-            package_status="unverifiable",
-            findings=[err],
-            cloud_init_passed=False,
-            services_passed=False,
-            pulp_independent=True,
-        )
-        return res, f"✗ not verified: {err}"
+        return _not_verified_result(row, fg, err), f"✗ not verified: {err}"
 
     ci_ok, _ = direct_cloud_init_probe(host, row)
     services_ok, _ = _check_node_services_and_ci(host, row)
@@ -576,6 +551,11 @@ def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
         return runtime_result(all_passed, summary, fields)
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)
+
+
+TRACE_REQUIRED_PHASES: Tuple[str, ...] = ("build", "deploy", "validate")
+
+DEFAULT_PULP_PORTS: Tuple[int, ...] = (2225, 24817)
 
 
 def _normalize_host(raw_host: str) -> str:
@@ -651,278 +631,122 @@ def _parse_allowed_endpoint(endpoint: str) -> Tuple[str, Optional[int]]:
             return _normalize_host(h), int(p)
     return _normalize_host(ep), None
 
-def verify_airgap_network_trace(
-    network_calls: Optional[Sequence[Dict[str, Any]]],
-    configured_endpoints: Sequence[str],
-) -> Tuple[bool, List[str]]:
-    """Verify air-gapped operation has zero unconfigured network calls (TC-NFT-012, NFR-5)."""
+def _verify_trace_coverage(
+    trace_coverage: Optional[Mapping[str, Any]],
+    expected_candidate_build_id: str,
+) -> List[str]:
+    """Return findings unless the capture spans every required phase of the expected candidate."""
+    if not isinstance(trace_coverage, Mapping) or not trace_coverage:
+        return [
+            "Trace coverage is missing; the capture cannot be shown to span "
+            f"{', '.join(TRACE_REQUIRED_PHASES)}"
+        ]
     findings: List[str] = []
-    if network_calls is None:
-        findings.append('Network capture is missing; air-gap compliance cannot be verified')
-        return False, findings
-    if len(network_calls) == 0:
-        return True, []
-    allowed_parsed = [
-        _parse_allowed_endpoint(ep)
-        for ep in configured_endpoints
-        if ep and str(ep).strip()
-    ]
-    for call in network_calls:
-        if not isinstance(call, dict):
-            findings.append(f'Invalid call record: expected dict, got {type(call).__name__}')
-            continue
-        dest_host, dest_port, dest_path, parse_err = _parse_destination(call)
-        if parse_err:
-            findings.append(f'Air-gap breach: {parse_err}')
-            continue
-        if not dest_host:
-            findings.append(f'Invalid call record with missing destination: {call}')
-            continue
-        if (
-            '/pulp/' in dest_path
-            or dest_port in (2225, 24817)
-            or dest_host.endswith('.pulp.internal')
-        ):
-            findings.append(
-                f"Air-gap breach: unexpected network call to Pulp endpoint '{dest_host}'"
-            )
-            continue
-        matched = any(
-            dest_host == h and (p is None or dest_port == p)
-            for h, p in allowed_parsed
-        )
-        if not matched:
-            dest_repr = f'{dest_host}:{dest_port}' if dest_port else dest_host
-            findings.append(
-                f"Air-gap breach: unconfigured external network call to '{dest_repr}'"
-            )
-    return len(findings) == 0, findings
-
-RELEASE_GATE_ENV = 'OMNIA_RELEASE_GATE'
-RELEASE_SUITE_MEMBERS: Tuple[str, ...] = (
-    'fr3_deployed_node_checks',
-    'fr4_recovery_validation',
-    'fr6_1_pure_deployment',
-    'fr6_1_mixed_deployment',
-    'fr6_1_hybrid_deployment',
-    'fr6_2_reference_fg',
-    'fr7_non_pulp_run',
-    'fr10_hosted_gitlab',
-    'fr10_external_gitlab',
-)
-
-def _release_gate_enforced() -> bool:
-    """Check whether release gate execution is enforced."""
-    return os.getenv(RELEASE_GATE_ENV, '').strip().lower() == 'true'
-
-def _is_valid_provenance(val: str) -> bool:
-    """Validate format of provenance: numeric ID, http/https URL, or file path."""
-    if not val:
-        return False
-    if val.isdigit():
-        return True
-    if val.startswith(("http://", "https://")) and len(val) > 8:
-        return True
-    if val.startswith(("/", "./")) or val.endswith((".json", ".yml", ".yaml", ".log")):
-        return True
-    return False
-
-
-def _evaluate_member_suite_attempts(
-    member: str,
-    attempts: List[Dict[str, Any]],
-    clean_candidate: str,
-) -> Tuple[bool, List[str]]:
-    findings: List[str] = []
-    m_builds = {str(a.get('build_id', '')).strip() for a in attempts}
-    m_statuses = {str(a.get('status', '')).strip().lower() for a in attempts}
-
-    for a in attempts:
-        prov = str(a.get('pipeline_id') or a.get('job_url') or a.get('report_path') or '').strip()
-        if not prov:
-            findings.append(f"Member '{member}' entry lacks run identity provenance")
-        elif not _is_valid_provenance(prov):
-            findings.append(
-                f"Member '{member}' entry has invalid provenance format: '{prov}'"
-            )
-
-    if len(m_builds) > 1:
-        findings.append(f"Member '{member}' has conflicting build evidence: {sorted(m_builds)}")
-    if clean_candidate and any(b != clean_candidate for b in m_builds):
-        non_cands = sorted(b for b in m_builds if b != clean_candidate)
-        findings.append(
-            f"Member '{member}' evaluated on non-candidate build(s): "
-            f"{non_cands} (expected '{clean_candidate}')"
-        )
-    has_failure = any(s not in ('passed', 'success') for s in m_statuses)
-    has_pass = any(s in ('passed', 'success') for s in m_statuses)
-    if has_failure and has_pass:
-        findings.append(f"Member '{member}' has conflicting attempt statuses: {sorted(m_statuses)}")
-        return False, findings
-    if has_failure or not has_pass:
-        for a in attempts:
-            st = str(a.get('status', '')).strip().lower()
-            bid = a.get('build_id')
-            if st not in ('passed', 'success'):
-                findings.append(
-                    f"Member '{member}' failed on build '{bid}': status='{st}'"
-                )
-        return False, findings
-
-    return True, findings
-
-def evaluate_release_suite(results: Any, candidate_build_id: str) -> Tuple[bool, List[str]]:
-    """Evaluate suite member results against candidate build ID (AC-013)."""
-    findings: List[str] = []
-    clean_candidate = str(candidate_build_id or '').strip()
-    if not clean_candidate:
-        findings.append('Candidate build ID must be an explicit, non-blank string')
-
-    attempts_by_member: Dict[str, List[Dict[str, Any]]] = {}
-    evaluated_builds: Set[str] = set()
-
-    for entry in results if isinstance(results, list) else []:
-        if not isinstance(entry, dict):
-            findings.append(f'Malformed suite result entry: {entry}')
-            continue
-        member = str(entry.get('member', '')).strip()
-        bid = str(entry.get('build_id', '')).strip()
-        if not bid:
-            findings.append(f"Member '{member}' has an empty or blank build_id")
-        else:
-            evaluated_builds.add(bid)
-        attempts_by_member.setdefault(member, []).append(entry)
-
-    members_passed: List[str] = []
-    for member in sorted(attempts_by_member.keys()):
-        m_passed, m_findings = _evaluate_member_suite_attempts(
-            member, attempts_by_member[member], clean_candidate
-        )
-        findings.extend(m_findings)
-        if m_passed:
-            members_passed.append(member)
-
-    if len(evaluated_builds) > 1:
-        findings.append(
-            f'Suite members passed across multiple builds ({sorted(evaluated_builds)}); '
-            'rolling green across different builds is not accepted'
-        )
-    missing = [m for m in RELEASE_SUITE_MEMBERS if m not in members_passed]
+    missing = [phase for phase in TRACE_REQUIRED_PHASES if trace_coverage.get(phase) is not True]
     if missing:
-        findings.append(f'Release qualification suite is missing required members: {missing}')
-
-    accepted = (
-        bool(clean_candidate) and len(evaluated_builds) == 1
-        and clean_candidate in evaluated_builds and not missing and not findings
-    )
-    return accepted, findings
-
-def check_fg_release_qualification_single_build(host) -> Dict[str, Any]:
-    """TC-FVT-013: Verify release suite passed on one qualifying build (AC-013)."""
-    summary = 'Single-build release qualification suite evaluation'
-    try:
-        _ = host
-        if not _release_gate_enforced():
-            return _skip(summary, f'Not a release-gate run ({RELEASE_GATE_ENV} is not true)')
-        build_id = os.getenv('OMNIA_CANDIDATE_BUILD_ID', '').strip()
-        res_path = os.getenv('OMNIA_RELEASE_SUITE_RESULTS', '').strip()
-        if not build_id or not res_path:
-            reason = ('release gate needs OMNIA_CANDIDATE_BUILD_ID and '
-                      'OMNIA_RELEASE_SUITE_RESULTS: not evidenced')
-            return runtime_result(False, summary, [('Evidence', 'not evidenced')], reason)
-        with open(res_path, encoding='utf-8') as results_file:
-            results = json.load(results_file)
-        accepted, findings = evaluate_release_suite(results, build_id)
-        fields: List[Tuple[str, Any]] = [
-            ('Candidate build ID', build_id),
-            ('Members required', len(RELEASE_SUITE_MEMBERS)),
-            ('Accepted', accepted),
-        ] + [('Finding', f) for f in findings]
-        return runtime_result(accepted, summary, fields, '; '.join(findings))
-    except (OSError, RuntimeError, TypeError, ValueError) as exc:
-        return runtime_exception(summary, exc)
-
-def _verify_cadence_run_mode(mode_name: str, run_data: Dict[str, Any]) -> List[str]:
-    """Verify stages and FG test outcomes for a single GitLab cadence mode."""
-    findings: List[str] = []
-    prefix = f"[{mode_name.upper()}]"
-    stages = run_data.get("stages") or {}
-    for st in ("initialization", "build-images", "deploy", "validate", "summary"):
-        st_val = str(stages.get(st, "")).strip().lower()
-        if st_val not in ("passed", "success"):
-            findings.append(f"{prefix} Cadence stage '{st}' failed or missing: status='{st_val}'")
-
-    val_sum = run_data.get("validate_summary") or {}
-    test_results = run_data.get("fg_test_results") or val_sum.get("test_results") or {}
-    if not test_results:
-        findings.append(f"{prefix} No FG test results in validate summary")
-    else:
-        for t_name, t_out in test_results.items():
-            if str(t_out).strip().lower() not in ("passed", "success"):
-                findings.append(f"{prefix} FG test '{t_name}' did not pass: status='{t_out}'")
+        findings.append(f"Trace capture does not cover required phase(s): {missing}")
+    clean_candidate = str(expected_candidate_build_id or "").strip()
+    coverage_candidate = str(trace_coverage.get("candidate_build_id") or "").strip()
+    if not clean_candidate:
+        findings.append("Expected candidate build ID must be provided to bind the trace capture")
+    elif coverage_candidate != clean_candidate:
+        findings.append(
+            f"Trace capture candidate '{coverage_candidate or 'missing'}' "
+            f"does not match expected '{clean_candidate}'"
+        )
     return findings
 
 
-def check_fg_pipeline_evidence_dual_gitlab(host) -> Dict[str, Any]:
-    """TC-FVT-020: Verify cadence evidence on dual GitLab modes (AC-025, R3-G1)."""
-    summary = 'Pipeline-level cadence evidence on dual GitLab modes'
-    try:
-        _ = host
-        if not _release_gate_enforced():
-            return _skip(summary, f'Not a release-gate run ({RELEASE_GATE_ENV} is not true)')
+def _parse_endpoint_list(
+    endpoints: Sequence[str],
+    label: str,
+) -> Tuple[List[Tuple[str, Optional[int]]], List[str]]:
+    """Parse configured endpoints, reporting malformed entries instead of raising."""
+    parsed: List[Tuple[str, Optional[int]]] = []
+    findings: List[str] = []
+    for endpoint in endpoints or ():
+        if not endpoint or not str(endpoint).strip():
+            continue
+        try:
+            parsed.append(_parse_allowed_endpoint(endpoint))
+        except ValueError:
+            findings.append(f"Malformed {label} endpoint '{endpoint}'")
+    return parsed, findings
 
-        build_id = os.getenv('OMNIA_CANDIDATE_BUILD_ID', '').strip()
-        evidence_path = os.getenv('OMNIA_CADENCE_EVIDENCE_PATH', '').strip()
-        if not evidence_path or not os.path.isfile(evidence_path):
-            reason = (
-                "Release gate requires evaluated cadence evidence artifact "
-                "(OMNIA_CADENCE_EVIDENCE_PATH): not evidenced"
-            )
-            return runtime_result(False, summary, [("Evidence", "not evidenced")], reason)
 
-        with open(evidence_path, encoding="utf-8") as f:
-            artifact = json.load(f)
+def _is_pulp_destination(
+    host: str,
+    port: Optional[int],
+    path: str,
+    pulp_parsed: Sequence[Tuple[str, Optional[int]]],
+) -> bool:
+    """Return True when a destination is a configured Pulp endpoint or a known Pulp pattern."""
+    if "/pulp/" in path or port in DEFAULT_PULP_PORTS or host.endswith(".pulp.internal"):
+        return True
+    return any(host == h and (p is None or port == p) for h, p in pulp_parsed)
 
-        findings: List[str] = []
-        clean_cand = build_id.strip()
-        if not clean_cand:
-            findings.append("OMNIA_CANDIDATE_BUILD_ID must be provided and non-blank")
 
-        art_cand = str(artifact.get("candidate_build_id", "")).strip()
-        if clean_cand and art_cand != clean_cand:
-            findings.append(
-                f"Artifact candidate build ID '{art_cand}' does not match expected '{clean_cand}'"
-            )
+def _evaluate_trace_call(
+    call: Any,
+    allowed_parsed: Sequence[Tuple[str, Optional[int]]],
+    pulp_parsed: Sequence[Tuple[str, Optional[int]]],
+) -> Optional[str]:
+    """Return the finding for one observed network call, or None when it is allowed."""
+    if not isinstance(call, dict):
+        return f"Invalid call record: expected dict, got {type(call).__name__}"
 
-        h_run = artifact.get("hosted_run") or {}
-        e_run = artifact.get("external_run") or {}
+    dest_host, dest_port, dest_path, parse_err = _parse_destination(call)
+    if parse_err:
+        return f"Air-gap breach: {parse_err}"
+    if not dest_host:
+        return f"Invalid call record with missing destination: {call}"
+    if _is_pulp_destination(dest_host, dest_port, dest_path, pulp_parsed):
+        return f"Air-gap breach: unexpected network call to Pulp endpoint '{dest_host}'"
+    if any(dest_host == h and (p is None or dest_port == p) for h, p in allowed_parsed):
+        return None
+    dest_repr = f"{dest_host}:{dest_port}" if dest_port else dest_host
+    return f"Air-gap breach: unconfigured external network call to '{dest_repr}'"
 
-        h_inst = str(h_run.get("instance_url", "")).strip().lower()
-        e_inst = str(e_run.get("instance_url", "")).strip().lower()
-        h_pid = str(h_run.get("pipeline_id", "")).strip()
-        e_pid = str(e_run.get("pipeline_id", "")).strip()
 
-        if not h_inst or not h_pid:
-            findings.append("Hosted run lacks instance_url or pipeline_id in cadence artifact")
-        if not e_inst or not e_pid:
-            findings.append("External run lacks instance_url or pipeline_id in cadence artifact")
+def verify_airgap_network_trace(
+    network_calls: Optional[Sequence[Dict[str, Any]]],
+    configured_endpoints: Sequence[str],
+    trace_coverage: Optional[Mapping[str, Any]] = None,
+    expected_candidate_build_id: str = "",
+    pulp_endpoints: Sequence[str] = (),
+) -> Tuple[bool, List[str]]:
+    """Verify air-gapped operation has zero unconfigured network calls (TC-NFT-012, NFR-5).
 
-        if h_inst and e_inst and h_inst == e_inst:
-            findings.append(
-                f"External GitLab instance '{e_inst}' matches hosted instance; "
-                "external mode must be a distinct GitLab instance"
-            )
+    A missing capture is not verified. A capture, empty or not, is only compliant when its
+    coverage proves it spans build, deploy and validate for the expected candidate build.
 
-        findings.extend(_verify_cadence_run_mode("hosted", h_run))
-        findings.extend(_verify_cadence_run_mode("external", e_run))
+    Args:
+        network_calls: Observed network calls with destination keys ('host', 'port', 'url').
+        configured_endpoints: Explicitly configured allowed endpoints/hosts.
+        trace_coverage: Capture coverage, e.g. ``{"candidate_build_id": "b-1", "build": True,
+            "deploy": True, "validate": True}``.
+        expected_candidate_build_id: Candidate build the capture must belong to.
+        pulp_endpoints: Configured Pulp endpoints (e.g. ``"<oim_admin_ip>:<pulp_port>"``);
+            any call to them is a breach in non-Pulp mode.
 
-        fields = [
-            ('Candidate build ID', clean_cand or 'missing'),
-            ('Hosted instance URL', h_inst or 'missing'),
-            ('External instance URL', e_inst or 'missing'),
-            ('Hosted pipeline ID', h_pid or 'missing'),
-            ('External pipeline ID', e_pid or 'missing'),
-        ] + [('Finding', f) for f in findings]
-        return runtime_result(not findings, summary, fields, '; '.join(findings))
-    except (OSError, RuntimeError, TypeError, ValueError) as exc:
-        return runtime_exception(summary, exc)
+    Returns:
+        Tuple of (is_airgap_compliant, findings).
+    """
+    findings: List[str] = []
+
+    if network_calls is None:
+        findings.append("Network capture is missing; air-gap compliance cannot be verified")
+        return False, findings
+
+    findings.extend(_verify_trace_coverage(trace_coverage, expected_candidate_build_id))
+    allowed_parsed, allowed_errors = _parse_endpoint_list(configured_endpoints, "configured")
+    pulp_parsed, pulp_errors = _parse_endpoint_list(pulp_endpoints, "Pulp")
+    findings.extend(allowed_errors + pulp_errors)
+
+    for call in network_calls:
+        finding = _evaluate_trace_call(call, allowed_parsed, pulp_parsed)
+        if finding:
+            findings.append(finding)
+
+    is_compliant = len(findings) == 0
+    return is_compliant, findings
