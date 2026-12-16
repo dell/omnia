@@ -101,15 +101,21 @@
       - "NOTICE: Etcd local storage data was NOT removed from control-plane disks"
       - "================================================================================"
       - "Control-plane nodes still have their etcd and local storage volumes"
-      - "(omnia-etcd-vg) on the dedicated disks."
+      - "(omnia-etcd-vg) on the dedicated disks. You have two options:"
       - ""
-      - "On reprovision, existing volumes will be automatically wiped and recreated."
-      - "If you want to preserve the data, do not reprovision these nodes from scratch."
+      - "  (1) KEEP the data - Do not reprovision these nodes from scratch."
+      - "      On reprovision, existing volumes will be automatically wiped and recreated."
+      - ""
+      - "  (2) WIPE and start fresh - Re-run cleanup with:"
+      - "        -e delete_sinks_volume=true"
+      - "      This permanently deletes etcd data and kills the Kubernetes control plane."
+      - ""
       - "================================================================================"
   when:
     - cleanup_execution_order is defined
     - '"k8s" in cleanup_execution_order'
     - (_cleanup_etcd_disk_entries | default([]) | length) > 0
+    - not (delete_sinks_volume | default(Delete_sinks_volume | default(false)) | bool)
 
 - name: Display manual cleanup warning for Slurm NFS share
   ansible.builtin.debug:
