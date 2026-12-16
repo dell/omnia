@@ -43,6 +43,7 @@ from ..vars.ome_vars import (
     KAFKA_BRIDGE_DEFAULT_PORT,
     KAFKA_BRIDGE_SERVICE,
     OME_CMD_TEMPLATES,
+    OME_DEVICE_LIST_LIMIT,
     OME_FORWARDER_ID,
     OME_KAFKA_CERT_FILES,
     OME_KAFKA_CERT_SUBDIR,
@@ -57,6 +58,7 @@ from ..vars.ome_vars import (
     OME_KAFKA_USER,
     OME_LOG_TOPIC_SUFFIXES,
     OME_METRIC_TOPIC_SUFFIXES,
+    OME_URI_NOT_FOUND_MESSAGE_ID,
 )
 from .telemetry_func import (
     get_kafka_external_bootstrap,
@@ -619,6 +621,183 @@ def get_ome_forwarders(host, ome_ip, ome_user, ome_secret):
             "forwarders": [],
             "error": "Invalid JSON",
         }
+
+
+# -------------------------------------------------------------------------
+# Feed prerequisites: data OME only sends when its own source has data
+# -------------------------------------------------------------------------
+
+def _is_ome_uri_not_found(error):
+    """Return whether an OME API error says the resource URI is not implemented."""
+    if not isinstance(error, dict):
+        return False
+    for info in error.get("@Message.ExtendedInfo", []) or []:
+        if (
+            isinstance(info, dict)
+            and info.get("MessageId") == OME_URI_NOT_FOUND_MESSAGE_ID
+        ):
+            return True
+    return False
+
+
+def _ome_get(host, ome_ip, ome_user, ome_secret, path):
+    """GET one OME REST resource and classify the outcome.
+
+    Args:
+        host: Testinfra host connection to the OIM.
+        ome_ip: OME appliance IP address.
+        ome_user: OME admin username.
+        ome_secret: OME admin password.
+        path: Resource path below ``/api/``.
+
+    Returns:
+        tuple: ``(data, status)`` where status is ``ok``, ``unsupported``
+        (this OME version does not implement the URI), ``auth``, ``error`` or
+        ``unreachable``.
+    """
+    result = _run_ome_api_command(
+        host, "ome_get_forwarders_list", ome_user, ome_secret,
+        f"https://{ome_ip}/api/{path}",
+    )
+    if result.rc != 0 or not result.stdout.strip():
+        return None, "unreachable"
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None, "unreachable"
+    error = data.get("error") if isinstance(data, dict) else None
+    if not error:
+        return data, "ok"
+    if _is_ome_auth_error(error):
+        return data, "auth"
+    if _is_ome_uri_not_found(error):
+        return data, "unsupported"
+    return data, "error"
+
+
+def get_ome_version(host, ome_ip, ome_user, ome_secret):
+    """Return the OME application version, or ``unknown``."""
+    data, status = _ome_get(
+        host, ome_ip, ome_user, ome_secret, "ApplicationService/Info",
+    )
+    if status == "ok" and isinstance(data, dict) and data.get("Version"):
+        return str(data["Version"])
+    return "unknown"
+
+
+def get_ome_power_monitoring(host, ome_ip, ome_user, ome_secret):
+    """Report which devices OME monitors for power and thermal telemetry.
+
+    OME only gathers (and forwards) telemetry for devices in power monitoring,
+    which is the ``PowerService`` of Power Manager. Versions or installs
+    without it answer that the URI does not exist.
+
+    Returns:
+        dict with ``state`` (``monitored``, ``none``, ``unsupported`` or
+        ``unknown``), ``monitored_count``, ``version`` and ``error``.
+    """
+    data, status = _ome_get(
+        host, ome_ip, ome_user, ome_secret, "PowerService/MonitoredDevices",
+    )
+    result = {
+        "state": "unknown", "monitored_count": 0, "version": "unknown",
+        "error": "",
+    }
+    if status == "ok":
+        devices = data.get("value", []) if isinstance(data, dict) else []
+        count = data.get("@odata.count", len(devices))
+        result["monitored_count"] = count if isinstance(count, int) else 0
+        result["state"] = "monitored" if result["monitored_count"] else "none"
+        return result
+    if status == "unsupported":
+        result["state"] = "unsupported"
+        result["version"] = get_ome_version(
+            host, ome_ip, ome_user, ome_secret,
+        )
+        return result
+    result["error"] = f"OME PowerService query failed ({status})"
+    return result
+
+
+def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
+    """Add every OME device to power monitoring (``PowerService.AddDevices``).
+
+    Returns:
+        dict with ``success``, ``added`` (device count) and ``error``.
+    """
+    data, status = _ome_get(
+        host, ome_ip, ome_user, ome_secret,
+        f"DeviceService/Devices?$top={OME_DEVICE_LIST_LIMIT}",
+    )
+    if status != "ok" or not isinstance(data, dict):
+        return {
+            "success": False, "added": 0,
+            "error": f"Cannot list OME devices ({status})",
+        }
+    ids = [
+        device["Id"] for device in data.get("value", [])
+        if isinstance(device, dict) and isinstance(device.get("Id"), int)
+    ]
+    if not ids:
+        return {"success": False, "added": 0, "error": "OME reports no devices"}
+    result = _run_ome_api_command(
+        host, "ome_add_power_devices", ome_user, ome_secret,
+        json.dumps({"Ids": ids}),
+        f"https://{ome_ip}/api/PowerService/Actions/PowerService.AddDevices",
+    )
+    body, http_code = _parse_http_code(result.stdout)
+    if result.rc != 0 or not _is_success_http_code(http_code):
+        return {
+            "success": False, "added": 0,
+            "error": _format_ome_action_error(result, body, http_code),
+        }
+    return {"success": True, "added": len(ids), "error": ""}
+
+
+def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret):
+    """Count the forwarder's logged data transfers per category and status.
+
+    OME records every transfer it attempts, per category (``Telemetry``,
+    ``Alerts``, ``Health`` and so on), in the data sync history of the
+    forwarder (its last 1000 entries).
+
+    Returns:
+        dict with ``state`` (``ok`` or ``unknown``) and ``transfers``
+        (``{category: {status: count}}``).
+    """
+    data, status = _ome_get(
+        host, ome_ip, ome_user, ome_secret,
+        f"DataForwardingService/Forwarders({OME_FORWARDER_ID})"
+        "/DataSyncHistory?$top=1000",
+    )
+    if status != "ok" or not isinstance(data, dict):
+        return {"state": "unknown", "transfers": {}}
+    transfers = {}
+    for entry in data.get("value", []):
+        if isinstance(entry, dict) and entry.get("Category"):
+            counts = transfers.setdefault(str(entry["Category"]), {})
+            key = str(entry.get("Status"))
+            counts[key] = counts.get(key, 0) + 1
+    return {"state": "ok", "transfers": transfers}
+
+
+def ome_category_attempted(history, category):
+    """Return whether OME logged any transfer (done or failed) of a category."""
+    return bool(history["transfers"].get(category))
+
+
+def get_ome_newest_alert(host, ome_ip, ome_user, ome_secret):
+    """Return the timestamp of OME's newest alert, ``none`` or ``unknown``."""
+    data, status = _ome_get(
+        host, ome_ip, ome_user, ome_secret,
+        "AlertService/Alerts?$top=1&$orderby=TimeStamp%20desc",
+    )
+    if status != "ok" or not isinstance(data, dict):
+        return "unknown"
+    items = data.get("value", [])
+    if items and isinstance(items[0], dict) and items[0].get("TimeStamp"):
+        return str(items[0]["TimeStamp"])
+    return "none"
 
 
 # -------------------------------------------------------------------------
