@@ -638,7 +638,7 @@ TEST_CASES = {
     # ── ER-IMG-001 Story 1924: IPv6 images, IPv4-only behaviour and cleanup ──
     "ds_package_groups_provide_tooling": {
         "id": "IMGBM_FVT_VALIDATE_V040",
-        "title": "TC-FVT-010: the configured package groups provide the IPv6 tooling per architecture",
+        "title": "TC-FVT-010: the configured package groups provide the IPv6 tooling",
     },
     "ds_missing_component_named": {
         "id": "IMGBM_FVT_VALIDATE_V041",
