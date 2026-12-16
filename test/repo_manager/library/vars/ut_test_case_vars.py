@@ -737,6 +737,18 @@ UT_TEST_CASE_IDS = {
         "test_pulp_quadlet_contract.py"
         "::test_pulp_volumes_do_not_use_global_selinux_option"
     ): "RM_UT_340",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_pulp_quadlet_drops_capabilities_to_documented_minimum"
+    ): "RM_UT_534",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_pulp_quadlet_blocks_privilege_escalation"
+    ): "RM_UT_535",
+    (
+        "test_pulp_quadlet_contract.py"
+        "::test_pulp_image_is_pinned_by_digest"
+    ): "RM_UT_536",
     # ── wget end-of-options hardening (CWE-88) ────────────────────────────
     **_class_cases(
         "test_wget_argument_contract.py",
@@ -757,6 +769,101 @@ UT_TEST_CASE_IDS = {
             362: "test_valid_href_is_returned_unchanged",
             363: "test_none_returns_none",
             364: "test_malformed_or_unsafe_href_is_rejected",
+        },
+    ),
+    # ── Catalog image digest pinning ──────────────────────────────────────
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestSchemaTests",
+        {
+            365: "test_shipped_catalogs_pin_every_image_consistently",
+            366: "test_schema_accepts_pinned_and_unpinned_images",
+            367: "test_schema_rejects_malformed_digest",
+            368: "test_schema_rejects_digest_on_non_image",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestValidatorTests",
+        {
+            369: "test_missing_digest_is_only_a_warning",
+            370: "test_malformed_digest_is_an_error",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestMergeTests",
+        {
+            371: "test_tag_change_without_digest_drops_stale_digest",
+            372: "test_same_tag_keeps_digest",
+            373: "test_incoming_digest_wins",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "DigestParserTests",
+        {
+            374: "test_digest_override_is_parsed",
+            375: "test_line_without_digest_is_unchanged",
+        },
+    ),
+    **_class_cases(
+        "test_catalog_digest_pinning.py",
+        "ResolverDigestBoundaryTests",
+        {
+            376: "test_resolver_forwards_digest_to_pulp_tasks",
+            377: "test_global_index_records_image_digest",
+            378: "test_conflicting_digests_for_one_tag_are_rejected",
+            379: "test_image_dedup_keeps_tag_and_digest_identity",
+        },
+    ),
+    **_class_cases(
+        "test_mirror_state.py",
+        "ImageDigestMirrorTests",
+        {
+            380: "test_repinned_image_digest_is_re_mirrored",
+            381: "test_unchanged_image_digest_is_skipped",
+            382: "test_status_update_keeps_recorded_digest",
+            383: "test_digest_field_is_ignored_for_non_images",
+        },
+    ),
+    **_class_cases(
+        "test_container_reconciliation.py",
+        "ContainerReconciliationTests",
+        {
+            384: "test_pinned_public_image_ready_check_requires_tag_and_digest",
+            385: "test_pinned_public_image_sync_verifies_digest",
+            386: "test_pinned_configured_image_sync_verifies_digest",
+            387: "test_sync_fails_when_pinned_digest_is_absent",
+            388: "test_sync_distributes_when_pinned_digest_is_present",
+            389: "test_sync_reports_mismatch_when_rollback_fails",
+            390: "test_sync_unknown_digest_state_changes_nothing",
+            391: "test_rollback_keeps_earlier_tags_of_existing_image",
+            392: "test_rollback_removes_new_failed_tag_from_remote",
+            393: "test_rollback_never_leaves_remote_without_tags",
+            394: "test_rollback_deletes_new_image_entirely",
+            395: "test_rollback_requires_known_previous_version",
+            396: "test_rollback_stops_when_restore_is_not_confirmed",
+            397: "test_public_digest_mismatch_is_recorded_as_failed",
+            398: "test_configured_digest_mismatch_is_recorded_as_failed",
+            399: "test_malformed_digest_is_rejected_before_pulp_work",
+            400: "test_rollback_moves_serving_distribution_off_failed_version",
+            401: "test_rollback_with_unknown_distribution_changes_nothing",
+            402: "test_rollback_without_new_version_removes_failed_tag",
+            403: "test_digest_mismatch_task_is_shown_as_failed",
+            404: "test_tag_pointing_to_other_manifest_fails_pinned_digest",
+            405: "test_tag_pointing_to_pinned_manifest_passes_with_architecture",
+            406: "test_unreadable_tagged_manifest_is_unknown",
+            407: "test_pinned_tag_without_manifest_reference_is_unknown",
+            408: "test_moved_tag_is_not_reported_ready",
+            409: "test_resync_of_moved_tag_is_rolled_back_not_distributed",
+            410: "test_rollback_reports_failure_when_remote_update_fails",
+            411: "test_rollback_removes_failed_tag_even_with_earlier_copy",
+            412: "test_malformed_digest_status_carries_error_message",
+            413: "test_missing_tag_status_carries_error_message",
+            414: "test_rollback_without_new_version_keeps_only_tag",
+            415: "test_rollback_without_new_version_reports_update_failure",
+            416: "test_rollback_without_new_version_with_absent_tag_is_clean",
         },
     ),
     # ── Flexible Group Catalog Fixtures ─────────────────────────────────────
@@ -783,54 +890,54 @@ UT_TEST_CASE_IDS = {
         "TestValidateEndpoint",
         {
             419: "test_hostname_resolving_to_declared_ipv4_passes",
-            416: "test_hostname_not_resolving_to_declared_address_fails_naming_all_values",
+            533: "test_hostname_not_resolving_to_declared_address_fails_naming_all_values",
             417: "test_ipv6_not_resolved_by_hostname_fails",
             418: "test_rejected_ipv6_classes_name_field_and_accepted_classes",
-            365: "test_invalid_ipv6_is_rejected",
-            366: "test_ipv6_not_assigned_to_host_is_rejected",
-            367: "test_local_ipv6_check_skipped_when_facts_unavailable",
+            494: "test_invalid_ipv6_is_rejected",
+            495: "test_ipv6_not_assigned_to_host_is_rejected",
+            496: "test_local_ipv6_check_skipped_when_facts_unavailable",
         },
     ),
     **_class_cases(
         "test_endpoint_hostname_contract.py",
         "TestStatusModule",
         {
-            368: "test_urls_use_hostname_not_ipv4_or_ipv6",
-            369: "test_endpoint_fields_published",
-            370: "test_ipv6_empty_when_absent",
-            371: "test_authority_param_removed",
-            397: "test_empty_hostname_fails_instead_of_using_ipv4",
+            497: "test_urls_use_hostname_not_ipv4_or_ipv6",
+            498: "test_endpoint_fields_published",
+            499: "test_ipv6_empty_when_absent",
+            500: "test_authority_param_removed",
+            514: "test_empty_hostname_fails_instead_of_using_ipv4",
         },
     ),
     **_class_cases(
         "test_endpoint_hostname_contract.py",
         "TestPlaybookContracts",
         {
-            372: "test_ipv4_ownership_check_is_unconditional",
-            373: "test_hostname_is_mandatory_and_authority",
-            374: "test_no_ipv4_authority_fallback_in_tls_or_resolution",
-            375: "test_incomplete_certificate_is_not_regenerated",
+            501: "test_ipv4_ownership_check_is_unconditional",
+            502: "test_hostname_is_mandatory_and_authority",
+            503: "test_no_ipv4_authority_fallback_in_tls_or_resolution",
+            504: "test_incomplete_certificate_is_not_regenerated",
         },
     ),
     **_class_cases(
         "test_endpoint_hostname_contract.py",
         "TestEndpointSchema",
         {
-            376: "test_rejected_ipv6_classes",
-            377: "test_accepted_ipv6_classes",
-            378: "test_hostname_syntax_is_enforced_without_optional_format_plugins",
-            379: "test_unknown_keys_rejected_and_ipv4_names_accepted",
-            380: "test_ipv4_alias_conflict_and_deprecation_are_wired",
+            505: "test_rejected_ipv6_classes",
+            506: "test_accepted_ipv6_classes",
+            507: "test_hostname_syntax_is_enforced_without_optional_format_plugins",
+            508: "test_unknown_keys_rejected_and_ipv4_names_accepted",
+            509: "test_ipv4_alias_conflict_and_deprecation_are_wired",
         },
     ),
     **_class_cases(
         "test_endpoint_hostname_contract.py",
         "TestUrlAndFirewallContracts",
         {
-            381: "test_unbracketed_ipv6_url_is_rejected_with_actionable_message",
-            382: "test_bracketed_ipv6_url_and_hostnames_are_accepted",
-            383: "test_registry_authority_keeps_brackets",
-            384: "test_firewall_check_uses_service_and_fails_closed",
+            510: "test_unbracketed_ipv6_url_is_rejected_with_actionable_message",
+            511: "test_bracketed_ipv6_url_and_hostnames_are_accepted",
+            512: "test_registry_authority_keeps_brackets",
+            513: "test_firewall_check_uses_service_and_fails_closed",
         },
     ),
     **_class_cases(
@@ -898,27 +1005,27 @@ UT_TEST_CASE_IDS = {
         "test_endpoint_hostname_contract.py",
         "TestCertificateStopRule",
         {
-            401: "test_identity_check_runs_in_preflight_before_the_common_role",
-            402: "test_check_is_read_only_and_stops_only_for_a_missing_identity",
-            403: "test_identity_list_covers_hostname_ipv4_and_ipv6",
-            404: "test_no_backup_restore_or_retention_is_left",
-            405: "test_stop_message_names_what_the_operator_needs",
-            406: "test_replacement_report_states_the_holder_rule_without_a_backup",
+            518: "test_identity_check_runs_in_preflight_before_the_common_role",
+            519: "test_check_is_read_only_and_stops_only_for_a_missing_identity",
+            520: "test_identity_list_covers_hostname_ipv4_and_ipv6",
+            521: "test_no_backup_restore_or_retention_is_left",
+            522: "test_stop_message_names_what_the_operator_needs",
+            523: "test_replacement_report_states_the_holder_rule_without_a_backup",
         },
     ),
     **_class_cases(
         "test_endpoint_hostname_contract.py",
         "TestCertificateStopBehaviour",
         {
-            407: "test_certificate_without_the_hostname_stops_before_any_change",
-            408: "test_certificate_without_the_ipv6_identity_stops",
-            409: "test_changed_endpoint_input_stops_and_names_the_input",
-            410: "test_changed_ipv4_address_stops",
-            411: "test_the_read_only_check_stops_on_its_own",
-            412: "test_rerun_after_cleanup_generates_the_full_identity_set",
-            413: "test_a_complete_certificate_is_kept",
-            414: "test_an_expiring_certificate_is_replaced_without_a_backup",
-            415: "test_unreadable_certificate_prints_unknown_fingerprint",
+            524: "test_certificate_without_the_hostname_stops_before_any_change",
+            525: "test_certificate_without_the_ipv6_identity_stops",
+            526: "test_changed_endpoint_input_stops_and_names_the_input",
+            527: "test_changed_ipv4_address_stops",
+            528: "test_the_read_only_check_stops_on_its_own",
+            529: "test_rerun_after_cleanup_generates_the_full_identity_set",
+            530: "test_a_complete_certificate_is_kept",
+            531: "test_an_expiring_certificate_is_replaced_without_a_backup",
+            532: "test_unreadable_certificate_prints_unknown_fingerprint",
         },
     ),
     **_class_cases(
@@ -945,9 +1052,9 @@ UT_TEST_CASE_IDS = {
         "test_endpoint_hostname_contract.py",
         "TestPodmanIpv6Precheck",
         {
-            398: "test_no_subnet_and_no_flag_directs_the_operator_to_setup",
-            399: "test_flag_only_network_names_the_missing_subnet_and_the_repair",
-            400: "test_an_ipv6_subnet_passes_with_or_without_the_flag",
+            515: "test_no_subnet_and_no_flag_directs_the_operator_to_setup",
+            516: "test_flag_only_network_names_the_missing_subnet_and_the_repair",
+            517: "test_an_ipv6_subnet_passes_with_or_without_the_flag",
         },
     ),
     **_class_cases(

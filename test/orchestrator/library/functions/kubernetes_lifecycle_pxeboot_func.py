@@ -45,6 +45,9 @@ _BACKUP_FILENAME = "pxe_mapping_file.csv.backup"
 # Minimum worker nodes required for the remove test.
 _MIN_K8S_WORKERS = 2
 
+# K8s node remove/add is not yet supported by the orchestrator src code.
+K8S_NODE_REMOVE_SUPPORTED = False
+
 
 def _result(
     success: bool,
@@ -452,7 +455,13 @@ def check_k8s_node_remove(host) -> dict[str, Any]:
     # The orchestrator provision step does not drain/delete K8s nodes that
     # are removed from the PXE mapping (unlike Slurm, where slurm.conf is
     # regenerated).  Skipping until src support is added.
-    return _skip(summary, "K8s node remove not supported by orchestrator yet")
+    if not K8S_NODE_REMOVE_SUPPORTED:
+        return _skip(summary, "K8s node remove not supported by orchestrator yet")
+    return _run_k8s_node_remove(host, summary)
+
+
+def _run_k8s_node_remove(host, summary: str) -> dict[str, Any]:
+    """Run the Kubernetes worker node removal lifecycle steps."""
     try:
         mapping_path = _mapping_path(host)
         resolved = _resolve_target_nodes(host, mapping_path)

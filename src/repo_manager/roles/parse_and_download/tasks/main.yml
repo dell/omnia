@@ -17,6 +17,7 @@
   ansible.builtin.set_fact:
     project_input_path: "{{ input_project_dir }}"
     show_softwares_status: false
+    digest_mismatch_images: []
 
 - name: Load validated oim metadata vars
   ansible.builtin.include_role:
@@ -159,6 +160,14 @@
       }} min and {{
         ((now().timestamp() | int - playbook_start_time | int) % 60)
       }} sec
+
+- name: Report images that failed digest verification
+  ansible.builtin.debug:
+    msg: >-
+      {{ [parse_and_download_digest_mismatch_header_msg] +
+         (digest_mismatch_images | map('regex_replace', '^', '  - ') | list) +
+         [parse_and_download_digest_mismatch_action_msg] }}
+  when: digest_mismatch_images | default([]) | length > 0
 
 - name: Repo Manager status
   ansible.builtin.debug:
