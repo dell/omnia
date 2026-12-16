@@ -345,6 +345,24 @@ def dummy_interface() -> Iterator[str]:
         subprocess.run(["ip", "link", "del", DUMMY_IFACE], capture_output=True, check=False)
 
 
+def main_ipv6_accepts(address: str) -> bool:
+    """Return whether ER-MAIN-002's ``oim_ipv6_class_check`` (omnia.sh) accepts *address*."""
+    script = str(REPO_ROOT / "src" / "main" / "omnia.sh")
+    proc = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f"source {script} >/dev/null 2>&1; oim_ipv6_class_check \"$1\"",
+            "_",
+            address,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.stdout.strip().splitlines()[-1].startswith("OK:")
+
+
 def interface_exists(name: str = DUMMY_IFACE) -> bool:
     """Return whether a network interface of that name exists."""
     return (
