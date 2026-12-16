@@ -348,14 +348,24 @@ def generate_html(data: Dict[str, Any]) -> str:
                     sc = _STATUS_FAIL
                     sl = _STATUS_FAIL_UPPER
 
-                has_log = bool(t.get("details") or t.get("error"))
+                attempts = t.get("previous_attempts") or []
+                earlier = [a.get("status", "") for a in attempts]
+                passed_on_retry = status_raw == "PASSED" and any(
+                    state != "PASSED" for state in earlier
+                )
+                if passed_on_retry:
+                    sl = "PASSED ON RETRY"
+                has_log = bool(
+                    t.get("details") or t.get("error")
+                    or any(a.get("cause") for a in attempts)
+                )
                 log_icon = '<span class="log-link">View</span>' if has_log else '<span class="text-muted">&mdash;</span>'
 
                 # TC ID display
                 tc_prefix = f"[{_escape_html(t['tc_id'])}] " if t.get("tc_id") else ""
-                earlier = [a.get("status", "") for a in t.get("previous_attempts") or []]
                 retry_tag = (
-                    f' <span class="retry-tag">retried, earlier: '
+                    f' <span class="retry-tag">'
+                    f'{"passed on retry" if passed_on_retry else "retried"}, earlier: '
                     f'{_escape_html(", ".join(earlier))}</span>'
                     if earlier else ""
                 )
@@ -363,6 +373,19 @@ def generate_html(data: Dict[str, Any]) -> str:
                 log_section = ""
                 if has_log:
                     log_parts = ""
+                    if attempts:
+                        attempt_lines = "".join(
+                            '<div class="attempt-line"><strong>'
+                            f'{_escape_html(str(a.get("status", "")))}</strong> '
+                            f'<span class="text-muted">{_escape_html(str(a.get("timestamp", "")))}</span>'
+                            + (f' &mdash; {_escape_html(str(a["cause"]))}' if a.get("cause") else "")
+                            + "</div>"
+                            for a in attempts
+                        )
+                        log_parts += (
+                            '<div class="attempts-block"><strong>Earlier attempts:</strong>'
+                            f"{attempt_lines}</div>"
+                        )
                     if t.get("details"):
                         screen, _, playbook = t["details"].partition(PLAYBOOK_OUTPUT_MARKER)
                         det = _escape_html(screen)
@@ -396,7 +419,7 @@ def generate_html(data: Dict[str, Any]) -> str:
                     <tr class="test-row {sc}" onclick="toggleLog('log-{idx}')"
                         data-status="{sc}" data-suite="{esc_name}" data-log="log-{idx}">
                       <td>{tc_prefix}{_escape_html(t["test_name"])}{retry_tag}</td>
-                      <td class="center"><span class="badge badge-{sc}">{sl}</span></td>
+                      <td class="center"><span class="badge badge-{sc}{" badge-retry" if passed_on_retry else ""}">{sl}</span></td>
                       <td class="center">{t["duration"]:.2f}s</td>
                       <td class="center">{log_icon}</td>
                     </tr>{log_section}'''
@@ -590,6 +613,9 @@ def generate_html(data: Dict[str, Any]) -> str:
   .td-skip {{ color:var(--clr-skip); font-weight:600; }}
   [hidden] {{ display:none !important; }}
   .retry-tag {{ font-size:10px; padding:1px 6px; border-radius:4px; background:var(--badge-skip-bg); color:var(--badge-skip-fg); margin-left:6px; }}
+  .badge-retry {{ outline:1px dashed var(--clr-skip); outline-offset:1px; }}
+  .attempts-block {{ margin-bottom:8px; font-size:12px; }}
+  .attempt-line {{ padding:2px 0; }}
   .scenario-shown {{ font-weight:600; color:var(--clr-brand); }}
   .filter-count {{ font-size:12px; margin:0 0 10px; color:var(--text-sec); }}
   tr.test-row {{ cursor:pointer; transition:all 0.2s ease; }}
