@@ -179,6 +179,27 @@ def test_unreachable_on_both_families_is_reported_once(monkeypatch):
     assert entry["family"] == "ipv4" and entry["fallback"] is True
 
 
+def test_unreachable_message_names_every_address_tried(monkeypatch):
+    """After a fallback the unreachable message names both addresses, IPv6 first."""
+    Env(monkeypatch, {}, tcp_ok=True)
+    result = mod._discover_single_node("node01", IPV4, "root", "secret", 5, DEFAULTS, [], IPV6, [])
+    assert result[3] == f"iDRAC unreachable at {IPV6}, {IPV4}"
+
+
+def test_unreachable_message_after_a_failed_tcp_connect_names_both(monkeypatch):
+    """A failed TCP connect over IPv6 counts as a tried address."""
+    Env(monkeypatch, {}, tcp_ok=False)
+    result = mod._discover_single_node("node01", IPV4, "root", "secret", 5, DEFAULTS, [], IPV6, [])
+    assert result[3] == f"iDRAC unreachable at {IPV6}, {IPV4}"
+
+
+def test_unreachable_message_for_a_single_family_names_one_address(monkeypatch):
+    """A node with one address names only that address."""
+    Env(monkeypatch, {}, tcp_ok=True)
+    result = mod._discover_single_node("node01", IPV4, "root", "secret", 5, DEFAULTS, [], "", [])
+    assert result[3] == f"iDRAC unreachable at {IPV4}"
+
+
 def test_report_never_carries_an_address_or_credential(monkeypatch):
     """The report has no address and no credential."""
     env = Env(monkeypatch, {IPV6: OK}, tcp_ok=True)

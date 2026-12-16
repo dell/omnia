@@ -193,11 +193,12 @@ class TestNormalizeShapes:
         assert pxe_mapping_filter.pxe_mapping_deprecated_columns({"list": [], "dict": {}}) == []
 
     def test_filter_module_exposes_both_filters(self):
-        """FilterModule registers the three PXE mapping filters."""
+        """FilterModule registers the four PXE mapping filters."""
         names = pxe_mapping_filter.FilterModule().filters()
         assert set(names) == {
             "normalize_pxe_mapping",
             "pxe_bmc_endpoints",
+            "pxe_ipv6_allowed",
             "pxe_mapping_deprecated_columns",
         }
 
@@ -247,3 +248,28 @@ class TestBmcEndpoint:
         """pxe_bmc_endpoints raises AnsibleFilterError for a non-list input."""
         with pytest.raises(AnsibleFilterError):
             pxe_mapping_filter.pxe_bmc_endpoints({"list": []})
+
+
+class TestBmcIpv6Class:
+    """ER-ORCH-013 FR-1.5 / AC-012: BMC_IPV6 is global unicast or unique-local."""
+
+    @pytest.mark.parametrize(
+        "value",
+        ["fd00:10:43:1::12", "FD00::1", " fd00:10:43:1::12 ", "2001:db8::1", "2a00:1450::1"],
+    )
+    def test_accepted_classes(self, value):
+        """Unique-local and global unicast addresses are accepted."""
+        assert fields.is_global_or_ula(value) is True
+        assert pxe_mapping_filter.pxe_ipv6_allowed(value) is True
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "fe80::1", "fe80::1234:56ff:fe78:9abc", "::1", "::", "ff02::1", "ff05::2",
+            "10.0.0.1", "not-an-address", "", "fd00::1/64",
+        ],
+    )
+    def test_rejected_classes(self, value):
+        """Link-local, loopback, multicast, unspecified and malformed values are rejected."""
+        assert fields.is_global_or_ula(value) is False
+        assert pxe_mapping_filter.pxe_ipv6_allowed(value) is False

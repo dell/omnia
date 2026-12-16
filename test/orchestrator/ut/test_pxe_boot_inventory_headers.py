@@ -59,10 +59,10 @@ CHECKS = (
 SMD_STEP = "Generate access token for SMD identity lookup"
 
 
-def run_role(tmp_path, header):
+def run_role(tmp_path, header, row=ROW):
     """Run the role on a one-node mapping file and return the playbook output."""
     csv_path = tmp_path / "pxe_mapping_file.csv"
-    csv_path.write_text(f"{header}\n{ROW}\n", encoding="utf-8")
+    csv_path.write_text(f"{header}\n{row}\n", encoding="utf-8")
     playbook = tmp_path / "play.yml"
     playbook.write_text(
         "- hosts: localhost\n  gather_facts: false\n  connection: local\n"
@@ -100,3 +100,25 @@ def test_role_accepts_either_header(tmp_path, header):
     for task in (*CHECKS, SMD_STEP):
         assert f"TASK [pxe_boot_inventory : {task}]" in output, task
 
+
+def with_bmc_ipv6(address):
+    """Return the new-header file content with BMC_IPV6 set on the node."""
+    return f"{HEADER},ADMIN_IPV6,BMC_IPV6", f"{ROW},,{address}"
+
+
+@pytest.mark.parametrize("address", ["fe80::1", "::1", "ff02::1", "10.1.1.1"])
+def test_role_rejects_a_bmc_ipv6_of_the_wrong_class(tmp_path, address):
+    """Link-local, loopback, multicast and non-IPv6 values stop the address check."""
+    header, row = with_bmc_ipv6(address)
+    output = run_role(tmp_path, header, row)
+    assert "Invalid PXE inventory row for node1" in output
+    assert f"TASK [pxe_boot_inventory : {SMD_STEP}]" not in output
+
+
+@pytest.mark.parametrize("address", ["fd00:10:43:1::12", "2001:db8::12"])
+def test_role_accepts_unique_local_and_global_bmc_ipv6(tmp_path, address):
+    """Unique-local and global unicast addresses pass and the run reaches SMD."""
+    header, row = with_bmc_ipv6(address)
+    output = run_role(tmp_path, header, row)
+    assert "Invalid PXE inventory row" not in output
+    assert f"TASK [pxe_boot_inventory : {SMD_STEP}]" in output
