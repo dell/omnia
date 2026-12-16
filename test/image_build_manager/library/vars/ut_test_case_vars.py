@@ -509,6 +509,16 @@ UT_TEST_CASE_IDS = {
             284: "test_the_run_lists_the_endpoints_written_to_build_status",
         },
     ),
+    **_module_cases(
+        "test_image_ipv6_helpers.py",
+        {
+            302: "test_the_groups_of_one_architecture_are_the_ones_the_role_builds",
+            303: "test_a_project_without_package_groups_returns_none",
+            304: "test_removing_a_package_removes_it_from_the_base_and_every_group",
+            305: "test_the_default_network_ipv6_state_is_read_from_its_subnets",
+            306: "test_container_ids_are_empty_for_a_container_that_does_not_exist",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

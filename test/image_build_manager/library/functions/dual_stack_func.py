@@ -73,13 +73,15 @@ def _walk(tasks: Iterable[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:
                 yield from _walk(task[section])
 
 
-def role_tasks(role: str, file_name: str, names: List[str]) -> List[Dict[str, Any]]:
+def role_tasks(
+    role: str, file_name: str, names: List[str], roles_dir: Path = ROLES
+) -> List[Dict[str, Any]]:
     """Return copies of the named tasks of a role task file, in the order of *names*.
 
     The task is taken as written (conditions, messages and module arguments); a template
     source is made absolute so the task can run outside the role.
     """
-    path = ROLES / role / "tasks" / file_name
+    path = roles_dir / role / "tasks" / file_name
     found = {
         task["name"]: task
         for task in _walk(yaml.safe_load(path.read_text("utf-8")))
@@ -94,7 +96,7 @@ def role_tasks(role: str, file_name: str, names: List[str]) -> List[Dict[str, An
         task.pop("notify", None)
         template = task.get("ansible.builtin.template")
         if isinstance(template, dict) and not os.path.isabs(str(template.get("src", ""))):
-            template["src"] = str(ROLES / role / "templates" / template["src"])
+            template["src"] = str(roles_dir / role / "templates" / template["src"])
         picked.append(task)
     return picked
 
@@ -379,7 +381,6 @@ def median_seconds(samples: List[float]) -> float:
 def within_budget(measured: float, baseline: float, percent: float) -> bool:
     """Return whether *measured* is at most *percent* percent above *baseline*."""
     return measured <= baseline * (1 + percent / 100.0)
-
 
 
 # --------------------------------------------------------------------------- measurements
