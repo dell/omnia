@@ -112,3 +112,7 @@
            if (_catalog_status_output | bool)
            else 'Config contract: ' ~ _output_base ~ '/build_status.yml' }}
       - "Timestamped: {{ _versioned_build_status }}"
+      - "s3_configurations.endpoint_url: {{ s3_endpoint | default('http://' + oim_hostname + ':9000') }}"
+      - >-
+        s3_configurations.boot_endpoint_url:
+        {{ (s3_boot_endpoint_url | default('')) if (s3_boot_endpoint_url | default('') | length > 0) else '(empty)' }}

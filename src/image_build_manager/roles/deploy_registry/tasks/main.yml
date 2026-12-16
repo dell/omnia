@@ -161,6 +161,15 @@
     - admin_nic_ipv6 | default('') | length > 0
     - registry_health_ipv6.status | default(-1) != 200
 
+- name: Report the address families the registry serves
+  ansible.builtin.debug:
+    msg:
+      - "The registry serves IPv4 at http://{{ admin_nic_ip }}:{{ registry_port }}"
+      - >-
+        {{ ('The registry serves IPv6 at http://[' ~ admin_nic_ipv6 ~ ']:' ~ registry_port)
+           if admin_nic_ipv6 | default('') | length > 0
+           else 'The registry serves no IPv6: no OIM IPv6 is declared' }}
+
 # --- regctl installation and configuration ---
 - name: Check if regctl binary is already installed and matches the pinned checksum
   ansible.builtin.stat:

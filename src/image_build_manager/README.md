@@ -64,6 +64,7 @@ Modules are invoked as `omnia.image_build.<module>`.
 | `parse_catalog` | Parse catalog JSON and resolve packages by architecture |
 | `parse_repo_status` | Parse repo_status.yml and build per-architecture repo lists |
 | `validate_image_build_config` | Validate image build configuration files |
+| `validate_image_tooling` | Check that every image provides the post-boot IPv6 tooling (NetworkManager, nmcli, cloud-init NetworkManager integration) |
 | `validate_repo_status_contract` | Validate repo_status.yml for image build execution |
 | `validate_system_environment` | Validate Omnia environment variables against system state |
 | `validate_yaml_schema` | Validate YAML file against JSON Schema |
@@ -195,6 +196,18 @@ aarch64_ssh_password: "<password>"        # Only for initial ssh-copy-id
 ```
 
 Leave `aarch64_inventory_host_ip` empty to skip aarch64 builds entirely.
+
+### IPv6 tooling in every image
+
+Post-boot static IPv6 on the admin interface (ER-ORCH-013) needs NetworkManager, `nmcli` and the
+cloud-init NetworkManager integration in every image, in every stack mode. Before any build the
+`fetch_build_packages` role checks the base packages and each functional group's packages (from
+`package_groups.yml` or the catalog) against the package entries that provide them for the OS
+family (`image_ipv6_tooling_requirements` in the role variables: `NetworkManager` provides
+NetworkManager and `nmcli`, `cloud-init` provides the integration). A build that lacks one fails
+and names the image and the component, for example `Image slurm_node_x86_64 lacks cloud-init
+NetworkManager integration`; add the package to `base_packages` or to the functional group. No
+DHCPv6 client is required. An OS family without requirements is reported as not validated.
 
 ### Functional groups
 
