@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""The ER-IMG-001 unit cases (TC-UT-001, 002, 003, 004, 006, 008) stay mapped to their tests.
+"""The ER-IMG-001 unit cases (TC-UT-001, 002, 003, 004, 006, 007, 008) stay mapped to their tests.
 
 Each ER test case lists the unit tests that implement it. The map is checked three ways: every
 named test exists in its file, the README table lists the same names, and no ER case is empty, so
@@ -24,6 +24,7 @@ from pathlib import Path
 UT_DIR = Path(__file__).resolve().parent
 CONTRACT = "test_ipv6_dual_stack_contract.py"
 CASES = "test_ipv6_er_unit_cases.py"
+TOOLING = "test_image_tooling_validation.py"
 CASE_TESTS = {
     "TC-UT-001": {
         CASES: [
@@ -87,6 +88,23 @@ CASE_TESTS = {
             "test_valid_boot_endpoints_pass_the_schema",
         ],
     },
+    "TC-UT-007": {
+        TOOLING: [
+            "test_the_requirements_name_the_three_components_for_rhel",
+            "test_a_complete_base_satisfies_every_image",
+            "test_a_group_can_supply_what_the_base_lacks_but_the_base_image_still_fails",
+            "test_architecture_suffixes_and_blank_entries_are_normalised",
+            "test_a_similarly_named_package_does_not_satisfy_a_component",
+            "test_each_catalog_base_version_is_checked_on_its_own",
+            "test_os_family_maps_the_rhel_family_and_leaves_others_unvalidated",
+            "test_the_message_names_each_image_with_the_components_it_lacks",
+            "test_the_role_task_passes_a_complete_configuration",
+            "test_the_role_task_fails_naming_the_functional_group_and_the_component",
+            "test_the_role_task_points_at_the_catalog_in_catalog_mode",
+            "test_an_unknown_os_is_reported_as_not_validated_never_as_passed",
+            "test_the_validation_runs_between_resolution_and_the_repository_fetch",
+        ],
+    },
     "TC-UT-008": {
         CASES: [
             "test_no_any_interface_fallback_when_the_admin_ipv4_is_on_no_interface",
@@ -129,6 +147,7 @@ def test_every_er_case_has_at_least_one_test_in_each_listed_file():
         "TC-UT-003",
         "TC-UT-004",
         "TC-UT-006",
+        "TC-UT-007",
         "TC-UT-008",
     ]
     assert all(names for files in CASE_TESTS.values() for names in files.values())

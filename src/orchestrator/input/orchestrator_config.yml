@@ -24,7 +24,12 @@
 # The mapping file consists of the Service tag, Admin MAC,Hostname and its respective admin IP address and/or BMC IP.
 # Ensure that admin IPs given in mapping file are within the network defined in the network_spec.yml
 # The default template is staged at <ORCHESTRATOR_DATA_PATH>/input/<project>/pxe_mapping_file.csv.
-# Format of csv: FUNCTIONAL_GROUP_NAME,GROUP_NAME,SERVICE_TAG,HOSTNAME,ADMIN_MAC,ADMIN_IP,BMC_MAC,BMC_IP
+# Format of csv (columns are read by name):
+#   FUNCTIONAL_GROUP_NAME,GROUP_NAME,SERVICE_TAG,PARENT_SERVICE_TAG,HOSTNAME,ADMIN_MAC,ADMIN_IPV4,
+#   BMC_MAC,BMC_IPV4,IB_NIC_NAME,IB_IPV4,IB_IPV6,ADMIN_IPV6,BMC_IPV6
+# ADMIN_IPV6 is required on every row when admin_addr_mode is "dual-stack" in network_spec.yml
+# and must be empty in "ipv4-only". BMC_IPV6 (iDRAC IPv6) is optional.
+# The old column names ADMIN_IP, BMC_IP and IB_IP are accepted for this release only.
 pxe_mapping_file_path: ""
 
 #### Mandatory
