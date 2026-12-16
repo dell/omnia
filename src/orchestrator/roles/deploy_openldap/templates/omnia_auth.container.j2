@@ -7,7 +7,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Container]
-Image={{ omnia_auth_image }}:{{ omnia_auth_tag }}
+Image={{ omnia_auth_image }}:{{ omnia_auth_tag }}{{ ('@' ~ omnia_auth_digest) if omnia_auth_digest | default('') else '' }}
 ContainerName={{ omnia_auth_container_name }}
 PublishPort={{ ldap_port }}:389
 PublishPort={{ ldaps_port }}:636

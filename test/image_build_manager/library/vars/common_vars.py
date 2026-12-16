@@ -105,7 +105,22 @@ SHARED_PATH = (
 
 MINIO_CONTAINER = "minio-server"
 REGISTRY_CONTAINER = "registry"
-REGISTRY_IMAGE = "docker.io/library/registry:3.1.2"
+
+
+def _load_registry_pin():
+    """Read the registry pin from the deploy_registry role vars (single source)."""
+    import yaml
+    path = os.path.join(
+        MONOREPO_ROOT, "src", "image_build_manager", "roles",
+        "deploy_registry", "vars", "main.yml",
+    )
+    with open(path, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    return data["registry_image"], data["registry_tag"], data.get("registry_digest", "")
+
+
+_REGISTRY_REPO, REGISTRY_TAG, REGISTRY_DIGEST = _load_registry_pin()
+REGISTRY_IMAGE = f"{_REGISTRY_REPO}:{REGISTRY_TAG}"
 
 # =============================================================================
 # S3 / REGISTRY CONSTANTS

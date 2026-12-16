@@ -33,7 +33,8 @@ from .dataset_edit import has_value
 CREDENTIAL_KEY = re.compile(r"(^|_)(password|passwd|pwd|secret|token|api_?key|private_?key)$",
                             re.IGNORECASE)
 VAULT_MARKER = "$ANSIBLE_VAULT"
-DNS_HOSTNAME = re.compile(r"^nid(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2})$")
+# Same rule as HOSTNAME_PATTERN in the orchestrator's pxe_mapping_validator.py (fullmatch)
+HOSTNAME_PATTERN = re.compile(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
 PXE_HOSTNAME_COLUMN = 4
 
 
@@ -80,24 +81,21 @@ def credential_problems(inputs: Dict[str, Any]) -> List[str]:
     return problems
 
 
-def dns_problems(inputs: Dict[str, Any]) -> List[str]:
-    """Return the PXE rows whose hostname is not a nid name while dns_enabled is true.
+def hostname_problems(inputs: Dict[str, Any]) -> List[str]:
+    """Return the PXE rows whose hostname does not match the orchestrator's HOSTNAME_PATTERN.
 
-    The orchestrator (pxe_mapping_validator) requires nid001-nid999 hostnames when
-    dns_enabled is true, which is also the shipped default when the key is left empty.
+    The orchestrator applies this rule whatever dns_enabled is (nid names and custom names
+    such as gpu-worker-01 alike), so the check is not gated on it.
     """
     orchestrator = inputs.get("orchestrator") or {}
-    flag = (orchestrator.get("orchestrator_config") or {}).get("dns_enabled")
-    if flag is False or str(flag).strip().lower() in ("false", "no", "0"):
-        return []
     problems = []
     for key, row in (orchestrator.get("pxe_mapping_file") or {}).items():
         cells = next(csv.reader([str(row)]), [])
         name = cells[PXE_HOSTNAME_COLUMN].strip() if len(cells) > PXE_HOSTNAME_COLUMN else ""
-        if name and not DNS_HOSTNAME.match(name):
+        if name and not HOSTNAME_PATTERN.fullmatch(name):
             problems.append(f"orchestrator.pxe_mapping_file.{key}: hostname {name!r} must be "
-                            "nid001-nid999 while orchestrator.orchestrator_config.dns_enabled "
-                            "is true (set it to false, or rename the node)")
+                            "lowercase, start with a letter, use only letters, digits and "
+                            "hyphens, end with a letter or digit, and be at most 63 characters")
     return problems
 
 
@@ -125,6 +123,6 @@ def check_inputs(inputs: Dict[str, Any], mandatory: List[str], path: Path) -> No
     """Raise InputError listing every credential problem and empty mandatory key."""
     problems = credential_problems(inputs)
     problems += [f"{key}: MANDATORY, fill it" for key in missing_mandatory(inputs, mandatory)]
-    problems += dns_problems(inputs)
+    problems += hostname_problems(inputs)
     if problems:
         raise InputError(f"{path}: {len(problems)} problem(s):\n  - " + "\n  - ".join(problems))

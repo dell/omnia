@@ -186,6 +186,18 @@
          if (_repo_manager_name_info.images | default([])) | length > 0
          else 'none' }}
 
+- name: Require the pinned digest for a local builder image
+  ansible.builtin.set_fact:
+    _builder_image_found: >-
+      {{ ((_local_tag_info.images | default([]))
+          + (_upstream_name_info.images | default([]))
+          + (_repo_manager_name_info.images | default([])))
+         | map(attribute='RepoDigests', default=[]) | flatten
+         | select('search', '@' ~ _thrillhouse_digest ~ '$') | list | length > 0 }}
+  when:
+    - _thrillhouse_digest | default('') | length > 0
+    - _builder_image_found | bool
+
 - name: Display skip notice — builder image already available
   ansible.builtin.debug:
     msg: >-
@@ -228,10 +240,22 @@
       delay: "{{ pull_image_delay }}"
       until: podman_pull_result is not failed
       changed_when: false
+      when: _thrillhouse_digest | default('') | length == 0
+
+    - name: Pull aarch64 image from repo manager registry (Pulp) by tag and digest
+      ansible.builtin.command:
+        argv: [podman, pull, "{{ builder_image_path }}@{{ _thrillhouse_digest }}"]
+      register: _pinned_pulp_pull
+      retries: "{{ pull_image_retries }}"
+      delay: "{{ pull_image_delay }}"
+      until: _pinned_pulp_pull.rc == 0
+      changed_when: false
+      when: _thrillhouse_digest | default('') | length > 0
 
     - name: Tag pulled image for aarch64 build
       containers.podman.podman_tag:
-        image: "{{ builder_image_path }}"
+        image: "{{ (builder_image_path | regex_replace(':[^:/]+$', '') ~ '@' ~ _thrillhouse_digest)
+                   if _thrillhouse_digest | default('') | length > 0 else builder_image_path }}"
         target_names:
           - "{{ local_tag }}"
       changed_when: false
@@ -252,10 +276,22 @@
           delay: "{{ pull_image_delay }}"
           until: direct_pull_result is not failed
           changed_when: false
+          when: _thrillhouse_digest | default('') | length == 0
+
+        - name: Pull image directly from upstream registry by tag and digest
+          ansible.builtin.command:
+            argv: [podman, pull, "{{ repo_builder_image }}@{{ _thrillhouse_digest }}"]
+          register: _pinned_direct_pull
+          retries: "{{ pull_image_retries }}"
+          delay: "{{ pull_image_delay }}"
+          until: _pinned_direct_pull.rc == 0
+          changed_when: false
+          when: _thrillhouse_digest | default('') | length > 0
 
         - name: Tag directly pulled image for aarch64 build
           containers.podman.podman_tag:
-            image: "{{ repo_builder_image }}"
+            image: "{{ (repo_builder_image | regex_replace(':[^:/]+$', '') ~ '@' ~ _thrillhouse_digest)
+                   if _thrillhouse_digest | default('') | length > 0 else repo_builder_image }}"
             target_names:
               - "{{ local_tag }}"
           changed_when: false
