@@ -19,6 +19,7 @@ import ipaddress
 import json
 import re
 import time
+import urllib.parse
 from datetime import datetime, timezone
 from functools import partial
 
@@ -74,7 +75,6 @@ from ..vars.sfm_vars import (
     SFM_SECURE_SHELL_OPTION,
     SFM_SHELL_PROMPT_SUFFIXES,
     SFM_TELEGRAF_POD_PREFIX,
-    SFM_TRANSCEIVER_KEYWORD,
     SFM_SHELL_PROBE_OUTPUT,
     SFM_SSH_AUTH_TIMEOUT_SECONDS,
     SFM_SSH_BANNER_TIMEOUT_SECONDS,
@@ -1228,75 +1228,83 @@ def _prepare_remote_write_health(context, export):
         ) from exc
 
 
-def parse_transceiver_hits(output):
-    """Return the transceiver reference count printed by the collector probe.
+def parse_prometheus_series_count(output):
+    """Return the series count of a Prometheus instant ``count()`` answer.
 
     Args:
-        output: Standard output of the ``count_collector_keyword`` command.
+        output: Standard output of the ``prometheus_series_count`` command.
 
     Returns:
-        Number of files or plugins that mention transceivers, or ``None`` when
-        the output has no number (the probe did not run).
+        The number of series (0 when the query matched none), or ``None`` when
+        the output is not a successful Prometheus answer.
     """
-    for line in reversed(str(output).splitlines()):
-        line = line.strip()
-        if line.isdigit():
-            return int(line)
-    return None
+    start, end = output.find("{"), output.rfind("}")
+    if start < 0 or end < start:
+        return None
+    try:
+        payload = json.loads(output[start:end + 1])
+    except ValueError:
+        return None
+    if not isinstance(payload, dict) or payload.get("status") != "success":
+        return None
+    result = (payload.get("data") or {}).get("result")
+    if not isinstance(result, list):
+        return None
+    try:
+        return sum(int(float(item["value"][1])) for item in result)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
 
 
-def detect_sfm_transceiver_support(context):
-    """Report whether the SFM telegraf collector can produce transceiver metrics.
+def _telegraf_image(shell, namespace):
+    """Return the SFM telegraf image (the SFM build identity), or ``unknown``."""
+    pod_result = shell.run(SFM_CMD_TEMPLATES["get_telegraf_pod"].format(
+        namespace=namespace, pod_prefix=SFM_TELEGRAF_POD_PREFIX,
+    ))
+    pod = pod_result["stdout"].strip().splitlines()
+    pod = pod[-1].strip() if pod else ""
+    if pod_result["rc"] != 0 or not pod.startswith("pod/"):
+        return "unknown"
+    image_result = shell.run(SFM_CMD_TEMPLATES["get_pod_image"].format(
+        pod=pod, namespace=namespace,
+    ))
+    lines = image_result["stdout"].strip().splitlines()
+    return lines[-1].strip() if image_result["rc"] == 0 and lines else "unknown"
 
-    The SFM telegraf pod collects switch telemetry through gNMI subscriptions
-    and execd plugins. A build whose collector config and plugins never mention
-    transceivers cannot produce the ``transceiver_dom_*`` metrics, whatever the
-    switch optics report.
+
+def count_sfm_prometheus_series(context, metrics):
+    """Count the recent series SFM's own Prometheus holds for ``metrics``.
+
+    SFM's Prometheus is where the switch metrics exist before they are written
+    to VictoriaMetrics, so it tells whether SFM produces them at all. An
+    instant query only returns series with a sample in the last few minutes.
 
     Args:
         context: SFM context with SSH values (``load_sfm_context``).
+        metrics: Metric names to count together.
 
     Returns:
-        dict with ``supported`` (True, False, or None when it cannot be
-        determined), ``hits``, ``image``, ``pod`` and ``error``.
+        dict with ``series`` (count, or ``None`` when it could not be read),
+        ``image`` (SFM telegraf image) and ``error``.
     """
-    result = {
-        "supported": None, "hits": None, "image": "unknown", "pod": "",
-        "error": "",
-    }
-    namespace = SFM_NAMESPACE_TEMPLATE.format(
-        instance_id=context["instance_id"],
+    result = {"series": None, "image": "unknown", "error": ""}
+    query = urllib.parse.quote(
+        'count({__name__=~"' + "|".join(metrics) + '"})', safe="",
     )
     try:
         with _SfmSecureShell(context) as shell:
-            pod_result = shell.run(SFM_CMD_TEMPLATES["get_telegraf_pod"].format(
-                namespace=namespace, pod_prefix=SFM_TELEGRAF_POD_PREFIX,
+            pod = _ready_sfm_prometheus_pod(shell, context)
+            answer = shell.run(SFM_CMD_TEMPLATES["prometheus_series_count"].format(
+                namespace=pod["namespace"], pod=pod["pod"],
+                container=SFM_PROMETHEUS_CONTAINER, query=query,
             ))
-            pod = pod_result["stdout"].strip().splitlines()
-            pod = pod[-1].strip() if pod else ""
-            if pod_result["rc"] != 0 or not pod.startswith("pod/"):
-                result["error"] = SFM_ERROR_MSGS["telegraf_pod_missing"].format(
-                    namespace=namespace,
-                )
-                return result
-            result["pod"] = pod
-            image_result = shell.run(SFM_CMD_TEMPLATES["get_pod_image"].format(
-                pod=pod, namespace=namespace,
-            ))
-            if image_result["rc"] == 0 and image_result["stdout"].strip():
-                result["image"] = image_result["stdout"].strip().splitlines()[-1]
-            hits_result = shell.run(
-                SFM_CMD_TEMPLATES["count_collector_keyword"].format(
-                    namespace=namespace, pod=pod.split("/", 1)[1],
-                    keyword=SFM_TRANSCEIVER_KEYWORD,
-                )
+            result["series"] = (
+                parse_prometheus_series_count(answer["stdout"])
+                if answer["rc"] == 0 else None
             )
-            hits = parse_transceiver_hits(hits_result["stdout"])
-            if hits_result["rc"] == 0 and hits is not None:
-                result["hits"] = hits
-                result["supported"] = hits > 0
-            else:
-                result["error"] = hits_result["stdout"][-200:]
+            if result["series"] is None:
+                result["error"] = answer["stdout"][-200:] or "no Prometheus answer"
+            result["image"] = _telegraf_image(shell, pod["namespace"])
     except (
         OSError,
         EOFError,

@@ -81,8 +81,8 @@ SFM_ASSERT_MSGS: dict[str, str] = {
         "  1. Verify the SFM observability configuration test passes.\n"
         "  2. Confirm the managed switch is producing transceiver DOM metrics.\n"
         "  3. Query VictoriaMetrics for the three expected metric names.\n"
-        "  4. The SFM telegraf collector must have a transceiver subscription or "
-        "plugin; without it this test is skipped with the collector evidence."
+        "  4. When SFM's own Prometheus holds no recent transceiver series, this "
+        "test is skipped; here SFM has them, so they must reach VictoriaMetrics."
     ),
     "default_metrics_failed": (
         "The default SFM metrics were not verified in VictoriaMetrics: {error}\n"
@@ -283,13 +283,13 @@ SFM_DETAIL_MSGS: dict[str, str] = {
         "Window: {start_display} to {end_display} ({window_seconds}s)\n\n"
         "Earliest and latest data per metric:\n{metric_results}"
     ),
-    "transceiver_unsupported": (
-        "The SFM collector does not provide transceiver (DOM) metrics, so "
-        "{metrics} are not produced by this SFM build.\n"
+    "transceiver_not_produced": (
+        "SFM is not producing the transceiver (DOM) metrics: its own "
+        "Prometheus holds no recent series of {metrics}.\n"
         "SFM telegraf image: {image}\n"
-        "Transceiver references in the collector config and plugins: {hits}\n"
-        "Default SFM metrics are verified by their own test case; this one "
-        "runs when the collector has a transceiver subscription or plugin."
+        "The default SFM metrics are verified by their own test case; this "
+        "one runs when SFM produces the transceiver metrics, which must then "
+        "reach VictoriaMetrics."
     ),
     "metric_result_line": (
         "    \u2713 {metric} ({series_count} live series)\n"

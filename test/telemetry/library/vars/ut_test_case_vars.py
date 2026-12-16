@@ -263,11 +263,12 @@ UT_TEST_CASE_IDS = {
     **_module_cases(
         "test_sfm_feed_prerequisites.py",
         {
-            228: "test_parse_transceiver_hits",
+            228: "test_parse_prometheus_series_count",
             229: "test_default_metrics_need_only_the_common_labels",
-            230: "test_transceiver_metrics_skip_when_the_collector_has_no_support",
-            231: "test_transceiver_metrics_fail_when_support_exists_or_is_unknown",
-            232: "test_transceiver_metrics_pass_without_probing_the_collector",
+            230: "test_transceiver_metrics_skip_when_sfm_produces_none",
+            231: "test_transceiver_metrics_fail_when_sfm_has_them_but_victoria_does_not",
+            232: "test_transceiver_metrics_fail_not_skip_when_the_probe_cannot_run",
+            233: "test_transceiver_metrics_pass_when_sfm_and_victoria_have_them",
         },
     ),
 }

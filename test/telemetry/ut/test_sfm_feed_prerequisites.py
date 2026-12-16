@@ -14,10 +14,13 @@
 
 """Unit tests for SFM feed prerequisites.
 
-SFM produces the transceiver (DOM) metrics only when its telegraf collector has
-a transceiver subscription or plugin. The tests must tell that case from a
-real failure and keep the default metrics verified on their own.
+SFM produces the transceiver (DOM) metrics only on some builds and switches.
+The test asks SFM's own Prometheus first: it skips when SFM holds none and fails
+when SFM has them but VictoriaMetrics does not. A probe that cannot run never
+skips. The default metrics are verified by their own test case.
 """
+
+import json
 
 import pytest
 
@@ -30,20 +33,26 @@ from library.vars.sfm_vars import (
 # pylint: disable=protected-access  # the tests exercise private helpers
 
 
-def _failing_poll(*_args, **_kwargs):
-    """Fake poll that finds none of the transceiver metrics."""
-    raise sfm_metrics_func._SfmMissingMetricsError("Missing SFM metrics")
+def _answer(result):
+    """Build a successful Prometheus instant query answer."""
+    return json.dumps({
+        "status": "success",
+        "data": {"resultType": "vector", "result": result},
+    })
+
 
 @pytest.mark.parametrize("output, expected", [
-    ("3", 3),
-    ("0", 0),
-    ("noise\n  2  \n", 2),
-    ("no number here", None),
+    (_answer([]), 0),
+    (_answer([{"metric": {}, "value": [1797357623, "3"]}]), 3),
+    ("noise\n" + _answer([{"metric": {}, "value": [1, "2"]}]) + "\n", 2),
+    (json.dumps({"status": "error", "data": {}}), None),
+    ("not an answer", None),
     ("", None),
 ])
-def test_parse_transceiver_hits(output, expected):
-    """The collector probe reads the printed reference count."""
-    assert sfm_func.parse_transceiver_hits(output) == expected
+def test_parse_prometheus_series_count(output, expected):
+    """The SFM Prometheus answer gives its series count, or None if unreadable."""
+    assert sfm_func.parse_prometheus_series_count(output) == expected
+
 
 def test_default_metrics_need_only_the_common_labels():
     """Default SFM metrics have no interface label, transceiver ones do."""
@@ -54,52 +63,80 @@ def test_default_metrics_need_only_the_common_labels():
     ) is not None
     assert sfm_metrics_func._identity(labels, SFM_METRIC_IDENTITY_LABELS) is None
 
-def test_transceiver_metrics_skip_when_the_collector_has_no_support(
-        monkeypatch):
-    """Missing DOM metrics skip with the evidence when the collector lacks them."""
-    monkeypatch.setattr(sfm_metrics_func, "load_sfm_context", lambda **_: {})
-    monkeypatch.setattr(sfm_metrics_func, "_poll_metrics", _failing_poll)
-    monkeypatch.setattr(
-        sfm_metrics_func, "detect_sfm_transceiver_support",
-        lambda _context: {
-            "supported": False, "hits": 0, "image": "snf-telegraf:2.0.0.0072",
-        },
+
+def _missing_in_victoria(*_args, **_kwargs):
+    """Fake poll that finds none of the transceiver metrics."""
+    raise sfm_metrics_func._SfmMetricError(
+        "Missing SFM metrics in VictoriaMetrics: transceiver_dom_voltage_value"
     )
+
+
+def _patch_probe(monkeypatch, probe):
+    """Make the SFM source probe return ``probe``."""
+    monkeypatch.setattr(sfm_metrics_func, "load_sfm_context", lambda **_: {})
+    monkeypatch.setattr(
+        sfm_metrics_func, "count_sfm_prometheus_series",
+        lambda _context, _metrics: probe,
+    )
+
+
+def test_transceiver_metrics_skip_when_sfm_produces_none(monkeypatch):
+    """SFM Prometheus holds none: skip with the image, never poll Victoria."""
+    _patch_probe(monkeypatch, {
+        "series": 0, "image": "snf-telegraf:2.0.0.0072", "error": "",
+    })
+
+    def fail_poll(*_args, **_kwargs):
+        raise AssertionError("VictoriaMetrics must not be polled")
+
+    monkeypatch.setattr(sfm_metrics_func, "_poll_metrics", fail_poll)
 
     result = sfm_metrics_func.verify_sfm_metrics_in_victoria(None)
 
     assert result["skipped"] is True
     assert "snf-telegraf:2.0.0.0072" in result["details"]
 
-@pytest.mark.parametrize("supported", [True, None])
-def test_transceiver_metrics_fail_when_support_exists_or_is_unknown(
-        monkeypatch, supported):
-    """Missing DOM metrics still fail if the collector could produce them."""
-    monkeypatch.setattr(sfm_metrics_func, "load_sfm_context", lambda **_: {})
-    monkeypatch.setattr(sfm_metrics_func, "_poll_metrics", _failing_poll)
-    monkeypatch.setattr(
-        sfm_metrics_func, "detect_sfm_transceiver_support",
-        lambda _context: {"supported": supported, "hits": 1, "image": "x"},
-    )
+
+def test_transceiver_metrics_fail_when_sfm_has_them_but_victoria_does_not(
+        monkeypatch):
+    """SFM produces the metrics, so a gap in VictoriaMetrics is a failure."""
+    _patch_probe(monkeypatch, {"series": 3, "image": "x", "error": ""})
+    monkeypatch.setattr(sfm_metrics_func, "_poll_metrics", _missing_in_victoria)
 
     result = sfm_metrics_func.verify_sfm_metrics_in_victoria(None)
 
     assert result["success"] is False
     assert "Missing SFM metrics" in result["error"]
 
-def test_transceiver_metrics_pass_without_probing_the_collector(monkeypatch):
-    """Present metrics pass and never open the SFM SSH session."""
-    monkeypatch.setattr(sfm_metrics_func, "load_sfm_context", lambda **_: {})
+
+@pytest.mark.parametrize("ssh_fails", [False, True])
+def test_transceiver_metrics_fail_not_skip_when_the_probe_cannot_run(
+        monkeypatch, ssh_fails):
+    """An unreadable SFM (query error or no SSH values) never skips."""
+    def context(require_ssh=False, **_):
+        if require_ssh and ssh_fails:
+            raise ValueError("SFM SSH credentials are missing")
+        return {}
+
+    monkeypatch.setattr(sfm_metrics_func, "load_sfm_context", context)
+    monkeypatch.setattr(
+        sfm_metrics_func, "count_sfm_prometheus_series",
+        lambda _context, _metrics: {"series": None, "image": "x", "error": "e"},
+    )
+    monkeypatch.setattr(sfm_metrics_func, "_poll_metrics", _missing_in_victoria)
+
+    result = sfm_metrics_func.verify_sfm_metrics_in_victoria(None)
+
+    assert result["success"] is False
+    assert not result.get("skipped")
+
+
+def test_transceiver_metrics_pass_when_sfm_and_victoria_have_them(monkeypatch):
+    """Metrics produced by SFM and present in VictoriaMetrics pass."""
+    _patch_probe(monkeypatch, {"series": 3, "image": "x", "error": ""})
     monkeypatch.setattr(
         sfm_metrics_func, "_poll_metrics",
         lambda *_args, **_kwargs: {"success": True, "details": "ok"},
-    )
-
-    def fail_probe(_context):
-        raise AssertionError("collector probe must not run")
-
-    monkeypatch.setattr(
-        sfm_metrics_func, "detect_sfm_transceiver_support", fail_probe,
     )
 
     assert sfm_metrics_func.verify_sfm_metrics_in_victoria(None)["success"]

@@ -36,7 +36,7 @@ from ..vars.sfm_vars import (
     SFM_VM_POLL_INTERVAL_SECONDS,
 )
 from .sfm_func import (
-    detect_sfm_transceiver_support,
+    count_sfm_prometheus_series,
     load_sfm_context,
     sfm_result,
     sfm_skip_result,
@@ -46,10 +46,6 @@ from .telemetry_func import get_vmselect_endpoint, run_on_kube_vip
 
 class _SfmMetricError(RuntimeError):
     """Safe error raised by SFM VictoriaMetrics verification."""
-
-
-class _SfmMissingMetricsError(_SfmMetricError):
-    """Expected metrics have no series in VictoriaMetrics at all."""
 
 
 def _utc_timestamp(value):
@@ -238,7 +234,7 @@ def _collect_metric_results(host, endpoint, start, end,
     ]
     missing = [metric for metric in metrics if metric not in found]
     if missing:
-        raise _SfmMissingMetricsError(
+        raise _SfmMetricError(
             SFM_ERROR_MSGS["vm_expected_metrics_missing"].format(
                 metrics=", ".join(missing),
             )
@@ -379,36 +375,37 @@ def _poll_metrics(host, collect, describe, **result_fields):
     )
 
 
-def _transceiver_skip_result():
-    """Return a skip result when the SFM collector has no transceiver support.
+def _transceiver_source_skip():
+    """Return a skip result when SFM itself produces no transceiver metrics.
+
+    SFM's own Prometheus is asked first. A probe that cannot run (no SSH
+    values, shell or query error) never skips, so a real gap still fails.
 
     Returns:
-        A skip result with the collector evidence, or ``None`` when the
-        collector supports transceivers or that cannot be determined (the
-        missing metrics are then a real failure).
+        A skip result when SFM holds no recent transceiver series, else
+        ``None`` (SFM has them, or that could not be read).
     """
-    context = load_sfm_context(require_ssh=True)
+    try:
+        context = load_sfm_context(require_ssh=True)
+    except (OSError, ValueError):
+        return None
     if context is None:
         return None
-    probe = detect_sfm_transceiver_support(context)
-    if probe["supported"] is not False:
+    probe = count_sfm_prometheus_series(context, SFM_EXPECTED_METRICS)
+    if probe["series"] != 0:
         return None
-    details = SFM_DETAIL_MSGS["transceiver_unsupported"].format(
-        metrics=", ".join(SFM_EXPECTED_METRICS),
-        image=probe["image"],
-        hits=probe["hits"],
-    )
-    return sfm_skip_result(details)
+    return sfm_skip_result(SFM_DETAIL_MSGS["transceiver_not_produced"].format(
+        metrics=", ".join(SFM_EXPECTED_METRICS), image=probe["image"],
+    ))
 
 
 def verify_sfm_metrics_in_victoria(host):
     """Verify three fresh SFM metrics share one Victoria series identity.
 
-    The three transceiver (DOM) metrics are only produced by an SFM collector
-    that has a transceiver subscription or plugin. When they are missing and
-    the collector has none, the result is a skip that names the evidence;
-    when the collector supports them (or that cannot be read), the missing
-    metrics are a failure.
+    The three transceiver (DOM) metrics exist only when SFM produces them.
+    SFM's own Prometheus is checked first: when it holds none, the result is a
+    skip; when it has them (or that cannot be read), they must reach
+    VictoriaMetrics or the result is a failure.
 
     Args:
         host: Testinfra connection used to query VictoriaMetrics.
@@ -419,19 +416,16 @@ def verify_sfm_metrics_in_victoria(host):
     try:
         if load_sfm_context() is None:
             return sfm_skip_result()
-        try:
-            return _poll_metrics(
-                host,
-                _collect_metric_results,
-                _metrics_details,
-                expected_metrics=list(SFM_EXPECTED_METRICS),
-                expected_metric_count=len(SFM_EXPECTED_METRICS),
-            )
-        except _SfmMissingMetricsError:
-            skipped = _transceiver_skip_result()
-            if skipped is not None:
-                return skipped
-            raise
+        skipped = _transceiver_source_skip()
+        if skipped is not None:
+            return skipped
+        return _poll_metrics(
+            host,
+            _collect_metric_results,
+            _metrics_details,
+            expected_metrics=list(SFM_EXPECTED_METRICS),
+            expected_metric_count=len(SFM_EXPECTED_METRICS),
+        )
     except (OSError, ValueError, _SfmMetricError) as exc:
         return sfm_result(False, error=str(exc))
 

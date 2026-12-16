@@ -357,9 +357,6 @@ SFM_DEFAULT_METRIC_IDENTITY_LABELS = (
     "job",
     "switch_id",
 )
-# The transceiver (DOM) metrics only exist when the SFM telegraf collector has
-# a transceiver subscription or plugin; builds without it cannot produce them.
-SFM_TRANSCEIVER_KEYWORD = "transceiver"
 SFM_TELEGRAF_POD_PREFIX = "sfm-telegraf"
 SFM_TIMESTAMP_QUERY_TEMPLATE = "timestamp({selector})"
 SFM_MAX_METRIC_AGE_SECONDS = 300
@@ -385,11 +382,9 @@ SFM_CMD_TEMPLATES = {
         "kubectl get {pod} -n {namespace} "
         "-o jsonpath='{{.spec.containers[0].image}}'"
     ),
-    "count_collector_keyword": (
-        "kubectl exec -n {namespace} {pod} -- sh -c "
-        "\"(grep -rIil {keyword} /etc/telegraf /opt/telegraf/conf "
-        "2>/dev/null; ls /opt/telegraf/external-plugins 2>/dev/null "
-        "| grep -i {keyword}) | wc -l\""
+    "prometheus_series_count": (
+        "kubectl exec -n {namespace} {pod} -c {container} -- "
+        "wget -qO- 'http://localhost:9090/api/v1/query?query={query}'"
     ),
     "read_pod_hosts": (
         "kubectl exec -n {namespace} {pod} -c {container} -- "

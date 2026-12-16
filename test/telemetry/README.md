@@ -373,12 +373,13 @@ The SFM cases run in this order:
    Every SFM build collects these, so this case shows the SFM to
    VictoriaMetrics path is live.
 6. Verify three SFM transceiver (DOM) metrics on one switch/interface series
-   and show their earliest and latest original timestamps. Only an SFM
-   collector with a transceiver subscription or plugin produces them: when the
-   metrics are missing, the test opens the SFM SSH shell, reads the telegraf
-   collector config and plugins, and skips with that evidence (image and
-   reference count) if none mentions transceivers. If the collector supports
-   them, or that cannot be read, the missing metrics fail.
+   and show their earliest and latest original timestamps. SFM is asked first:
+   the test opens the SFM SSH shell and queries SFM's own Prometheus for recent
+   `transceiver_dom_*` series. If it holds none, SFM is not producing them and
+   the test skips with that evidence (and the SFM telegraf image). If it has
+   them, they must reach VictoriaMetrics or the test fails. A probe that
+   cannot run (no SSH values, shell or query error) never skips: the test then
+   checks VictoriaMetrics and fails on missing metrics.
 
 Warning: this flow may import a certificate, create or update the `victoria`
 Remote Write target, and modify `/etc/hosts` inside the SFM Prometheus pod.
