@@ -27,6 +27,12 @@
   no_log: true
   when: pxe_mapping_file_path is defined and pxe_mapping_file_path | length > 0
 
+- name: Use canonical PXE mapping column names
+  ansible.builtin.set_fact:
+    pxe_mapping_data: "{{ pxe_mapping_data | normalize_pxe_mapping }}"
+  no_log: true
+  when: pxe_mapping_data is not skipped
+
 - name: Build group_host_map from PXE mapping
   ansible.builtin.set_fact:
     group_host_map: >-

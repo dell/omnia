@@ -21,8 +21,8 @@
     "pulp_server_ipv6": {
       "type": "string",
       "format": "ipv6",
-      "description": "Optional IPv6 address for native IPv6 Podman binding and TLS certificate IP SAN. Global unicast or unique-local; link-local, loopback and multicast are rejected.",
-      "pattern": "^(?![fF][eE][89abAB][0-9a-fA-F]:)(?![fF][fF][0-9a-fA-F]{2}:)(?!::1$)(?!::$).+$"
+      "description": "Optional IPv6 address for native IPv6 Podman binding and TLS certificate IP SAN. Only global unicast (2000::/3) and unique-local (fc00::/7) addresses are accepted; every other range is rejected.",
+      "pattern": "^(?:[23][0-9a-fA-F]{3}|[fF][cdCD][0-9a-fA-F]{2}):.+$"
     },
     "pulp_server_port": {
       "type": "integer",

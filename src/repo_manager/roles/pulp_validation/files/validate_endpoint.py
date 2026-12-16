@@ -42,21 +42,25 @@ def normalize(values):
 
 
 ACCEPTED_IPV6 = (
-    "Accepted: global unicast or unique-local (fd00::/8) addresses "
+    "Accepted: global unicast or unique-local addresses (2000::/3 and fc00::/7) "
     "assigned to the admin NIC."
+)
+ACCEPTED_IPV6_NETWORKS = (
+    ipaddress.ip_network("2000::/3"), ipaddress.ip_network("fc00::/7"),
 )
 
 
 def check_ipv6(ipv6, local_ipv6):
-    """Reject invalid, link-local, loopback, multicast or non-local IPv6 values."""
+    """Reject invalid, non-allowlisted (2000::/3 and fc00::/7 only) or non-local IPv6 values."""
     try:
         addr = ipaddress.IPv6Address(ipv6)
     except ValueError:
         fail(f"pulp_server_ipv6 '{ipv6}' is not a valid IPv6 address. {ACCEPTED_IPV6}")
-    if addr.is_loopback or addr.is_multicast or addr.is_link_local or addr.is_unspecified:
+    if addr.ipv4_mapped is not None or not any(addr in net for net in ACCEPTED_IPV6_NETWORKS):
         fail(
-            f"pulp_server_ipv6 '{ipv6}' is a loopback, multicast, link-local or "
-            f"unspecified address. {ACCEPTED_IPV6}"
+            f"pulp_server_ipv6 '{ipv6}' is not a global unicast or unique-local address; "
+            "loopback, multicast, link-local, unspecified, IPv4-mapped, site-local and "
+            f"reserved addresses are rejected. {ACCEPTED_IPV6}"
         )
     if local_ipv6 is not None and str(addr) not in normalize(local_ipv6):
         available = ", ".join(sorted(normalize(local_ipv6))) or "none"

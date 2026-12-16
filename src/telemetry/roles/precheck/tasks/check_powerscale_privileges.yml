@@ -35,12 +35,14 @@
   register: ps_secret_data
   changed_when: false
   failed_when: false
+  no_log: true
   when:
     - ps_metrics_enabled | bool or ps_logs_enabled | bool
 
 - name: Decode and parse isilon-creds secret
   ansible.builtin.set_fact:
     ps_secret_decoded: "{{ ps_secret_data.stdout | b64decode | from_yaml }}"
+  no_log: true
   when:
     - ps_secret_data is defined
     - ps_secret_data.rc is defined
@@ -52,6 +54,7 @@
     powerscale_endpoint: "{{ ps_secret_decoded.isilonClusters[0].endpoint | default('') }}"
     ps_check_username: "{{ ps_secret_decoded.isilonClusters[0].username | default('') }}"
     ps_check_password: "{{ ps_secret_decoded.isilonClusters[0].password | default('') }}"
+  no_log: true
   when:
     - ps_secret_decoded is defined
     - ps_secret_decoded.isilonClusters is defined

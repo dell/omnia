@@ -321,8 +321,8 @@
     provisioning_nodes_status: >-
       {{ provisioning_nodes_status | default([]) +
          [{'xname': item,
-           'admin_ip': _mapping_entry.ADMIN_IP | default(''),
-           'bmc_ip': _mapping_entry.BMC_IP | default(''),
+           'admin_ip': _mapping_entry.ADMIN_IPV4 | default(''),
+           'bmc_ip': _mapping_entry.BMC_IPV4 | default(''),
            'hostname': _mapping_entry.HOSTNAME | default(''),
            'reprovision_required': item in reprovision_required_nodes,
            'status': _lifecycle_status,

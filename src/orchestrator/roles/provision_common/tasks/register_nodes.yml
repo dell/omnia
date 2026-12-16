@@ -71,7 +71,7 @@
   block:
     - name: Set read_mapping_file from re-read result
       ansible.builtin.set_fact:
-        read_mapping_file: "{{ _mapping_file_result }}"
+        read_mapping_file: "{{ _mapping_file_result | normalize_pxe_mapping }}"
       no_log: true
   rescue:
     - name: Report read_mapping_file set failure
@@ -535,9 +535,13 @@
     registered_fg_names: >-
       {{ ((registered_fg_names | default([])) + target_fg_names) | unique | list }}
 
-- name: Create common SMD groups (ssh and chrony)
+- name: Create common SMD groups (ssh, chrony, and configure-admin-ipv6 when dual-stack)
   ansible.builtin.include_tasks: create_smd_group_common.yml
-  loop: "{{ common_metadata_svc_groups }}"
+  loop: >-
+    {{ common_metadata_svc_groups
+       + (['configure-admin-ipv6']
+          if (admin_ipv6 | default('') | length > 0)
+          else []) }}
   loop_control:
     loop_var: common_group_item
   vars:

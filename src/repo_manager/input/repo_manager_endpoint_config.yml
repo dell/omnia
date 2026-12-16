@@ -47,8 +47,8 @@ pulp_server_port: 2225
 # Optional IPv6 address for native IPv6 connectivity to the Pulp container.
 # When set, Podman binds the Pulp port on both the IPv4 and IPv6 addresses,
 # and the TLS certificate includes this IPv6 address as an IP SAN.
-# The address must be a global unicast or unique-local address assigned to the
-# admin NIC on the OIM (link-local, loopback and multicast are rejected).
+# The address must be a global unicast (2000::/3) or unique-local (fc00::/7)
+# address assigned to the admin NIC on the OIM; every other range is rejected.
 # pulp_server_ipv6: "fd00::150"
 
 # HTTPS is mandatory. Certificate paths are derived automatically from

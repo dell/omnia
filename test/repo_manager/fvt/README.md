@@ -47,6 +47,76 @@ Policy tests live inside `execute/policy/`.
 | catalog_delete | `test_playbook.py` | `delete/` |
 | catalog_validate | `test_playbook.py` | `validate/` |
 | user_registry | `test_playbook.py` | `validation/` |
+| endpoint | *(none: the tests run the playbooks themselves)* | `contract/` |
+| local_registry | *(none: the tests run the playbooks themselves)* | `lifecycle/` |
+
+## Endpoint contract test cases (ER-REPO-001)
+
+Story `ER-REPO-001-pulp-dual-stack-endpoint-hostname-contract-and-field-names` (Omnia_Spec #1938).
+The `endpoint` tag has no deploy step of its own: each test runs the real `repo_manager.yml --tags
+precheck` or `--tags status` playbook on the OIM after changing the installed `omnia.env`, the
+endpoint or Repo Manager input, `/etc/hosts` or `repo_status.yml`. The module fixture saves those
+files first and restores them afterwards, so run it on a lab OIM with Pulp deployed and content
+published. The tag is excluded from an untagged run and is selected explicitly:
+
+```bash
+./run_validation.sh fvt_repo_manager endpoint test
+```
+
+Each run first removes the identity variables the login shell exported, as the profile drop-in
+does, so only the values of `omnia.env` apply. When the package index is unreachable from the OIM,
+the runner is unaffected (the playbooks do not install packages).
+
+| TC ID | Test | Markers | ER test case and description |
+|-------|------|---------|------------------------------|
+| RM_FVT_ENDPOINT_V001 | `contract/test_contract.py::test_urls_use_the_oim_hostname` | deploy, functional | TC-FVT-004: every repository URL starts with `https://<hostname>:2225/` and none uses an address |
+| RM_FVT_ENDPOINT_V002 | `contract/test_contract.py::test_alias_missing_from_the_certificate_stops_the_run` | deploy, functional | TC-FVT-004, 020: an alias the Pulp certificate lacks stops the run and `repo_status.yml` is unchanged |
+| RM_FVT_ENDPOINT_V003 | `contract/test_contract.py::test_endpoint_fields_are_published` | deploy, functional | TC-FVT-006: `hostname` and `ipv6` added; `port` and `certificates` unchanged |
+| RM_FVT_ENDPOINT_V004 | `contract/test_contract.py::test_ipv4_only_uses_hostname_urls` | deploy, functional | TC-FVT-021: no OIM IPv6: hostname URLs and an empty `ipv6` |
+| RM_FVT_ENDPOINT_V005 | `contract/test_contract.py::test_no_hostname_fails_before_any_change` | deploy, functional | TC-FVT-005, 017, 021: no hostname (dual-stack and IPv4-only) fails naming the input, `repo_status.yml` unchanged |
+| RM_FVT_ENDPOINT_V006 | `contract/test_contract.py::test_hostname_resolving_elsewhere_fails` | deploy, functional | TC-FVT-005: a name resolving to `10.0.0.9` fails naming the hostname and both address sets |
+| RM_FVT_ENDPOINT_V007 | `contract/test_contract.py::test_invalid_explicit_ipv6_names_field_and_classes` | deploy, functional | TC-FVT-007: `fe80::1`, `::ffff:10.0.0.5`, `fec0::1` and `4000::1` name `pulp_server_ipv6` and the accepted classes |
+| RM_FVT_ENDPOINT_V008 | `contract/test_contract.py::test_explicit_ipv6_on_the_admin_interface_replaces_the_oim_ipv6` | deploy, functional | TC-FVT-007: an explicit `fd00::151` passes validation and is the address probed, not the OIM IPv6 |
+| RM_FVT_ENDPOINT_V009 | `contract/test_contract.py::test_unbracketed_ipv6_url_is_rejected` | deploy, functional | TC-FVT-008: `https://fd00::95/repo/` fails saying IPv6 literals in URLs must be bracketed |
+| RM_FVT_ENDPOINT_V010 | `contract/test_contract.py::test_ipv6_registry_keeps_its_brackets_in_host` | deploy, functional | TC-FVT-008: `base_url: https://[fd00::95]` with port 443 gives `host: [fd00::95]:443` |
+| RM_FVT_ENDPOINT_V011 | `contract/test_contract.py::test_new_name_is_accepted_without_a_warning` | deploy, functional | TC-FVT-014: `pulp_server_ipv4` passes without a deprecation warning |
+| RM_FVT_ENDPOINT_V012 | `contract/test_contract.py::test_old_name_is_accepted_with_a_deprecation_warning` | deploy, functional | TC-FVT-014: `pulp_server_ip` passes and the warning names `pulp_server_ipv4` |
+| RM_FVT_ENDPOINT_V013 | `contract/test_contract.py::test_both_names_with_different_values_fail` | deploy, functional | TC-FVT-015: both names with different values fail naming both |
+| RM_FVT_ENDPOINT_V014 | `contract/test_contract.py::test_url_form_changes_on_rerun_and_every_url_answers` | deploy, functional | TC-FVT-017: IP-based URLs are replaced by hostname URLs and every distinct URL answers HTTP 200 over TLS |
+
+Not covered by this suite: TC-FVT-016 (node provisioning with the alias and cluster DNS off, an
+Orchestrator and lab case), Pulp bound to an explicit IPv6 (needs a redeploy of the Pulp container),
+an alias that the certificate does cover (needs the certificate cleanup and regeneration) and the
+image sync from an IPv6 registry (needs a real registry).
+
+## Local user-registry test cases (ER-REPO-001 FR-2.4)
+
+The `user_registry` tag only verifies a registry that someone configured. The `local_registry` tag
+creates one: a TLS container of the registry image that is already in the local store, on port 5444,
+with a generated CA and a server certificate for the OIM hostname, the admin IPv4 and, when declared,
+the admin IPv6, and an image copied from the local alpine image. Nothing is pulled from the network.
+The module saves `repo_manager_config.yml` and `repo_status.yml` first and restores them afterwards,
+and removes the container and its directory; the cleanup runs even when the creation fails part way.
+If an earlier run was interrupted, the suite stops instead of reusing or deleting what it left
+(`/var/lib/rm_fvt_registry_state`, `/var/lib/rm_fvt_registry` or the `rm-fvt-registry` container) and
+says what to check and remove by hand. The tag is explicit-only:
+
+```bash
+./run_validation.sh fvt_repo_manager local_registry test
+```
+
+| TC ID | Test | Markers | Description |
+|-------|------|---------|-------------|
+| RM_FVT_LOCAL_REGISTRY_V001 | `lifecycle/test_local_registry.py::test_registry_is_created_and_answers_over_verified_tls` | deploy, functional | `/v2/` answers 200 by hostname, IPv4 and IPv6 (and over each family), and an untrusted client is refused |
+| RM_FVT_LOCAL_REGISTRY_V002 | `lifecycle/test_local_registry.py::test_image_is_pushed_and_listed_by_name_and_address` | deploy, functional | Two tags are pushed and listed by every authority; the manifest digest is readable |
+| RM_FVT_LOCAL_REGISTRY_V003 | `lifecycle/test_local_registry.py::test_repo_manager_accepts_the_registry_by_hostname_and_ipv6` | deploy, functional | The precheck passes and `repo_status.yml` shows `host` as `<hostname>:5444` and `[<ipv6>]:5444` |
+| RM_FVT_LOCAL_REGISTRY_V004 | `lifecycle/test_local_registry.py::test_existing_user_registry_checks_pass_against_the_registry` | deploy, functional | The section, base_url, reachability, TLS path, duplicate-host and certificate checks of the `user_registry` suite pass |
+| RM_FVT_LOCAL_REGISTRY_V005 | `lifecycle/test_local_registry.py::test_pulp_syncs_the_image_from_the_registry` | deploy, functional | Pulp syncs both tags from the hostname URL and from the bracketed IPv6 URL (TC-FVT-008); the remote and repository are removed |
+| RM_FVT_LOCAL_REGISTRY_V006 | `lifecycle/test_local_registry.py::test_removing_the_registry_leaves_nothing_behind` | deploy, functional | The container, its directory and its listener are gone |
+
+An IPv6 image reference is not usable with `skopeo`/`podman` (an IPv6 literal is not a valid image
+name), so images are pushed by hostname and the IPv6 address is checked through the registry API
+and the Pulp sync. Basic authentication is not covered: it needs the Repo Manager credential flow.
 
 ## Precheck test cases
 

@@ -27,6 +27,11 @@
         key: ADMIN_MAC
       register: pxe_mapping_dict
       no_log: true
+
+    - name: Use canonical PXE mapping column names
+      ansible.builtin.set_fact:
+        pxe_mapping_dict: "{{ pxe_mapping_dict | normalize_pxe_mapping }}"
+      no_log: true
   rescue:
     - name: Report PXE mapping file read failure
       ansible.builtin.fail:
@@ -44,15 +49,15 @@
     omnia_ipv6_hosts_map: {}
   when: inventory_hostname == 'localhost'
 
-- name: Find PXE mapping rows with an invalid HOSTNAME or ADMIN_IP
+- name: Find PXE mapping rows with an invalid HOSTNAME or ADMIN_IPV4
   block:
-    - name: Find PXE mapping rows with an invalid HOSTNAME or ADMIN_IP
+    - name: Find PXE mapping rows with an invalid HOSTNAME or ADMIN_IPV4
       ansible.builtin.set_fact:
         pxe_invalid_host_rows: >-
           {%- set ns = namespace(bad=[]) -%}
           {%- for row in pxe_mapping_dict.dict.values() | list -%}
           {%- set host = row.HOSTNAME | default('') -%}
-          {%- set ip = row.ADMIN_IP | default('') -%}
+          {%- set ip = row.ADMIN_IPV4 | default('') -%}
           {%- if not ((host == '' or host is match(passwordless_ssh_hostname_regex))
                       and (ip == '' or ip is match(passwordless_ssh_ipv4_regex))) -%}
           {%- set ns.bad = ns.bad + [loop.index] -%}
@@ -87,27 +92,27 @@
       }}
     k8s_cluster_ip_patterns: >-
       {{
-        (k8s_cluster_ip_patterns + [ (item.value.ADMIN_IP | regex_replace('\\.[0-9]+$', '.*')) ])
+        (k8s_cluster_ip_patterns + [ (item.value.ADMIN_IPV4 | regex_replace('\\.[0-9]+$', '.*')) ])
         if (
-          item.value.ADMIN_IP | default('') | length > 0 and
+          item.value.ADMIN_IPV4 | default('') | length > 0 and
           item.value.FUNCTIONAL_GROUP_NAME in k8s_functional_groups
         )
         else k8s_cluster_ip_patterns
       }}
     slurm_cluster_ip_patterns: >-
       {{
-        (slurm_cluster_ip_patterns + [ (item.value.ADMIN_IP | regex_replace('\\.[0-9]+$', '.*')) ])
+        (slurm_cluster_ip_patterns + [ (item.value.ADMIN_IPV4 | regex_replace('\\.[0-9]+$', '.*')) ])
         if (
-          item.value.ADMIN_IP | default('') | length > 0 and
+          item.value.ADMIN_IPV4 | default('') | length > 0 and
           item.value.FUNCTIONAL_GROUP_NAME in slurm_functional_groups
         )
         else slurm_cluster_ip_patterns
       }}
     omnia_cluster_ip_patterns: >-
       {{
-        (omnia_cluster_ip_patterns + [ (item.value.ADMIN_IP | regex_replace('\\.[0-9]+$', '.*')) ])
+        (omnia_cluster_ip_patterns + [ (item.value.ADMIN_IPV4 | regex_replace('\\.[0-9]+$', '.*')) ])
         if (
-          item.value.ADMIN_IP | default('') | length > 0 and
+          item.value.ADMIN_IPV4 | default('') | length > 0 and
           (item.value.FUNCTIONAL_GROUP_NAME in k8s_functional_groups or
            item.value.FUNCTIONAL_GROUP_NAME in slurm_functional_groups)
         )
@@ -117,16 +122,16 @@
       {{
         (omnia_hosts_map | default({}))
         | combine(
-            ({ (item.value.HOSTNAME): item.value.ADMIN_IP }
+            ({ (item.value.HOSTNAME): item.value.ADMIN_IPV4 }
              if (item.value.HOSTNAME | default('') | length > 0 and
-                 item.value.ADMIN_IP | default('') | length > 0)
+                 item.value.ADMIN_IPV4 | default('') | length > 0)
              else {}),
             recursive=False
           )
       }}
   loop: "{{ pxe_mapping_dict.dict | dict2items }}"
   loop_control:
-    label: "{{ item.value.FUNCTIONAL_GROUP_NAME }} -> {{ item.value.HOSTNAME }} ({{ item.value.ADMIN_IP | default('no-ip') }})"
+    label: "{{ item.value.FUNCTIONAL_GROUP_NAME }} -> {{ item.value.HOSTNAME }} ({{ item.value.ADMIN_IPV4 | default('no-ip') }})"
 
 - name: Deduplicate host lists and IP wildcard patterns
   ansible.builtin.set_fact:

@@ -28,6 +28,30 @@ thrillhouse_base_image_commands:
   - "echo DRACUT LOG:; cat /tmp/dracut.log"
   - "systemctl set-default multi-user.target"
 
+# --- SELinux file labels for diskless images ---
+# Runs last in every compute image, so files from all layers are labeled.
+# Nodes boot with selinux=1 and need labels in rootfs.squashfs.
+# Do not use /.autorelabel: it reboots, and a RAM root loses the labels.
+# Non-fatal: a failure only logs a WARNING in the build log.
+# The result is written to /etc/omnia-selinux-relabel (ok, failed or skipped)
+# so a booted node can check it. The marker is created before setfiles runs, so
+# it is labeled too; rewriting the content keeps that label.
+# /tmp and /var/lib/containers are excluded: build-time mounts may sit there,
+# and nodes mount their own /tmp at boot.
+# These commands are also part of the compute image cache key
+# (build_compute_image_<arch>.yml, "selinux_relabel"), so changing them
+# rebuilds the compute images.
+thrillhouse_compute_selinux_relabel_commands:
+  - >-
+    M=/etc/omnia-selinux-relabel;
+    FC=/etc/selinux/targeted/contexts/files/file_contexts;
+    if [ -f "$FC" ] && command -v setfiles >/dev/null 2>&1; then
+    echo failed > "$M";
+    if setfiles -F -m -e /proc -e /sys -e /dev -e /run -e /tmp -e /var/lib/containers "$FC" /;
+    then echo ok > "$M"; echo 'SELinux relabel: complete';
+    else echo 'WARNING: SELinux relabel: setfiles reported errors'; fi;
+    else echo skipped > "$M"; echo 'WARNING: SELinux relabel: policy or setfiles missing, skipped'; fi
+
 #  x86_64 compute commands
 os_x86_64_compute_commands:
   - "echo 'Minimal OS x86_64 compute'"

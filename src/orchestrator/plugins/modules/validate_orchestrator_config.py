@@ -172,6 +172,7 @@ class _ValidationState:
     """Track validation data and structured result collections."""
 
     errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
     valid_files: list[str] = field(default_factory=list)
     invalid_files: list[str] = field(default_factory=list)
     unvalidated_files: list[str] = field(default_factory=list)
@@ -412,7 +413,7 @@ def _run_l2_validation(
             )
 
         mapping_errors = validate_pxe_mapping(
-            orchestrator_data, input_project_dir, logger
+            orchestrator_data, input_project_dir, logger, state.warnings
         )
         configured_mapping_path = orchestrator_data.get(
             "pxe_mapping_file_path", ""
@@ -454,7 +455,7 @@ def _run_l2_validation(
 
     network_data = state.loaded_data.get("network_spec.json")
     if isinstance(network_data, dict):
-        errors = validate_network_spec(network_data, logger)
+        errors = validate_network_spec(network_data, logger, state.warnings)
         if errors:
             state.errors.extend(errors)
             state.mark_file(
@@ -623,6 +624,9 @@ def run_module() -> None:
         RedactingLogger(logger, state.secrets) if state.secrets else logger,
     )
     state.errors = [redact(error, state.secrets) for error in state.errors]
+    state.warnings = [redact(warning, state.secrets) for warning in state.warnings]
+    for warning in state.warnings:
+        module.warn(warning)
     logger.info(msg.VALIDATION_END_MSG)
 
     validation_failed = bool(state.errors) or bool(state.unvalidated_files)
@@ -641,6 +645,7 @@ def run_module() -> None:
         error_msg=summary,
         log_file=log_file,
         errors=state.errors,
+        validation_warnings=state.warnings,
         valid_files=state.valid_files,
         invalid_files=state.invalid_files,
         unvalidated_files=state.unvalidated_files,

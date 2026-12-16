@@ -14,6 +14,9 @@
 
 """Podman IPv6 prompt, skip states and removal advisory of omnia.sh (ER-MAIN-002 FR-2.3, FR-3.2).
 
+ER test case TC-UT-006 (Podman network manager): subnet detection, the prompt with a closed,
+piped and terminal input, adding the fixed subnet, the flag-only network and the advisory.
+
 The prompt and the subnet detection run for real against a stubbed podman and a temporary
 network file; only the shell text of the advisory and summary is checked as text.
 """
@@ -153,6 +156,28 @@ class PodmanIpv6PromptTest(PodmanHarness):
         subnets = [entry["subnet"] for entry in config["subnets"]]
         self.assertEqual(subnets, ["10.88.0.0/16", "fd00:88::/64"])
         self.assertTrue(config["ipv6_enabled"])
+
+    def test_flag_only_note_names_the_flag_and_the_missing_subnet(self):
+        """The note says ipv6_enabled is set but the subnet is missing, not just 'not enabled'."""
+        result = self.run_call(FLAG_ONLY_NETWORK, self.call, stdin="tty", answer=b"n\n")
+        out = " ".join((result.stdout + result.stderr).split())
+        self.assertIn("has ipv6_enabled set but no IPv6 subnet", out)
+        self.assertIn("cannot get IPv6 addresses yet", out)
+        self.assertNotIn("does not have IPv6 enabled", out)
+
+    def test_network_without_the_flag_keeps_the_not_enabled_note(self):
+        """A network with neither the flag nor a subnet is described as not IPv6-enabled."""
+        result = self.run_call(IPV4_ONLY_NETWORK, self.call, stdin="tty", answer=b"n\n")
+        out = " ".join((result.stdout + result.stderr).split())
+        self.assertIn("does not have IPv6 enabled", out)
+        self.assertNotIn("ipv6_enabled set", out)
+
+    def test_flag_helper_reads_only_the_flag(self):
+        """podman_ipv6_flag_set is True for the flag, False without it, whatever the subnets."""
+        for network, expected in ((FLAG_ONLY_NETWORK, "True"), (IPV4_ONLY_NETWORK, "False"),
+                                  (IPV6_SUBNET_NETWORK, "False")):
+            result = self.run_call(network, 'echo "FLAG=$(podman_ipv6_flag_set)"')
+            self.assertIn(f"FLAG={expected}", result.stdout)
 
     def test_one_helper_reports_the_subnet_for_summary_and_advisory(self):
         """The same helper finds the subnet for detection, the summary and the advisory."""

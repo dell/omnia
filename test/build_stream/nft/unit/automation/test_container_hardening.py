@@ -409,3 +409,25 @@ def test_cleanup_stops_the_network_unit_before_removing_the_network():
     assert "podman network rm" in remove["ansible.builtin.command"]["cmd"]
     network = _yaml(CLEANUP / "vars" / "main.yml")["build_stream_network_name"]
     assert network == _yaml(POSTGRES / "vars" / "main.yml")["bs_network_name"]
+
+
+def test_cleanup_stops_every_listed_unit_whatever_service_facts_reports():
+    """A oneshot RemainAfterExit unit is active but service_facts says state=stopped.
+
+    omnia_build_stream-network.service stays SUB=exited, and service_facts sets
+    state=running only for SUB=running, so a stop loop filtered on state (or on
+    status, which service_facts overwrites with the enablement state) skipped it.
+    The quadlet file was then removed and the unit was left active, orphaned.
+    """
+    path = CLEANUP / "tasks" / "cleanup_build_stream_container.yml"
+    stop = _task(path, "Stop all matching omnia_build_stream services")
+    assert stop["ansible.builtin.systemd_service"]["state"] == "stopped"
+    assert stop["when"] == "item in ansible_facts.services"
+
+
+def test_cleanup_stops_units_before_removing_their_quadlet_files():
+    """Removing the quadlet file first would orphan a unit that is still active."""
+    path = CLEANUP / "tasks" / "cleanup_build_stream_container.yml"
+    names = [t["name"] for t in _yaml(path)]
+    assert names.index("Stop all matching omnia_build_stream services") < names.index(
+        "Remove omnia_build_stream systemd unit files")
