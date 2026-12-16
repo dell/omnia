@@ -138,7 +138,9 @@
           {{ (auth_container_check.containers | default([]) | length == 0)
              or (auth_container_check.containers[0].State.Status | default('') != 'running')
              or (auth_container_check.containers[0].ImageName | default('')
-                 != (omnia_auth_image ~ ':' ~ omnia_auth_tag)) }}
+                 not in [omnia_auth_image ~ ':' ~ omnia_auth_tag,
+                         omnia_auth_image ~ '@' ~ (omnia_auth_digest | default('')),
+                         omnia_auth_image ~ ':' ~ omnia_auth_tag ~ '@' ~ (omnia_auth_digest | default(''))]) }}
 
     - name: Deploy OpenLDAP when container is not running or runs a different image
       when: omnia_auth_needs_deploy | bool
@@ -187,6 +189,33 @@
           until: pull_result.rc == 0
           changed_when: "'Pulling' in pull_result.stdout or 'Copying' in pull_result.stderr"
           failed_when: pull_result.rc != 0
+          when: omnia_auth_digest | default('') | length == 0
+
+        - name: Check pinned omnia_auth container image is present
+          ansible.builtin.command:
+            argv: [podman, image, exists, "{{ omnia_auth_image }}@{{ omnia_auth_digest }}"]
+          register: _omnia_auth_pinned_present
+          changed_when: false
+          failed_when: false
+          when: omnia_auth_digest | default('') | length > 0
+
+        - name: Pull omnia_auth container image by tag and digest
+          ansible.builtin.command:
+            argv: [podman, pull, "{{ omnia_auth_image }}:{{ omnia_auth_tag }}@{{ omnia_auth_digest }}"]
+          register: _omnia_auth_pinned_pull
+          retries: "{{ pull_retries }}"
+          delay: "{{ pull_delay }}"
+          until: _omnia_auth_pinned_pull.rc == 0
+          changed_when: true
+          when:
+            - omnia_auth_digest | default('') | length > 0
+            - _omnia_auth_pinned_present.rc != 0
+
+        - name: Point the omnia_auth tag at the pinned image
+          ansible.builtin.command:
+            argv: [podman, tag, "{{ omnia_auth_image }}@{{ omnia_auth_digest }}", "{{ omnia_auth_image }}:{{ omnia_auth_tag }}"]
+          changed_when: false
+          when: omnia_auth_digest | default('') | length > 0
 
         - name: Stop omnia_auth service before replacing the container
           ansible.builtin.systemd:

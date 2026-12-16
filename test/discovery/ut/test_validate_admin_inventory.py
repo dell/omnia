@@ -168,6 +168,27 @@ class TestModulePipelineErrors:
         with pytest.raises(ValueError, match="FUNCTIONAL_GROUP_NAME"):
             exp.parse_csv(csv_path)
 
+    def test_hyphenated_functional_group_accepted(self, tmp_path):
+        """Hyphenated functional-group names like fg_gpu-a100_rhel_10_0_x86_64 are valid."""
+        fg_hyphen = "fg_gpu-a100_rhel_10_0_x86_64"
+        csv_path = _write_csv(
+            tmp_path, HEADER,
+            f"TAG1,grp1,{fg_hyphen},1,1,1,10.0.0.1-10.0.0.9",
+        )
+        rows = exp.parse_csv(csv_path)
+        assert rows[0]["FUNCTIONAL_GROUP_NAME"] == fg_hyphen
+
+    def test_formula_leading_functional_group_rejected(self, tmp_path):
+        """Functional-group names starting with formula chars (=,+,@) are rejected."""
+        for prefix in ("=cmd", "+cmd", "@cmd"):
+            fg_bad = f"{prefix}_rhel_10_0_x86_64"
+            csv_path = _write_csv(
+                tmp_path, HEADER,
+                f"TAG1,grp1,{fg_bad},1,1,1,10.0.0.1-10.0.0.9",
+            )
+            with pytest.raises(ValueError, match="FUNCTIONAL_GROUP_NAME"):
+                exp.parse_csv(csv_path)
+
     def test_invalid_group_name_raises(self, tmp_path):
         csv_path = _write_csv(
             tmp_path, HEADER,
@@ -236,3 +257,35 @@ class TestSaveComplete:
         assert reloaded[1]["SERVICE_TAG"] == "TAG2"
         for row in reloaded:
             assert row["BMC_IP"]
+
+    def test_formula_leading_value_is_sanitized(self, tmp_path):
+        """CWE-1236: values starting with formula chars get a ' prefix."""
+        complete = [
+            {"SERVICE_TAG": "TAG1", "GROUP_NAME": "grp1",
+             "FUNCTIONAL_GROUP_NAME": FG, "BMC_IP": "=1+1",
+             "ROW": "1", "RACK": "1", "USLOT": "1"},
+        ]
+        output = str(tmp_path / "sanitized.csv")
+        exp.save_complete_inventory_csv(output, complete)
+
+        import csv as csv_mod
+        with open(output, encoding="utf-8") as f:
+            reader = csv_mod.DictReader(f)
+            reloaded = list(reader)
+        assert reloaded[0]["BMC_IP"] == "'=1+1"
+
+    def test_none_value_written_as_empty_string(self, tmp_path):
+        """None values are written as empty strings, not the literal 'None'."""
+        complete = [
+            {"SERVICE_TAG": "TAG1", "GROUP_NAME": "grp1",
+             "FUNCTIONAL_GROUP_NAME": FG, "BMC_IP": None,
+             "ROW": "1", "RACK": "1", "USLOT": "1"},
+        ]
+        output = str(tmp_path / "none_check.csv")
+        exp.save_complete_inventory_csv(output, complete)
+
+        import csv as csv_mod
+        with open(output, encoding="utf-8") as f:
+            reader = csv_mod.DictReader(f)
+            reloaded = list(reader)
+        assert reloaded[0]["BMC_IP"] == ""
