@@ -237,7 +237,9 @@ def check_shared_path_permissions(host: Any) -> Dict[str, Any]:
         "playbook_queue/archive/results": ("2770", "0", gid),
         "playbook_queue/processing": ("700", "0", "0"),
         "playbook_queue/archive/requests": ("700", "0", "0"),
-        "ssl/bs_key.pem": ("640", "0", gid),
+        # GH-1985 (CG-CERT-001.4): the TLS private key is owner-only and owned
+        # by the API user, so no group or other account can read it.
+        "ssl/bs_key.pem": ("600", uid, gid),
         f"input/{project}/.build_stream_credentials_key": ("640", "0", gid),
         f"input/{project}/build_stream_credentials.yml": ("600", uid, gid),
     }
