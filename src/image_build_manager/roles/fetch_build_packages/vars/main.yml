@@ -37,3 +37,15 @@ repo_status_version_missing_fail_msg: >-
   {{ rhel_arch_repos_by_version | default({}) | list | join(', ') }}.
 pulp_distributions_missing_fail_msg: >-
   Pulp has no RPM distributions for {{ build_arch }} RHEL {{ item }}.
+
+# Post-boot static IPv6 on the admin interface (ER-IMG-001 FR-4.1, ER-ORCH-013): each component
+# lists the package entries that provide it for the OS family; one of them in the base packages or
+# in a functional group satisfies it. DHCPv6 is deferred, so no DHCPv6 client is required.
+image_ipv6_tooling_requirements:
+  rhel:
+    - component: NetworkManager
+      packages: [NetworkManager]
+    - component: nmcli
+      packages: [NetworkManager]
+    - component: cloud-init NetworkManager integration
+      packages: [cloud-init]

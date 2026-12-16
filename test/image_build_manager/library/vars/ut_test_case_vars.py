@@ -489,6 +489,26 @@ UT_TEST_CASE_IDS = {
             269: "test_the_readme_table_lists_every_mapped_test",
         },
     ),
+    **_module_cases(
+        "test_image_tooling_validation.py",
+        {
+            270: "test_the_requirements_name_the_three_components_for_rhel",
+            271: "test_a_complete_base_satisfies_every_image",
+            272: "test_a_group_can_supply_what_the_base_lacks_but_the_base_image_still_fails",
+            273: "test_architecture_suffixes_and_blank_entries_are_normalised",
+            274: "test_a_similarly_named_package_does_not_satisfy_a_component",
+            275: "test_each_catalog_base_version_is_checked_on_its_own",
+            276: "test_os_family_maps_the_rhel_family_and_leaves_others_unvalidated",
+            277: "test_the_message_names_each_image_with_the_components_it_lacks",
+            278: "test_the_role_task_passes_a_complete_configuration",
+            279: "test_the_role_task_fails_naming_the_functional_group_and_the_component",
+            280: "test_the_role_task_points_at_the_catalog_in_catalog_mode",
+            281: "test_an_unknown_os_is_reported_as_not_validated_never_as_passed",
+            282: "test_the_validation_runs_between_resolution_and_the_repository_fetch",
+            283: "test_the_run_lists_the_address_families_each_service_serves",
+            284: "test_the_run_lists_the_endpoints_written_to_build_status",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
