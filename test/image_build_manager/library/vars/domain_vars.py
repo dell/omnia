@@ -66,7 +66,7 @@ MARKERS: List[str] = [
 SUITES: Dict[str, List[str]] = {
     "precheck": ["connectivity"],
     "validate": ["status", "contract", "contract_cleanup", "contract_orchestrator"],
-    "prepare": ["container", "s3"],
+    "prepare": ["container", "s3", "dual_stack"],
     "build": [
         "s3", "registry", "naming",
         "image_verification", "catalog_reuse",
