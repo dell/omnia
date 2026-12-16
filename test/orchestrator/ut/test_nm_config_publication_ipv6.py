@@ -1193,9 +1193,10 @@ class TestFirewallAndMpiOobTemplates:
     def test_additional_subnets_use_cidr(self, template_name):
         """ORCH_UT_NM_137: Additional subnet firewall commands use CIDR notation."""
         content = self._load(template_name)
-        # The Jinja2 loop should produce subnet/netmask_bits CIDR notation
-        assert "extra.subnet" in content and "extra.netmask_bits" in content, (
-            f"{template_name} must use extra.subnet/extra.netmask_bits for CIDR"
+        # The Jinja2 loop should produce ipv4_subnet/ipv4_netmask_bits CIDR notation
+        # (additional_subnets entry keys renamed by ER-ORCH-013 FR-10.1).
+        assert "extra.ipv4_subnet" in content and "extra.ipv4_netmask_bits" in content, (
+            f"{template_name} must use extra.ipv4_subnet/extra.ipv4_netmask_bits for CIDR"
         )
 
     # --- Primary PXE subnet in trusted zone ---

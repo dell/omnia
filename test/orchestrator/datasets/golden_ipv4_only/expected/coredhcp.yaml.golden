@@ -1,0 +1,27 @@
+server4:
+  listen:
+    - "%eno1"
+  plugins:
+    - server_id: 172.16.107.254
+    - dns: 172.16.107.254
+    - router: 172.16.107.254
+    - netmask: 255.255.255.0
+    - coresmd: |
+        svc_base_uri=https://omniacp.omnia.test:8443
+        ipxe_uri=http://172.16.107.254:8081/boot-service/bootscript
+        ca_cert=/root_ca/root_ca.crt
+        cache_valid=30s
+        lease_time=3600s
+        single_port=false
+        rule=subnet:172.16.108.0/24,type:Node,routers:172.16.108.1,cidr:24
+        rule=subnet:172.16.108.0/24,type:NodeBMC,routers:172.16.108.1,cidr:24
+        rule=mac:aa:bb:cc:dd:ee:01,hostname:slurm-control-node1
+        rule=mac:aa:bb:cc:dd:ee:03,hostname:login-node1
+        rule=type:Node,hostname:nid{04d}
+        rule=type:NodeBMC,hostname:bmc{04d}
+    - bootloop: |
+        lease_file=/tmp/coredhcp.db
+        script_path=/root_ca/custom.ipxe
+        lease_time=300s
+        subnet_pool=172.16.107.0/24,172.16.107.201,172.16.107.250
+        subnet_pool=172.16.108.0/24,172.16.108.100,172.16.108.200
