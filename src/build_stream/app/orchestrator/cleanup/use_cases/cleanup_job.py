@@ -41,7 +41,9 @@ endpoint:
 Note: if no queue service is configured (e.g. certain dev/test wiring),
 cleanup falls back to the previous synchronous behavior of marking
 ImageGroup/Job as ``CLEANED`` immediately, since there is nothing to wait
-on asynchronously in that case.
+on asynchronously in that case. If a configured queue rejects the request,
+cleanup stops before any artifact removal or state change and raises
+``CleanupSubmissionFailedError`` so the cleanup can be retried.
 """
 
 import os
@@ -55,6 +57,7 @@ from core.cleanup.exceptions import (
     AlreadyCleanedError,
     CleanupNfsFailedError,
     CleanupStateInvalidError,
+    CleanupSubmissionFailedError,
 )
 from core.image_group.entities import Image, ImageGroup
 from core.image_group.repositories import (
@@ -70,6 +73,7 @@ from core.jobs.repositories import (
     StageRepository,
     UUIDGenerator,
 )
+from core.jobs.services import JobStateHelper
 from core.localrepo.entities import PlaybookRequest
 from core.localrepo.value_objects import (
     ExecutionTimeout,
@@ -157,6 +161,8 @@ class CleanupJobUseCase:
             CleanupStateInvalidError: ImageGroup in active state.
             AlreadyCleanedError: Job already cleaned.
             CleanupS3FailedError: S3 deletion failed (see core.cleanup.exceptions).
+            CleanupSubmissionFailedError: The configured queue rejected the
+                cleanup request; nothing was changed.
             CleanupNfsFailedError: NFS removal failed.
         """
         ctx = self._resolve(
@@ -413,13 +419,16 @@ class CleanupJobUseCase:
                 pass
 
     def _tombstone_job(self, job) -> None:
-        """Best-effort job tombstoning (ignored if already tombstoned)."""
+        """Best-effort: cancel an active job, then tombstone it."""
         try:
-            job.tombstone()
-            self._job_repo.save(job)
-        except Exception:  # pylint: disable=broad-except
+            JobStateHelper.retire_cleaned_job(self._job_repo, job)
+        except Exception as exc:  # pylint: disable=broad-except
             # nosec B110 - Best-effort tombstoning, failure is acceptable
-            pass
+            log_secure_info(
+                "warning",
+                f"Failed to tombstone job {job.job_id}: {exc}",
+                job_id=str(job.job_id),
+            )
 
     def _submit_cleanup_playbook(
         self, ctx: _CleanupContext, correlation_id: str
@@ -432,7 +441,11 @@ class CleanupJobUseCase:
 
         Returns:
             True if the cleanup request was submitted successfully,
-            False if no queue service is available or submission failed.
+            False if no queue service is configured.
+
+        Raises:
+            CleanupSubmissionFailedError: A configured queue rejected the
+                request.
         """
         if self._queue_service is None:
             log_secure_info(
@@ -485,12 +498,12 @@ class CleanupJobUseCase:
             return True
         except Exception as exc:  # pylint: disable=broad-except
             log_secure_info(
-                "warning",
+                "error",
                 f"Cleanup playbook submission failed for "
                 f"image_group={ctx.image_group_id_str}: {exc}",
                 job_id=str(ctx.image_group.job_id),
             )
-            return False
+            raise CleanupSubmissionFailedError(ctx.image_group_id_str) from exc
 
     def _next_cleanup_attempt(self, job_id) -> int:
         """Return the next cleanup attempt number for the job.

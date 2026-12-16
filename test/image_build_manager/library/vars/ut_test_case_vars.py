@@ -336,6 +336,7 @@ UT_TEST_CASE_IDS = {
         {
             150: "test_registry_image_pin_is_aligned_across_lifecycle",
             151: "test_registry_deploy_reconciles_pin_changes_for_active_service",
+            220: "test_domain_cleanup_removes_the_run_guard_directory",
         },
     ),
     **_module_cases(
@@ -417,6 +418,18 @@ UT_TEST_CASE_IDS = {
             171: "test_alias_that_resolves_to_this_oim_is_local",
             172: "test_other_and_unresolvable_hosts_are_external",
             173: "test_slow_dns_is_cut_off",
+        },
+    ),
+    **_module_cases(
+        "test_oim_image_pinning.py",
+        {
+            174: "test_quadlet_image_is_tag_and_digest",
+            175: "test_registry_pinned_pull_check_pull_retag",
+            176: "test_registry_restart_rule_counts_pinned_pull",
+            177: "test_thrillhouse_digest_matches_every_catalog",
+            178: "test_thrillhouse_local_image_needs_pinned_digest_and_tags_from_digest",
+            179: "test_active_minio_with_tag_only_quadlet_is_pinned_and_restarted_once",
+            180: "test_minio_restart_rule_matches_registry",
         },
     ),
 }

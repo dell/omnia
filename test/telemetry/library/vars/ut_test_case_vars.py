@@ -191,6 +191,18 @@ UT_TEST_CASE_IDS = {
         },
     ),
     **_module_cases(
+        "test_image_digest_pinning.py",
+        {
+            203: "test_shipped_manifest_images_are_digest_pinned",
+            204: "test_unpinned_or_malformed_images_are_rejected",
+            205: "test_pinned_images_are_accepted",
+            206: "test_validate_telemetry_packages_reports_unpinned_image",
+            207: "test_image_repository_drops_tag_and_digest",
+            208: "test_powerscale_offline_check_ignores_missing_digest",
+            209: "test_sec23_flags_only_unpinned_literal_images",
+        },
+    ),
+    **_module_cases(
         "test_kafka_local_storage.py",
         {
             155: "test_capacity_equal_to_requirement_passes",

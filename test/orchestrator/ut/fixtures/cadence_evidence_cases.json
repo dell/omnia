@@ -1,0 +1,150 @@
+{
+  "description": "Shared cadence evidence fixtures. Identical copies live in test/pipeline/fixtures/ and test/orchestrator/ut/fixtures/. Each case applies its 'set' then 'delete' paths to a copy of 'base'; the pipeline evaluator (evaluate_cadence_evidence_artifact) and the V733 gate (evaluate_cadence_artifact) must both return the case verdict. Change both copies together.",
+  "candidate_build_id": "2.3.0.0-rc4",
+  "tested_sha": "0123456789abcdef0123456789abcdef01234567",
+  "base": {
+    "candidate_build_id": "2.3.0.0-rc4",
+    "test_checkout": "0123456789abcdef0123456789abcdef01234567",
+    "hosted_run": {
+      "instance_url": "https://gitlab.hosted.example",
+      "project_path": "omnia/catalog",
+      "pipeline_id": "1101",
+      "sha": "0123456789abcdef0123456789abcdef01234567",
+      "project_exists": true,
+      "runner_registered": true,
+      "runner_active": true,
+      "stages": {
+        "initialization": "success",
+        "parse-catalog": "success",
+        "configure-local-repository": "success",
+        "build-images": "success",
+        "deploy": "success",
+        "restart": "success",
+        "validate": "success",
+        "summary": "success"
+      },
+      "validate_summary": {
+        "total": 9,
+        "passed": 9,
+        "failed": 0,
+        "tests": [
+          {
+            "name": "test_fg_expected_packages",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_scoped_validation",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_installed_packages",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_services_and_cloudinit",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_unreachable_partial",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_validation_results",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_non_pulp_repositories",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_recovery_validation",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_buildstream_validate",
+            "status": "PASSED"
+          }
+        ]
+      }
+    },
+    "external_run": {
+      "instance_url": "https://gitlab.external.example",
+      "project_path": "omnia/catalog",
+      "pipeline_id": "2202",
+      "sha": "0123456789abcdef0123456789abcdef01234567",
+      "project_exists": true,
+      "runner_registered": true,
+      "runner_active": true,
+      "stages": {
+        "initialization": "success",
+        "parse-catalog": "success",
+        "configure-local-repository": "success",
+        "build-images": "success",
+        "deploy": "success",
+        "restart": "success",
+        "validate": "success",
+        "summary": "success"
+      },
+      "validate_summary": {
+        "total": 9,
+        "passed": 9,
+        "failed": 0,
+        "tests": [
+          {
+            "name": "test_fg_expected_packages",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_scoped_validation",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_installed_packages",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_services_and_cloudinit",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_unreachable_partial",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_validation_results",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_non_pulp_repositories",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_recovery_validation",
+            "status": "PASSED"
+          },
+          {
+            "name": "test_fg_buildstream_validate",
+            "status": "PASSED"
+          }
+        ]
+      }
+    }
+  },
+  "cases": [
+    {"id": "complete_both_modes", "qualifies": true, "reason": "Both runs pass every stage and every required FG test.", "set": [], "delete": []},
+    {"id": "detached_greens_without_job_outcomes", "qualifies": false, "reason": "Validate summary has failed: 0 and tests: []; a detached all-pass map cannot replace it.", "set": [[["hosted_run", "validate_summary"], {"failed": 0, "tests": []}], [["hosted_run", "fg_test_results"], {"test_fg_expected_packages": "passed", "test_fg_scoped_validation": "passed", "test_fg_installed_packages": "passed", "test_fg_services_and_cloudinit": "passed", "test_fg_unreachable_partial": "passed", "test_fg_validation_results": "passed", "test_fg_non_pulp_repositories": "passed", "test_fg_recovery_validation": "passed", "test_fg_buildstream_validate": "passed"}], [["external_run", "validate_summary"], {"failed": 0, "tests": []}], [["external_run", "fg_test_results"], {"test_fg_expected_packages": "passed", "test_fg_scoped_validation": "passed", "test_fg_installed_packages": "passed", "test_fg_services_and_cloudinit": "passed", "test_fg_unreachable_partial": "passed", "test_fg_validation_results": "passed", "test_fg_non_pulp_repositories": "passed", "test_fg_recovery_validation": "passed", "test_fg_buildstream_validate": "passed"}]], "delete": []},
+    {"id": "detached_pass_masks_summary_failure", "qualifies": false, "reason": "The job summary records a failed FG test; detached passes must not hide it.", "set": [[["hosted_run", "validate_summary", "tests", 2, "status"], "FAILED"], [["hosted_run", "fg_test_results"], {"test_fg_expected_packages": "passed", "test_fg_scoped_validation": "passed", "test_fg_installed_packages": "passed", "test_fg_services_and_cloudinit": "passed", "test_fg_unreachable_partial": "passed", "test_fg_validation_results": "passed", "test_fg_non_pulp_repositories": "passed", "test_fg_recovery_validation": "passed", "test_fg_buildstream_validate": "passed"}]], "delete": []},
+    {"id": "external_runner_inactive", "qualifies": false, "reason": "The external runner is explicitly inactive, so the external run is not evidenced.", "set": [[["external_run", "runner_active"], false]], "delete": []},
+    {"id": "same_instance_different_spelling", "qualifies": false, "reason": "' https://gitlab.example ' and ' https://gitlab.example:443/ ' are one instance.", "set": [[["hosted_run", "instance_url"], " https://gitlab.example "], [["external_run", "instance_url"], " https://gitlab.example:443/ "]], "delete": []},
+    {"id": "restart_stage_failed", "qualifies": false, "reason": "A failed restart stage fails the run.", "set": [[["hosted_run", "stages", "restart"], "failed"]], "delete": []},
+    {"id": "missing_stage", "qualifies": false, "reason": "A cadence stage absent from the run is not a pass.", "set": [], "delete": [["external_run", "stages", "parse-catalog"]]},
+    {"id": "missing_required_fg_test", "qualifies": false, "reason": "A required FG test without an outcome fails.", "set": [[["external_run", "validate_summary", "total"], 8]], "delete": [["external_run", "validate_summary", "tests", 8]]},
+    {"id": "summary_total_mismatch", "qualifies": false, "reason": "The summary total must equal the number of recorded test outcomes.", "set": [[["hosted_run", "validate_summary", "total"], 12]], "delete": []},
+    {"id": "summary_reports_failures", "qualifies": false, "reason": "A validate summary failed count above zero fails.", "set": [[["external_run", "validate_summary", "failed"], 1]], "delete": []},
+    {"id": "checkout_label_not_sha", "qualifies": false, "reason": "A checkout label is not proof of the tested SHA.", "set": [[["test_checkout"], "release-2.3"]], "delete": []},
+    {"id": "tested_sha_mismatch", "qualifies": false, "reason": "The artifact was produced for another commit.", "set": [[["test_checkout"], "ffffffffffffffffffffffffffffffffffffffff"]], "delete": []},
+    {"id": "run_sha_mismatch", "qualifies": false, "reason": "A run executed at another commit is rejected.", "set": [[["external_run", "sha"], "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]], "delete": []},
+    {"id": "candidate_mismatch", "qualifies": false, "reason": "The artifact is bound to another candidate build.", "set": [[["candidate_build_id"], "2.3.0.0-rc3"]], "delete": []},
+    {"id": "incomplete_run_identity", "qualifies": false, "reason": "A run without project_path is not identified.", "set": [[["hosted_run", "project_path"], ""]], "delete": []}
+  ]
+}

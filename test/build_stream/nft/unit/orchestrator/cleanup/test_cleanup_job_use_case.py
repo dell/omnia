@@ -30,6 +30,7 @@ from core.cleanup.exceptions import (
     AlreadyCleanedError,
     CleanupNfsFailedError,
     CleanupStateInvalidError,
+    CleanupSubmissionFailedError,
 )
 from core.image_group.entities import Image, ImageGroup
 from core.image_group.value_objects import (
@@ -42,6 +43,7 @@ from core.jobs.value_objects import (
     ClientId,
     CorrelationId,
     JobId,
+    JobState,
 )
 from infra.id_generator import UUIDv4Generator
 from infra.repositories.in_memory import (
@@ -277,6 +279,7 @@ class TestCleanupJobSuccess:
         job = uc._job_repo.find_by_id(jid)  # pylint: disable=protected-access
         assert job is not None
         assert job.tombstoned is False
+        assert job.job_state == JobState.CREATED
 
     def test_submit_audit_event_is_committed(self, tmp_path):
         """The JOB_CLEANUP_SUBMITTED audit event is only flushed by save().
@@ -320,6 +323,50 @@ class TestCleanupJobSuccess:
 
         job = job_repo.find_by_id(jid)
         assert job.tombstoned is True
+
+    @staticmethod
+    def _sync_cleanup(job_state, tmp_path):
+        """Clean a job in ``job_state`` through the no-queue (sync) path."""
+        jid = _job_id()
+        client = _client_id()
+        job = _make_job(client, jid)
+        job.job_state = job_state
+        job_repo = InMemoryJobRepository()
+        job_repo.save(job)
+
+        ig_repo = InMemoryImageGroupRepository()
+        ig_repo.save(_make_image_group(jid))
+
+        use_case = _build_use_case(
+            queue_service=None,
+            job_repo=job_repo,
+            image_group_repo=ig_repo,
+            nfs_base=str(tmp_path),
+        )
+        result = use_case.execute(CleanupJobCommand(
+            job_id=jid, client_id=client, correlation_id=_correlation_id()
+        ))
+        return result, job_repo.find_by_id(jid)
+
+    @pytest.mark.parametrize("job_state", [JobState.CREATED, JobState.IN_PROGRESS])
+    def test_sync_cleanup_cancels_non_terminal_job(self, job_state, tmp_path):
+        """Issue 1477: a cleaned job must not stay CREATED or IN_PROGRESS."""
+        result, job = self._sync_cleanup(job_state, tmp_path)
+
+        assert result.status == ImageGroupStatus.CLEANED.value
+        assert job.tombstoned is True
+        assert job.job_state == JobState.CANCELLED
+
+    @pytest.mark.parametrize(
+        "job_state", [JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED]
+    )
+    def test_sync_cleanup_keeps_terminal_job_state(self, job_state, tmp_path):
+        """Issue 1477: COMPLETED and FAILED jobs keep their state when cleaned."""
+        result, job = self._sync_cleanup(job_state, tmp_path)
+
+        assert result.status == ImageGroupStatus.CLEANED.value
+        assert job.tombstoned is True
+        assert job.job_state == job_state
 
     def test_cleanup_playbook_submits_image_group_id_as_pattern(self, tmp_path):
         """Verify cleanup_image_pattern extra var matches the image_group_id."""
@@ -454,34 +501,72 @@ class TestCleanupJobGuards:
 # ---------------------------------------------------------------------------
 
 class TestCleanupJobFailures:
-    """Verify queue submission failure is handled gracefully."""
+    """Verify a configured queue that rejects the request changes nothing."""
 
-    def test_queue_failure_still_completes_cleanup(self, tmp_path):
-        """When queue submission fails, cleanup still proceeds (NFS + status)."""
+    def test_queue_failure_changes_nothing_and_can_be_retried(self, tmp_path):
         jid = _job_id()
         client = _client_id()
 
+        job = _make_job(client, jid)
+        job.start()
         job_repo = InMemoryJobRepository()
-        job_repo.save(_make_job(client, jid))
+        job_repo.save(job)
 
         ig_repo = InMemoryImageGroupRepository()
         ig_repo.save(_make_image_group(jid))
 
-        failing_queue = FakeQueueService(should_fail=True)
+        stage_repo = MagicMock()
+        stage_repo.find_all_by_job.return_value = []
+
+        artifact_dir = tmp_path / "artifacts" / str(jid)
+        artifact_dir.mkdir(parents=True)
+        (artifact_dir / "config.yml").write_text("hello", encoding="utf-8")
+
         use_case = _build_use_case(
-            queue_service=failing_queue,
+            queue_service=FakeQueueService(should_fail=True),
+            job_repo=job_repo,
+            stage_repo=stage_repo,
+            image_group_repo=ig_repo,
+            nfs_base=str(tmp_path),
+        )
+        cmd = CleanupJobCommand(
+            job_id=jid, client_id=client, correlation_id=_correlation_id()
+        )
+
+        with pytest.raises(CleanupSubmissionFailedError):
+            use_case.execute(cmd)
+
+        assert artifact_dir.exists()
+        assert ig_repo.find_by_job_id(jid).status == ImageGroupStatus.BUILT
+        assert job_repo.find_by_id(jid).tombstoned is False
+        assert job_repo.find_by_id(jid).job_state == JobState.IN_PROGRESS
+        stage_repo.find_all_by_job.assert_not_called()
+
+        queue_service = FakeQueueService()
+        use_case._queue_service = queue_service  # pylint: disable=protected-access
+        result = use_case.execute(cmd)
+
+        assert result.status == ImageGroupStatus.CLEANING.value
+        assert len(queue_service.submitted) == 1
+        assert not artifact_dir.exists()
+
+    def test_auto_cleanup_queue_failure_is_raised(self, tmp_path):
+        jid = _job_id()
+        job_repo = InMemoryJobRepository()
+        job_repo.save(_make_job(_client_id(), jid))
+        ig_repo = InMemoryImageGroupRepository()
+        ig_repo.save(_make_image_group(jid, status=ImageGroupStatus.FAILED))
+
+        use_case = _build_use_case(
+            queue_service=FakeQueueService(should_fail=True),
             job_repo=job_repo,
             image_group_repo=ig_repo,
             nfs_base=str(tmp_path),
         )
 
-        cmd = CleanupJobCommand(
-            job_id=jid, client_id=client, correlation_id=_correlation_id()
-        )
-        # Cleanup should still succeed (queue failure is non-fatal)
-        result = use_case.execute(cmd)
-        assert result.status == ImageGroupStatus.CLEANED.value
-        assert ig_repo.find_by_job_id(jid).status == ImageGroupStatus.CLEANED
+        with pytest.raises(CleanupSubmissionFailedError):
+            use_case.execute_auto(job_id_str=str(jid), correlation_id="cron-test")
+        assert ig_repo.find_by_job_id(jid).status == ImageGroupStatus.FAILED
 
 
 # ---------------------------------------------------------------------------
