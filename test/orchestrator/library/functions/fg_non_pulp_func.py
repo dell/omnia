@@ -36,11 +36,12 @@ from __future__ import annotations
 
 import configparser
 import io
+import ipaddress
 import os
 import posixpath
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit
 
 from ._prepare_helpers import read_yaml_mapping
@@ -550,3 +551,202 @@ def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
         return runtime_result(all_passed, summary, fields)
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)
+
+
+TRACE_REQUIRED_PHASES: Tuple[str, ...] = ("build", "deploy", "validate")
+
+DEFAULT_PULP_PORTS: Tuple[int, ...] = (2225, 24817)
+
+
+def _normalize_host(raw_host: str) -> str:
+    clean = raw_host.strip().lower().strip('[]')
+    try:
+        ip = ipaddress.ip_address(clean)
+        return ip.exploded.lower()
+    except ValueError:
+        return clean
+
+def _parse_url_dest(url: str) -> Tuple[Optional[str], Optional[int], str, Optional[str]]:
+    try:
+        p = urlsplit(url)
+    except ValueError as exc:
+        return None, None, '', f"Malformed destination URL '{url}': {exc}"
+    h = (p.hostname or '').lower().strip()
+    try:
+        port = p.port or (443 if p.scheme == 'https' else (80 if p.scheme == 'http' else None))
+    except ValueError:
+        return None, None, '', f"Malformed port in destination URL '{url}'"
+    return _normalize_host(h) if h else None, port, p.path.lower(), None
+
+def _parse_raw_host_dest(
+    raw_host: str, port_val: Any
+) -> Tuple[Optional[str], Optional[int], str, Optional[str]]:
+    port = None
+    if port_val is not None:
+        try:
+            port = int(str(port_val).strip())
+            if not 1 <= port <= 65535:
+                return None, None, '', f"Invalid port range in destination: '{port_val}'"
+        except (ValueError, TypeError):
+            return None, None, '', f"Malformed port in destination: '{port_val}'"
+    raw = raw_host.strip()
+    if raw.startswith('[') and ']:' in raw:
+        h_part, p_part = raw[1:].split(']:', 1)
+        if p_part.isdigit():
+            return _normalize_host(h_part), int(p_part), '', None
+    elif raw.startswith('[') and raw.endswith(']'):
+        return _normalize_host(raw[1:-1]), port, '', None
+    elif ':' in raw and raw.count(':') == 1:
+        h_part, p_part = raw.rsplit(':', 1)
+        if p_part.isdigit():
+            return _normalize_host(h_part), int(p_part), '', None
+    return _normalize_host(raw), port, '', None
+
+def _parse_destination(
+    call: Dict[str, Any],
+) -> Tuple[Optional[str], Optional[int], str, Optional[str]]:
+    url = str(call.get('url') or '').strip()
+    if url:
+        return _parse_url_dest(url)
+    raw_host = str(call.get('host') or '').strip()
+    if not raw_host:
+        return None, None, '', 'Missing destination host and URL in call record'
+    return _parse_raw_host_dest(raw_host, call.get('port'))
+
+def _parse_allowed_endpoint(endpoint: str) -> Tuple[str, Optional[int]]:
+    ep = str(endpoint or '').strip()
+    if '://' in ep:
+        p = urlsplit(ep)
+        port = p.port or (443 if p.scheme == 'https' else (80 if p.scheme == 'http' else None))
+        return _normalize_host(p.hostname or ''), port
+    if ep.startswith('[') and ']:' in ep:
+        h, p = ep[1:].split(']:', 1)
+        if p.isdigit():
+            return _normalize_host(h), int(p)
+    elif ep.startswith('[') and ep.endswith(']'):
+        return _normalize_host(ep[1:-1]), None
+    elif ':' in ep and ep.count(':') == 1:
+        h, p = ep.rsplit(':', 1)
+        if p.isdigit():
+            return _normalize_host(h), int(p)
+    return _normalize_host(ep), None
+
+def _verify_trace_coverage(
+    trace_coverage: Optional[Mapping[str, Any]],
+    expected_candidate_build_id: str,
+) -> List[str]:
+    """Return findings unless the capture spans every required phase of the expected candidate."""
+    if not isinstance(trace_coverage, Mapping) or not trace_coverage:
+        return [
+            "Trace coverage is missing; the capture cannot be shown to span "
+            f"{', '.join(TRACE_REQUIRED_PHASES)}"
+        ]
+    findings: List[str] = []
+    missing = [phase for phase in TRACE_REQUIRED_PHASES if trace_coverage.get(phase) is not True]
+    if missing:
+        findings.append(f"Trace capture does not cover required phase(s): {missing}")
+    clean_candidate = str(expected_candidate_build_id or "").strip()
+    coverage_candidate = str(trace_coverage.get("candidate_build_id") or "").strip()
+    if not clean_candidate:
+        findings.append("Expected candidate build ID must be provided to bind the trace capture")
+    elif coverage_candidate != clean_candidate:
+        findings.append(
+            f"Trace capture candidate '{coverage_candidate or 'missing'}' "
+            f"does not match expected '{clean_candidate}'"
+        )
+    return findings
+
+
+def _parse_endpoint_list(
+    endpoints: Sequence[str],
+    label: str,
+) -> Tuple[List[Tuple[str, Optional[int]]], List[str]]:
+    """Parse configured endpoints, reporting malformed entries instead of raising."""
+    parsed: List[Tuple[str, Optional[int]]] = []
+    findings: List[str] = []
+    for endpoint in endpoints or ():
+        if not endpoint or not str(endpoint).strip():
+            continue
+        try:
+            parsed.append(_parse_allowed_endpoint(endpoint))
+        except ValueError:
+            findings.append(f"Malformed {label} endpoint '{endpoint}'")
+    return parsed, findings
+
+
+def _is_pulp_destination(
+    host: str,
+    port: Optional[int],
+    path: str,
+    pulp_parsed: Sequence[Tuple[str, Optional[int]]],
+) -> bool:
+    """Return True when a destination is a configured Pulp endpoint or a known Pulp pattern."""
+    if "/pulp/" in path or port in DEFAULT_PULP_PORTS or host.endswith(".pulp.internal"):
+        return True
+    return any(host == h and (p is None or port == p) for h, p in pulp_parsed)
+
+
+def _evaluate_trace_call(
+    call: Any,
+    allowed_parsed: Sequence[Tuple[str, Optional[int]]],
+    pulp_parsed: Sequence[Tuple[str, Optional[int]]],
+) -> Optional[str]:
+    """Return the finding for one observed network call, or None when it is allowed."""
+    if not isinstance(call, dict):
+        return f"Invalid call record: expected dict, got {type(call).__name__}"
+
+    dest_host, dest_port, dest_path, parse_err = _parse_destination(call)
+    if parse_err:
+        return f"Air-gap breach: {parse_err}"
+    if not dest_host:
+        return f"Invalid call record with missing destination: {call}"
+    if _is_pulp_destination(dest_host, dest_port, dest_path, pulp_parsed):
+        return f"Air-gap breach: unexpected network call to Pulp endpoint '{dest_host}'"
+    if any(dest_host == h and (p is None or dest_port == p) for h, p in allowed_parsed):
+        return None
+    dest_repr = f"{dest_host}:{dest_port}" if dest_port else dest_host
+    return f"Air-gap breach: unconfigured external network call to '{dest_repr}'"
+
+
+def verify_airgap_network_trace(
+    network_calls: Optional[Sequence[Dict[str, Any]]],
+    configured_endpoints: Sequence[str],
+    trace_coverage: Optional[Mapping[str, Any]] = None,
+    expected_candidate_build_id: str = "",
+    pulp_endpoints: Sequence[str] = (),
+) -> Tuple[bool, List[str]]:
+    """Verify air-gapped operation has zero unconfigured network calls (TC-NFT-012, NFR-5).
+
+    A missing capture is not verified. A capture, empty or not, is only compliant when its
+    coverage proves it spans build, deploy and validate for the expected candidate build.
+
+    Args:
+        network_calls: Observed network calls with destination keys ('host', 'port', 'url').
+        configured_endpoints: Explicitly configured allowed endpoints/hosts.
+        trace_coverage: Capture coverage, e.g. ``{"candidate_build_id": "b-1", "build": True,
+            "deploy": True, "validate": True}``.
+        expected_candidate_build_id: Candidate build the capture must belong to.
+        pulp_endpoints: Configured Pulp endpoints (e.g. ``"<oim_admin_ip>:<pulp_port>"``);
+            any call to them is a breach in non-Pulp mode.
+
+    Returns:
+        Tuple of (is_airgap_compliant, findings).
+    """
+    findings: List[str] = []
+
+    if network_calls is None:
+        findings.append("Network capture is missing; air-gap compliance cannot be verified")
+        return False, findings
+
+    findings.extend(_verify_trace_coverage(trace_coverage, expected_candidate_build_id))
+    allowed_parsed, allowed_errors = _parse_endpoint_list(configured_endpoints, "configured")
+    pulp_parsed, pulp_errors = _parse_endpoint_list(pulp_endpoints, "Pulp")
+    findings.extend(allowed_errors + pulp_errors)
+
+    for call in network_calls:
+        finding = _evaluate_trace_call(call, allowed_parsed, pulp_parsed)
+        if finding:
+            findings.append(finding)
+
+    is_compliant = len(findings) == 0
+    return is_compliant, findings

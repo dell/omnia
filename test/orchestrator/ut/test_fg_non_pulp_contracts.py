@@ -293,6 +293,10 @@ class TestEffectiveDnfRepositories:
         _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\ngpgcheck=1\nreposdir=/opt/repos\n")
         repos_on, _, _ = _run_probe(tmp_path)
         assert repos_on["unsafe"]["gpgcheck"] is True
+        # R2-O1: with no [main] gpgcheck key DNF's built-in default (False) applies.
+        _write(tmp_path, "/etc/dnf/dnf.conf", "[main]\nkeepcache=1\nreposdir=/opt/repos\n")
+        repos_def, _, _ = _run_probe(tmp_path)
+        assert repos_def["unsafe"]["gpgcheck"] is False
 
     def test_repository_defined_in_dnf_conf_is_included(self, tmp_path):
         """A repository section inside dnf.conf itself is part of the effective set."""
