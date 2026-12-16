@@ -143,9 +143,9 @@ OME_LOG_MSGS: Dict[str, str] = {
         "telemetry yet; it forwards on an hourly schedule"
     ),
     "ome_feed_devices_added": (
-        "Added {count} device(s) to OME power monitoring. OME forwards "
-        "telemetry on an hourly schedule, so the first data can take up to an "
-        "hour"
+        "Added {count} device(s) to OME power monitoring ({rejected} rejected "
+        "by OME). OME forwards telemetry on an hourly schedule, so the first "
+        "data can take up to an hour"
     ),
     "ome_feed_add_failed": (
         "Could not add devices to OME power monitoring: {error}"

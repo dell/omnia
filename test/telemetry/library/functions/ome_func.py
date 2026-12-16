@@ -719,11 +719,29 @@ def get_ome_power_monitoring(host, ome_ip, ome_user, ome_secret):
     return result
 
 
+def _post_power_devices(host, ome_ip, ome_user, ome_secret, ids):
+    """POST ``PowerService.AddDevices`` for ``ids``; return ``(done, error)``."""
+    result = _run_ome_api_command(
+        host, "ome_add_power_devices", ome_user, ome_secret,
+        json.dumps({"Ids": ids}),
+        f"https://{ome_ip}/api/PowerService/Actions/PowerService.AddDevices",
+    )
+    body, http_code = _parse_http_code(result.stdout)
+    if result.rc == 0 and _is_success_http_code(http_code):
+        return True, ""
+    return False, _format_ome_action_error(result, body, http_code)
+
+
 def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
-    """Add every OME device to power monitoring (``PowerService.AddDevices``).
+    """Add the OME devices to power monitoring (``PowerService.AddDevices``).
+
+    OME rejects the whole request when one device cannot be monitored (for
+    example one that has only an evaluation licence), so after a rejected
+    request the devices are added one by one and the rejected ones are counted.
 
     Returns:
-        dict with ``success``, ``added`` (device count) and ``error``.
+        dict with ``success`` (at least one device added), ``added`` and
+        ``rejected`` (device counts) and ``error``.
     """
     data, status = _ome_get(
         host, ome_ip, ome_user, ome_secret,
@@ -731,7 +749,7 @@ def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
     )
     if status != "ok" or not isinstance(data, dict):
         return {
-            "success": False, "added": 0,
+            "success": False, "added": 0, "rejected": 0,
             "error": f"Cannot list OME devices ({status})",
         }
     ids = [
@@ -739,19 +757,23 @@ def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
         if isinstance(device, dict) and isinstance(device.get("Id"), int)
     ]
     if not ids:
-        return {"success": False, "added": 0, "error": "OME reports no devices"}
-    result = _run_ome_api_command(
-        host, "ome_add_power_devices", ome_user, ome_secret,
-        json.dumps({"Ids": ids}),
-        f"https://{ome_ip}/api/PowerService/Actions/PowerService.AddDevices",
-    )
-    body, http_code = _parse_http_code(result.stdout)
-    if result.rc != 0 or not _is_success_http_code(http_code):
         return {
-            "success": False, "added": 0,
-            "error": _format_ome_action_error(result, body, http_code),
+            "success": False, "added": 0, "rejected": 0,
+            "error": "OME reports no devices",
         }
-    return {"success": True, "added": len(ids), "error": ""}
+    done, error = _post_power_devices(host, ome_ip, ome_user, ome_secret, ids)
+    if done:
+        return {"success": True, "added": len(ids), "rejected": 0, "error": ""}
+    added = 0
+    for device_id in ids:
+        done_one, _ = _post_power_devices(
+            host, ome_ip, ome_user, ome_secret, [device_id],
+        )
+        added += 1 if done_one else 0
+    return {
+        "success": added > 0, "added": added, "rejected": len(ids) - added,
+        "error": "" if added else error,
+    }
 
 
 def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret):

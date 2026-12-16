@@ -202,7 +202,7 @@ def _ome_no_data_hint(host, suffix, access):
     added = add_ome_monitored_devices(host, *access)
     if added["success"]:
         return OME_LOG_MSGS["ome_feed_devices_added"].format(
-            count=added["added"],
+            count=added["added"], rejected=added["rejected"],
         )
     return no_devices + ". " + OME_LOG_MSGS["ome_feed_add_failed"].format(
         error=added["error"],

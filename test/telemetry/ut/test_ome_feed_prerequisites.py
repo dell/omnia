@@ -126,11 +126,30 @@ def test_add_ome_monitored_devices_posts_every_device_id(monkeypatch):
 
     result = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
 
-    assert result == {"success": True, "added": 2, "error": ""}
+    assert result == {"success": True, "added": 2, "rejected": 0, "error": ""}
     template, args = calls[0]
     assert template == "ome_add_power_devices"
     assert json.loads(args[0]) == {"Ids": [10102, 10103]}
     assert args[1].endswith("/api/PowerService/Actions/PowerService.AddDevices")
+
+    # One device OME cannot monitor rejects the whole request: add one by one.
+    calls.clear()
+
+    def reject_bulk(_host, _template, _user, _secret, *args):
+        ids = json.loads(args[0])["Ids"]
+        calls.append(ids)
+        if len(ids) > 1 or ids == [10103]:
+            return _curl('{"error": {}}HTTP_CODE:400')
+        return _curl('{"Status": "SUCCESS"}HTTP_CODE:200')
+
+    monkeypatch.setattr(ome_func, "_run_ome_api_command", reject_bulk)
+
+    partial = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
+
+    assert (partial["success"], partial["added"], partial["rejected"]) == (
+        True, 1, 1,
+    )
+    assert calls == [[10102, 10103], [10102], [10103]]
 
 
 @pytest.mark.parametrize("devices, stdout", [
@@ -244,7 +263,9 @@ def _fvt_with(monkeypatch, transfers, records=False, monitoring=None,
     )
     monkeypatch.setattr(
         module, "add_ome_monitored_devices",
-        lambda *args: added or {"success": True, "added": 12, "error": ""},
+        lambda *args: added or {
+            "success": True, "added": 12, "rejected": 0, "error": "",
+        },
     )
     return module
 
@@ -307,13 +328,16 @@ def test_auto_add_adds_the_devices_and_says_so(monkeypatch):
     reason = module._ome_feed_reason(None, "ome.telemetry")
 
     assert "Added 12 device(s)" in reason
+    assert "0 rejected" in reason
 
 
 def test_auto_add_failure_keeps_the_reason_and_the_error(monkeypatch):
     """A rejected AddDevices still skips and tells why."""
     module = _fvt_with(
         monkeypatch, {}, auto_add=True,
-        added={"success": False, "added": 0, "error": "HTTP 403"},
+        added={
+            "success": False, "added": 0, "rejected": 12, "error": "HTTP 403",
+        },
     )
 
     reason = module._ome_feed_reason(None, "ome.telemetry")
