@@ -29,6 +29,7 @@ ochami_aarch_64_dir: "{{ aarch64_work_dir }}/openchami/aarch64"
 # ---------------------------------------------------------------------------
 _thrillhouse_aarch64_image: "ghcr.io/openchami/image-thrillhouse:v0.0.26"
 repo_builder_image: "{{ _thrillhouse_aarch64_image }}"
+_thrillhouse_digest: "sha256:731d00e4f8d0a6ad6ac373d737a9d0d69a03479ed56eb06302d1cf3b8ea9b67b"
 local_tag: "aarch64-image-thrillhouse/ochami"
 pull_image_retries: "5"
 pull_image_delay: "10"

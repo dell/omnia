@@ -68,6 +68,10 @@ DOMAINS_LIST_EMPTY_MSG = (
     "backup_oim_logs_config: domains list cannot be empty when specified."
 )
 
+DOMAINS_NOT_A_LIST_MSG = (
+    "backup_oim_logs_config: domains must be a list of domain names."
+)
+
 INVALID_DOMAIN_NAME_MSG = (
     "backup_oim_logs_config: '{domain}' is not a valid Omnia domain. "
     "Valid domains: repo_manager, image_build_manager, orchestrator, "

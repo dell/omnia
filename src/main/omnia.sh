@@ -504,7 +504,7 @@ PYEOF
 
             # Step 2: Verify the address is assigned to the same NIC as IPv4
             local ipv4_iface
-            ipv4_iface="$(ip -o addr show 2>/dev/null | grep "inet ${SYSTEM_ADMIN_NIC_IPV4}/" | awk '{print $2}' | head -1)"
+            ipv4_iface="$(ip -o addr show 2>/dev/null | grep "inet ${SYSTEM_ADMIN_NIC_IPV4}/" | awk '{print $2}' | head -1 || true)"
             if [ -z "$ipv4_iface" ]; then
                 ipv4_iface=""
             fi
@@ -905,7 +905,11 @@ setup_venv() {
             deactivate 2>/dev/null || true
         fi
     }
-    trap cleanup_on_failure EXIT INT TERM
+    # A signal handler that only prints would let setup carry on after Ctrl-C: INT and TERM
+    # exit, and the EXIT trap then reports the interruption once.
+    trap cleanup_on_failure EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
 
     install_system_env
     load_env

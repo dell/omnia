@@ -28,6 +28,7 @@ from typing import Any
 import yaml
 
 from ..messages import orchestrator_messages as msg
+from .. import pxe_mapping_fields
 from .network_spec_validator import (
     is_valid_ipv4,
     is_valid_ipv6,
@@ -35,26 +36,12 @@ from .network_spec_validator import (
     record_error,
 )
 
-CANONICAL_HEADERS = (
-    "FUNCTIONAL_GROUP_NAME",
-    "GROUP_NAME",
-    "SERVICE_TAG",
-    "PARENT_SERVICE_TAG",
-    "HOSTNAME",
-    "ADMIN_MAC",
-    "ADMIN_IP",
-    "BMC_MAC",
-    "BMC_IP",
-    "IB_NIC_NAME",
-    "IB_IPV4",
-    "IB_IPV6",
-    "ADMIN_IPV6",
-    "BMC_IPV6",
-)
-# Headers without the IPv6 admin/BMC columns (accepted for backward compat).
-CANONICAL_HEADERS_WITHOUT_IPV6 = CANONICAL_HEADERS[:12]  # up to IB_IPV6
-# Headers with ADMIN_IPV6 but no BMC_IPV6 (transitional).
-CANONICAL_HEADERS_ADMIN_IPV6_ONLY = CANONICAL_HEADERS[:13]  # up to ADMIN_IPV6
+# Canonical header (ER-ORCH-013 FR-1.2). Readers locate columns by name; the
+# deprecated names ADMIN_IP, BMC_IP and IB_IP are mapped to the new names.
+CANONICAL_HEADERS = pxe_mapping_fields.CANONICAL_HEADERS
+# Columns every mapping file must carry (after alias mapping).
+REQUIRED_COLUMNS = CANONICAL_HEADERS[:9]
+# Pre-rename header layouts, kept for readers that compare raw headers.
 LEGACY_HEADERS = (
     "FUNCTIONAL_GROUP_NAME",
     "GROUP_NAME",
@@ -84,7 +71,7 @@ REQUIRED_VALUE_FIELDS = (
     "GROUP_NAME",
     "HOSTNAME",
     "ADMIN_MAC",
-    "ADMIN_IP",
+    "ADMIN_IPV4",
 )
 
 INSECURE_MODE_BITS = stat.S_IWGRP | stat.S_IRWXO
@@ -146,7 +133,12 @@ def resolve_mapping_path(
 def read_mapping(
     path: str,
 ) -> tuple[list[str], list[str], list[tuple[int, list[str]]]]:
-    """Read canonical headers and data rows, ignoring blanks and comments."""
+    """Read the header and data rows, ignoring blanks and comments.
+
+    Returns the raw header, the header mapped to canonical upper-case names
+    (deprecated ADMIN_IP, BMC_IP and IB_IP become ADMIN_IPV4, BMC_IPV4 and
+    IB_IPV4), and the numbered data rows.
+    """
     with open(path, "r", encoding="utf-8-sig", newline="") as csv_file:
         reader = csv.reader(csv_file, strict=True)
         numbered_rows = enumerate(reader, start=1)
@@ -160,7 +152,10 @@ def read_mapping(
                 raw_header = candidate
                 break
 
-        header = [column.strip().upper() for column in raw_header]
+        header = [
+            pxe_mapping_fields.DEPRECATED_ALIASES.get(name, name)
+            for name in (column.strip().upper() for column in raw_header)
+        ]
         rows = []
         for row_number, raw_row in numbered_rows:
             row = [column.strip() for column in raw_row]
@@ -168,6 +163,73 @@ def read_mapping(
                 continue
             rows.append((row_number, row))
     return raw_header, header, rows
+
+
+def mapping_dict_rows(path: str) -> list[dict[str, str]] | None:
+    """Return mapping rows keyed by canonical column name, or None when unreadable.
+
+    Optional columns that the file does not carry are added empty. Rows whose
+    width does not match the header are skipped (the PXE mapping validator
+    reports them).
+    """
+    try:
+        raw_header, header, rows = read_mapping(path)
+    except (csv.Error, OSError, UnicodeError):
+        return None
+    if not header or pxe_mapping_fields.header_conflicts(
+        column.strip().upper() for column in raw_header
+    ):
+        return None
+    result = []
+    for _, values in rows:
+        if len(values) != len(header):
+            continue
+        row = dict(zip(header, values))
+        for name in pxe_mapping_fields.OPTIONAL_COLUMNS:
+            row.setdefault(name, "")
+        result.append(row)
+    return result
+
+
+def _validate_header(
+    raw_header: list[str],
+    header: list[str],
+    path: str,
+    errors: list[str],
+    warnings: list[str] | None,
+    logger: Logger | None,
+) -> bool:
+    """Validate the mapping header by column name; return False when unusable."""
+    upper = [column.strip().upper() for column in raw_header]
+    conflicts = pxe_mapping_fields.header_conflicts(upper)
+    if conflicts:
+        record_error(
+            errors, logger,
+            msg.pxe_mapping_header_conflict_msg(
+                pxe_mapping_fields.conflict_message(conflicts)
+            ),
+        )
+        return False
+    allowed = set(CANONICAL_HEADERS) | set(pxe_mapping_fields.TRAILING_OPTIONAL_COLUMNS)
+    missing = [name for name in REQUIRED_COLUMNS if name not in header]
+    unknown = [name for name in header if name not in allowed]
+    repeated = _duplicates(header)
+    if missing or unknown or repeated:
+        record_error(
+            errors, logger,
+            msg.pxe_mapping_header_contract_msg(path, raw_header, list(CANONICAL_HEADERS)),
+        )
+        return False
+    deprecated = pxe_mapping_fields.deprecated_columns(upper)
+    if deprecated:
+        message = msg.pxe_mapping_deprecated_columns_msg(
+            [(old, pxe_mapping_fields.DEPRECATED_ALIASES[old]) for old in deprecated]
+        )
+        if warnings is not None:
+            warnings.append(message)
+        if logger:
+            logger.warning(message)
+    return True
 
 
 def _duplicates(values: list[str]) -> list[str]:
@@ -195,7 +257,11 @@ def _mapping_rows(
                 ),
             )
             continue
-        mapped_rows.append((row_number, dict(zip(header, row))))
+        mapped = dict(zip(header, row))
+        mapped.pop("XNAME", None)
+        for name in pxe_mapping_fields.OPTIONAL_COLUMNS:
+            mapped.setdefault(name, "")
+        mapped_rows.append((row_number, mapped))
     return mapped_rows
 
 
@@ -209,7 +275,8 @@ def _validate_unique_values(
         "SERVICE_TAG",
         "HOSTNAME",
         "ADMIN_MAC",
-        "ADMIN_IP",
+        "ADMIN_IPV4",
+        "BMC_IPV4",
         "IB_IPV4",
         "IB_IPV6",
         "ADMIN_IPV6",
@@ -288,7 +355,7 @@ def _validate_addresses(
                 msg.pxe_mapping_invalid_mac_msg(field, value, row_number),
             )
 
-    for field in ("ADMIN_IP", "BMC_IP", "IB_IPV4"):
+    for field in ("ADMIN_IPV4", "BMC_IPV4", "IB_IPV4"):
         value = row.get(field, "")
         if value and not is_valid_ipv4(value):
             record_error(
@@ -734,14 +801,14 @@ def _load_admin_ipv6_config(
 ) -> dict:
     """Load admin IPv6 configuration from network_spec.yml.
 
-    Returns a dict with keys: admin_addr_mode, ipv6_node_policy,
-    ipv6_prefix (IPv6Network or None), primary_oim_admin_ipv6 (str or "").
+    Returns a dict with keys: admin_addr_mode, ipv6_prefix (IPv6Network or
+    None), primary_oim_admin_ipv6 (str or "") and ipv6_router (str or "").
     """
     result = {
         "admin_addr_mode": "",
-        "ipv6_node_policy": "allow-partial",
         "ipv6_prefix": None,
         "primary_oim_admin_ipv6": "",
+        "ipv6_router": "",
     }
     network_spec_path = os.path.realpath(
         os.path.join(input_project_dir, "network_spec.yml")
@@ -762,9 +829,7 @@ def _load_admin_ipv6_config(
         if not isinstance(admin_config, dict):
             continue
         result["admin_addr_mode"] = admin_config.get("admin_addr_mode", "")
-        result["ipv6_node_policy"] = admin_config.get(
-            "ipv6_node_policy", "allow-partial"
-        )
+        result["ipv6_router"] = str(admin_config.get("ipv6_router", "") or "").strip()
         result["primary_oim_admin_ipv6"] = str(
             admin_config.get("primary_oim_admin_ipv6", "") or ""
         ).strip()
@@ -785,22 +850,96 @@ def _load_admin_ipv6_config(
     return result
 
 
+def _canonical_ipv6(value: str) -> str:
+    """Return the RFC 5952 form of an IPv6 value, or the value itself."""
+    try:
+        return str(ipaddress.IPv6Address(value))
+    except ValueError:
+        return value
+
+
+def _validate_ipv6_cross_columns(
+    rows: list[tuple[int, dict[str, str]]],
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Reject one IPv6 address used in two of ADMIN_IPV6, BMC_IPV6 and IB_IPV6."""
+    owners: dict[str, tuple[str, int]] = {}
+    for row_number, row in rows:
+        for field in ("ADMIN_IPV6", "BMC_IPV6", "IB_IPV6"):
+            value = row.get(field, "").strip()
+            if not value or not is_valid_ipv6(value):
+                continue
+            key = _canonical_ipv6(value)
+            if key in owners and owners[key][0] != field:
+                other_field, other_row = owners[key]
+                record_error(
+                    errors, logger,
+                    msg.pxe_mapping_bmc_ipv6_collision_msg(
+                        value, row_number, f"{other_field} at mapping row {other_row}"
+                    ) if field == "BMC_IPV6" or other_field == "BMC_IPV6"
+                    else msg.pxe_mapping_duplicates_msg(f"{other_field}/{field}", [key]),
+                )
+            owners.setdefault(key, (field, row_number))
+
+
+def _same_ipv6(address: ipaddress.IPv6Address, other: str) -> bool:
+    """Return whether ``other`` is a valid IPv6 address equal to ``address``."""
+    return bool(other) and is_valid_ipv6(other) and address == ipaddress.IPv6Address(other)
+
+
+def _validate_bmc_ipv6(
+    row_number: int,
+    row: dict[str, str],
+    reserved: tuple[str, str],
+    errors: list[str],
+    warnings: list[str] | None,
+    logger: Logger | None,
+) -> None:
+    """Validate one BMC_IPV6 value (FR-1.5): class, collisions, IPv6-only notice."""
+    bmc_ipv6 = row.get("BMC_IPV6", "").strip()
+    try:
+        bmc_addr = ipaddress.IPv6Address(bmc_ipv6)
+    except ValueError:
+        return  # format error already caught by _validate_addresses
+    if not _is_global_or_ula(bmc_addr):
+        record_error(
+            errors, logger,
+            msg.pxe_mapping_bmc_ipv6_not_global_or_ula_msg(bmc_ipv6, row_number),
+        )
+    for label, value in zip(("primary_oim_admin_ipv6", "ipv6_router"), reserved):
+        if _same_ipv6(bmc_addr, value):
+            record_error(
+                errors, logger,
+                msg.pxe_mapping_bmc_ipv6_collision_msg(bmc_ipv6, row_number, label),
+            )
+    if not row.get("BMC_IPV4", "").strip():
+        notice = msg.pxe_mapping_bmc_ipv6_only_notice_msg(row.get("HOSTNAME", ""), row_number)
+        if warnings is not None:
+            warnings.append(notice)
+        if logger:
+            logger.warning(notice)
+
+
 def _validate_admin_ipv6(
     rows: list[tuple[int, dict[str, str]]],
     input_project_dir: str,
     errors: list[str],
     logger: Logger | None,
+    warnings: list[str] | None = None,
 ) -> None:
-    """Validate ADMIN_IPV6 and BMC_IPV6 columns against admin IPv6 config.
+    """Validate ADMIN_IPV6 and BMC_IPV6 columns against the admin IPv6 config.
 
-    Checks: mode rejection, prefix containment, OIM collision, address class,
-    and require-all policy.
+    Checks: mode rejection, every row declared in dual-stack (FR-1.2), prefix
+    containment, OIM and router collisions, address class, and the BMC rules
+    of FR-1.5.
     """
     cfg = _load_admin_ipv6_config(input_project_dir)
     admin_addr_mode = cfg["admin_addr_mode"]
     ipv6_prefix = cfg["ipv6_prefix"]
     oim_ipv6_str = cfg["primary_oim_admin_ipv6"]
-    ipv6_node_policy = cfg["ipv6_node_policy"]
+    router_str = cfg["ipv6_router"]
+    missing_admin_ipv6: list[tuple[int, str]] = []
 
     # Canonicalize OIM IPv6 for collision comparison.
     oim_ipv6 = None
@@ -815,8 +954,8 @@ def _validate_admin_ipv6(
         bmc_ipv6 = row.get("BMC_IPV6", "").strip()
         hostname = row.get("HOSTNAME", "")
 
-        # Reject ADMIN_IPV6 when mode is ipv4-only.
-        if admin_ipv6 and admin_addr_mode == "ipv4-only":
+        # Reject ADMIN_IPV6 when mode is ipv4-only (also the default when absent).
+        if admin_ipv6 and admin_addr_mode != "dual-stack":
             record_error(
                 errors, logger,
                 msg.pxe_mapping_admin_ipv6_in_ipv4_only_msg(row_number),
@@ -847,6 +986,15 @@ def _validate_admin_ipv6(
                     ),
                 )
 
+            # Router collision.
+            if _same_ipv6(addr, router_str):
+                record_error(
+                    errors, logger,
+                    msg.pxe_mapping_admin_ipv6_equals_router_msg(
+                        admin_ipv6, row_number
+                    ),
+                )
+
             # OIM collision.
             if oim_ipv6 and addr == oim_ipv6:
                 record_error(
@@ -856,30 +1004,20 @@ def _validate_admin_ipv6(
                     ),
                 )
 
-        # require-all policy: empty ADMIN_IPV6 is an error in dual-stack.
-        if (
-            not admin_ipv6
-            and admin_addr_mode == "dual-stack"
-            and ipv6_node_policy == "require-all"
-        ):
-            record_error(
-                errors, logger,
-                msg.pxe_mapping_admin_ipv6_required_msg(hostname, row_number),
+        # Strict dual-stack: every row declares its admin IPv6 (FR-1.2).
+        if not admin_ipv6 and admin_addr_mode == "dual-stack":
+            missing_admin_ipv6.append((row_number, hostname))
+
+        if bmc_ipv6:
+            _validate_bmc_ipv6(
+                row_number, row, (oim_ipv6_str, router_str), errors, warnings, logger
             )
 
-        # Validate BMC_IPV6 address class.
-        if bmc_ipv6:
-            try:
-                bmc_addr = ipaddress.IPv6Address(bmc_ipv6)
-            except ValueError:
-                continue  # format error already caught by _validate_addresses
-            if not _is_global_or_ula(bmc_addr):
-                record_error(
-                    errors, logger,
-                    msg.pxe_mapping_bmc_ipv6_not_global_or_ula_msg(
-                        bmc_ipv6, row_number
-                    ),
-                )
+    if missing_admin_ipv6:
+        record_error(
+            errors, logger,
+            msg.pxe_mapping_admin_ipv6_required_msg(missing_admin_ipv6),
+        )
 
 
 def _load_admin_networks(
@@ -930,12 +1068,12 @@ def _validate_admin_subnet_membership(
     errors: list[str],
     logger: Logger | None,
 ) -> None:
-    """Require every valid mapped ADMIN_IP to belong to an admin subnet."""
+    """Require every valid mapped ADMIN_IPV4 to belong to an admin subnet."""
     admin_networks = _load_admin_networks(input_project_dir)
     if not admin_networks:
         return
     for _, row in rows:
-        address = row.get("ADMIN_IP", "")
+        address = row.get("ADMIN_IPV4", "")
         if not is_valid_ipv4(address):
             continue
         parsed_address = ipaddress.ip_address(address)
@@ -972,8 +1110,13 @@ def validate(
     config_data: dict[str, Any],
     input_project_dir: str,
     logger: Logger | None = None,
+    warnings: list[str] | None = None,
 ) -> list[str]:
-    """Validate the resolved PXE mapping file and its cross-file contracts."""
+    """Validate the resolved PXE mapping file and its cross-file contracts.
+
+    Columns are located by name; deprecated column names are accepted with a
+    warning appended to ``warnings``.
+    """
     errors: list[str] = []
     path = resolve_mapping_path(config_data, input_project_dir)
     path_error = _mapping_file_error(path)
@@ -995,58 +1138,7 @@ def validate(
         record_error(errors, logger, msg.pxe_mapping_empty_msg(path))
         return errors
 
-    # Discovery appends an optional trailing XNAME column (CANONICAL/BASE + XNAME).
-    # The orchestrator's generate_xname_in_mapping_file module validates and
-    # populates XNAME in a later step, so the input validator only needs to
-    # tolerate the column here: strip it (and its per-row cell) before the
-    # header-contract and per-row checks, none of which inspect XNAME.
-    if header[-1] == "XNAME":
-        raw_header = raw_header[:-1]
-        header = header[:-1]
-        trimmed_rows = []
-        for row_number, row in raw_rows:
-            if len(row) == len(header) + 1:
-                row = row[:-1]
-            trimmed_rows.append((row_number, row))
-        raw_rows = trimmed_rows
-
-    if raw_header == list(LEGACY_HEADERS):
-        # Legacy IB_IP -> IB_IPV4 rename; pad missing columns.
-        raw_header = list(CANONICAL_HEADERS)
-        header = list(CANONICAL_HEADERS)
-        # Legacy has 11 columns; canonical has 14. Pad with 3 empty columns
-        # (IB_IPV6, ADMIN_IPV6, BMC_IPV6).
-        pad = len(CANONICAL_HEADERS) - len(LEGACY_HEADERS)
-        raw_rows = [
-            (row_number, row + [""] * pad)
-            for row_number, row in raw_rows
-        ]
-    elif raw_header == list(BASE_HEADERS):
-        pass  # IB columns omitted; per-row IB fields will be absent
-    elif raw_header == list(CANONICAL_HEADERS_WITHOUT_IPV6):
-        # Old canonical without ADMIN_IPV6/BMC_IPV6; pad missing columns.
-        raw_header = list(CANONICAL_HEADERS)
-        header = list(CANONICAL_HEADERS)
-        raw_rows = [
-            (row_number, row + ["", ""])
-            for row_number, row in raw_rows
-        ]
-    elif raw_header == list(CANONICAL_HEADERS_ADMIN_IPV6_ONLY):
-        # Has ADMIN_IPV6 but no BMC_IPV6; pad one column.
-        raw_header = list(CANONICAL_HEADERS)
-        header = list(CANONICAL_HEADERS)
-        raw_rows = [
-            (row_number, row + [""])
-            for row_number, row in raw_rows
-        ]
-    elif raw_header != list(CANONICAL_HEADERS):
-        record_error(
-            errors,
-            logger,
-            msg.pxe_mapping_header_contract_msg(
-                path, raw_header, list(CANONICAL_HEADERS)
-            ),
-        )
+    if not _validate_header(raw_header, header, path, errors, warnings, logger):
         return errors
 
     if not raw_rows:
@@ -1079,5 +1171,6 @@ def validate(
         rows, input_project_dir, errors, logger
     )
     _validate_ib_ipv6_subnet(rows, input_project_dir, errors, logger)
-    _validate_admin_ipv6(rows, input_project_dir, errors, logger)
+    _validate_ipv6_cross_columns(rows, errors, logger)
+    _validate_admin_ipv6(rows, input_project_dir, errors, logger, warnings)
     return errors

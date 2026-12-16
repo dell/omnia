@@ -1,8 +1,14 @@
-BMC_IP,GROUP_NAME,PARENT
+{#- The trailing BMC_IPV6 column is written only when a node has BMC_IPV6, so the
+    file stays readable by Telemetry readers that expect exactly BMC_IP,GROUP_NAME,PARENT
+    (ER-ORCH-013 FR-10.1; the reader change is ER-TELE-001 FR-4.1). -#}
+{% set bmc_rows = mapping_nodes_var | sort(attribute='value.XNAME') | selectattr('value.BMC_IPV4', 'defined') | rejectattr('value.BMC_IPV4', 'equalto', '') | list %}
+{% set with_ipv6 = mapping_nodes_var | selectattr('value.BMC_IPV6', 'defined') | rejectattr('value.BMC_IPV6', 'equalto', '') | list | length > 0 %}
 {% set admin_network = hostvars['localhost']['Networks'] | selectattr('admin_network', 'defined') | map(attribute='admin_network') | first %}
-{% if admin_network.primary_oim_bmc_ip | default('') %}
-{{ admin_network.primary_oim_bmc_ip }},,
+{% set oim_bmc_ipv4 = admin_network.primary_oim_bmc_ipv4 | default(admin_network.primary_oim_bmc_ip | default(''), true) %}
+BMC_IP,GROUP_NAME,PARENT{{ ',BMC_IPV6' if with_ipv6 else '' }}
+{% if oim_bmc_ipv4 %}
+{{ oim_bmc_ipv4 }},,{{ ',' if with_ipv6 else '' }}
 {% endif %}
-{% for item in mapping_nodes_var | sort(attribute='value.XNAME') %}
-{{ item.value.BMC_IP }},{{ item.value.GROUP_NAME }},{{ group_data[item.value.GROUP_NAME].parent | default('') }}
+{% for item in bmc_rows %}
+{{ item.value.BMC_IPV4 | trim }},{{ item.value.GROUP_NAME }},{{ group_data[item.value.GROUP_NAME].parent | default('') }}{{ (',' ~ (item.value.BMC_IPV6 | default('') | trim)) if with_ipv6 else '' }}
 {% endfor %}

@@ -25,7 +25,6 @@ from ..vars.common_vars import (
     INPUT_FILES,
     OUTPUT_FILES,
     PULP_CONTAINER_NAME,
-    PULP_IP,
     PULP_PORT,
     PULP_CLI_SYMLINK,
     _get_input_path,
@@ -378,26 +377,69 @@ def check_pulp_status_healthy(host) -> Dict[str, Any]:
     }
 
 
-def check_pulp_endpoint_reachable(host) -> Dict[str, Any]:
-    """Verify Pulp endpoint responds with HTTP 200."""
-    # Use PULP_IP from endpoint config or environment
-    cmd = (
-        f"curl -k -s -o /dev/null -w '%{{http_code}}' "
-        f"https://{PULP_IP}:{PULP_PORT}/pulp/api/v3/status/ "
-        f"|| echo '000'"
+def _read_endpoint_identity(host) -> Dict[str, str]:
+    """Return the hostname and IPv6 the endpoint contract publishes (ER-REPO-001 FR-2.1).
+
+    The explicit values of repo_manager_endpoint_config.yml win; otherwise the OIM canonical name
+    and IPv6 come from the installed omnia.env on the target.
+    """
+    endpoint_path = f"{_get_input_path()}/{INPUT_FILES['repo_manager_endpoint_config']}"
+    script = (
+        "import sys,yaml; "
+        "d = yaml.safe_load(open(sys.argv[1])) or {}; "
+        "print(d.get('pulp_server_hostname') or ''); print(d.get('pulp_server_ipv6') or '')"
     )
-    result = run_on_host(host, cmd)
-    status = result.stdout.strip()
-    if status == "200":
+    explicit = run_on_host(
+        host, f"python3 -c {shlex.quote(script)} {shlex.quote(endpoint_path)} 2>/dev/null"
+    ).stdout.splitlines() + ["", ""]
+    env_file = "/etc/omnia/omnia.env"
+
+    def env_value(key):
+        out = run_on_host(host, f"sed -n 's/^{key}=//p' {env_file} | tail -1").stdout
+        return out.strip().strip("\"'")
+
+    hostname = explicit[0].strip()
+    if not hostname and env_value("SYSTEM_HOSTNAME") and env_value("SYSTEM_DOMAIN_NAME"):
+        hostname = f"{env_value('SYSTEM_HOSTNAME')}.{env_value('SYSTEM_DOMAIN_NAME')}"
+    return {"hostname": hostname,
+            "ipv6": explicit[1].strip() or env_value("SYSTEM_ADMIN_NIC_IPV6")}
+
+
+def check_pulp_endpoint_reachable(host) -> Dict[str, Any]:
+    """Verify the hostname endpoint answers HTTP 200 over TLS, once per address family.
+
+    The URL uses the endpoint hostname, never an address, and is verified against the Pulp
+    certificate. IPv4 is always probed; IPv6 is probed as well when the OIM declares it.
+    """
+    identity = _read_endpoint_identity(host)
+    if not identity["hostname"]:
+        return {
+            "success": False,
+            "details": "No endpoint hostname: set pulp_server_hostname or SYSTEM_HOSTNAME and "
+                       "SYSTEM_DOMAIN_NAME",
+            "error": "Pulp endpoint hostname is not available",
+        }
+    url = f"https://{identity['hostname']}:{PULP_PORT}/pulp/api/v3/status/"
+    cert = f"{_get_pulp_certs_dir()}/pulp_webserver.crt"
+    probes = [("IPv4", "-4")] + ([("IPv6", "-6")] if identity["ipv6"] else [])
+    statuses = {}
+    for family, flag in probes:
+        cmd = (
+            f"curl {flag} -s -o /dev/null -w '%{{http_code}}' --max-time 30 "
+            f"--cacert {shlex.quote(cert)} {shlex.quote(url)} || echo '000'"
+        )
+        statuses[family] = run_on_host(host, cmd).stdout.strip()[-3:]
+    failed = {family: code for family, code in statuses.items() if code != "200"}
+    if not failed:
         return {
             "success": True,
-            "details": f"Pulp endpoint returned HTTP {status}",
+            "details": f"{url} returned HTTP 200 over " + " and ".join(statuses),
             "error": "",
         }
     return {
         "success": False,
-        "details": f"Pulp endpoint HTTP status: {status}",
-        "error": "Pulp endpoint is not reachable",
+        "details": f"{url} HTTP status per family: {statuses}",
+        "error": "Pulp endpoint is not reachable over " + ", ".join(failed),
     }
 
 
@@ -2117,10 +2159,7 @@ def check_user_registry_reachability(host) -> Dict[str, Any]:
             unreachable.append(f"{name}: no hostname in base_url")
             continue
         try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.settimeout(timeout)
-            s.connect((hostname, int(port)))
-            s.close()
+            socket.create_connection((hostname, int(port)), timeout=timeout).close()
             reachable.append(name)
         except Exception as exc:
             unreachable.append(f"{name} ({hostname}:{port}): {exc}")
@@ -2566,9 +2605,12 @@ def check_user_registry_https_cert_no_cn(host) -> Dict[str, Any]:
         tls = config.get("tls") or {}
         ca_path = tls.get("ca_path", "")
         ca_flag = f"-CAfile {shlex.quote(ca_path)} " if ca_path else ""
+        target = f"[{hostname}]" if ":" in hostname else hostname
+        is_address = ":" in hostname or hostname.replace(".", "").isdigit()
+        server_name = "" if is_address else f"-servername {shlex.quote(hostname)} "
         cmd = (
-            f"echo | openssl s_client -connect {shlex.quote(hostname)}:{port} "
-            f"-servername {shlex.quote(hostname)} {ca_flag}2>/dev/null | "
+            f"echo | openssl s_client -connect {shlex.quote(f'{target}:{port}')} "
+            f"{server_name}{ca_flag}2>/dev/null | "
             f"openssl x509 -noout -text 2>/dev/null | "
             f"grep -E '(Subject:.*CN|Subject Alternative Name)' | head -5"
         )

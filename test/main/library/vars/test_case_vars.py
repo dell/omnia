@@ -514,4 +514,118 @@ TEST_CASES = {
         "id": "MAIN_FVT_PODMAN_V021",
         "title": 'Verify a declared admin IPv6 is valid and outside the Podman subnet',
     },
+    # -- Dual-stack non-functional (ER-MAIN-002 TC-NFT-004, 006, 007) --
+    "dual_stack_errors_stop_setup": {
+        "id": "MAIN_NFT_012",
+        "title": 'NFT: a validation error stops setup before any change (TC-NFT-004)',
+    },
+    "dual_stack_errors_counted": {
+        "id": "MAIN_NFT_013",
+        "title": 'NFT: several validation errors are counted and reported together (TC-NFT-004)',
+    },
+    "dual_stack_rerun_idempotent": {
+        "id": "MAIN_NFT_014",
+        "title": 'NFT: rerunning setup with unchanged values changes nothing (TC-NFT-004)',
+    },
+    "dual_stack_failed_run_rerunnable": {
+        "id": "MAIN_NFT_015",
+        "title": 'NFT: a failed run is rerun after the fix without manual cleanup (TC-NFT-004)',
+    },
+    "dual_stack_interrupted_run": {
+        "id": "MAIN_NFT_016",
+        "title": 'NFT: an interrupted setup is rerun without manual cleanup (TC-NFT-004)',
+    },
+    "dual_stack_no_secrets": {
+        "id": "MAIN_NFT_017",
+        "title": 'NFT: no credential or secret in the setup output or the environment (TC-NFT-004)',
+    },
+    "dual_stack_summary": {
+        "id": "MAIN_NFT_018",
+        "title": 'NFT: the setup summary reports the identity and the Podman state (TC-NFT-006)',
+    },
+    "dual_stack_upgrade": {
+        "id": "MAIN_NFT_019",
+        "title": 'NFT: setup on an IPv4-only installation adds only the IPv4 entry (TC-NFT-007)',
+    },
+    "dual_stack_rollback": {
+        "id": "MAIN_NFT_020",
+        "title": 'NFT: removing the IPv6 value and rerunning setup rolls back (TC-NFT-007)',
+    },
+    "dual_stack_forward_recovery": {
+        "id": "MAIN_NFT_021",
+        "title": 'NFT: re-adding the IPv6 value after a rollback restores dual-stack (TC-NFT-007)',
+    },
+    # -- OIM identity (ER-MAIN-002 FR-1.1, FR-1.2, FR-2.1, FR-2.2, FR-4.1) --
+    "identity_valid_address": {
+        "id": "MAIN_FVT_IDENTITY_V001",
+        "title": 'Verify a valid admin IPv6 passes in canonical and non-canonical spelling',
+    },
+    "identity_foreign_interface": {
+        "id": "MAIN_FVT_IDENTITY_V002",
+        "title": 'Verify an address on another interface is rejected naming the admin interface',
+    },
+    "identity_rejected_class": {
+        "id": "MAIN_FVT_IDENTITY_V003",
+        "title": 'Verify link-local, IPv4-mapped, site-local and reserved addresses are rejected',
+    },
+    "identity_malformed": {
+        "id": "MAIN_FVT_IDENTITY_V004",
+        "title": 'Verify a malformed IPv6 value is rejected naming the variable and value',
+    },
+    "identity_name_derived": {
+        "id": "MAIN_FVT_IDENTITY_V005",
+        "title": 'Verify the canonical OIM name is derived and shown in the setup summary',
+    },
+    "identity_invalid_domain": {
+        "id": "MAIN_FVT_IDENTITY_V006",
+        "title": 'Verify an invalid domain label is rejected as not a DNS name',
+    },
+    "identity_hostname_mismatch": {
+        "id": "MAIN_FVT_IDENTITY_V007",
+        "title": 'Verify a hostname that differs from the actual host blocks setup',
+    },
+    "identity_received": {
+        "id": "MAIN_FVT_IDENTITY_V008",
+        "title": 'Verify omnia.sh and omnia-cli runs receive the same identity',
+    },
+    "identity_no_credentials": {
+        "id": "MAIN_FVT_IDENTITY_V009",
+        "title": 'Verify the identity contract carries no credentials',
+    },
+    "identity_edited_env": {
+        "id": "MAIN_FVT_IDENTITY_V010",
+        "title": 'Verify omnia-cli stops on an environment edited after setup',
+    },
+    "identity_managed_entries": {
+        "id": "MAIN_FVT_IDENTITY_V011",
+        "title": 'Verify managed hosts entries resolve the OIM name and are idempotent',
+    },
+    "identity_matching_kept": {
+        "id": "MAIN_FVT_IDENTITY_V012",
+        "title": 'Verify matching operator hosts lines are kept',
+    },
+    "identity_conflict": {
+        "id": "MAIN_FVT_IDENTITY_V013",
+        "title": 'Verify a conflicting operator hosts line stops setup',
+    },
+    "identity_ipv6_removed": {
+        "id": "MAIN_FVT_IDENTITY_V014",
+        "title": 'Verify removing the IPv6 value leaves only the IPv4 managed entry',
+    },
+    "identity_disagreeing": {
+        "id": "MAIN_FVT_IDENTITY_V015",
+        "title": 'Verify two disagreeing operator hosts lines are both named',
+    },
+    "identity_errors_together": {
+        "id": "MAIN_FVT_IDENTITY_V016",
+        "title": 'Verify several validation errors are reported together with a count',
+    },
+    "identity_pages": {
+        "id": "MAIN_FVT_IDENTITY_V017",
+        "title": 'Verify the customer pages document the contract and every setup error',
+    },
+    "podman_flag_only": {
+        "id": "MAIN_FVT_PODMAN_V022",
+        "title": 'Verify a flag-only network is prompted, named and repaired',
+    },
 }

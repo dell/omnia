@@ -35,6 +35,7 @@ MAIN_FVT_PODMAN_V013: Enable dual-stack (TC-FVT-014)
 MAIN_FVT_PODMAN_V014: Disable dual-stack (TC-FVT-014)
 MAIN_FVT_PODMAN_V015: Network file absent (TC-FVT-017)
 MAIN_FVT_PODMAN_V016: Existing foreign IPv6 subnet accepted as is (TC-FVT-017)
+MAIN_FVT_PODMAN_V022: Flag-only network prompted, named and repaired (TC-FVT-010)
 
 The domain-precheck scenario of TC-FVT-010 belongs to the repo_manager and
 image_build_manager suites; "domain outputs match the IPv4-only release" of
@@ -103,6 +104,8 @@ def prepare(host, ipv6, network):
         set_network(host, [], False)
     elif network == "ipv6":
         set_network(host, [PODMAN_IPV6_SUBNET], True)
+    elif network == "flag-only":
+        set_network(host, [], True)
     elif network == "absent":
         remove_network_file(host)
 
@@ -489,3 +492,31 @@ def test_existing_foreign_subnet_accepted(host, admin_ipv6):
     check_no_text(result, PROMPT)
     assert foreign in state["subnets"], ASSERT["subnets"].format(
         expected=foreign, observed=state["subnets"])
+
+
+@pytest.mark.deploy
+@pytest.mark.functional
+@pytest.mark.order(17)
+def test_flag_only_network_is_prompted_and_repaired(host, admin_ipv6):
+    """TC-FVT-010: a network with ipv6_enabled but no IPv6 subnet is named and repaired."""
+    tc = TC["podman_flag_only"]
+    tl = TestLogger(tc["title"], tc["id"])
+    prepare(host, admin_ipv6, "flag-only")
+    declined = run_setup(host, "tty", "n")
+    unchanged = network_state(host)
+    prepare(host, admin_ipv6, "flag-only")
+    result = run_setup(host, "tty", "y")
+    tl.bind_result(result)
+    state = network_state(host)
+    ok = (declined["success"] and unchanged["subnets"] == [IPV4_SUBNET]
+          and result["success"] and PODMAN_IPV6_SUBNET in state["subnets"]
+          and "has ipv6_enabled set but no IPv6 subnet" in " ".join(result["text"].split()))
+    report(tl, ok, LOG["flag_only"], "Flag-only network was not named, prompted or repaired",
+           {"Subnets": state["subnets"], "Declined left": unchanged["subnets"]})
+    check_ok(declined)
+    assert unchanged["subnets"] == [IPV4_SUBNET], ASSERT["subnets"].format(
+        expected=[IPV4_SUBNET], observed=unchanged["subnets"])
+    check_text(declined, "has ipv6_enabled set but no IPv6 subnet", PROMPT)
+    check_no_text(declined, "does not have IPv6 enabled")
+    check_ok(result)
+    check_subnets(host, [IPV4_SUBNET, PODMAN_IPV6_SUBNET], True)

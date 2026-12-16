@@ -20,7 +20,7 @@ external_boot_verification_invalid_status_msg: >-
   orchestrator_status.yml is malformed or belongs to a different PXE mapping.
   Run the provision phase before external boot verification.
 external_boot_verification_invalid_node_msg: >-
-  Pending node status must contain a permanent XNAME and ADMIN_IP.
+  Pending node status must contain a permanent XNAME and ADMIN_IPV4.
 external_boot_verification_no_nodes_msg: No nodes require external boot verification.
 external_boot_verification_blocked_nodes_msg: >-
   External boot verification cannot start because provisioning is incomplete

@@ -524,4 +524,21 @@ TEST_CASES = {
         "title": "NFT-005: A 10 GiB image pushes within timeout_seconds; a short timeout is "
                  "retried then reported",
     },
+    # ── ER-IMG-001 dual-stack MinIO and S3 endpoint (Story 1925): prepare ──
+    "ds_minio_lists_bucket_by_every_address": {
+        "id": "IMGBM_FVT_PREPARE_V009",
+        "title": "TC-FVT-001: MinIO lists boot-images by hostname, IPv4 and bracketed IPv6",
+    },
+    "ds_ipv6_ports_mirror_ipv4": {
+        "id": "IMGBM_FVT_PREPARE_V010",
+        "title": "TC-FVT-001: the ports reachable over IPv6 equal those over IPv4",
+    },
+    "ds_s3cmd_bracketed_ipv6_listing": {
+        "id": "IMGBM_FVT_PREPARE_V011",
+        "title": "TC-FVT-017: s3cmd keeps the brackets and lists a bucket over IPv6",
+    },
+    "ds_health_checks_pass_on_both_families": {
+        "id": "IMGBM_FVT_PREPARE_V012",
+        "title": "TC-FVT-016: the per-family health tasks pass against the running MinIO",
+    },
 }

@@ -119,7 +119,7 @@
           register: _local_read_mapping_file
         - name: Set read_mapping_file fact
           ansible.builtin.set_fact:
-            read_mapping_file: "{{ _local_read_mapping_file }}"
+            read_mapping_file: "{{ _local_read_mapping_file | normalize_pxe_mapping }}"
       rescue:
         - name: Report failure to read PXE mapping
           ansible.builtin.debug:

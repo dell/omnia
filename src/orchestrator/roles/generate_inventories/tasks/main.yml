@@ -84,6 +84,21 @@
     kube_vip: ""
   when: kube_vip is not defined
 
+- name: Warn about nodes left out of the BMC group data (no BMC_IPV4)
+  ansible.builtin.debug:
+    msg: >-
+      [WARNING] These nodes have BMC_IPV6 but no BMC_IPV4 and are left out of
+      bmc_group_data.csv, so iDRAC telemetry does not collect them in this
+      release: {{ _bmc_ipv6_only_nodes | join(', ') }}
+  vars:
+    _bmc_ipv6_only_nodes: >-
+      {{ mapping_nodes
+         | selectattr('value.BMC_IPV6', 'defined')
+         | rejectattr('value.BMC_IPV6', 'equalto', '')
+         | selectattr('value.BMC_IPV4', 'equalto', '')
+         | map(attribute='value.HOSTNAME') | list }}
+  when: _bmc_ipv6_only_nodes | length > 0
+
 - name: Generate BMC group data file
   ansible.builtin.template:
     src: "{{ ochami_template_dir }}/nodes/bmc_group_data.csv.j2"

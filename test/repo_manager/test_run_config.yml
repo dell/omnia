@@ -62,6 +62,8 @@
 #   catalog_add:       add
 #   catalog_delete:    delete
 #   catalog_validate:  validate
+#   local_registry:    lifecycle
+#   endpoint:          contract
 #
 #   precheck, prepare, execute, status, cleanup, cleanup_repos, policy,
 #   user_registry, and repo_sync keep their tests directly under the tag directory;
@@ -164,6 +166,22 @@ fvt_repo_manager:
     command: "test"
     suite: ""
     marker: "repo_resync"
+    dataset: ""
+    sync_input: false
+  # Creates a throwaway registry container and edits the input; both are removed afterwards.
+  local_registry:
+    run: false
+    command: "test"
+    suite: "lifecycle"
+    marker: "functional"
+    dataset: ""
+    sync_input: false
+  # Rewrites the installed environment, inputs and /etc/hosts for each case and restores them.
+  endpoint:
+    run: false
+    command: "test"
+    suite: "contract"
+    marker: "functional"
     dataset: ""
     sync_input: false
 

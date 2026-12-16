@@ -25,13 +25,7 @@ from typing import Any
 from ..messages import orchestrator_messages as msg
 from .local_disk_map import is_disabled, override_covers, parse_node_range
 from .network_spec_validator import record_error
-from .pxe_mapping_validator import (
-    BASE_HEADERS,
-    CANONICAL_HEADERS,
-    LEGACY_HEADERS,
-    read_mapping,
-    resolve_mapping_path,
-)
+from .pxe_mapping_validator import mapping_dict_rows, read_mapping, resolve_mapping_path
 
 BUILTIN_FUNCTIONAL_GROUPS = {
     "service_kube_control_plane_first_x86_64",
@@ -97,20 +91,12 @@ def _mapping_rows(
     if not os.path.isfile(path):
         return None
     try:
-        raw_header, header, rows = read_mapping(path)
+        _, header, rows = read_mapping(path)
     except (csv.Error, OSError, UnicodeError):
-        return None
-    # Handle 9-column base CSV (no IB columns) and legacy 11-column IB_IP header
-    if raw_header == list(BASE_HEADERS):
-        header = list(BASE_HEADERS)
-    elif raw_header == list(LEGACY_HEADERS):
-        header = list(CANONICAL_HEADERS)
-        rows = [(n, vals + [""]) for n, vals in rows]
-    elif raw_header != list(CANONICAL_HEADERS):
         return None
     if any(len(row) != len(header) for _, row in rows):
         return None
-    return [dict(zip(header, row)) for _, row in rows]
+    return mapping_dict_rows(path)
 
 
 def _mapping_targets(mapped_rows: list[dict[str, str]]) -> tuple[set[str], set[str]]:
@@ -440,7 +426,7 @@ def _validate_local_storage_nodes(
         if isinstance(entry, dict)
     ]
     node_groups = {
-        row.get("ADMIN_IP", ""): row.get("FUNCTIONAL_GROUP_NAME", "") for row in mapped_rows
+        row.get("ADMIN_IPV4", ""): row.get("FUNCTIONAL_GROUP_NAME", "") for row in mapped_rows
     }
     targets = {
         name: _expand_prefixes(entry.get("functional_group_prefix", []), known_functional_groups)

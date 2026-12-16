@@ -33,7 +33,7 @@
 #   ansible-playbook orchestrator.yml --tags pxeboot -e pxeboot_inventory=/path/to/failed_inventory.csv
 #
 # Input:
-#   - pxe_mapping_file.csv (BMC_IP, ADMIN_IP, HOSTNAME columns)
+#   - pxe_mapping_file.csv (BMC_IPV4, ADMIN_IPV4, HOSTNAME columns)
 #     OR pxeboot_inventory extra var pointing to a custom CSV
 #   - set_pxe_boot_config.yml (node-registration timing, boot options)
 #   - Orchestrator credentials (bmc_username, bmc_password)

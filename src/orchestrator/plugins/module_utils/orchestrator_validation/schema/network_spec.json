@@ -1,78 +1,201 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
-  "required": ["Networks"],
+  "required": [
+    "Networks"
+  ],
   "properties": {
     "Networks": {
       "type": "array",
       "minItems": 1,
       "contains": {
         "type": "object",
-        "required": ["admin_network"]
+        "required": [
+          "admin_network"
+        ]
       },
       "items": {
         "type": "object",
         "oneOf": [
           {
             "type": "object",
-            "required": ["admin_network"],
+            "required": [
+              "admin_network"
+            ],
             "properties": {
               "admin_network": {
                 "type": "object",
                 "required": [
-                  "oim_nic_name",
-                  "subnet",
-                  "netmask_bits",
-                  "primary_oim_admin_ip",
-                  "primary_oim_bmc_ip",
-                  "router",
-                  "dynamic_range"
+                  "oim_nic_name"
+                ],
+                "allOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "ipv4_subnet"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "subnet"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "ipv4_netmask_bits"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "netmask_bits"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "primary_oim_admin_ipv4"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "primary_oim_admin_ip"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "primary_oim_bmc_ipv4"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "primary_oim_bmc_ip"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "ipv4_router"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "router"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "ipv4_dynamic_range"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "dynamic_range"
+                        ]
+                      }
+                    ]
+                  }
                 ],
                 "properties": {
-                  "oim_nic_name": { "type": "string" },
+                  "oim_nic_name": {
+                    "type": "string"
+                  },
                   "admin_addr_mode": {
                     "type": "string",
-                    "enum": ["ipv4-only", "dual-stack"],
+                    "enum": [
+                      "ipv4-only",
+                      "dual-stack"
+                    ],
                     "default": "ipv4-only",
                     "description": "Admin network addressing mode. ipv4-only (default) or dual-stack. ipv6-only is not supported for the admin network."
                   },
-                  "ipv6_node_policy": {
+                  "ipv4_subnet": {
                     "type": "string",
-                    "enum": ["allow-partial", "require-all"],
-                    "default": "allow-partial",
-                    "description": "In dual-stack, allow-partial (default) permits nodes without ADMIN_IPV6; require-all fails if any node has an empty ADMIN_IPV6."
+                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
                   },
                   "subnet": {
                     "type": "string",
-                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$",
+                    "description": "Deprecated name of ipv4_subnet; accepted for this release only."
                   },
-                  "netmask_bits": {
+                  "ipv4_netmask_bits": {
                     "type": "string",
                     "pattern": "^(1[0-9]|2[0-9]|[1-9])$|^3[0-2]$"
                   },
-                  "primary_oim_admin_ip": {
+                  "netmask_bits": {
+                    "type": "string",
+                    "pattern": "^(1[0-9]|2[0-9]|[1-9])$|^3[0-2]$",
+                    "description": "Deprecated name of ipv4_netmask_bits; accepted for this release only."
+                  },
+                  "primary_oim_admin_ipv4": {
                     "type": "string",
                     "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+                  },
+                  "primary_oim_admin_ip": {
+                    "type": "string",
+                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$",
+                    "description": "Deprecated name of primary_oim_admin_ipv4; accepted for this release only."
+                  },
+                  "primary_oim_bmc_ipv4": {
+                    "type": "string",
+                    "oneOf": [
+                      {
+                        "maxLength": 0
+                      },
+                      {
+                        "minLength": 1,
+                        "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+                      }
+                    ]
                   },
                   "primary_oim_bmc_ip": {
                     "type": "string",
                     "oneOf": [
-                    {
-                     "maxLength": 0
-                    },
-                    {
-                      "minLength": 1,
-                      "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
-                    }
-                    ]
+                      {
+                        "maxLength": 0
+                      },
+                      {
+                        "minLength": 1,
+                        "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+                      }
+                    ],
+                    "description": "Deprecated name of primary_oim_bmc_ipv4; accepted for this release only."
                   },
-                  "router": {
+                  "ipv4_router": {
                     "type": "string",
                     "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
                   },
-                  "dynamic_range": {
+                  "router": {
+                    "type": "string",
+                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$",
+                    "description": "Deprecated name of ipv4_router; accepted for this release only."
+                  },
+                  "ipv4_dynamic_range": {
                     "type": "string",
                     "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)-(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
+                  },
+                  "dynamic_range": {
+                    "type": "string",
+                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)-(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
+                    "description": "Deprecated name of ipv4_dynamic_range; accepted for this release only."
                   },
                   "dns": {
                     "oneOf": [
@@ -85,10 +208,18 @@
                         "minItems": 1,
                         "items": {
                           "type": "string",
-                          "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+                          "anyOf": [
+                            {
+                              "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+                            },
+                            {
+                              "pattern": "^[0-9a-fA-F:.]*:[0-9a-fA-F:.]*$"
+                            }
+                          ]
                         }
                       }
-                    ]
+                    ],
+                    "description": "External DNS servers forwarded to by the OIM DNS service: IPv4 or global unicast / unique-local IPv6 addresses only (no hostnames)."
                   },
                   "ntp_servers": {
                     "oneOf": [
@@ -101,15 +232,32 @@
                         "minItems": 1,
                         "items": {
                           "type": "object",
-                          "required": ["address", "type"],
+                          "required": [
+                            "address",
+                            "type"
+                          ],
                           "properties": {
                             "address": {
                               "type": "string",
-                              "pattern": "^((?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})|([a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,})$"
+                              "anyOf": [
+                                {
+                                  "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+                                },
+                                {
+                                  "pattern": "^[0-9a-fA-F:.]*:[0-9a-fA-F:.]*$"
+                                },
+                                {
+                                  "pattern": "^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.?$"
+                                }
+                              ],
+                              "description": "IPv4 address, global unicast / unique-local IPv6 address, or hostname."
                             },
                             "type": {
                               "type": "string",
-                              "enum": ["server", "pool"]
+                              "enum": [
+                                "server",
+                                "pool"
+                              ]
                             }
                           },
                           "additionalProperties": false
@@ -128,28 +276,124 @@
                         "minItems": 1,
                         "items": {
                           "type": "object",
-                          "required": [
-                            "subnet",
-                            "netmask_bits",
-                            "router",
-                            "dynamic_range"
+                          "allOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "ipv4_subnet"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "subnet"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "ipv4_netmask_bits"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "netmask_bits"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "ipv4_router"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "router"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "ipv4_dynamic_range"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "dynamic_range"
+                                  ]
+                                }
+                              ]
+                            }
                           ],
                           "properties": {
-                            "subnet": {
+                            "ipv4_subnet": {
                               "type": "string",
                               "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
                             },
-                            "netmask_bits": {
+                            "ipv4_netmask_bits": {
                               "type": "string",
                               "pattern": "^(1[0-9]|2[0-9]|[1-9])$|^3[0-2]$"
                             },
-                            "router": {
+                            "ipv4_router": {
                               "type": "string",
                               "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
                             },
-                            "dynamic_range": {
+                            "ipv4_dynamic_range": {
                               "type": "string",
                               "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)-(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
+                            },
+                            "subnet": {
+                              "type": "string",
+                              "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$",
+                              "description": "Deprecated name of ipv4_subnet; accepted for this release only."
+                            },
+                            "netmask_bits": {
+                              "type": "string",
+                              "pattern": "^(1[0-9]|2[0-9]|[1-9])$|^3[0-2]$",
+                              "description": "Deprecated name of ipv4_netmask_bits; accepted for this release only."
+                            },
+                            "router": {
+                              "type": "string",
+                              "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$",
+                              "description": "Deprecated name of ipv4_router; accepted for this release only."
+                            },
+                            "dynamic_range": {
+                              "type": "string",
+                              "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)-(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
+                              "description": "Deprecated name of ipv4_dynamic_range; accepted for this release only."
+                            },
+                            "ipv6_subnet": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^$|^[fF][cdCD][0-9a-fA-F]{2}:[0-9a-fA-F:]*$|^[2-3][0-9a-fA-F]{3}:[0-9a-fA-F:]*$",
+                              "description": "IPv6 prefix of this relayed subnet (dual-stack only)."
+                            },
+                            "ipv6_netmask_bits": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^$|^(6[4-9]|[7-9][0-9]|1[01][0-9]|120)$",
+                              "description": "IPv6 prefix length, 64 to 120 (dual-stack only)."
+                            },
+                            "ipv6_router": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^$|^[0-9a-fA-F:]*:[0-9a-fA-F:]*$",
+                              "description": "Optional IPv6 default route for nodes of this subnet (dual-stack only)."
                             }
                           },
                           "additionalProperties": false
@@ -158,19 +402,36 @@
                     ]
                   },
                   "ipv6_subnet": {
-                    "type": ["string", "null"],
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "pattern": "^$|^[fF][cdCD][0-9a-fA-F]{2}:[0-9a-fA-F:]*$|^[2-3][0-9a-fA-F]{3}:[0-9a-fA-F:]*$",
                     "description": "IPv6 subnet for admin network (e.g. 'fd00:41:13::'). Must be global unicast (2000::/3) or unique-local (fc00::/7). Required in dual-stack."
                   },
                   "ipv6_netmask_bits": {
-                    "type": ["string", "null"],
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "pattern": "^$|^(6[4-9]|[7-9][0-9]|1[01][0-9]|120)$",
                     "description": "IPv6 CIDR prefix length (64 to 120). Required in dual-stack."
                   },
                   "primary_oim_admin_ipv6": {
-                    "type": ["string", "null"],
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "pattern": "^$|^[fF][cdCD][0-9a-fA-F]{2}:[0-9a-fA-F:]*$|^[2-3][0-9a-fA-F]{3}:[0-9a-fA-F:]*$",
                     "description": "IPv6 address of the OIM on the admin network. Must be global unicast or unique-local and inside ipv6_subnet. Required in dual-stack."
+                  },
+                  "ipv6_router": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^$|^[0-9a-fA-F:]*:[0-9a-fA-F:]*$",
+                    "description": "Optional IPv6 default route for dual-stack nodes: link-local, or global unicast / unique-local inside ipv6_subnet. Empty means on-link only."
                   }
                 },
                 "additionalProperties": false
@@ -180,7 +441,9 @@
           },
           {
             "type": "object",
-            "required": ["ib_network"],
+            "required": [
+              "ib_network"
+            ],
             "properties": {
               "ib_network": {
                 "type": "object",
@@ -188,16 +451,25 @@
                   {
                     "properties": {
                       "ipv4_subnet": {
-                        "type": ["string", "null"],
+                        "type": [
+                          "string",
+                          "null"
+                        ],
                         "pattern": "^$|^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
                       },
                       "ipv4_netmask_bits": {
-                        "type": ["string", "null"],
+                        "type": [
+                          "string",
+                          "null"
+                        ],
                         "pattern": "^$|^(1[0-9]|2[0-9]|[1-9])$|^3[0-2]$"
                       },
                       "dns": {
                         "oneOf": [
-                          { "type": "array", "maxItems": 0 },
+                          {
+                            "type": "array",
+                            "maxItems": 0
+                          },
                           {
                             "type": "array",
                             "minItems": 1,
@@ -209,24 +481,37 @@
                         ]
                       },
                       "ipv6_subnet": {
-                        "type": ["string", "null"],
+                        "type": [
+                          "string",
+                          "null"
+                        ],
                         "description": "IPv6 subnet for IPoIB network (e.g. 'fd00:1b::'). Leave empty for IPv4-only."
                       },
                       "ipv6_netmask_bits": {
-                        "type": ["string", "null"],
+                        "type": [
+                          "string",
+                          "null"
+                        ],
                         "pattern": "^$|^([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8])$",
                         "description": "IPv6 CIDR prefix length (e.g. '64'). Required when ipv6_subnet is set."
                       },
                       "ib_addr_mode": {
                         "type": "string",
-                        "enum": ["dual-stack", "ipv6-only", "ipv4-only"],
+                        "enum": [
+                          "dual-stack",
+                          "ipv6-only",
+                          "ipv4-only"
+                        ],
                         "description": "IPoIB addressing mode. dual-stack: IPv4+IPv6, ipv6-only: IPv6 only, ipv4-only: IPv4 only (default, IPv6 pipeline skipped)."
                       }
                     },
                     "additionalProperties": false
                   },
                   {
-                    "required": ["subnet", "netmask_bits"],
+                    "required": [
+                      "subnet",
+                      "netmask_bits"
+                    ],
                     "properties": {
                       "subnet": {
                         "type": "string",
@@ -238,7 +523,10 @@
                       },
                       "dns": {
                         "oneOf": [
-                          { "type": "array", "maxItems": 0 },
+                          {
+                            "type": "array",
+                            "maxItems": 0
+                          },
                           {
                             "type": "array",
                             "minItems": 1,
@@ -251,7 +539,11 @@
                       },
                       "ib_addr_mode": {
                         "type": "string",
-                        "enum": ["dual-stack", "ipv6-only", "ipv4-only"],
+                        "enum": [
+                          "dual-stack",
+                          "ipv6-only",
+                          "ipv4-only"
+                        ],
                         "description": "IPoIB addressing mode. dual-stack: IPv4+IPv6, ipv6-only: IPv6 only, ipv4-only: IPv4 only (default, IPv6 pipeline skipped)."
                       }
                     },
@@ -267,4 +559,3 @@
     }
   }
 }
-

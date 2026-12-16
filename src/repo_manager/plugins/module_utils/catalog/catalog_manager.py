@@ -45,6 +45,18 @@ from catalog.differ import diff_catalogs, serialize_ops, CatalogFormatError, Rev
 from catalog.report_renderer import (
     summarize, collect_warnings, render_changelog_text, render_html, detect_os_version_cutover,
 )
+from repo_manager.security_utils import redact_url_credentials
+
+LOG_FILE_MODE = 0o640
+
+
+class _UrlCredentialRedactionFilter(logging.Filter):  # pylint: disable=too-few-public-methods
+    """Remove URL user information before a record is written to the log file."""
+
+    def filter(self, record):
+        record.msg = redact_url_credentials(record.getMessage())
+        record.args = ()
+        return True
 
 
 _CATALOG_FAILURE_MESSAGES = {
@@ -85,7 +97,12 @@ def setup_logging(log_dir=None, log_file='catalog_manager.log'):
         os.makedirs(log_dir, exist_ok=True)
         log_path = os.path.join(log_dir, log_file)
         file_handler = logging.FileHandler(log_path)
+        try:
+            os.chmod(log_path, LOG_FILE_MODE)
+        except OSError:
+            pass
         file_handler.setLevel(logging.DEBUG)
+        file_handler.addFilter(_UrlCredentialRedactionFilter())
         file_handler.setFormatter(logging.Formatter(
             '%(asctime)s - %(levelname)s - %(filename)s:%(lineno)d - %(message)s'
         ))
