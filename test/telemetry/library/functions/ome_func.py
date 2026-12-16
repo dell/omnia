@@ -30,7 +30,6 @@ import json
 import math
 import os
 import time
-from datetime import datetime
 
 from omnia_auto import read_remote_yaml, run_on_host
 
@@ -755,84 +754,50 @@ def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
     return {"success": True, "added": len(ids), "error": ""}
 
 
-def parse_ome_timestamp(value):
-    """Parse an OME UTC timestamp such as ``2026-12-15 18:00:58.938``.
+def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret):
+    """Count the forwarder's logged data transfers per category and status.
+
+    OME records every transfer it attempts, per category (``Telemetry``,
+    ``Alerts``, ``Health`` and so on), in the data sync history of the
+    forwarder (its last 1000 entries).
 
     Returns:
-        datetime, or ``None`` when the value is not a timestamp.
+        dict with ``state`` (``ok`` or ``unknown``) and ``transfers``
+        (``{category: {status: count}}``).
     """
-    text = str(value or "").strip().replace("T", " ").rstrip("Z")
-    for time_format in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
-        try:
-            return datetime.strptime(text, time_format)
-        except ValueError:
-            continue
-    return None
-
-
-def ome_alert_forwarding_expected(newest_alert, forwarding_since):
-    """Decide whether OME should already have forwarded an alert.
-
-    OME forwards an alert only when it raises it after forwarding started.
-
-    Args:
-        newest_alert: Timestamp of the newest OME alert, or ``None``.
-        forwarding_since: When OME started forwarding, or ``None`` if unknown.
-
-    Returns:
-        bool: ``False`` only when it is known that no alert came after
-        forwarding started; unknown cases are expected so a real gap fails.
-    """
-    if newest_alert is None:
-        return False
-    if forwarding_since is None:
-        return True
-    return newest_alert > forwarding_since
-
-
-def get_ome_alert_forwarding_state(host, ome_ip, ome_user, ome_secret):
-    """Compare OME's newest alert with when its forwarder began sending data.
-
-    The reference time is the oldest entry of the forwarder's data sync
-    history, which starts when the forwarder was enabled.
-
-    Returns:
-        dict with ``expected`` (see ``ome_alert_forwarding_expected``),
-        ``newest_alert``, ``forwarding_since`` (strings) and ``error``.
-    """
-    state = {
-        "expected": True, "newest_alert": "none", "forwarding_since": "unknown",
-        "error": "",
-    }
-    alerts, status = _ome_get(
-        host, ome_ip, ome_user, ome_secret,
-        "AlertService/Alerts?$top=1&$orderby=TimeStamp%20desc",
-    )
-    if status != "ok" or not isinstance(alerts, dict):
-        state["error"] = f"OME alert query failed ({status})"
-        return state
-    items = alerts.get("value", [])
-    newest_text = items[0].get("TimeStamp") if items else None
-    newest = parse_ome_timestamp(newest_text)
-    if newest_text:
-        state["newest_alert"] = str(newest_text)
-    history, status = _ome_get(
+    data, status = _ome_get(
         host, ome_ip, ome_user, ome_secret,
         f"DataForwardingService/Forwarders({OME_FORWARDER_ID})"
         "/DataSyncHistory?$top=1000",
     )
-    since = None
-    if status == "ok" and isinstance(history, dict):
-        stamps = [
-            parse_ome_timestamp(entry.get("TimeStamp"))
-            for entry in history.get("value", []) if isinstance(entry, dict)
-        ]
-        stamps = [stamp for stamp in stamps if stamp is not None]
-        since = min(stamps) if stamps else None
-    if since is not None:
-        state["forwarding_since"] = since.strftime("%Y-%m-%d %H:%M:%S")
-    state["expected"] = ome_alert_forwarding_expected(newest, since)
-    return state
+    if status != "ok" or not isinstance(data, dict):
+        return {"state": "unknown", "transfers": {}}
+    transfers = {}
+    for entry in data.get("value", []):
+        if isinstance(entry, dict) and entry.get("Category"):
+            counts = transfers.setdefault(str(entry["Category"]), {})
+            key = str(entry.get("Status"))
+            counts[key] = counts.get(key, 0) + 1
+    return {"state": "ok", "transfers": transfers}
+
+
+def ome_category_attempted(history, category):
+    """Return whether OME logged any transfer (done or failed) of a category."""
+    return bool(history["transfers"].get(category))
+
+
+def get_ome_newest_alert(host, ome_ip, ome_user, ome_secret):
+    """Return the timestamp of OME's newest alert, ``none`` or ``unknown``."""
+    data, status = _ome_get(
+        host, ome_ip, ome_user, ome_secret,
+        "AlertService/Alerts?$top=1&$orderby=TimeStamp%20desc",
+    )
+    if status != "ok" or not isinstance(data, dict):
+        return "unknown"
+    items = data.get("value", [])
+    if items and isinstance(items[0], dict) and items[0].get("TimeStamp"):
+        return str(items[0]["TimeStamp"])
+    return "none"
 
 
 # -------------------------------------------------------------------------

@@ -382,25 +382,32 @@ configuration.
 
 OME only has `ome.telemetry` data for devices in its power monitoring (the
 `PowerService` of Power Manager), and it forwards an alert (`ome.alerts`) only
-when it raises one after forwarding started. The OME topic and data tests check
-these prerequisites through the OME REST API and skip with the reason instead of
-failing:
+when it raises one. The OME topic and data tests ask the source, OME, before
+they judge Kafka or Victoria. Data is expected when the transfer history of the
+OME Kafka forwarder (`DataSyncHistory`) shows a transfer of that category, done
+or failed, or when the topic holds records anyway (the history keeps only the
+last 1000 entries). A category with neither is skipped with the reason instead
+of failing:
 
-- **No `PowerService` (older OME or no Power Manager):** the telemetry tests
-  skip and name the OME version.
-- **`PowerService/MonitoredDevices` is empty:** the telemetry tests skip and
-  show the `PowerService.AddDevices` call. Set
-  `ome_auto_add_monitored_devices: true` in `test_config.yml` to let the suite
-  add every OME device to power monitoring first (it changes the OME
-  configuration, so it is off by default). OME forwards telemetry hourly, so the
-  telemetry tests keep skipping until the first transfer arrives.
-- **No alert since forwarding began:** the alert tests skip and show the newest
-  OME alert. Forwarding began at the oldest entry of the forwarder's sync
-  history. A newer alert with an empty topic is a failure.
+- **Telemetry, OME without `PowerService` (older OME or no Power Manager):**
+  the skip names the OME version.
+- **Telemetry, `PowerService/MonitoredDevices` empty:** the skip shows the
+  `PowerService.AddDevices` call. Set `ome_auto_add_monitored_devices: true` in
+  `test_config.yml` to let the suite add every OME device to power monitoring
+  first (it changes the OME configuration, so it is off by default). OME
+  forwards telemetry hourly, so the telemetry tests keep skipping until the
+  first transfer arrives.
+- **Telemetry, devices monitored but nothing sent yet:** the skip says OME
+  forwards hourly.
+- **Alerts:** the skip shows the newest OME alert, because OME forwards an alert
+  only when it raises one.
 - **Topic check (`TEL_FVT_DEPLOY_V077`):** `ome.telemetry` and `ome.alerts` are
-  not required to exist while one of the cases above applies.
+  not required to exist while OME sent nothing of that category.
+- **Once OME sent the data:** a missing record in Kafka or Victoria fails, and
+  so do failed transfers (OME tried and could not send).
 
-If OME cannot be queried, nothing is skipped and a missing topic or data fails.
+If OME or the Kafka bridge cannot be read, nothing is skipped and a missing
+topic or data fails.
 
 ---
 

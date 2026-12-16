@@ -191,8 +191,14 @@ OME_FORWARDER_ID = 10
 
 # OME produces ome.telemetry only for devices in power monitoring (the
 # PowerService of Power Manager) and ome.alerts only when OME raises an alert.
+# The data sync history of the forwarder names these transfers by category.
 OME_TELEMETRY_TOPIC_SUFFIX = "telemetry"
 OME_ALERTS_TOPIC_SUFFIX = "alerts"
+OME_TRANSFER_CATEGORIES = {
+    OME_TELEMETRY_TOPIC_SUFFIX: "Telemetry",
+    OME_ALERTS_TOPIC_SUFFIX: "Alerts",
+}
+OME_FEED_PROBE_TIMEOUT_SECONDS = 15
 OME_DEVICE_LIST_LIMIT = 1000
 OME_URI_NOT_FOUND_MESSAGE_ID = "CGEN1006"
 

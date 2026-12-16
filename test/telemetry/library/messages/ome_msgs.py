@@ -124,28 +124,35 @@ OME_LOG_MSGS: Dict[str, str] = {
     ),
 
     # Feed prerequisites (data OME only sends when its own source has data)
+    "ome_feed_none_sent": (
+        "OME has sent no {category} data: it logged no {category} transfer "
+        "and '{topic}' has no records"
+    ),
     "ome_feed_no_power_service": (
         "OME {version} has no PowerService (Power Manager) API, so it cannot "
-        "send telemetry to {topic}"
+        "send telemetry"
     ),
     "ome_feed_no_monitored_devices": (
         "OME has no devices in power monitoring (PowerService/MonitoredDevices "
-        "is empty), so it has no telemetry to forward to {topic}. Add the "
-        "devices with POST /api/PowerService/Actions/PowerService.AddDevices "
-        "or set ome_auto_add_monitored_devices: true in test_config.yml"
+        "is empty), so it has no telemetry to forward. Add the devices with "
+        "POST /api/PowerService/Actions/PowerService.AddDevices or set "
+        "ome_auto_add_monitored_devices: true in test_config.yml"
+    ),
+    "ome_feed_monitored_waiting": (
+        "OME has {count} device(s) in power monitoring but has not sent "
+        "telemetry yet; it forwards on an hourly schedule"
     ),
     "ome_feed_devices_added": (
-        "Added {count} device(s) to OME power monitoring. OME gathers metrics "
-        "every few minutes and forwards telemetry on its hourly schedule, so "
-        "'{topic}' can take up to an hour to receive its first data"
+        "Added {count} device(s) to OME power monitoring. OME forwards "
+        "telemetry on an hourly schedule, so the first data can take up to an "
+        "hour"
     ),
     "ome_feed_add_failed": (
         "Could not add devices to OME power monitoring: {error}"
     ),
-    "ome_feed_no_new_alert": (
-        "OME raised no alert since it started forwarding (newest alert: "
-        "{newest}). Alerts are forwarded only when OME raises them, so "
-        "'{topic}' has no data to verify"
+    "ome_feed_no_alert": (
+        "The newest OME alert is {newest}; OME forwards an alert only when it "
+        "raises one"
     ),
     "ome_feed_not_expected": "'{topic}' is not expected yet: {reason}",
 

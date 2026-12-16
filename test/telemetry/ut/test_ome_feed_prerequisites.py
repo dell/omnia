@@ -15,12 +15,14 @@
 """Unit tests for OME feed prerequisites.
 
 OME sends telemetry only for devices in power monitoring and alerts only when
-it raises one. The OME tests must tell those cases from a real failure.
+it raises one. The source decides: a category OME logged a transfer of (done or
+failed), or a topic that holds records, is expected to carry data; only when OME
+sent nothing is the check skipped with the reason. When OME or Kafka cannot be
+read, nothing is skipped.
 """
 
 import importlib.util
 import json
-from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -55,26 +57,6 @@ def _api_error(message_id, message="A general error has occurred."):
         "message": message,
         "@Message.ExtendedInfo": [{"MessageId": message_id}],
     }})
-
-
-def _fvt_with(monkeypatch, monitoring, auto_add=False, added=None):
-    """Load the OME FVT module with fake OME answers."""
-    module = _load_ome_fvt()
-    monkeypatch.setattr(
-        module, "_get_ome_credentials", lambda: ("ome", "admin", "secret"),
-    )
-    monkeypatch.setattr(
-        module, "get_ome_power_monitoring", lambda *args: monitoring,
-    )
-    monkeypatch.setattr(
-        module, "load_test_config",
-        lambda: {"ome_auto_add_monitored_devices": auto_add},
-    )
-    monkeypatch.setattr(
-        module, "add_ome_monitored_devices",
-        lambda *args: added or {"success": True, "added": 12, "error": ""},
-    )
-    return module
 
 
 @pytest.mark.parametrize("stdout, rc, expected", [
@@ -171,80 +153,134 @@ def test_add_ome_monitored_devices_reports_failures(
     assert result["error"]
 
 
-def test_parse_ome_timestamp_accepts_the_ome_formats():
-    """OME UTC timestamps parse with or without fractions and an ISO form."""
-    assert ome_func.parse_ome_timestamp("2026-12-09 18:16:48.499") == (
-        datetime(2026, 12, 9, 18, 16, 48, 499000)
+def test_ome_transfer_history_counts_per_category_and_status(monkeypatch):
+    """The sync history is summed per category and status; unreadable is unknown."""
+    entries = (
+        [{"Category": "Health", "Status": "COMPLETED"}] * 2
+        + [{"Category": "Health", "Status": "FAILED"}]
+        + [{"Category": "Alerts", "Status": "COMPLETED"}, {"Status": "x"}]
     )
-    assert ome_func.parse_ome_timestamp("2026-12-09T18:16:48Z") == (
-        datetime(2026, 12, 9, 18, 16, 48)
-    )
-    assert ome_func.parse_ome_timestamp("yesterday") is None
-    assert ome_func.parse_ome_timestamp(None) is None
-
-
-@pytest.mark.parametrize("newest, since, expected", [
-    (None, datetime(2026, 12, 15), False),
-    (datetime(2026, 12, 9), datetime(2026, 12, 15), False),
-    (datetime(2026, 12, 16), datetime(2026, 12, 15), True),
-    (datetime(2026, 12, 9), None, True),
-])
-def test_ome_alert_forwarding_is_expected_only_for_new_alerts(
-        newest, since, expected):
-    """A missing or older alert is no failure; unknown timing still fails."""
-    assert ome_func.ome_alert_forwarding_expected(newest, since) is expected
-
-
-def test_ome_alert_state_uses_the_oldest_sync_history_entry(monkeypatch):
-    """Forwarding began at the oldest sync history entry of the forwarder."""
-    def fake_get(_host, _ip, _user, _secret, path):
-        if path.startswith("AlertService/Alerts"):
-            return {"value": [{"TimeStamp": "2026-12-09 18:16:48.499"}]}, "ok"
-        return {"value": [
-            {"TimeStamp": "2026-12-15 18:00:58.938"},
-            {"TimeStamp": "2026-12-15 06:55:24.546"},
-        ]}, "ok"
-
-    monkeypatch.setattr(ome_func, "_ome_get", fake_get)
-
-    state = ome_func.get_ome_alert_forwarding_state(
-        None, "ome", "admin", "secret",
+    monkeypatch.setattr(
+        ome_func, "_ome_get", lambda *args: ({"value": entries}, "ok"),
     )
 
-    assert state["expected"] is False
-    assert state["newest_alert"] == "2026-12-09 18:16:48.499"
-    assert state["forwarding_since"] == "2026-12-15 06:55:24"
+    history = ome_func.get_ome_transfer_history(None, "ome", "admin", "secret")
 
-
-def test_ome_alert_state_stays_expected_when_the_api_fails(monkeypatch):
-    """An unreadable OME never hides a missing alert topic."""
+    assert history == {"state": "ok", "transfers": {
+        "Health": {"COMPLETED": 2, "FAILED": 1},
+        "Alerts": {"COMPLETED": 1},
+    }}
     monkeypatch.setattr(
         ome_func, "_ome_get", lambda *args: (None, "unreachable"),
     )
-
-    state = ome_func.get_ome_alert_forwarding_state(
+    assert ome_func.get_ome_transfer_history(
         None, "ome", "admin", "secret",
+    ) == {"state": "unknown", "transfers": {}}
+
+
+@pytest.mark.parametrize("counts, attempted", [
+    ({"COMPLETED": 1}, True),
+    ({"FAILED": 3}, True),
+    ({}, False),
+])
+def test_ome_category_attempted_counts_done_and_failed_transfers(
+        counts, attempted):
+    """A failed transfer is an attempt too; no entry means OME sent nothing."""
+    history = {"state": "ok", "transfers": {"Alerts": counts} if counts else {}}
+
+    assert ome_func.ome_category_attempted(history, "Alerts") is attempted
+
+
+@pytest.mark.parametrize("answer, expected", [
+    (({"value": [{"TimeStamp": "2026-12-16 18:16:48.955"}]}, "ok"),
+     "2026-12-16 18:16:48.955"),
+    (({"value": []}, "ok"), "none"),
+    ((None, "unreachable"), "unknown"),
+])
+def test_ome_newest_alert(monkeypatch, answer, expected):
+    """The newest alert is read, or reported as none or unknown."""
+    monkeypatch.setattr(ome_func, "_ome_get", lambda *args: answer)
+
+    assert ome_func.get_ome_newest_alert(
+        None, "ome", "admin", "secret",
+    ) == expected
+
+
+def _fvt_with(monkeypatch, transfers, records=False, monitoring=None,
+              auto_add=False, added=None, history_state="ok", attempts=1):
+    """Load the OME FVT module with fake OME and Kafka answers.
+
+    ``transfers`` is the per-category history; ``records`` tells whether the
+    topic holds records; the returned module records the Kafka probes.
+    """
+    module = _load_ome_fvt()
+    module.kafka_probes = []
+    monkeypatch.setattr(
+        module, "_get_ome_credentials", lambda: ("ome", "admin", "secret"),
+    )
+    monkeypatch.setattr(
+        module, "get_ome_transfer_history",
+        lambda *args: {"state": history_state, "transfers": transfers},
+    )
+    monkeypatch.setattr(
+        module, "get_ome_pipeline_context", lambda _host: {"identifier": "ome"},
     )
 
-    assert state["expected"] is True
-    assert state["error"]
+    def probe(_host, topic, timeout_seconds):
+        module.kafka_probes.append((topic, timeout_seconds))
+        return {"success": records, "attempts": attempts}
+
+    monkeypatch.setattr(module, "verify_ome_data_in_kafka", probe)
+    monkeypatch.setattr(
+        module, "get_ome_power_monitoring",
+        lambda *args: monitoring or {"state": "none", "monitored_count": 0},
+    )
+    monkeypatch.setattr(
+        module, "get_ome_newest_alert", lambda *args: "2026-12-09 18:16:48.499",
+    )
+    monkeypatch.setattr(
+        module, "load_test_config",
+        lambda: {"ome_auto_add_monitored_devices": auto_add},
+    )
+    monkeypatch.setattr(
+        module, "add_ome_monitored_devices",
+        lambda *args: added or {"success": True, "added": 12, "error": ""},
+    )
+    return module
+
+
+@pytest.mark.parametrize("counts", [{"COMPLETED": 1}, {"FAILED": 5}])
+def test_feed_is_expected_when_ome_logged_a_transfer(monkeypatch, counts):
+    """A logged transfer, done or failed, means data is expected: no probing."""
+    module = _fvt_with(monkeypatch, {"Telemetry": counts})
+
+    assert module._ome_feed_reason(None, "ome.telemetry") == ""
+    assert not module.kafka_probes
+
+
+def test_feed_is_expected_when_kafka_holds_records_anyway(monkeypatch):
+    """Records in Kafka prove OME sent data even if its history rolled over."""
+    module = _fvt_with(monkeypatch, {}, records=True)
+
+    assert module._ome_feed_reason(None, "ome.telemetry") == ""
+    assert module.kafka_probes[0][0] == "ome.telemetry"
 
 
 def test_telemetry_is_not_expected_without_a_power_service(monkeypatch):
-    """OME without PowerService cannot send telemetry: skip with its version."""
+    """OME sent nothing and has no PowerService: skip and name the version."""
     module = _fvt_with(
-        monkeypatch, {"state": "unsupported", "version": "4.1.0"},
+        monkeypatch, {}, monitoring={"state": "unsupported", "version": "4.1.0"},
     )
 
     reason = module._ome_feed_reason(None, "ome.telemetry")
 
+    assert "no Telemetry data" in reason
     assert "4.1.0" in reason
-    assert "PowerService" in reason
 
 
 def test_telemetry_is_not_expected_without_monitored_devices(monkeypatch):
-    """With no monitored devices the skip tells how to add them."""
-    module = _fvt_with(monkeypatch, {"state": "none"})
+    """OME sent nothing and monitors no device: the skip tells how to add them."""
+    module = _fvt_with(monkeypatch, {})
 
     reason = module._ome_feed_reason(None, "ome.telemetry")
 
@@ -252,44 +288,59 @@ def test_telemetry_is_not_expected_without_monitored_devices(monkeypatch):
     assert "ome_auto_add_monitored_devices" in reason
 
 
-def test_telemetry_is_expected_when_devices_are_monitored(monkeypatch):
-    """Monitored devices mean telemetry must arrive, so a gap is a failure."""
-    module = _fvt_with(monkeypatch, {"state": "monitored"})
+def test_telemetry_waits_for_the_hourly_transfer_when_monitored(monkeypatch):
+    """Monitored devices but no transfer yet: skip and say OME is hourly."""
+    module = _fvt_with(
+        monkeypatch, {}, monitoring={"state": "monitored", "monitored_count": 3},
+    )
 
-    assert module._ome_feed_reason(None, "ome.telemetry") == ""
+    reason = module._ome_feed_reason(None, "ome.telemetry")
 
-
-def test_telemetry_is_expected_when_ome_cannot_be_queried(monkeypatch):
-    """An unreadable OME does not turn a real failure into a skip."""
-    module = _fvt_with(monkeypatch, {"state": "unknown"})
-
-    assert module._ome_feed_reason(None, "ome.telemetry") == ""
+    assert "3 device(s)" in reason
+    assert "hourly" in reason
 
 
-def test_auto_add_enables_the_feed_and_skips_a_just_enabled_failure(
-        monkeypatch):
-    """The opt-in adds the devices and defers a first-hour data gap."""
-    module = _fvt_with(monkeypatch, {"state": "none"}, auto_add=True)
+def test_auto_add_adds_the_devices_and_says_so(monkeypatch):
+    """The opt-in adds the devices and the skip reports how many."""
+    module = _fvt_with(monkeypatch, {}, auto_add=True)
 
-    assert module._ome_feed_reason(None, "ome.telemetry") == ""
-    assert module._ome_devices_added == 12
-    with pytest.raises(pytest.skip.Exception) as skipped:
-        module._skip_if_feed_just_enabled("ome.telemetry")
-    assert "12 device(s)" in str(skipped.value)
-    module._skip_if_feed_just_enabled("ome.alerts")
+    reason = module._ome_feed_reason(None, "ome.telemetry")
+
+    assert "Added 12 device(s)" in reason
 
 
-def test_auto_add_failure_keeps_the_telemetry_skip_reason(monkeypatch):
+def test_auto_add_failure_keeps_the_reason_and_the_error(monkeypatch):
     """A rejected AddDevices still skips and tells why."""
     module = _fvt_with(
-        monkeypatch, {"state": "none"}, auto_add=True,
+        monkeypatch, {}, auto_add=True,
         added={"success": False, "added": 0, "error": "HTTP 403"},
     )
 
     reason = module._ome_feed_reason(None, "ome.telemetry")
 
     assert "HTTP 403" in reason
-    assert module._ome_devices_added == 0
+    assert "AddDevices" in reason
+
+
+def test_alerts_are_not_expected_when_ome_sent_none(monkeypatch):
+    """No alert transfer and no records: skip and show the newest OME alert."""
+    module = _fvt_with(monkeypatch, {})
+
+    reason = module._ome_feed_reason(None, "ome.alerts")
+
+    assert "no Alerts data" in reason
+    assert "2026-12-09 18:16:48.499" in reason
+
+
+@pytest.mark.parametrize("history_state, attempts", [("unknown", 1), ("ok", 0)])
+def test_feed_is_expected_when_ome_or_kafka_cannot_be_read(
+        monkeypatch, history_state, attempts):
+    """An unreadable OME history or Kafka probe never turns a gap into a skip."""
+    module = _fvt_with(
+        monkeypatch, {}, history_state=history_state, attempts=attempts,
+    )
+
+    assert module._ome_feed_reason(None, "ome.telemetry") == ""
 
 
 @pytest.mark.parametrize("topic", [
@@ -297,34 +348,7 @@ def test_auto_add_failure_keeps_the_telemetry_skip_reason(monkeypatch):
 ])
 def test_other_topics_are_always_expected(monkeypatch, topic):
     """Only telemetry and alerts depend on OME having such data."""
-    module = _fvt_with(monkeypatch, {"state": "none"})
+    module = _fvt_with(monkeypatch, {})
 
     assert module._ome_feed_reason(None, topic) == ""
-
-
-def test_alerts_are_not_expected_without_a_new_alert(monkeypatch):
-    """No alert since forwarding began skips the alert tests with the date."""
-    module = _fvt_with(monkeypatch, {"state": "monitored"})
-    monkeypatch.setattr(
-        module, "get_ome_alert_forwarding_state",
-        lambda *args: {
-            "expected": False, "newest_alert": "2026-12-09 18:16:48.499",
-            "forwarding_since": "2026-12-15 06:55:24", "error": "",
-        },
-    )
-
-    reason = module._ome_feed_reason(None, "ome.alerts")
-
-    assert "2026-12-09 18:16:48.499" in reason
-
-
-def test_alerts_are_expected_when_a_new_alert_exists(monkeypatch):
-    """A newer alert with an empty topic must fail, not skip."""
-    module = _fvt_with(monkeypatch, {"state": "monitored"})
-    monkeypatch.setattr(
-        module, "get_ome_alert_forwarding_state",
-        lambda *args: {"expected": True, "newest_alert": "x",
-                       "forwarding_since": "y", "error": ""},
-    )
-
-    assert module._ome_feed_reason(None, "ome.alerts") == ""
+    assert not module.kafka_probes
