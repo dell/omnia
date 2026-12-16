@@ -463,6 +463,32 @@ UT_TEST_CASE_IDS = {
             244: "test_hostname_resolving_to_both_families_passes",
         },
     ),
+    **_module_cases(
+        "test_ipv6_er_unit_cases.py",
+        {
+            238: "test_load_config_reads_the_oim_identity_from_the_environment",
+            239: "test_load_config_derives_the_name_when_the_export_is_absent",
+            240: "test_load_config_falls_back_to_the_documented_defaults",
+            241: "test_minio_and_registry_publish_only_their_own_ports_on_all_addresses",
+            242: "test_ipv6_probes_are_skipped_in_ipv4_only_mode_and_ipv4_still_runs",
+            243: "test_registry_host_is_the_oim_hostname_never_an_address",
+            244: "test_registry_host_falls_back_to_the_fqdn_of_the_short_name_and_domain",
+            245: "test_s3_endpoint_is_the_hostname_for_minio_and_passed_through_for_external",
+            246: "test_endpoint_url_forms_are_accepted_or_rejected",
+            247: "test_no_any_interface_fallback_when_the_admin_ipv4_is_on_no_interface",
+            248: "test_an_ipv6_on_no_interface_fails_naming_the_available_addresses",
+            249: "test_every_documented_message_of_the_story_exists_in_the_role_variables",
+            250: "test_a_missing_input_changes_no_state_before_the_check_fails",
+        },
+    ),
+    **_module_cases(
+        "test_er_img_001_case_map.py",
+        {
+            251: "test_every_mapped_test_exists_in_its_file",
+            252: "test_every_er_case_has_at_least_one_test_in_each_listed_file",
+            253: "test_the_readme_table_lists_every_mapped_test",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
