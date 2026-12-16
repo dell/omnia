@@ -38,6 +38,11 @@ identifies the test level, and `SEQ` is a stable three-digit sequence.
 | IMGBM_NFT_022 | `test_minio_credentials_appear_in_no_output_or_artifact` | Security | Req-SEC-I-3: the MinIO secret is in no output or log file and not in error text |
 | IMGBM_NFT_023 | `test_no_host_level_proxy_serves_the_minio_and_registry_ports` | Security | Req-SEC-I-4: only the container runtime listens on 9000, 9001 and 5000 |
 | IMGBM_NFT_024 | `test_ipv6_firewall_rules_mirror_ipv4_for_ports_9000_and_5000` | Security | Req-SEC-C-1: equal IPv4 and IPv6 DNAT rule counts and no family-specific rich rule |
+| IMGBM_NFT_025 | `test_failures_stop_the_run_naming_the_component_and_leak_no_secret` | Resilience | TC-NFT-004 (NFR-2.3): Podman network, IPv6 exposure, OIM name and tooling failures stop the run, name a component, give a next step and carry no secret |
+| IMGBM_NFT_026 | `test_no_success_status_is_written_when_the_endpoint_verification_fails` | Resilience | TC-NFT-004 (NFR-2.4): a failed endpoint check writes no `build_status.yml`; validation runs before the build |
+| IMGBM_NFT_027 | `test_an_unchanged_rerun_keeps_containers_and_images_and_a_fix_needs_no_cleanup` | Idempotency | TC-NFT-004 (NFR-2.5): the reconcile tasks with unchanged inputs keep the MinIO and registry containers and every image; a fixed input then passes |
+| IMGBM_NFT_028 | `test_the_run_output_lists_the_served_families_and_the_endpoints_in_every_mode` | Supportability | TC-NFT-006 (NFR-4.1): dual-stack, IPv4-only, an IPv6-literal external S3 and a rerun print the families and endpoints |
+| IMGBM_NFT_029 | `test_rollback_by_removing_the_ipv6_value_and_the_upgrade_certificate_transition` | Rollback | TC-NFT-007 (NFR-5.2, 5.1): removing the IPv6 value gives the IPv4-only result with the same endpoint; a node trusting the old Pulp certificate fails TLS and is told to rebuild |
 
 
 ---

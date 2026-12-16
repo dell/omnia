@@ -681,4 +681,24 @@ TEST_CASES = {
         "id": "IMGBM_FVT_BUILD_V034",
         "title": "Verify build_status.yml records hostname endpoints and the boot endpoint rule",
     },
+    "ds_failures_stop_naming_component": {
+        "id": "IMGBM_NFT_025",
+        "title": "TC-NFT-004: failures stop the run naming the component and leak no secret",
+    },
+    "ds_no_success_status_after_failed_endpoint": {
+        "id": "IMGBM_NFT_026",
+        "title": "TC-NFT-004: no success status after a failed endpoint verification",
+    },
+    "ds_rerun_is_idempotent": {
+        "id": "IMGBM_NFT_027",
+        "title": "TC-NFT-004: an unchanged rerun keeps containers and images",
+    },
+    "ds_run_output_lists_families_and_endpoints": {
+        "id": "IMGBM_NFT_028",
+        "title": "TC-NFT-006: the run output lists the served families and the endpoints",
+    },
+    "ds_rollback_and_upgrade": {
+        "id": "IMGBM_NFT_029",
+        "title": "TC-NFT-007: rollback by removing the IPv6 value and the certificate upgrade",
+    },
 }
