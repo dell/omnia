@@ -691,7 +691,7 @@ TEST_CASES = {
     },
     "ds_rerun_is_idempotent": {
         "id": "IMGBM_NFT_027",
-        "title": "TC-NFT-004: an unchanged rerun keeps containers and images, no cleanup after a fix",
+        "title": "TC-NFT-004: an unchanged rerun keeps containers and images",
     },
     "ds_run_output_lists_families_and_endpoints": {
         "id": "IMGBM_NFT_028",
