@@ -102,6 +102,7 @@ from .idrac_func import (
 # --- OME verification ---
 from .ome_func import (
     add_ome_monitored_devices,
+    get_kafka_created_at,
     get_ome_newest_alert,
     get_ome_power_monitoring,
     get_ome_transfer_history,
@@ -272,6 +273,7 @@ __all__ = [
     "verify_sfm_omnia_pods",
     "verify_sfm_omnia_services",
     "add_ome_monitored_devices",
+    "get_kafka_created_at",
     "get_ome_newest_alert",
     "get_ome_power_monitoring",
     "get_ome_transfer_history",

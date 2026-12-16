@@ -48,6 +48,7 @@ from library.functions import (
     add_ome_monitored_devices,
     configure_ome_kafka_and_wait,
     convert_certs_to_pfx,
+    get_kafka_created_at,
     get_kafka_external_bootstrap,
     get_ome_kafka_forwarder_config,
     get_ome_newest_alert,
@@ -213,8 +214,8 @@ def _ome_feed_reason(host, topic):
     """Return why OME sent no data to ``topic`` (``""`` when it is expected).
 
     The source decides: data is expected when OME's own transfer history shows
-    a transfer of that category (done or failed), or when the topic holds
-    records anyway. Only when OME never logged one and Kafka is empty is the
+    a transfer of that category (done or failed) since the current Kafka was
+    created, or when the topic holds records anyway. Only when OME never logged one and Kafka is empty is the
     topic "not expected", with the reason. When OME or Kafka cannot be read,
     nothing is skipped, so a real gap still fails. Cached per topic family for
     the session.
@@ -229,7 +230,9 @@ def _ome_feed_reason(host, topic):
     ome_ip, ome_user, ome_secret = _get_ome_credentials()
     if ome_ip and ome_secret:
         access = (ome_ip, ome_user, ome_secret)
-        history = get_ome_transfer_history(host, *access)
+        history = get_ome_transfer_history(
+            host, *access, since=get_kafka_created_at(host),
+        )
         if history["state"] == "ok" and not ome_category_attempted(
                 history, category):
             name = f"{get_ome_pipeline_context(host)['identifier']}.{suffix}"

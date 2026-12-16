@@ -385,9 +385,11 @@ OME only has `ome.telemetry` data for devices in its power monitoring (the
 when it raises one. The OME topic and data tests ask the source, OME, before
 they judge Kafka or Victoria. Data is expected when the transfer history of the
 OME Kafka forwarder (`DataSyncHistory`) shows a transfer of that category, done
-or failed, or when the topic holds records anyway (the history keeps only the
-last 1000 entries). A category with neither is skipped with the reason instead
-of failing:
+or failed, since the current Kafka was created, or when the topic holds records
+anyway. The Kafka creation time matters because a pipeline run rebuilds the
+cluster and Kafka, and OME does not resend alerts or telemetry it already sent;
+the history also keeps only the last 1000 entries. A category with neither is
+skipped with the reason instead of failing:
 
 - **Telemetry, OME without `PowerService` (older OME or no Power Manager):**
   the skip names the OME version.

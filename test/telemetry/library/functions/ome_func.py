@@ -30,10 +30,12 @@ import json
 import math
 import os
 import time
+from datetime import datetime
 
 from omnia_auto import read_remote_yaml, run_on_host
 
 from ..vars.common_vars import (
+    KAFKA_CR_NAME,
     KAFKA_EXTERNAL_BOOTSTRAP_SVC,
     PLAYBOOK_ENTRY_POINT,
     PLAYBOOK_WORKDIR,
@@ -776,12 +778,48 @@ def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
     }
 
 
-def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret):
+def parse_ome_timestamp(value):
+    """Parse a UTC timestamp such as ``2026-12-15 18:00:58.938`` or ISO ``...Z``.
+
+    Returns:
+        datetime (naive, UTC), or ``None`` when the value is not a timestamp.
+    """
+    text = str(value or "").strip().replace("T", " ").rstrip("Z")
+    for time_format in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(text, time_format)
+        except ValueError:
+            continue
+    return None
+
+
+def get_kafka_created_at(host):
+    """Return when the current Kafka cluster was created (UTC), or ``None``.
+
+    A pipeline run rebuilds the cluster and Kafka, and OME does not resend
+    alerts or telemetry it already sent, so only transfers after this moment
+    can have reached the current Kafka.
+    """
+    command = (
+        f"kubectl get kafka {KAFKA_CR_NAME} -n {TELEMETRY_NAMESPACE} "
+        "-o jsonpath='{.metadata.creationTimestamp}'"
+    )
+    result = run_on_kube_vip(host, command)
+    if result.rc != 0:
+        return None
+    return parse_ome_timestamp(result.stdout.strip().strip("'"))
+
+
+def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret, since=None):
     """Count the forwarder's logged data transfers per category and status.
 
     OME records every transfer it attempts, per category (``Telemetry``,
     ``Alerts``, ``Health`` and so on), in the data sync history of the
     forwarder (its last 1000 entries).
+
+    Args:
+        since: When given (a UTC datetime), only transfers logged at or after
+            it are counted.
 
     Returns:
         dict with ``state`` (``ok`` or ``unknown``) and ``transfers``
@@ -796,10 +834,15 @@ def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret):
         return {"state": "unknown", "transfers": {}}
     transfers = {}
     for entry in data.get("value", []):
-        if isinstance(entry, dict) and entry.get("Category"):
-            counts = transfers.setdefault(str(entry["Category"]), {})
-            key = str(entry.get("Status"))
-            counts[key] = counts.get(key, 0) + 1
+        if not isinstance(entry, dict) or not entry.get("Category"):
+            continue
+        if since is not None:
+            logged = parse_ome_timestamp(entry.get("TimeStamp"))
+            if logged is None or logged < since:
+                continue
+        counts = transfers.setdefault(str(entry["Category"]), {})
+        key = str(entry.get("Status"))
+        counts[key] = counts.get(key, 0) + 1
     return {"state": "ok", "transfers": transfers}
 
 

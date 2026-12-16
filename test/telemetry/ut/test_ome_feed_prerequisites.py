@@ -23,6 +23,7 @@ read, nothing is skipped.
 
 import importlib.util
 import json
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -35,6 +36,7 @@ from library.functions import ome_func
 OME_FVT = (
     Path(__file__).resolve().parents[1] / "fvt/deploy/sources/test_ome.py"
 )
+KAFKA_CREATED = datetime(2026, 12, 16, 19, 0)
 
 
 def _load_ome_fvt():
@@ -196,6 +198,25 @@ def test_ome_transfer_history_counts_per_category_and_status(monkeypatch):
         None, "ome", "admin", "secret",
     ) == {"state": "unknown", "transfers": {}}
 
+    # Only transfers logged since the current Kafka was created count.
+    dated = [
+        {"Category": "Alerts", "Status": "COMPLETED",
+         "TimeStamp": "2026-12-16 18:17:10.001"},
+        {"Category": "Alerts", "Status": "COMPLETED",
+         "TimeStamp": "2026-12-16 20:30:00.000"},
+        {"Category": "Health", "Status": "FAILED", "TimeStamp": "not a time"},
+    ]
+    monkeypatch.setattr(
+        ome_func, "_ome_get", lambda *args: ({"value": dated}, "ok"),
+    )
+    assert ome_func.get_ome_transfer_history(
+        None, "ome", "admin", "secret", since=datetime(2026, 12, 16, 19, 0),
+    ) == {"state": "ok", "transfers": {"Alerts": {"COMPLETED": 1}}}
+    assert ome_func.parse_ome_timestamp("2026-12-16T19:00:01Z") == datetime(
+        2026, 12, 16, 19, 0, 1,
+    )
+    assert ome_func.parse_ome_timestamp("yesterday") is None
+
 
 @pytest.mark.parametrize("counts, attempted", [
     ({"COMPLETED": 1}, True),
@@ -237,9 +258,15 @@ def _fvt_with(monkeypatch, transfers, records=False, monitoring=None,
     monkeypatch.setattr(
         module, "_get_ome_credentials", lambda: ("ome", "admin", "secret"),
     )
+    module.history_since = "unset"
+
+    def history(*_args, since=None):
+        module.history_since = since
+        return {"state": history_state, "transfers": transfers}
+
+    monkeypatch.setattr(module, "get_ome_transfer_history", history)
     monkeypatch.setattr(
-        module, "get_ome_transfer_history",
-        lambda *args: {"state": history_state, "transfers": transfers},
+        module, "get_kafka_created_at", lambda _host: KAFKA_CREATED,
     )
     monkeypatch.setattr(
         module, "get_ome_pipeline_context", lambda _host: {"identifier": "ome"},
@@ -354,6 +381,7 @@ def test_alerts_are_not_expected_when_ome_sent_none(monkeypatch):
 
     assert "no Alerts data" in reason
     assert "2026-12-09 18:16:48.499" in reason
+    assert module.history_since == KAFKA_CREATED
 
 
 @pytest.mark.parametrize("history_state, attempts", [("unknown", 1), ("ok", 0)])
