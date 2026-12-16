@@ -509,6 +509,33 @@ UT_TEST_CASE_IDS = {
             284: "test_the_run_lists_the_endpoints_written_to_build_status",
         },
     ),
+    **_module_cases(
+        "test_dual_stack_helpers.py",
+        {
+            285: "test_the_configured_provider_is_read_and_defaults_to_minio",
+            286: "test_a_missing_config_defaults_to_minio",
+            287: "test_the_gate_skips_the_local_minio_checks_for_an_external_provider",
+            288: "test_the_gate_is_off_unless_the_caller_asks_for_it",
+            289: "test_the_gate_passes_for_minio_with_a_running_service",
+        },
+    ),
+    **_module_cases(
+        "test_hostname_mode_checks.py",
+        {
+            290: "test_the_name_is_the_oim_hostname_or_hostname_dot_domain",
+            291: "test_canonical_form_ignores_case_zero_runs_and_brackets",
+            292: "test_the_name_must_resolve_to_every_declared_address",
+            293: "test_no_name_fails_naming_the_inputs",
+            294: "test_a_declared_admin_ipv6_must_be_assigned",
+            295: "test_ipv4_only_probes_one_family_and_dual_stack_probes_both",
+            296: "test_an_external_s3_leaves_minio_out_and_a_failing_probe_is_named",
+            297: "test_a_local_minio_status_uses_the_hostname_and_an_empty_boot_endpoint",
+            298: "test_a_status_that_breaks_the_hostname_contract_fails",
+            299: "test_an_external_s3_is_passed_through_and_boot_only_for_an_ipv6_literal",
+            300: "test_a_missing_status_is_reported_as_not_found",
+            301: "test_the_external_oim_repo_url_uses_the_name_before_any_address",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
