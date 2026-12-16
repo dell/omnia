@@ -15,6 +15,7 @@
 """Multi-bind launcher of the API image (ER-BSM-006 FR-1.1, HLD D1)."""
 
 import importlib.util
+import re
 import socket
 from pathlib import Path
 
@@ -26,6 +27,7 @@ LAUNCHER = (
     Path(__file__).parents[5] / "src" / "build_stream" / "containers"
     / "omnia_build_stream" / "bsm_serve.py"
 )
+CONTAINERFILE = LAUNCHER.parent / "Containerfile"
 
 
 @pytest.fixture(name="serve", scope="module")
@@ -45,6 +47,15 @@ def _ipv6_loopback_available() -> bool:
         return True
     except OSError:
         return False
+
+
+def test_containerfile_starts_the_multi_bind_launcher():
+    """HLD D1: the image runs bsm_serve.py, which binds every address in HOSTS."""
+    text = CONTAINERFILE.read_text(encoding="utf-8")
+    assert "COPY bsm_serve.py /usr/local/lib/omnia/bsm_serve.py" in text
+    entrypoint = re.search(r"^ENTRYPOINT (.+)$", text, re.M).group(1)
+    assert "/usr/local/lib/omnia/bsm_serve.py" in entrypoint
+    assert "--host" not in entrypoint
 
 
 class TestListenSettings:
