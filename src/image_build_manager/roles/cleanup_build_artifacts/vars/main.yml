@@ -92,6 +92,18 @@ domain_data_cleanup_directories:
   # aarch64 staging on the OIM (regctl-linux-arm64 etc.) created by prepare_aarch64_node
   - "{{ shared_path }}/aarch64"
 
+# PKI material owned by this domain: the MinIO/registry leaves issued by
+# cluster_leaf_certs and the per-registry / extra CA trust dirs used by builds.
+# The cluster root CA ({{ omnia_pki_dir }}/ca) belongs to the main domain and is
+# never removed here (only ./omnia.sh --cleanup --all removes it).
+omnia_pki_dir: >-
+  {{ hostvars['localhost']['omnia_pki_dir']
+     | default((hostvars['localhost']['omnia_data_path'] | default(lookup('ansible.builtin.env', 'OMNIA_DATA_PATH'), true)) ~ '/pki') }}
+domain_pki_cleanup_directories:
+  - "{{ omnia_pki_dir }}/minio"
+  - "{{ omnia_pki_dir }}/registry"
+  - "{{ omnia_pki_dir }}/certs.d"
+
 # Keep the public runtime roots present but empty after a full domain cleanup.
 domain_data_preserved_directories:
   - "{{ shared_path }}/log"
@@ -165,6 +177,7 @@ cleanup_completed_msg:
   - "  - s3cmd configuration"
   - "  - image_build_credentials.yml and vault key"
   - "  - Domain data directories (s3, registry, oci, workdir, openchami, aarch64)"
+  - "  - MinIO/registry leaf certificates in {{ omnia_pki_dir }} (cluster root CA kept)"
   - "  - Runtime log and output directories (contents removed; empty roots preserved)"
   - "  - Ansible log files (/var/log/omnia/image_build_manager/)"
 cleanup_credentials_preserved_msg:

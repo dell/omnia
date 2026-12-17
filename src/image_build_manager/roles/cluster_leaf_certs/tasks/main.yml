@@ -1,0 +1,45 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# cluster_leaf_certs/tasks/main.yml — issue this domain's server leaves from the
+# main-domain cluster root CA. Never creates a root CA.
+
+- name: Check the main-domain cluster root CA
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ cluster_ca_cert }}"
+    - "{{ cluster_ca_key }}"
+    - "{{ cluster_ca_trust_anchor }}"
+  register: _cluster_ca_stat
+
+- name: Require the main-domain cluster root CA
+  ansible.builtin.assert:
+    that: _cluster_ca_stat.results | selectattr('stat.exists') | list | length == 3
+    fail_msg: "{{ cluster_ca_missing_msg }}"
+    quiet: true
+
+- name: Issue server leaf certificates from the cluster root CA
+  ansible.builtin.include_tasks: issue_leaf.yml
+  loop: "{{ cluster_leaf_services }}"
+  loop_control:
+    loop_var: svc
+    label: "{{ svc.name }}"
+
+- name: Report issued leaf certificates
+  ansible.builtin.debug:
+    msg: >-
+      Leaf certificates ready under {{ omnia_pki_dir }}:
+      {{ cluster_leaf_services | map(attribute='name') | list }}
+      (issuer: {{ cluster_ca_cert }})

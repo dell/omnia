@@ -1,6 +1,9 @@
 [default]
 access_key = {{ s3_access_id }}
 secret_key = {{ s3_secret_key }}
+{# PowerScale is an external system that owns its certificates. Its TLS verification
+   is intentionally NOT enabled by the Omnia cluster CA change: accepting a user-provided
+   server leaf or issuing CA certificate for PowerScale is a separate follow-up. #}
 {% if storage_backend  == 'powerscale' %}
 host_base = {{ s3_configurations.endpoint_url | regex_replace('^https?://', '') }}
 host_bucket = {{ s3_configurations.endpoint_url | regex_replace('^https?://', '') }}
@@ -10,9 +13,10 @@ check_ssl_hostname = False
 {% else %}
 host_base = {{ admin_nic_ip }}:9000
 host_bucket = {{ admin_nic_ip }}:9000
-use_https = False
-check_ssl_certificate = False
-check_ssl_hostname = False
+use_https = True
+check_ssl_certificate = True
+check_ssl_hostname = True
+ca_certs_file = {{ cluster_ca_cert }}
 {% endif %}
 signature_v2 = False
 bucket_location = us-east-1

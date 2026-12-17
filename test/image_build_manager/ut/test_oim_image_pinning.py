@@ -229,7 +229,8 @@ def test_active_minio_with_tag_only_quadlet_is_pinned_and_restarted_once(tmp_pat
     template = (_ROLES / "deploy_minio" / "templates" / "minio" / "minio.service.j2").read_text()
     common = {"minio_image": image, "minio_release_tag": tag, "data_s3_dir": "/data/s3",
               "s3_access_id": "admin", "s3_secret_key": "secret-key",
-              "minio_quadlet_permissions": "0600", "image_pull_retries": 1, "image_pull_delay": 0}
+              "minio_quadlet_permissions": "0600", "image_pull_retries": 1, "image_pull_delay": 0,
+              "minio_host_certs_dir": "/data/s3/certs"}
     quadlet.write_text(jinja2.Template(template).render(**common, minio_image_digest=""))
     variables = {**common, "minio_image_digest": digest}
 

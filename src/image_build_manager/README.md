@@ -28,6 +28,7 @@ Image Build Manager uses OpenCHAMI Image Thrillhouse as the sole image build eng
 - **Dual functional group modes**: Config mode uses `package_groups.yml`, catalog mode uses JSON catalog
 - **Multi-architecture**: x86_64 builds run on OIM, aarch64 builds run on dedicated ARM node
 - **Storage backends**: MinIO S3 for image artifacts, local OCI registry for container images
+- **HTTPS everywhere**: MinIO and the registry serve TLS with leaf certificates issued by this domain from the Omnia cluster root CA (see [HTTPS and certificates](#https-and-certificates))
 - **Image reuse**: Global dictionary lookup for catalog mode, per-group cache for config mode
 
 ### Roles
@@ -38,6 +39,7 @@ Roles are invoked as `omnia.image_build.<role>`.
 |------|-------------|
 | [`build_os_images`](roles/build_os_images/README.md) | Build base and compute OS images for HPC cluster provisioning |
 | [`cleanup_build_artifacts`](roles/cleanup_build_artifacts/README.md) | Clean up build artifacts and temporary files from the image build process |
+| [`cluster_leaf_certs`](roles/cluster_leaf_certs/README.md) | Issue the MinIO and registry leaf certificates from the cluster root CA created by `./omnia.sh --setup-pki` |
 | [`collect_build_credentials`](roles/collect_build_credentials/README.md) | Collect and prepare credentials for the image build process |
 | [`deploy_minio`](roles/deploy_minio/README.md) | Deploy MinIO S3-compatible object storage for image build artifacts |
 | [`deploy_registry`](roles/deploy_registry/README.md) | Deploy local OCI container registry for storing built OS images |
@@ -82,6 +84,7 @@ Modules are invoked as `omnia.image_build.<module>`.
 | Python | 3.12+ | Shared Omnia virtual environment |
 | Ansible | ansible-core 2.20+ | Pinned in `requirements.txt` |
 | Podman | Required | Container runtime |
+| Cluster root CA | Required | Created by `./omnia.sh -s` or `./omnia.sh --setup-pki` in the main domain |
 | Disk | 50 GB free |  |
 
 ## Installation
@@ -100,6 +103,21 @@ To re-run only this module's initializer (for example after editing source input
 ```bash
 sudo ./omnia.sh --init image_build_manager
 ```
+
+## HTTPS and certificates
+
+MinIO (`:9000`) and the local OCI registry (`:5000`) are served over HTTPS only.
+
+- The root CA is created by the main domain (`./omnia.sh -s` or `./omnia.sh --setup-pki`).
+  This domain never creates a root; it stops with a message if the root is missing.
+- The `prepare` stage issues the `minio` and `registry` leaf certificates under
+  `$OMNIA_DATA_PATH/pki/` and reissues them when they are missing, no longer match
+  the current root, or expire within 30 days.
+- Image builds and the aarch64 build host verify TLS against the root. The root
+  is also baked into the built image trust store and initramfs, so booting nodes
+  fetch their root filesystem over verified HTTPS (no `rd.noverifyssl`).
+- `s3_configurations.endpoint_url` in `build_status.yml` is always `https://`.
+- Images built before a new root CA was created must be rebuilt.
 
 ## Configuration
 
@@ -360,7 +378,8 @@ All Ansible playbook execution logs are flat (no subfolders) under a single dire
 
 ### Full cleanup (`cleanup`)
 
-The public cleanup removes MinIO, the OCI registry, build outputs, runtime data,
+The public cleanup removes MinIO, the OCI registry, their leaf certificates (the
+cluster root CA is kept), build outputs, runtime data,
 logs, `image_build_credentials.yml`, and its vault key. The shared `output/` and
 `log/` roots are preserved as empty directories. It does not prompt for a second
 credential decision:
@@ -427,6 +446,12 @@ are removed too, so the next build rebuilds them instead of skipping.
 ## Security
 
 - S3 and aarch64 credentials are collected by the `credentials` tag and stored Vault-encrypted; `cleanup` removes them unless `-e cleanup_credentials=false` is passed.
+- TLS scope: MinIO and the local registry (Omnia-owned) always use verified HTTPS under the
+  Omnia cluster root CA. **External PowerScale S3 is an explicit exception**: its `s3cmd`
+  configuration keeps `check_ssl_certificate` and `check_ssl_hostname` disabled, because the
+  Omnia CA does not sign external systems and accepting a user-provided PowerScale server
+  certificate or issuing CA (with certificate and hostname verification) is not implemented yet.
+  This is a documented follow-up, not covered by "verified HTTPS" above.
 - See [docs/security.md](docs/security.md) for security considerations.
 
 ## Documentation

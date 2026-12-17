@@ -8,9 +8,13 @@ ContainerName=registry
 HostName=registry
 Image={{ registry_image }}:{{ registry_tag }}{{ ('@' ~ registry_digest) if registry_digest | default('') else '' }}
 Volume={{ data_oci_dir }}:/var/lib/registry:Z
+Volume={{ registry_host_certs_dir }}:/certs:Z,ro
 PublishPort=5000:5000
 
 Environment=REGISTRY_STORAGE_DELETE_ENABLED=true
+# TLS (served under the single cluster CA)
+Environment=REGISTRY_HTTP_TLS_CERTIFICATE={{ registry_tls_cert_in_container }}
+Environment=REGISTRY_HTTP_TLS_KEY={{ registry_tls_key_in_container }}
 
 [Service]
 TimeoutStartSec=0

@@ -277,9 +277,12 @@
             podman run --rm --device /dev/fuse --network host
             -e S3_ACCESS={{ s3_access }}
             -e S3_SECRET={{ s3_secret }}
+            -e SSL_CERT_FILE={{ host_ca_bundle }}
+            -e AWS_CA_BUNDLE={{ host_ca_bundle }}
             {{ aws_checksum_env }}
             {{ _privilege_opts | join(' ') }}
             {{ _cert_opts | join(' ') }}
+            {{ _cluster_ca_mounts | join(' ') }}
             {{ _compute_storage_opts | join(' ') }}
             -v {{ openchami_work_dir }}/images/rhel-{{ item.key }}{{ compute_image_suffix }}-{{
             item.value.os_version | default(rhel_tag, true) }}.yaml:{{ _config_mount_path }}:z
