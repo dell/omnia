@@ -27,7 +27,7 @@ from library.cleanup_inspection import PATH_ABSENT, PATH_EXISTS, classify_path_p
 from library.functions.probe_func import Probe, run_cmd, summarize_probes
 from library.vars.common_vars import (
     BSM_HEALTH_PATH,
-    BSM_HOST_IP_KEY,
+    BSM_HOST_KEY,
     BSM_PORT_KEY,
     BUILD_STREAM_CONFIG_FILE,
     BUILDSTREAM_RUNTIME_DIRECTORIES,
@@ -130,13 +130,13 @@ def check_build_stream_health(host) -> Dict[str, Any]:
     }
 
     config_path = _get_bsm_config_path(host)
-    host_ip = _get_bsm_config_value(host, BSM_HOST_IP_KEY)
+    host_ip = _get_bsm_config_value(host, BSM_HOST_KEY)
     port = _get_bsm_config_value(host, BSM_PORT_KEY)
 
     if not host_ip:
         result["error"] = (
-            f"{BSM_HOST_IP_KEY} not found or empty in {config_path}. "
-            f"Set the BSM host IP in build_stream_config.yml."
+            f"{BSM_HOST_KEY} not found or empty in {config_path}. "
+            f"Set build_stream_host (hostname, IPv4 or IPv6) in build_stream_config.yml."
         )
         return result
     if not port:
@@ -146,7 +146,8 @@ def check_build_stream_health(host) -> Dict[str, Any]:
         )
         return result
 
-    url = f"https://{host_ip}:{port}{BSM_HEALTH_PATH}"
+    authority = f"[{host_ip}]" if ":" in str(host_ip) else host_ip
+    url = f"https://{authority}:{port}{BSM_HEALTH_PATH}"
     result["url"] = url
 
     try:

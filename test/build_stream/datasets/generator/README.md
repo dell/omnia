@@ -49,7 +49,7 @@ Use typed, existing-field overrides for environment-specific values:
 
 ```bash
 ./generate_dataset.py create my_dataset --profile defaults \
-  --set build_stream_config:build_stream_host_ip=10.5.0.28 \
+  --set build_stream_config:build_stream_host=10.5.0.28 \
   --set build_stream_config:gitlab_host=10.5.0.100
 ```
 

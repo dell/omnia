@@ -165,8 +165,12 @@ class CallbackModule(DefaultCallback):  # pylint: disable=too-many-ancestors
             color = getattr(C, "COLOR_ERROR", "red")
 
             if delegated_vars:
+                # A task delegated to a host without ansible_host (delegate_to:
+                # localhost) has no such key, and indexing it raised KeyError in
+                # the callback, which swallowed the failure message of the task.
+                delegated_host = delegated_vars.get("ansible_host", result._task.delegate_to)
                 self._display.display(
-                    f"fatal: [{host_name} -> {delegated_vars['ansible_host']}]: FAILED! => {formatted}",
+                    f"fatal: [{host_name} -> {delegated_host}]: FAILED! => {formatted}",
                     color=color,
                     stderr=stderr_opt,
                 )

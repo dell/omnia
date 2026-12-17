@@ -23,6 +23,7 @@ same way.
 """
 
 import shlex
+import time
 from typing import Any, Dict, List, Tuple
 
 from omnia_auto import (
@@ -41,6 +42,11 @@ from library.vars.common_vars import (
 )
 
 Probe = Tuple[str, str, bool]
+
+# A container healthcheck stays "starting" until its first successful run, so a
+# probe waits slightly longer than one healthcheck interval (30s) for it.
+HEALTH_SETTLE_SECONDS = 45
+HEALTH_POLL_SECONDS = 3
 
 
 def run_cmd(host: Any, cmd_key: str, **params: Any) -> Any:
@@ -103,11 +109,21 @@ def unit_active(host: Any, unit: str) -> Probe:
 
 
 def container_running(host: Any, name: str) -> Probe:
-    """The container runs and its healthcheck (when defined) passes."""
-    result = run_cmd(host, "podman_container_state", container=name)
-    running, _, health = result.stdout.strip().partition(" ")
-    if result.rc != 0 or running != "true":
-        return f"Container {name}", f"NOT RUNNING ({running or 'absent'})", False
+    """The container runs and its healthcheck (when defined) passes.
+
+    A healthcheck reports "starting" until its first successful run, which is
+    up to one interval after the container started. Verification follows the
+    playbook immediately, so that state is waited out instead of failed.
+    """
+    deadline = time.monotonic() + HEALTH_SETTLE_SECONDS
+    while True:
+        result = run_cmd(host, "podman_container_state", container=name)
+        running, _, health = result.stdout.strip().partition(" ")
+        if result.rc != 0 or running != "true":
+            return f"Container {name}", f"NOT RUNNING ({running or 'absent'})", False
+        if health != "starting" or time.monotonic() >= deadline:
+            break
+        time.sleep(HEALTH_POLL_SECONDS)
     if health and health != "healthy":
         return f"Container {name}", f"running, UNHEALTHY ({health})", False
     return f"Container {name}", f"running ({health})" if health else "running", True

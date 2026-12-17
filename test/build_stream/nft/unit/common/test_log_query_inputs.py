@@ -76,6 +76,12 @@ def fixture_validator(monkeypatch):
         sys.modules, "ansible.module_utils.input_validation.validators.redaction_pattern_check",
         check,
     )
+    monkeypatch.setattr(
+        sys.modules["ansible.module_utils.input_validation.validators"],
+        "host_rule",
+        _load_module("bsm_host_rule", VALIDATION_DIR / "validators" / "host_rule.py"),
+        raising=False,
+    )
     return _load_module(
         "bsm_validator", VALIDATION_DIR / "validators" / "build_stream_config_validator.py"
     )
@@ -84,7 +90,7 @@ def fixture_validator(monkeypatch):
 def _valid_config(**extra):
     return {
         "enable_build_stream": True,
-        "build_stream_host_ip": "10.0.0.1",
+        "build_stream_host": "10.0.0.1",
         "build_stream_port": 8010,
         "gitlab_mode": "hosted",
         "gitlab_host": "10.0.0.2",
@@ -106,7 +112,7 @@ class TestShippedInputFile:
         """GIVEN the shipped file with a host set THEN schema and overlay accept it."""
         shipped = yaml.safe_load(CONFIG_YML.read_text(encoding="utf-8"))
         shipped.update(
-            build_stream_host_ip="10.0.0.1",
+            build_stream_host="10.0.0.1",
             gitlab_mode="hosted",
             gitlab_host="10.0.0.2",
         )

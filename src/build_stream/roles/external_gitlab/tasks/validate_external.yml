@@ -56,7 +56,7 @@
     that:
       - build_stream_auth_username | default('') | length > 0
       - build_stream_auth_password | default('') | length > 0
-      - build_stream_host_ip | default('') | trim | length > 0
+      - build_stream_host | default('') | trim | length > 0
     fail_msg: "{{ external_gitlab_bs_creds_missing_msg }}"
     quiet: true
   no_log: true

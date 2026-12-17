@@ -41,7 +41,7 @@ OCI_KEYS = {"registry_mode", "reference", "external_reference", "digest", "push_
             "pushed_at", "retained", "architecture", "tags", "annotations", "error"}
 
 
-def _render(results):
+def _render(results, s3_endpoint="http://192.0.2.10:9000"):
     env = jinja2.Environment(undefined=jinja2.Undefined, keep_trailing_newline=True)
     filters = FilterModule().filters()
     env.filters.update({name: filters[name] for name in ("to_json", "dict2items")})
@@ -55,8 +55,9 @@ def _render(results):
     ]}
     rendered = template.render(
         build_completed_images=images, status_image_build_type="image-thrillhouse",
-        s3_endpoint="http://192.0.2.10:9000", admin_nic_ip="192.0.2.10",
+        admin_nic_ip="192.0.2.10", oim_hostname="omniacp.omnia.test",
         s3_configurations={"bucket": "boot-images"},
+        **({"s3_endpoint": s3_endpoint} if s3_endpoint else {}),
         hostvars={"localhost": {"oci_publish_results": results} if results is not None else {}},
     )
     return yaml.safe_load(rendered)
@@ -163,3 +164,9 @@ def test_imgbm_ut_259_failure_text_uses_the_push_module_message_with_its_error_c
     assert "stderr" in failed_text and item_msg in failed_text
     assert failed_text.index("stderr") < failed_text.index(item_msg)
     assert failed_text.index(item_msg) < failed_text.index("ansible_failed_result.msg")
+
+
+def test_imgbm_ut_260_endpoint_defaults_to_the_oim_hostname_and_a_given_endpoint_wins():
+    """No s3_endpoint: the status names the OIM host (hostname contract); a given one is kept."""
+    assert _render({}, s3_endpoint=None)["s3_configurations"]["endpoint_url"] == "http://omniacp.omnia.test:9000"
+    assert _render({})["s3_configurations"]["endpoint_url"] == "http://192.0.2.10:9000"
