@@ -86,10 +86,18 @@ class TestPrepareRunsThePlanBeforeAnyChange:
         warn = _named(first_play, "Warn about API addresses outside the admin network")
         assert warn["when"] == "build_stream_api_plan.outside_admin_addresses | length > 0"
 
+    def test_missing_admin_ipv4_stops_before_the_plan(self, first_play):
+        """FR-1.2: an empty SYSTEM_ADMIN_NIC_IPV4 stops the run instead of dropping the identity."""
+        names = [task.get("name", "") for task in first_play]
+        check = names.index("Require the OIM admin IPv4 from omnia.env")
+        assert check < names.index("Plan the Build Stream API addresses and certificate")
+        assert "SYSTEM_ADMIN_NIC_IPV4" in first_play[check]["ansible.builtin.assert"]["that"][0]
+
     def test_prepare_does_not_publish_the_url(self):
         """Prepare writes an empty bsm_api_url; execute publishes it after the gate."""
         status = _yaml(PREPARE)[-1]["tasks"][0]["ansible.builtin.copy"]["content"]
         assert 'bsm_api_url: ""' in status
+        assert "'[' ~ gitlab_host ~ ']'" in status
 
 
 class TestCertificateIsGeneratedOnlyWhenAbsent:

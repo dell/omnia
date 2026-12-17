@@ -45,6 +45,17 @@
       ansible.builtin.meta: end_play
       when: not (enable_build_stream | default(false) | bool)
 
+    # The admin IPv4 is a required certificate identity (ER-BSM-006 FR-1.2); an
+    # empty value would silently drop it, so the run stops instead.
+    - name: Require the OIM admin IPv4 from omnia.env
+      ansible.builtin.assert:
+        that:
+          - (ansible_env | default({})).get('SYSTEM_ADMIN_NIC_IPV4', '') | length > 0
+        fail_msg: >-
+          SYSTEM_ADMIN_NIC_IPV4 is not set. The Build Stream API certificate must carry the
+          OIM admin IPv4 (ER-BSM-006 FR-1.2). Run Build Stream through omnia.sh, or source
+          /etc/profile.d/omnia-env.sh before running the playbook directly.
+
     # ER-BSM-006 FR-1.1, FR-1.2, FR-7.2: resolve build_stream_host once, check it
     # against the OIM addresses and classify the installed API certificate
     # BEFORE any change. A failure here leaves the system untouched.
@@ -213,7 +224,8 @@
           gitlab_https_port: {{ gitlab_https_port | default(443) }}
           gitlab_url: "{{ (gitlab_external_url | default(''))
             if (gitlab_mode | default('')) == 'external'
-            else ('https://' ~ (gitlab_host | default('')) ~ ':' ~ (gitlab_https_port | default(443)))
+            else ('https://' ~ ((('[' ~ gitlab_host ~ ']') if ':' in (gitlab_host | default(''))
+                                 else (gitlab_host | default(''))) ~ ':' ~ (gitlab_https_port | default(443))))
             if (gitlab_mode | default('')) == 'hosted' else '' }}"
           # Empty until the execute step has refreshed the GitLab runner's copy of the
           # API certificate (ER-BSM-006 FR-1.2); the hostname URL is written then.
