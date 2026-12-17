@@ -64,10 +64,19 @@ targets:
     file: src/telemetry/input/telemetry_config.yml
     format: yaml
     out: telemetry/input/telemetry_config.yml
+  - section: discovery.discovery_config
+    file: src/discovery/input/discovery_config.yml
+    format: yaml
+    out: discovery/input/discovery_config.yml
+  - section: orchestrator.network_spec
+    file: src/discovery/input/network_spec.yml
+    format: yaml
+    out: discovery/input/network_spec.yml
 
 input_dirs:
   - src/orchestrator/input
   - src/telemetry/input
+  - src/discovery/input
 
 mandatory:
   - main.omnia_env.SYSTEM_ADMIN_NIC_IPV4
