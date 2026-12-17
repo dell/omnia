@@ -240,7 +240,9 @@
     follow_redirects: safe
     return_content: false
     timeout: 15
-    validate_certs: false  # NOSONAR - BSS uses rd.noverifyssl for HTTPS S3 boot URLs.
+    # Verified: the S3/MinIO endpoint serves the single cluster-CA leaf, and the
+    # cluster root is installed in the OIM system trust store by --setup-pki.
+    validate_certs: true
     status_code: 200
   loop: "{{ _orchestrator_validations_boot_artifacts }}"
   loop_control:

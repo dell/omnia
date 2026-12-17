@@ -49,6 +49,8 @@ Roles are invoked as `omnia.orchestrator.<role>`.
 | Role | Description |
 |------|-------------|
 | [`cleanup`](roles/cleanup/README.md) | Clean up selected Omnia Orchestrator components and artifacts |
+| [`cluster_leaf_certs`](roles/cluster_leaf_certs/README.md) | Issue the HTTPS boot listener leaf certificate from the Omnia cluster root CA created by `./omnia.sh --setup-pki` |
+| [`custom_ipxe`](roles/custom_ipxe/README.md) | Build iPXE with the cluster root CA embedded (upstream OpenCHAMI `ipxe-binaries`) and serve it from the CoreSMD TFTP root |
 | [`deploy_openchami`](roles/deploy_openchami/README.md) | Install or refresh the OpenCHAMI deployment and start its services on the OIM |
 | [`deploy_openldap`](roles/deploy_openldap/README.md) | Deploy the OpenLDAP (`omnia_auth`) container on the OIM |
 | [`external_boot_verification`](roles/external_boot_verification/README.md) | Prepare and report verification for nodes booted outside iDRAC PXE (manually or by hypervisor) |
@@ -103,6 +105,29 @@ Modules are invoked as `omnia.orchestrator.<module>`.
 | `node_boot_status` | Action | Keep transient SSH failures retryable for node boot verification |
 | `omnia_default` | Callback | Custom Ansible stdout callback plugin for Omnia |
 
+### HTTPS boot chain
+
+PXE boot is verified HTTPS end to end under the single Omnia cluster root CA:
+
+- The root CA is created by the main domain (`./omnia.sh -s` or `./omnia.sh --setup-pki`). The
+  orchestrator never creates a root; it issues only the `boot` leaf certificate
+  (`cluster_leaf_certs`, deploy phase) and fails with a message if the root is missing.
+- HAProxy exposes a dedicated TLS 1.2 boot listener on `:8082` (iPXE cannot speak TLS 1.3) that
+  serves `/boot-service/` and `/metadata-service/` with the boot leaf. Only the ECDHE-RSA +
+  AES-GCM suites that the generated iPXE implements are enabled (forward secrecy, AEAD); CBC and
+  static-RSA suites are not offered. The boot key is staged readable by root and the haproxy
+  container group only (`0640`).
+- The legacy plain-HTTP listener (host port `8081`) is removed from HAProxy and closed in
+  firewalld on every deployment, so boot-service and metadata-service are reachable only over TLS.
+- `custom_ipxe` builds iPXE from upstream `OpenCHAMI/ipxe-binaries` (tag `v0.3.0`, `IPXE_TRUST_CA`)
+  with the cluster root embedded and mounts the result over the CoreSMD `/tftpboot`. The first
+  build compiles all targets in a container and can take several minutes; it needs access to
+  GitHub and Docker Hub (pinned commit and image digest). Air-gapped sites supply an offline
+  iPXE tarball with `ipxe_offline_tarball`; see the `custom_ipxe` role README.
+- DHCP hands out `ipxe_uri=https://<admin-ip>:8082/boot-service/bootscript`. Kernel and initrd come
+  from MinIO over HTTPS, and the node image trusts the root, so `rd.noverifyssl` is not used.
+- Nodes need an image built by `image_build_manager` after the current root was created.
+
 ## Prerequisites
 
 | Requirement | Minimum | Notes |
@@ -111,6 +136,7 @@ Modules are invoked as `omnia.orchestrator.<module>`.
 | Python | 3.12+ | Shared Omnia virtual environment |
 | Ansible | ansible-core 2.20+ | `requirements.txt` |
 | Podman | Required | OpenCHAMI and OpenLDAP service deployment |
+| Cluster root CA | Required | Created by `./omnia.sh -s` or `./omnia.sh --setup-pki` in the main domain |
 | Ansible collections | Installed from `requirements.yml` | Versions are pinned there |
 
 Install through `src/main/omnia.sh --setup-venv`; the supported dependency versions are those pinned in `requirements.txt` and `requirements.yml`.
@@ -289,6 +315,11 @@ sudo ./omnia.sh --run orchestrator --tags cleanup
 sudo ./omnia.sh --run orchestrator --tags cleanup \
   -e cleanup_credentials=false
 ```
+
+Orchestrator cleanup (`openchami` component) also removes this domain's HTTPS boot material: the
+`boot` leaf certificate, the HAProxy boot-cert directory, the custom iPXE build and TFTP staging
+directories, and the HAProxy/CoreSMD Quadlet drop-ins. The cluster root CA is **not** removed here;
+it belongs to the main domain and is removed only by `./omnia.sh --cleanup --all`.
 
 `src/orchestrator/domain-init.sh --cleanup` is non-interactive and removes only
 initializer-owned staged input and log paths; it does not clean deployed

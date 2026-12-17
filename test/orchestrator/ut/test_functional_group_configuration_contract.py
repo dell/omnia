@@ -505,7 +505,9 @@ def test_boot_svc_template_override_preserves_platform_parameters():
     assert "rd.live.image" in params
     assert "rd.live.ram" in params
     assert "rd.neednet=1" in params
-    assert "rd.noverifyssl" in params
+    # The node image trusts the cluster root CA, so the rootfs is fetched over
+    # verified HTTPS: no rd.noverifyssl.
+    assert "rd.noverifyssl" not in params
     assert "console=tty0" in params
     assert "console=ttyS0,115200" in params
     assert "ds=nocloud;s=http://10.0.0.1/metadata/" in params

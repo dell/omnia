@@ -293,6 +293,20 @@
     state: absent
   tags: openchami
 
+- name: Remove HTTPS boot Quadlet drop-ins (boot listener, custom iPXE overlay)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ openchami_config.https_boot_quadlet_dropins }}"
+  tags: openchami
+
+- name: Remove HTTPS boot leaf and custom iPXE directories (cluster root CA is kept)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ openchami_config.https_boot_dirs }}"
+  tags: openchami
+
 - name: Reload systemd after removing OpenCHAMI RPM packages
   ansible.builtin.systemd:
     daemon_reload: true

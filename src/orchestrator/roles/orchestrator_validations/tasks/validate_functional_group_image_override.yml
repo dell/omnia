@@ -88,7 +88,9 @@
         follow_redirects: safe
         return_content: false
         timeout: 15
-        validate_certs: false
+        # Verified against the single cluster root (installed in the OIM trust
+        # store by ./omnia.sh --setup-pki); the S3/MinIO endpoint serves a cluster-CA leaf.
+        validate_certs: true
         status_code: 200
       loop: "{{ _fg_override_artifacts }}"
       loop_control:

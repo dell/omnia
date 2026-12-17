@@ -116,9 +116,19 @@
   vars:
     mapping_nodes: "{{ (_mapping_nodes.dict | default({})) | dict2items | map(attribute='value') | list }}"
 
+# Re-render haproxy.cfg so existing clusters also gain the TLS 1.2 boot listener.
+- name: Refresh haproxy config (TLS 1.2 boot listener)
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: "{{ openchami_config_dir }}/haproxy.cfg"
+    owner: root
+    group: root
+    mode: "{{ file_perm_rw }}"
+  register: haproxy_config_result
+
 - name: Restart openchami services if configs changed
   ansible.builtin.systemd:
     name: openchami.target
     state: restarted
     daemon_reload: true
-  when: coredhcp_config_result.changed or coredns_config_result.changed
+  when: coredhcp_config_result.changed or coredns_config_result.changed or haproxy_config_result.changed

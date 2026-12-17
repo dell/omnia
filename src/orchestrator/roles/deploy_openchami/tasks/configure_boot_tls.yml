@@ -1,0 +1,122 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Stand up the dedicated TLS 1.2 boot listener on HAProxy:
+#   * verify the cluster root (main domain, ./omnia.sh --setup-pki) and the boot
+#     leaf (orchestrator cluster_leaf_certs role) exist in omnia_pki_dir,
+#   * stage the boot leaf where the haproxy container can read it,
+#   * add a quadlet drop-in publishing boot_port and mounting the boot cert,
+#   * reload systemd + restart haproxy so the new frontend binds.
+# HTTPS is the only transport; this always runs.
+
+- name: Verify the single cluster root CA is present
+  ansible.builtin.stat:
+    path: "{{ cluster_ca_cert }}"
+  register: _boot_ca_stat
+
+- name: Verify the boot leaf (fullchain + key) is present
+  ansible.builtin.stat:
+    path: "{{ cluster_boot_leaf_pem }}"
+  register: _boot_leaf_stat
+
+- name: Fail if the cluster PKI for the boot listener is missing
+  ansible.builtin.fail:
+    msg: >-
+      The boot TLS material is missing (ca={{ cluster_ca_cert }} exists:
+      {{ _boot_ca_stat.stat.exists }}, boot leaf={{ cluster_boot_leaf_pem }}
+      exists: {{ _boot_leaf_stat.stat.exists }}). The root CA is generated
+      only by the main domain ('./omnia.sh --setup-pki' or './omnia.sh -s');
+      the boot leaf is issued by the orchestrator cluster_leaf_certs role
+      (deploy phase). Run --setup-pki, then re-run the orchestrator.
+  when: not (_boot_ca_stat.stat.exists and _boot_leaf_stat.stat.exists)
+
+- name: Ensure the haproxy boot-cert directory exists
+  ansible.builtin.file:
+    path: "{{ haproxy_boot_cert_dir }}"
+    state: directory
+    owner: root
+    group: "{{ haproxy_container_gid }}"
+    mode: "0750"
+
+# boot.pem holds the boot listener private key. It is readable only by root and
+# the haproxy container group (0640); it is never world-readable. The directory
+# is 0750 for the same group so the non-root container user can traverse it.
+- name: Stage the boot leaf for HAProxy
+  ansible.builtin.copy:
+    src: "{{ cluster_boot_leaf_pem }}"
+    dest: "{{ haproxy_boot_cert_dir }}/boot.pem"
+    remote_src: true
+    owner: root
+    group: "{{ haproxy_container_gid }}"
+    mode: "0640"
+  register: _boot_leaf_staged
+
+# The OIM trust anchor is installed by the main domain (--setup-pki). Keep it
+# in sync here only if the boot host is not the PKI host (idempotent no-op on
+# the OIM).
+- name: Install cluster root CA into the boot host trust store
+  ansible.builtin.copy:
+    src: "{{ cluster_ca_cert }}"
+    dest: /etc/pki/ca-trust/source/anchors/omnia-cluster-ca.crt
+    remote_src: true
+    mode: "0644"
+  register: _boot_ca_anchor
+
+- name: Rebuild boot host CA trust bundle
+  ansible.builtin.command: update-ca-trust extract
+  when: _boot_ca_anchor is changed  # noqa: no-handler
+  changed_when: true
+
+- name: Ensure the haproxy quadlet drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/containers/systemd/haproxy.container.d
+    state: directory
+    mode: "0755"
+
+# Merge-in extra [Container] keys: publish the TLS 1.2 boot port and mount the
+# boot cert dir. Does not touch the RPM-owned haproxy.container.
+- name: Install haproxy quadlet drop-in (boot port + boot cert volume)
+  ansible.builtin.copy:
+    dest: /etc/containers/systemd/haproxy.container.d/omnia-boot.conf
+    content: |
+      # Managed by Omnia — TLS 1.2 boot listener for iPXE/cloud-init.
+      [Container]
+      PublishPort={{ boot_port }}:{{ boot_port }}
+      Volume={{ haproxy_boot_cert_dir }}:{{ haproxy_boot_cert_ctr_dir }}:ro,Z
+    mode: "0644"
+  register: _haproxy_boot_dropin
+
+- name: Reload systemd so Quadlet regenerates the haproxy unit (new PublishPort)
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: _haproxy_boot_dropin is changed  # noqa: no-handler
+
+# Only restart here if haproxy is already running (refresh path). On a fresh
+# install haproxy is started later by deploy_openchami.yml with the drop-in
+# already in place, and the gateway is restarted again at the end of the role
+# (renew_service_tokens.yml) once haproxy.cfg carries the boot frontend.
+- name: Check current haproxy service state
+  ansible.builtin.systemd_service:
+    name: haproxy.service
+  register: _haproxy_state
+  changed_when: false
+  failed_when: false
+
+- name: Restart haproxy to bind the boot listener / pick up the boot cert
+  ansible.builtin.systemd_service:
+    name: haproxy.service
+    state: restarted
+  when:
+    - _haproxy_state.status.ActiveState | default('inactive') == 'active'
+    - _haproxy_boot_dropin is changed or _boot_leaf_staged is changed

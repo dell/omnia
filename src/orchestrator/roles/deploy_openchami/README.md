@@ -17,6 +17,10 @@ Installs or refreshes the OpenCHAMI 0.2.1 Fabrica deployment and starts the
 9. Restarts Metadata Service, Boot Service, and HAProxy to renew the services'
    TokenSmith credentials during deployment and before provisioning.
 
+Before the gateway starts it also stages the boot leaf, adds the HAProxy TLS 1.2 boot listener
+(`:8082`) through a Quadlet drop-in, and trusts the cluster root CA on the OIM. The boot leaf is
+issued by `cluster_leaf_certs` from the root created by `./omnia.sh --setup-pki`.
+
 The deployment includes SMD and PostgreSQL, Boot Service, Metadata Service,
 TokenSmith, local CA/ACME units, CoreSMD DHCP/DNS, and HAProxy.
 
