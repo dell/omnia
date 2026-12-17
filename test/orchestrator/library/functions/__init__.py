@@ -188,7 +188,6 @@ from .dcgm_pxeboot_func import (
 from .cleanup_func import (
     check_cleanup_artifacts,
     check_cleanup_credentials,
-    check_cleanup_etcd_local_storage,
     check_cleanup_kafka_local_storage,
     check_cleanup_kubernetes,
     check_cleanup_openchami,
@@ -340,7 +339,18 @@ from .metadata_service_provision_func import (
     check_metadata_instances,
 )
 from .network_inventory_func import check_network_inventory
-from .metallb_nft_func import check_metallb_rendered_no_credentials
+from .metallb_bgp_pxeboot_func import (
+    check_metallb_bgp_external_ip_reachable,
+    check_metallb_bgp_failover,
+    check_metallb_bgp_pool_reachable_cross_rack,
+)
+from .metallb_nft_func import (
+    check_metallb_bgp_no_internet_access,
+    check_metallb_bgp_node_identity_labels,
+    check_metallb_bgp_peer_session_count,
+    check_metallb_bgp_rerun_idempotency,
+    check_metallb_rendered_no_credentials,
+)
 from .nft_func import (
     check_clean_baseline,
     check_cleanup_idempotency,
@@ -711,6 +721,13 @@ __all__ = [
     "check_lifecycle_performance",
     "check_lifecycle_provision_verify",
     "check_log_file_permissions",
+    "check_metallb_bgp_external_ip_reachable",
+    "check_metallb_bgp_failover",
+    "check_metallb_bgp_no_internet_access",
+    "check_metallb_bgp_node_identity_labels",
+    "check_metallb_bgp_peer_session_count",
+    "check_metallb_bgp_pool_reachable_cross_rack",
+    "check_metallb_bgp_rerun_idempotency",
     "check_metallb_rendered_no_credentials",
     "check_metadata_groups",
     "check_metadata_instances",
