@@ -21,13 +21,19 @@ Covers:
 - HLD § 2.2: Integration harness component contract
 """
 
+from unittest.mock import MagicMock
+
 import pytest
 
+from library.functions import fg_matrix_func
 from library.functions.fg_matrix_func import (
     DEPLOYMENT_COMBINATIONS,
+    MATRIX_STAGES,
     SUPPORTED_ARCHITECTURES,
     VERDICT_FAILED,
     VERDICT_NOT_EVIDENCED,
+    VERDICT_PASSED,
+    check_fg_integration_matrix,
     classify_deployment_combination,
     evaluate_integration_matrix_suite,
     evaluate_matrix_combination,
@@ -40,6 +46,7 @@ class TestTCUT006IntegrationHarnessContract:
     def test_single_build_evidence_collection_passes(self):
         """GIVEN single-build evidence collection across all matrix cells, THEN suite passes."""
         build_id = "build_candidate_20261214_01"
+        stages = {st: VERDICT_PASSED for st in MATRIX_STAGES}
         runs = []
         for comb in DEPLOYMENT_COMBINATIONS:
             for arch in SUPPORTED_ARCHITECTURES:
@@ -49,6 +56,7 @@ class TestTCUT006IntegrationHarnessContract:
                         architecture=arch,
                         build_id=build_id,
                         environment_available=True,
+                        stage_outcomes=stages,
                     )
                 )
 
@@ -62,13 +70,14 @@ class TestTCUT006IntegrationHarnessContract:
 
     def test_mixed_build_evidence_rejected(self):
         """GIVEN results gathered across different builds, THEN suite is rejected."""
+        stages = {st: VERDICT_PASSED for st in MATRIX_STAGES}
         runs = [
-            evaluate_matrix_combination("pure_fg", "x86_64", "build_001", True),
-            evaluate_matrix_combination("pure_fg", "aarch64", "build_001", True),
-            evaluate_matrix_combination("mixed", "x86_64", "build_002", True),
-            evaluate_matrix_combination("mixed", "aarch64", "build_002", True),
-            evaluate_matrix_combination("hybrid", "x86_64", "build_001", True),
-            evaluate_matrix_combination("hybrid", "aarch64", "build_001", True),
+            evaluate_matrix_combination("pure_fg", "x86_64", "build_001", True, stages),
+            evaluate_matrix_combination("pure_fg", "aarch64", "build_001", True, stages),
+            evaluate_matrix_combination("mixed", "x86_64", "build_002", True, stages),
+            evaluate_matrix_combination("mixed", "aarch64", "build_002", True, stages),
+            evaluate_matrix_combination("hybrid", "x86_64", "build_001", True, stages),
+            evaluate_matrix_combination("hybrid", "aarch64", "build_001", True, stages),
         ]
 
         outcome = evaluate_integration_matrix_suite(runs, expected_build_id="build_001")
@@ -80,10 +89,11 @@ class TestTCUT006IntegrationHarnessContract:
         """GIVEN no aarch64 environment is available,
         THEN combinations are not evidenced and evidence incomplete."""
         build_id = "build_20261214_alpha"
+        stages = {st: VERDICT_PASSED for st in MATRIX_STAGES}
         runs = []
         for comb in DEPLOYMENT_COMBINATIONS:
             # x86_64 available
-            runs.append(evaluate_matrix_combination(comb, "x86_64", build_id, True))
+            runs.append(evaluate_matrix_combination(comb, "x86_64", build_id, True, stages))
             # aarch64 unavailable
             runs.append(evaluate_matrix_combination(comb, "aarch64", build_id, False))
 
@@ -158,3 +168,229 @@ class TestTCUT006IntegrationHarnessContract:
             pg_fgs,
             functional_groups_source="config",
         ) == "hybrid"
+
+    def test_unmeasured_stages_default_to_not_evidenced(self):
+        """GIVEN no stage outcomes provided, THEN cell verdict is not_evidenced, not passed."""
+        run = evaluate_matrix_combination(
+            combination="pure_fg",
+            architecture="x86_64",
+            build_id="build_001",
+            environment_available=True,
+            stage_outcomes=None,
+        )
+        assert run.verdict == VERDICT_NOT_EVIDENCED
+        assert all(res == VERDICT_NOT_EVIDENCED for res in run.stages.values())
+
+    def test_classify_requires_pg_fgs_for_hybrid(self):
+        """GIVEN a non-catalog flexible group not in pg_fgs, THEN it does not classify as hybrid."""
+        cat_fgs = {"fg_slurmnode_rhel_10_2_x86_64"}
+        pg_fgs = {"fg_custom_rhel_10_2_x86_64"}
+
+        # Role fg_unknown is not in cat_fgs and not in pg_fgs -> predefined_only
+        assert classify_deployment_combination(
+            ["slurm_control_node", "fg_unknown_rhel_10_2_x86_64"],
+            cat_fgs,
+            pg_fgs,
+        ) == "predefined_only"
+
+    def test_check_fg_integration_matrix_no_deployment_data(self, monkeypatch):
+        """GIVEN runtime context with no nodes, THEN integration matrix returns not evidenced."""
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "load_runtime_context",
+            lambda host: {"rows": []},
+        )
+        result = check_fg_integration_matrix(MagicMock())
+        assert result["success"] is False
+        assert "not evidenced" in result["error"]
+
+    def test_check_fg_integration_matrix_missing_build_id(self, monkeypatch):
+        """GIVEN host with rows but no build status or env build ID, THEN evaluation fails."""
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "load_runtime_context",
+            lambda host: {
+                "rows": [
+                    {
+                        "HOSTNAME": "node1",
+                        "EXPECTED_FUNCTIONAL_GROUP": "fg_slurmnode_rhel_10_2_x86_64",
+                    }
+                ]
+            },
+        )
+        monkeypatch.setattr(fg_matrix_func, "_resolve_build_status", lambda host: None)
+        monkeypatch.delenv("OMNIA_BUILD_ID", raising=False)
+        monkeypatch.delenv("OMNIA_CANDIDATE_BUILD_ID", raising=False)
+
+        result = check_fg_integration_matrix(MagicMock())
+        assert result["success"] is False
+        assert "missing" in result["error"].lower() or "not evidenced" in result["error"].lower()
+
+    def test_check_fg_integration_matrix_incomplete_matrix_fails(self, monkeypatch):
+        """GIVEN incomplete matrix (no aarch64), THEN check_fg_integration_matrix fails."""
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "load_runtime_context",
+            lambda host: {
+                "rows": [
+                    {
+                        "HOSTNAME": "node1",
+                        "ADMIN_IP": "10.0.0.1",
+                        "EXPECTED_FUNCTIONAL_GROUP": "fg_slurmnode_rhel_10_2_x86_64",
+                    }
+                ]
+            },
+        )
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_build_status",
+            lambda host: {"overall_status": "success", "build_id": "b1"},
+        )
+        monkeypatch.setattr(fg_matrix_func, "_resolve_catalog", lambda host: {})
+        monkeypatch.setattr(fg_matrix_func, "_resolve_package_groups", lambda host: {})
+        monkeypatch.setattr(fg_matrix_func, "_resolve_image_build_config", lambda host: {})
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_measure_active_stages",
+            lambda *args: {st: VERDICT_PASSED for st in MATRIX_STAGES},
+        )
+        monkeypatch.setenv("OMNIA_AARCH64_AVAILABLE", "false")
+
+        result = check_fg_integration_matrix(MagicMock())
+        assert result["success"] is False
+        assert "not evidenced" in result["error"] or "incomplete" in result["error"]
+
+    def test_check_fg_integration_matrix_complete_matrix_passes(self, monkeypatch):
+        """GIVEN complete matrix evidence on a single build, THEN evaluation succeeds."""
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "load_runtime_context",
+            lambda host: {
+                "rows": [
+                    {
+                        "HOSTNAME": "node1",
+                        "ADMIN_IP": "10.0.0.1",
+                        "EXPECTED_FUNCTIONAL_GROUP": "fg_slurmnode_rhel_10_2_x86_64",
+                    }
+                ]
+            },
+        )
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_build_status",
+            lambda host: {"overall_status": "success", "build_id": "b1"},
+        )
+        monkeypatch.setattr(fg_matrix_func, "_resolve_catalog", lambda host: {})
+        monkeypatch.setattr(fg_matrix_func, "_resolve_package_groups", lambda host: {})
+        monkeypatch.setattr(fg_matrix_func, "_resolve_image_build_config", lambda host: {})
+        passing_stages = {st: VERDICT_PASSED for st in MATRIX_STAGES}
+
+        # Provide full matrix evidence across combinations and architectures
+        mock_evidence = {
+            (comb, arch): {
+                "combination": comb,
+                "architecture": arch,
+                "build_id": "b1",
+                "stages": passing_stages,
+            }
+            for comb in DEPLOYMENT_COMBINATIONS
+            for arch in SUPPORTED_ARCHITECTURES
+        }
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_load_matrix_evidence",
+            lambda path: mock_evidence,
+        )
+        monkeypatch.setenv("OMNIA_MATRIX_RESULTS_FILE", "/mock/evidence.json")
+        monkeypatch.setenv("OMNIA_AARCH64_AVAILABLE", "true")
+
+        result = check_fg_integration_matrix(MagicMock())
+        assert result["success"] is True
+        assert result["error"] == ""
+
+    @pytest.mark.parametrize(
+        "invalid_status",
+        ["timeout", "unreachable", "error", "PASSED", "", None],
+    )
+    def test_non_passing_stage_fails_closed(self, invalid_status):
+        """GIVEN any stage status that is not strictly 'passed', THEN cell verdict is failed."""
+        stages = {st: VERDICT_PASSED for st in MATRIX_STAGES}
+        stages["provision"] = invalid_status
+        run = evaluate_matrix_combination(
+            combination="pure_fg",
+            architecture="x86_64",
+            build_id="build_001",
+            environment_available=True,
+            stage_outcomes=stages,
+        )
+        assert run.verdict == VERDICT_FAILED
+        expected_status = str(invalid_status or "empty")
+        assert any(
+            "provision" in f and expected_status in f
+            for f in run.findings
+        )
+
+    def test_check_fg_integration_matrix_detects_mixed_builds_across_active_roles(
+        self, monkeypatch
+    ):
+        """GIVEN active deployment with conflicting build IDs across roles, THEN rejected."""
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "load_runtime_context",
+            lambda host: {
+                "rows": [
+                    {
+                        "HOSTNAME": "node1",
+                        "ADMIN_IP": "10.0.0.1",
+                        "EXPECTED_FUNCTIONAL_GROUP": "slurm_control_node_rhel_10_2_x86_64",
+                    },
+                    {
+                        "HOSTNAME": "node2",
+                        "ADMIN_IP": "10.0.0.2",
+                        "EXPECTED_FUNCTIONAL_GROUP": "fg_custom_rhel_10_2_x86_64",
+                    },
+                ]
+            },
+        )
+        mock_build_status = {
+            "overall_status": "success",
+            "build_id": "b1",
+            "functional_group_images": [
+                {
+                    "x86_64": [
+                        {
+                            "functional_group": "slurm_control_node_rhel_10_2_x86_64",
+                            "build_id": "build_A",
+                        },
+                        {
+                            "functional_group": "fg_custom_rhel_10_2_x86_64",
+                            "build_id": "build_B",
+                        },
+                    ]
+                }
+            ],
+        }
+        monkeypatch.setattr(
+            fg_matrix_func, "_resolve_build_status", lambda host: mock_build_status
+        )
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_catalog",
+            lambda host: {
+                "functionallayer": [{"name": "fg_custom_rhel_10_2_x86_64"}]
+            },
+        )
+        monkeypatch.setattr(fg_matrix_func, "_resolve_package_groups", lambda host: {})
+        monkeypatch.setattr(fg_matrix_func, "_resolve_image_build_config", lambda host: {})
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_measure_active_stages",
+            lambda *args: {st: VERDICT_PASSED for st in MATRIX_STAGES},
+        )
+
+        result = check_fg_integration_matrix(MagicMock())
+        assert result["success"] is False
+        assert (
+            "mixed-build" in result["error"].lower()
+            or "not accepted" in result["error"].lower()
+        )
