@@ -149,7 +149,8 @@ def test_json_report_is_redacted_but_keeps_the_target(tmp_path):
     assert '"localhost"' in text
 
     data = json.loads(text)
-    data["servers"]["localhost"]["runs"][0]["modules"][0]["results"][0]["error"] = "password=old1secret"
+    first = data["servers"]["localhost"]["runs"][0]["modules"][0]["results"][0]
+    first["error"] = "password=old1secret"
     path.write_text(json.dumps(data), encoding="utf-8")
     other = _report(tmp_path, run_id="2")
     other.add_result({"test_name": "u", "status": "PASSED"})

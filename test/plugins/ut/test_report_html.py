@@ -166,10 +166,14 @@ def test_status_and_search_filters_combine_in_the_browser(tmp_path, source):
 def test_wheel_holds_the_source_of_the_plugin():
     """The wheel in dist/ is rebuilt from the plugin source, file by file."""
     with zipfile.ZipFile(WHEEL) as wheel:
-        packaged = [n for n in wheel.namelist() if n.startswith("omnia_auto/") and n.endswith(".py")]
+        packaged = [
+            n for n in wheel.namelist() if n.startswith("omnia_auto/") and n.endswith(".py")
+        ]
         assert "omnia_auto/functions/report_func.py" in packaged
         stale = [n for n in packaged if wheel.read(n) != (PLUGIN_ROOT / n).read_bytes()]
-    sources = {p.relative_to(PLUGIN_ROOT).as_posix() for p in (PLUGIN_ROOT / "omnia_auto").rglob("*.py")}
+    sources = {
+        p.relative_to(PLUGIN_ROOT).as_posix() for p in (PLUGIN_ROOT / "omnia_auto").rglob("*.py")
+    }
 
     assert not stale
     assert sources == set(packaged)
