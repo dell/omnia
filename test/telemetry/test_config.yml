@@ -173,8 +173,9 @@ configure_ome: true
 # (PowerService of Power Manager); without any, the telemetry tests skip with
 # the reason. When true, the OME suite adds every OME device to power
 # monitoring (PowerService.AddDevices) before it checks telemetry. It changes
-# the OME configuration, so it is opt-in. OME forwards telemetry hourly, so the
-# first data can take up to an hour; the telemetry tests skip until it arrives.
+# the OME configuration, so it is opt-in. OME forwards telemetry about every 15
+# minutes, so the first data can take up to 15 minutes; the telemetry tests
+# skip until it arrives.
 ome_auto_add_monitored_devices: false
 
 # OME identifier string used in Kafka forwarder configuration.

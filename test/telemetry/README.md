@@ -385,10 +385,11 @@ OME only has `ome.telemetry` data for devices in its power monitoring (the
 when it raises one. The OME topic and data tests ask the source, OME, before
 they judge Kafka or Victoria. Data is expected when the transfer history of the
 OME Kafka forwarder (`DataSyncHistory`) shows a transfer of that category, done
-or failed, since the current Kafka was created, or when the topic holds records
-anyway. The Kafka creation time matters because a pipeline run rebuilds the
-cluster and Kafka, and OME does not resend alerts or telemetry it already sent;
-the history also keeps only the last 1000 entries. A category with neither is
+or failed, since OME began delivering to the current Kafka (its first completed transfer
+after the Kafka was created), or when the topic holds records anyway. A pipeline
+run rebuilds the cluster and Kafka and OME does not resend alerts or telemetry
+it already sent; a transfer that failed before OME reached the new Kafka proves
+nothing. The history also keeps only the last 1000 entries. A category with neither is
 skipped with the reason instead of failing:
 
 - **Telemetry, OME without `PowerService` (older OME or no Power Manager):**
@@ -397,10 +398,10 @@ skipped with the reason instead of failing:
   `PowerService.AddDevices` call. Set `ome_auto_add_monitored_devices: true` in
   `test_config.yml` to let the suite add every OME device to power monitoring
   first (it changes the OME configuration, so it is off by default). OME
-  forwards telemetry hourly, so the telemetry tests keep skipping until the
+  forwards telemetry about every 15 minutes, so the telemetry tests keep skipping until the
   first transfer arrives.
 - **Telemetry, devices monitored but nothing sent yet:** the skip says OME
-  forwards hourly.
+  forwards about every 15 minutes.
 - **Alerts:** the skip shows the newest OME alert, because OME forwards an alert
   only when it raises one.
 - **Topic check (`TEL_FVT_DEPLOY_V077`):** `ome.telemetry` and `ome.alerts` are

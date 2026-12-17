@@ -818,8 +818,12 @@ def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret, since=None):
     forwarder (its last 1000 entries).
 
     Args:
-        since: When given (a UTC datetime), only transfers logged at or after
-            it are counted.
+        since: When given (a UTC datetime, the creation of the current Kafka),
+            only transfers from the first completed transfer at or after it
+            count, as that is when OME began delivering to this Kafka. A
+            transfer that failed before, while OME still pointed at a Kafka
+            that no longer exists, proves nothing, and an OME that delivered
+            nothing yet counts as having sent nothing.
 
     Returns:
         dict with ``state`` (``ok`` or ``unknown``) and ``transfers``
@@ -832,17 +836,27 @@ def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret, since=None):
     )
     if status != "ok" or not isinstance(data, dict):
         return {"state": "unknown", "transfers": {}}
+    entries = [
+        (
+            str(entry["Category"]), str(entry.get("Status")),
+            parse_ome_timestamp(entry.get("TimeStamp")),
+        )
+        for entry in data.get("value", [])
+        if isinstance(entry, dict) and entry.get("Category")
+    ]
+    if since is not None:
+        delivered = [
+            logged for _, state, logged in entries
+            if state == "COMPLETED" and logged is not None and logged >= since
+        ]
+        if not delivered:
+            return {"state": "ok", "transfers": {}}
+        began = min(delivered)
+        entries = [e for e in entries if e[2] is not None and e[2] >= began]
     transfers = {}
-    for entry in data.get("value", []):
-        if not isinstance(entry, dict) or not entry.get("Category"):
-            continue
-        if since is not None:
-            logged = parse_ome_timestamp(entry.get("TimeStamp"))
-            if logged is None or logged < since:
-                continue
-        counts = transfers.setdefault(str(entry["Category"]), {})
-        key = str(entry.get("Status"))
-        counts[key] = counts.get(key, 0) + 1
+    for category, state, _ in entries:
+        counts = transfers.setdefault(category, {})
+        counts[state] = counts.get(state, 0) + 1
     return {"state": "ok", "transfers": transfers}
 
 

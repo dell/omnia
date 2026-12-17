@@ -198,12 +198,17 @@ def test_ome_transfer_history_counts_per_category_and_status(monkeypatch):
         None, "ome", "admin", "secret",
     ) == {"state": "unknown", "transfers": {}}
 
-    # Only transfers logged since the current Kafka was created count.
+    # Only transfers since OME began delivering to the current Kafka count: a
+    # failure before the first completed transfer proves nothing.
     dated = [
         {"Category": "Alerts", "Status": "COMPLETED",
          "TimeStamp": "2026-12-16 18:17:10.001"},
-        {"Category": "Alerts", "Status": "COMPLETED",
-         "TimeStamp": "2026-12-16 20:30:00.000"},
+        {"Category": "Telemetry", "Status": "FAILED",
+         "TimeStamp": "2026-12-16 19:05:00.000"},
+        {"Category": "Health", "Status": "COMPLETED",
+         "TimeStamp": "2026-12-16 19:20:00.000"},
+        {"Category": "Telemetry", "Status": "FAILED",
+         "TimeStamp": "2026-12-16 19:35:00.000"},
         {"Category": "Health", "Status": "FAILED", "TimeStamp": "not a time"},
     ]
     monkeypatch.setattr(
@@ -211,7 +216,12 @@ def test_ome_transfer_history_counts_per_category_and_status(monkeypatch):
     )
     assert ome_func.get_ome_transfer_history(
         None, "ome", "admin", "secret", since=datetime(2026, 12, 16, 19, 0),
-    ) == {"state": "ok", "transfers": {"Alerts": {"COMPLETED": 1}}}
+    ) == {"state": "ok", "transfers": {
+        "Health": {"COMPLETED": 1}, "Telemetry": {"FAILED": 1},
+    }}
+    assert ome_func.get_ome_transfer_history(
+        None, "ome", "admin", "secret", since=datetime(2026, 12, 16, 21, 0),
+    ) == {"state": "ok", "transfers": {}}
     assert ome_func.parse_ome_timestamp("2026-12-16T19:00:01Z") == datetime(
         2026, 12, 16, 19, 0, 1,
     )
@@ -336,8 +346,8 @@ def test_telemetry_is_not_expected_without_monitored_devices(monkeypatch):
     assert "ome_auto_add_monitored_devices" in reason
 
 
-def test_telemetry_waits_for_the_hourly_transfer_when_monitored(monkeypatch):
-    """Monitored devices but no transfer yet: skip and say OME is hourly."""
+def test_telemetry_waits_for_the_next_transfer_when_monitored(monkeypatch):
+    """Monitored devices but no transfer yet: skip and say how often OME sends."""
     module = _fvt_with(
         monkeypatch, {}, monitoring={"state": "monitored", "monitored_count": 3},
     )
@@ -345,7 +355,7 @@ def test_telemetry_waits_for_the_hourly_transfer_when_monitored(monkeypatch):
     reason = module._ome_feed_reason(None, "ome.telemetry")
 
     assert "3 device(s)" in reason
-    assert "hourly" in reason
+    assert "every 15 minutes" in reason
 
 
 def test_auto_add_adds_the_devices_and_says_so(monkeypatch):
