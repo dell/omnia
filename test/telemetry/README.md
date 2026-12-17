@@ -400,17 +400,20 @@ skipped with the reason instead of failing:
   first (it changes the OME configuration, so it is off by default). Only
   devices with a proper license are added: a device that has only an
   evaluation license (or no usable license) is never attempted, because Power
-  Manager rejects it, and a device already monitored is left alone. The skip
-  names how many were added, rejected by OME and left out for their license.
-  OME forwards telemetry about every 15 minutes, so the first data can take up
-  to 15 minutes.
-- **Telemetry, devices monitored but nothing sent yet:** the suite asks OME for
+  Manager rejects it. A device that is already monitored is skipped, so the
+  setting can stay `true`: a second run sends no request when everything is
+  added, and the output shows how many devices were added, already monitored,
+  not attempted and rejected.
+- **Telemetry, devices monitored but nothing sent yet:** OME forwards
+  telemetry about every 15 minutes, so a test that runs right after a
+  deployment may have to wait for the next slot. The suite first asks OME for
   its telemetry right away (`DataForwardingService.OnDemandTransfer`, a delta
-  transfer) and waits up to 60 s for it in Kafka, so a test that runs just
-  after a deployment does not have to wait for OME's next 15-minute slot.
-  OME sends what it collected since its last successful transfer. If nothing
-  arrives (OME had no earlier transfer to compare with), the skip says OME
-  forwards about every 15 minutes.
+  transfer: OME sends what it collected since its last successful transfer),
+  then looks in Kafka every minute for up to 16 minutes (one slot plus a
+  minute) and prints the progress, for example `Waiting for OME telemetry in
+  'ome.telemetry': not there yet (check 3, 2 of 16 min)`. The waiting happens
+  once for all OME telemetry tests. If nothing arrives, the skip says OME sent
+  no telemetry in 16 minutes.
 - **Alerts:** the skip shows the newest OME alert, because OME forwards an alert
   only when it raises one.
 - **Topic check (`TEL_FVT_DEPLOY_V077`):** `ome.telemetry` and `ome.alerts` are

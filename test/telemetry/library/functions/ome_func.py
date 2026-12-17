@@ -784,12 +784,12 @@ def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
 
     Returns:
         dict with ``success`` (nothing failed to add and at least one device
-        has a proper license), ``added``, ``rejected`` and ``unlicensed``
-        (device counts) and ``error``.
+        has a proper license), ``added``, ``already`` (monitored before),
+        ``rejected`` and ``unlicensed`` (device counts) and ``error``.
     """
     result = {
-        "success": False, "added": 0, "rejected": 0, "unlicensed": 0,
-        "error": "",
+        "success": False, "added": 0, "already": 0, "rejected": 0,
+        "unlicensed": 0, "error": "",
     }
     data, status = _ome_get(
         host, ome_ip, ome_user, ome_secret,
@@ -821,6 +821,7 @@ def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
             if isinstance(item, dict) and str(item.get("Id", "")).isdigit()
         }
     todo = [device_id for device_id in licensed if device_id not in monitored]
+    result["already"] = len(licensed) - len(todo)
     if not todo:
         result["success"] = True
         return result

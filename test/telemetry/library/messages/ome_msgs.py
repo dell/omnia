@@ -139,15 +139,29 @@ OME_LOG_MSGS: Dict[str, str] = {
         "ome_auto_add_monitored_devices: true in test_config.yml"
     ),
     "ome_feed_monitored_waiting": (
-        "OME has {count} device(s) in power monitoring but sent no telemetry "
-        "within {wait}s of an on-demand transfer request; it forwards about "
-        "every 15 minutes"
+        "OME has {count} device(s) in power monitoring but sent no telemetry in "
+        "{minutes} minutes (an on-demand transfer was requested and Kafka was "
+        "checked every minute); it forwards about every 15 minutes"
     ),
     "ome_feed_devices_added": (
-        "Added {count} device(s) with a proper license to OME power monitoring "
-        "({rejected} rejected by OME; {unlicensed} with only an evaluation "
-        "license were not attempted). OME forwards telemetry about every 15 "
-        "minutes, so the first data can take up to 15 minutes"
+        "OME power monitoring: {added} device(s) added, {already} already "
+        "monitored, {unlicensed} not attempted (only an evaluation license), "
+        "{rejected} rejected by OME"
+    ),
+    "ome_telemetry_requested": (
+        "Asked OME for its telemetry now (on-demand transfer)"
+    ),
+    "ome_telemetry_request_failed": (
+        "OME did not accept the on-demand transfer request ({error}); waiting "
+        "for its next scheduled transfer"
+    ),
+    "ome_telemetry_waiting": (
+        "Waiting for OME telemetry in '{topic}': not there yet (check {checks}, "
+        "{elapsed} of {total} min). OME sends about every 15 minutes; checking "
+        "again"
+    ),
+    "ome_telemetry_arrived": (
+        "OME telemetry reached '{topic}' after {elapsed} min"
     ),
     "ome_feed_add_failed": (
         "Could not add devices to OME power monitoring: {error}"

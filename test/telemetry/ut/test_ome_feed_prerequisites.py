@@ -22,6 +22,7 @@ read, nothing is skipped.
 """
 
 import importlib.util
+import itertools
 import json
 from datetime import datetime
 from pathlib import Path
@@ -154,7 +155,8 @@ def test_add_ome_monitored_devices_posts_every_device_id(monkeypatch):
     result = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
 
     assert result == {
-        "success": True, "added": 2, "rejected": 0, "unlicensed": 1, "error": "",
+        "success": True, "added": 2, "already": 0, "rejected": 0,
+        "unlicensed": 1, "error": "",
     }
     template, args = calls[0]
     assert template == "ome_add_power_devices"
@@ -166,8 +168,19 @@ def test_add_ome_monitored_devices_posts_every_device_id(monkeypatch):
     monkeypatch.setattr(
         ome_func, "_ome_get", _fake_ome(licenses, licenses, monitored=[10102]),
     )
-    ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
+    already = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
     assert json.loads(calls[0][1][0]) == {"Ids": [10103]}
+    assert already["already"] == 1
+
+    # Everything licensed is already monitored: no request is sent at all.
+    calls.clear()
+    monkeypatch.setattr(
+        ome_func, "_ome_get",
+        _fake_ome(licenses, licenses, monitored=[10102, 10103]),
+    )
+    nothing = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
+    assert (nothing["success"], nothing["added"], nothing["already"]) == (True, 0, 2)
+    assert not calls
 
     # One device OME cannot monitor rejects the whole request: add one by one.
     calls.clear()
@@ -322,7 +335,7 @@ def test_ome_newest_alert(monkeypatch, answer, expected):
 
 def _fvt_with(monkeypatch, transfers, records=False, monitoring=None,
               auto_add=False, added=None, history_state="ok", attempts=1,
-              kafka_script=None, transfer_ok=True):
+              kafka_script=None, transfer_ok=True, clock_step=100):
     """Load the OME FVT module with fake OME and Kafka answers.
 
     ``transfers`` is the per-category history; ``records`` tells whether the
@@ -355,10 +368,15 @@ def _fvt_with(monkeypatch, transfers, records=False, monitoring=None,
         return {"success": success, "attempts": attempts}
 
     monkeypatch.setattr(module, "verify_ome_data_in_kafka", probe)
+    states = list(monitoring) if isinstance(monitoring, list) else [
+        monitoring or {"state": "none", "monitored_count": 0},
+    ]
     monkeypatch.setattr(
         module, "get_ome_power_monitoring",
-        lambda *args: monitoring or {"state": "none", "monitored_count": 0},
+        lambda *args: states.pop(0) if len(states) > 1 else states[0],
     )
+    clock = itertools.count(0, clock_step)
+    module.time = SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda _s: None)
     monkeypatch.setattr(
         module, "get_ome_newest_alert", lambda *args: "2026-12-09 18:16:48.499",
     )
@@ -376,8 +394,8 @@ def _fvt_with(monkeypatch, transfers, records=False, monitoring=None,
     monkeypatch.setattr(
         module, "add_ome_monitored_devices",
         lambda *args: added or {
-            "success": True, "added": 12, "rejected": 0, "unlicensed": 3,
-            "error": "",
+            "success": True, "added": 12, "already": 0, "rejected": 0,
+            "unlicensed": 3, "error": "",
         },
     )
     return module
@@ -422,8 +440,9 @@ def test_telemetry_is_not_expected_without_monitored_devices(monkeypatch):
     assert "ome_auto_add_monitored_devices" in reason
 
 
-def test_telemetry_waits_for_the_next_transfer_when_monitored(monkeypatch):
-    """Monitored devices: ask OME for its telemetry now, and skip only if none comes."""
+def test_telemetry_waits_for_the_next_transfer_when_monitored(
+        monkeypatch, capsys):
+    """Monitored devices: ask OME now, check Kafka every minute, print the progress."""
     monitored = {"state": "monitored", "monitored_count": 3}
     module = _fvt_with(monkeypatch, {}, monitoring=monitored)
 
@@ -431,30 +450,54 @@ def test_telemetry_waits_for_the_next_transfer_when_monitored(monkeypatch):
 
     assert module.transfers == [True]
     assert "3 device(s)" in reason
+    assert "16 minutes" in reason
     assert "every 15 minutes" in reason
+    assert "Waiting for OME telemetry in 'ome.telemetry': not there yet" in (
+        capsys.readouterr().out
+    )
 
-    # The on-demand transfer delivers the data: the telemetry is expected.
+    # The telemetry arrives on a later check: it is expected, and the output says so.
     module = _fvt_with(
-        monkeypatch, {}, monitoring=monitored, kafka_script=[False, True],
+        monkeypatch, {}, monitoring=monitored, kafka_script=[False, False, True],
     )
     assert module._ome_feed_reason(None, "ome.telemetry") == ""
-    assert module.kafka_probes[-1][1] > module.kafka_probes[0][1]
+    assert "OME telemetry reached 'ome.telemetry'" in capsys.readouterr().out
+    assert module.kafka_probes[-1][1] == 60
 
-    # Without devices in power monitoring no transfer is requested.
+    # Without devices in power monitoring nothing is requested or waited for.
     module = _fvt_with(monkeypatch, {})
     module._ome_feed_reason(None, "ome.telemetry")
     assert module.transfers == []
+    assert len(module.kafka_probes) == 1
 
 
-def test_auto_add_adds_the_devices_and_says_so(monkeypatch):
-    """The opt-in adds the devices and the skip reports how many."""
-    module = _fvt_with(monkeypatch, {}, auto_add=True)
+def test_auto_add_adds_the_devices_and_says_so(monkeypatch, capsys):
+    """The opt-in adds the licensed devices, prints the counts and then waits."""
+    states = [
+        {"state": "none", "monitored_count": 0},
+        {"state": "monitored", "monitored_count": 12},
+    ]
+    module = _fvt_with(monkeypatch, {}, auto_add=True, monitoring=states)
 
     reason = module._ome_feed_reason(None, "ome.telemetry")
 
-    assert "Added 12 device(s)" in reason
-    assert "0 rejected" in reason
-    assert "3 with only an evaluation license were not attempted" in reason
+    printed = capsys.readouterr().out
+    assert "12 device(s) added, 0 already monitored, 3 not attempted" in printed
+    assert "12 device(s) added" in reason
+    assert "3 not attempted" in reason
+    assert module.transfers == [True]
+
+    # With everything added before, the opt-in only reports it.
+    module = _fvt_with(
+        monkeypatch, {}, auto_add=True,
+        monitoring={"state": "monitored", "monitored_count": 9},
+        added={
+            "success": True, "added": 0, "already": 9, "rejected": 0,
+            "unlicensed": 3, "error": "",
+        },
+    )
+    module._ome_feed_reason(None, "ome.telemetry")
+    assert "0 device(s) added, 9 already monitored" in capsys.readouterr().out
 
 
 def test_auto_add_failure_keeps_the_reason_and_the_error(monkeypatch):
@@ -462,8 +505,8 @@ def test_auto_add_failure_keeps_the_reason_and_the_error(monkeypatch):
     module = _fvt_with(
         monkeypatch, {}, auto_add=True,
         added={
-            "success": False, "added": 0, "rejected": 12, "unlicensed": 0,
-            "error": "HTTP 403",
+            "success": False, "added": 0, "already": 0, "rejected": 12,
+            "unlicensed": 0, "error": "HTTP 403",
         },
     )
 

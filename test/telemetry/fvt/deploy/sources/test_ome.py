@@ -108,10 +108,10 @@ from library.vars import (
     TEST_CASES as TC,
 )
 from library.vars.ome_vars import (
-    OME_ALERTS_TOPIC_SUFFIX,
     OME_TELEMETRY_TOPIC_SUFFIX,
     OME_FEED_PROBE_TIMEOUT_SECONDS,
-    OME_ON_DEMAND_WAIT_SECONDS,
+    OME_TELEMETRY_RECHECK_SECONDS,
+    OME_TELEMETRY_WAIT_SECONDS,
     OME_TRANSFER_CATEGORIES,
 )
 
@@ -179,69 +179,109 @@ def _skip_if_configure_ome_false(test_log=None):
         )
 
 
-def _ome_no_data_hint(host, suffix, access):
-    """Explain why OME has no data of this kind (context for the skip reason).
+def _progress(test_log, message):
+    """Show a progress line in the test output."""
+    if test_log:
+        test_log.check(message)
+    else:
+        print(message)
 
-    With ``ome_auto_add_monitored_devices`` the devices are added here for
-    telemetry (opt-in, it changes the OME configuration).
+
+def _prepare_power_monitoring(host, access, test_log):
+    """Read the power monitoring state; with the opt-in, add the missing devices.
+
+    ``ome_auto_add_monitored_devices`` changes the OME configuration, so it is
+    opt-in. It is safe to leave on: a device already monitored is skipped, a
+    device without a proper license is never attempted, and the output shows
+    how many were added, already monitored, not attempted and rejected.
+
+    Returns:
+        tuple: (monitoring state, add result or ``None``)
     """
-    if suffix == OME_ALERTS_TOPIC_SUFFIX:
-        return OME_LOG_MSGS["ome_feed_no_alert"].format(
-            newest=get_ome_newest_alert(host, *access),
-        )
     monitoring = get_ome_power_monitoring(host, *access)
-    if monitoring["state"] == "unsupported":
+    if monitoring["state"] in ("unsupported", "unknown") or not load_test_config().get(
+            "ome_auto_add_monitored_devices", False):
+        return monitoring, None
+    added = add_ome_monitored_devices(host, *access)
+    if added["success"]:
+        _progress(test_log, OME_LOG_MSGS["ome_feed_devices_added"].format(**added))
+        if added["added"]:
+            monitoring = get_ome_power_monitoring(host, *access)
+    return monitoring, added
+
+
+def _telemetry_hint(monitoring, added):
+    """Explain why OME has no telemetry (context for the skip reason)."""
+    state = monitoring["state"]
+    if state == "unsupported":
         return OME_LOG_MSGS["ome_feed_no_power_service"].format(
             version=monitoring["version"],
         )
-    if monitoring["state"] == "monitored":
-        return OME_LOG_MSGS["ome_feed_monitored_waiting"].format(
-            count=monitoring["monitored_count"], wait=OME_ON_DEMAND_WAIT_SECONDS,
+    if state == "monitored":
+        waiting = OME_LOG_MSGS["ome_feed_monitored_waiting"].format(
+            count=monitoring["monitored_count"],
+            minutes=OME_TELEMETRY_WAIT_SECONDS // 60,
         )
-    if monitoring["state"] != "none":
+        if added and added["success"]:
+            return OME_LOG_MSGS["ome_feed_devices_added"].format(**added) + ". " + waiting
+        return waiting
+    if state != "none":
         return ""
-    no_devices = OME_LOG_MSGS["ome_feed_no_monitored_devices"]
-    if not load_test_config().get("ome_auto_add_monitored_devices", False):
-        return no_devices
-    added = add_ome_monitored_devices(host, *access)
-    if added["success"]:
-        return OME_LOG_MSGS["ome_feed_devices_added"].format(
-            count=added["added"], rejected=added["rejected"],
-            unlicensed=added["unlicensed"],
-        )
-    return no_devices + ". " + OME_LOG_MSGS["ome_feed_add_failed"].format(
-        error=added["error"],
-    )
+    hint = OME_LOG_MSGS["ome_feed_no_monitored_devices"]
+    if added and not added["success"]:
+        hint += ". " + OME_LOG_MSGS["ome_feed_add_failed"].format(error=added["error"])
+    return hint
 
 
-def _telemetry_delivered_on_demand(host, access, topic_name):
-    """Ask OME for its telemetry now and return whether it reached Kafka.
+def _wait_for_telemetry(host, access, topic_name, test_log):
+    """Ask OME for its telemetry now, then look in Kafka every minute for 16 minutes.
 
-    OME sends telemetry about every 15 minutes, so a test that runs right after
-    a deployment would otherwise wait for the next slot. It only asks when
-    devices are in power monitoring, and OME sends what it collected since its
-    last successful transfer within seconds.
+    OME forwards telemetry about every 15 minutes, so a test that runs right
+    after a deployment may have to wait for the next slot. The on-demand
+    transfer makes OME send what it collected since its last transfer within
+    seconds; when it cannot, the next scheduled transfer arrives within a slot.
+    Progress is printed at every check.
+
+    Returns:
+        bool: whether the telemetry reached Kafka.
     """
-    monitoring = get_ome_power_monitoring(host, *access)
-    if monitoring["state"] != "monitored":
-        return False
-    if not request_ome_telemetry_transfer(host, *access)["success"]:
-        return False
-    probe = verify_ome_data_in_kafka(
-        host, topic=topic_name, timeout_seconds=OME_ON_DEMAND_WAIT_SECONDS,
-    )
-    return probe["success"]
+    requested = request_ome_telemetry_transfer(host, *access)
+    _progress(test_log, OME_LOG_MSGS["ome_telemetry_requested"] if requested["success"]
+              else OME_LOG_MSGS["ome_telemetry_request_failed"].format(
+                  error=requested["error"]))
+    total = OME_TELEMETRY_WAIT_SECONDS // 60
+    start = time.monotonic()
+    checks = 0
+    while True:
+        checks += 1
+        checked_at = time.monotonic()
+        probe = verify_ome_data_in_kafka(
+            host, topic=topic_name, timeout_seconds=OME_TELEMETRY_RECHECK_SECONDS,
+        )
+        elapsed = time.monotonic() - start
+        if probe["success"]:
+            _progress(test_log, OME_LOG_MSGS["ome_telemetry_arrived"].format(
+                topic=topic_name, elapsed=int(elapsed // 60)))
+            return True
+        if elapsed >= OME_TELEMETRY_WAIT_SECONDS:
+            return False
+        _progress(test_log, OME_LOG_MSGS["ome_telemetry_waiting"].format(
+            topic=topic_name, checks=checks, elapsed=int(elapsed // 60), total=total))
+        spare = OME_TELEMETRY_RECHECK_SECONDS - (time.monotonic() - checked_at)
+        if spare > 0:
+            time.sleep(spare)
 
 
-def _ome_feed_reason(host, topic):
+def _ome_feed_reason(host, topic, test_log=None):
     """Return why OME sent no data to ``topic`` (``""`` when it is expected).
 
     The source decides: data is expected when OME's own transfer history shows
     a transfer of that category since OME began delivering to the current
     Kafka, or when the topic holds records anyway. For telemetry with devices
-    in power monitoring, an on-demand transfer is requested first, so the data
-    does not wait for OME's next 15-minute slot. Only when OME sent nothing and
-    Kafka is empty is the topic "not expected", with the reason. When OME or Kafka cannot be read,
+    in power monitoring, an on-demand transfer is requested and Kafka is checked
+    every minute for up to 16 minutes (OME's slot is 15 minutes), printing the
+    progress. Only when OME sent nothing and Kafka is empty is the topic "not
+    expected", with the reason. When OME or Kafka cannot be read,
     nothing is skipped, so a real gap still fails. Cached per topic family for
     the session.
     """
@@ -265,26 +305,31 @@ def _ome_feed_reason(host, topic):
                 host, topic=name,
                 timeout_seconds=OME_FEED_PROBE_TIMEOUT_SECONDS,
             )
-            if (
-                not probe["success"] and probe.get("attempts", 0) > 0
-                and suffix == OME_TELEMETRY_TOPIC_SUFFIX
-            ):
-                probe["success"] = _telemetry_delivered_on_demand(
-                    host, access, name,
-                )
             if not probe["success"] and probe.get("attempts", 0) > 0:
-                reason = OME_LOG_MSGS["ome_feed_none_sent"].format(
-                    category=category, topic=name,
-                )
-                hint = _ome_no_data_hint(host, suffix, access)
-                reason += f". {hint}" if hint else ""
+                if suffix == OME_TELEMETRY_TOPIC_SUFFIX:
+                    monitoring, added = _prepare_power_monitoring(
+                        host, access, test_log,
+                    )
+                    if monitoring["state"] == "monitored" and _wait_for_telemetry(
+                            host, access, name, test_log):
+                        probe["success"] = True
+                    hint = _telemetry_hint(monitoring, added)
+                else:
+                    hint = OME_LOG_MSGS["ome_feed_no_alert"].format(
+                        newest=get_ome_newest_alert(host, *access),
+                    )
+                if not probe["success"]:
+                    reason = OME_LOG_MSGS["ome_feed_none_sent"].format(
+                        category=category, topic=name,
+                    )
+                    reason += f". {hint}" if hint else ""
     _ome_feed_reasons[suffix] = reason
     return reason
 
 
 def _skip_if_ome_feed_not_expected(host, topic, test_log=None):
     """Skip when OME sent no data of this kind (see ``_ome_feed_reason``)."""
-    reason = _ome_feed_reason(host, topic)
+    reason = _ome_feed_reason(host, topic, test_log)
     if reason:
         _skip_with_log(test_log, reason)
 
@@ -953,7 +998,7 @@ def test_ome_kafka_topics(host):
     # send; a topic missing for that reason is not a failure of the pipeline.
     excused = {
         topic: reason for topic in missing
-        if (reason := _ome_feed_reason(host, topic))
+        if (reason := _ome_feed_reason(host, topic, tl))
     }
     missing = [topic for topic in missing if topic not in excused]
     success = result["success"] or (bool(excused) and not missing)
