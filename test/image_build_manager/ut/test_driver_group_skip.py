@@ -58,6 +58,17 @@ def _catalog_architecture_cases():
 
 CATALOG_ARCHITECTURE_CASES = tuple(_catalog_architecture_cases())
 
+
+def _base_only_groups(catalog_file):
+    """Return the layers made of base-OS components only (their packages are in the base image)."""
+    document = json.loads(catalog_file.read_text(encoding="utf-8"))
+    return {
+        layer["name"]
+        for layer in document["catalog"]["functionallayer"]
+        if layer.get("components")
+        and all(str(name).startswith("baseos") for name in layer["components"])
+    }
+
 # Add parse_catalog module to path
 _PLUGINS_DIR = (
     REPO_ROOT / "src" / "image_build_manager" / "plugins" / "modules"
@@ -415,7 +426,14 @@ def test_all_bundled_catalogs_resolve_nonempty_build_inputs(
 
     assert result["base_image_packages"]
     assert result["compute_images_dict"]
+    base_only = _base_only_groups(catalog_file)
     assert all(
         group["packages"]
-        for group in result["compute_images_dict"].values()
+        for name, group in result["compute_images_dict"].items()
+        if name not in base_only
     )
+    assert all(
+        not result["compute_images_dict"][name]["packages"]
+        for name in base_only
+        if name in result["compute_images_dict"]
+    ), "a layer of base-OS components only adds no package beyond the base image"
