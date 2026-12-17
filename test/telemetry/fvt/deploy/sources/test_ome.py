@@ -38,6 +38,7 @@ the deployed configuration.
 """
 
 from datetime import datetime
+import textwrap
 import time
 from uuid import uuid4
 
@@ -122,9 +123,12 @@ _ome_feed_reasons = {}  # topic suffix -> why OME sent no data ("" = expected)
 
 
 def _skip_with_log(test_log, message, details=None):
-    """Record a visible skip result before handing control to pytest."""
+    """Record a visible skip with its whole reason (the headline is cut at 100 characters)."""
     if test_log:
-        test_log.skipped(message, details)
+        test_log.skipped(
+            message.partition(":")[0],
+            details or "\n".join(textwrap.fill(line, 96) for line in message.splitlines()),
+        )
     pytest.skip(message)
 
 

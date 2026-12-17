@@ -875,7 +875,7 @@ def parse_ome_timestamp(value):
         try:
             return datetime.strptime(text, time_format)
         except ValueError:
-            continue
+            pass
     return None
 
 
@@ -884,14 +884,11 @@ def get_kafka_created_at(host):
 
     A pipeline run rebuilds Kafka and OME does not resend what it already sent.
     """
-    command = (
-        f"kubectl get kafka {KAFKA_CR_NAME} -n {TELEMETRY_NAMESPACE} "
-        "-o jsonpath='{.metadata.creationTimestamp}'"
+    result = run_on_kube_vip(
+        host, f"kubectl get kafka {KAFKA_CR_NAME} -n {TELEMETRY_NAMESPACE} "
+        "-o jsonpath='{.metadata.creationTimestamp}'",
     )
-    result = run_on_kube_vip(host, command)
-    if result.rc != 0:
-        return None
-    return parse_ome_timestamp(result.stdout.strip().strip("'"))
+    return parse_ome_timestamp(result.stdout.strip().strip("'")) if result.rc == 0 else None
 
 
 def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret, since=None):
@@ -952,10 +949,8 @@ def get_ome_newest_alert(host, ome_ip, ome_user, ome_secret):
     )
     if status != "ok" or not isinstance(data, dict):
         return "unknown"
-    items = data.get("value", [])
-    if items and isinstance(items[0], dict) and items[0].get("TimeStamp"):
-        return str(items[0]["TimeStamp"])
-    return "none"
+    newest = (data.get("value") or [{}])[0]
+    return str(newest.get("TimeStamp") or "none") if isinstance(newest, dict) else "none"
 
 
 # -------------------------------------------------------------------------
