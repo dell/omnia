@@ -90,8 +90,11 @@ else:
 
     # Compatibility shim for developers running the retained source tests
     # directly with their full development dependencies installed.
-    import sqlalchemy.dialects.sqlite.base as sqlite_base
-    from sqlalchemy import JSON
+    try:
+        import sqlalchemy.dialects.sqlite.base as sqlite_base
+        from sqlalchemy import JSON
 
-    if not hasattr(sqlite_base, "JSONB"):
-        sqlite_base.JSONB = JSON
+        if not hasattr(sqlite_base, "JSONB"):
+            sqlite_base.JSONB = JSON
+    except ImportError:
+        pass

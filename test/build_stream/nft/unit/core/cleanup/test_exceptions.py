@@ -14,12 +14,15 @@
 
 """Unit tests for Cleanup domain exceptions."""
 
+import pytest
+
 from core.cleanup.exceptions import (
     AlreadyCleanedError,
     CleanupDomainError,
     CleanupNfsFailedError,
     CleanupS3FailedError,
     CleanupStateInvalidError,
+    CleanupSubmissionFailedError,
     RetentionLimitExceededError,
 )
 
@@ -106,6 +109,19 @@ class TestCleanupS3FailedError:
     def test_inherits_from_base(self):
         """Should inherit from CleanupDomainError."""
         exc = CleanupS3FailedError("ig-789", 1, "err")
+        assert isinstance(exc, CleanupDomainError)
+
+
+@pytest.mark.unit
+class TestCleanupSubmissionFailedError:
+    """Tests for CleanupSubmissionFailedError."""
+
+    def test_message_says_nothing_changed_and_retry(self):
+        exc = CleanupSubmissionFailedError("group-1")
+        assert exc.image_group_id == "group-1"
+        assert "group-1" in exc.message
+        assert "No artifacts were removed" in exc.message
+        assert "retry" in exc.message
         assert isinstance(exc, CleanupDomainError)
 
 

@@ -188,36 +188,6 @@ exceptions:
     kind: false-positive
     reason: "Build Stream drives other domains' playbooks by design (playbook_registry.py); restart.yml reuses the Orchestrator PXE stage."
   - scope: src
-    domain: orchestrator
-    check: "No executable cross-domain source coupling"
-    match: "direct references to other domain"
-    kind: known-debt
-    reason: "Header line of the finding list; each listed file is waived separately."
-  - scope: src
-    domain: orchestrator
-    check: "No executable cross-domain source coupling"
-    match: "ansible.cfg"
-    kind: known-debt
-    reason: "roles_path lists build_stream/roles but no Orchestrator role uses it; remove the unused entry."
-  - scope: src
-    domain: orchestrator
-    check: "ib_ipv6_config"
-    match: "*"
-    kind: known-debt
-    reason: "Role has no README.md (Galaxy role requirement)."
-  - scope: src
-    domain: orchestrator
-    check: "README.md in every role"
-    match: "*"
-    kind: known-debt
-    reason: "ib_ipv6_config has no README.md."
-  - scope: src
-    domain: orchestrator
-    check: "Inline error messages deduction"
-    match: "*"
-    kind: known-debt
-    reason: "address_verifier.py appends two inline error strings (lines 650 and 653) instead of using the messages module."
-  - scope: src
     domain: utils
     check: "*"
     match: "Missing: README.md"

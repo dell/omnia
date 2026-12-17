@@ -59,6 +59,9 @@ def _registry_lab():
 @pytest.fixture(name="lab")
 def _lab():
     """A disposable local fixture image and a private working directory."""
+    reason = lab_skip_reason()
+    if reason:
+        pytest.skip(reason)
     run, wd = new_run(), workdir()
     yield run, wd
     remove_run(run["repo"])
