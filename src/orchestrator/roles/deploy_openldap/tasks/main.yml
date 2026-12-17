@@ -57,7 +57,7 @@
 
     - name: Set OpenLDAP certificate identity facts
       ansible.builtin.set_fact:
-        ldap_server_name: "{{ hostvars['localhost']['host_name'] }}.{{ hostvars['localhost']['domain_name'] }}"
+        ldap_server_name: "{{ hostvars['localhost']['oim_canonical_name'] }}"
         ldap_server_ipv6: >-
           {%- set _admin = (_ldap_net_spec.Networks | default([])
                             | selectattr('admin_network', 'defined')

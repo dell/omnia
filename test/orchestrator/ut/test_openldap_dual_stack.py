@@ -181,7 +181,7 @@ class TestCertificateIdentityFacts:
                 {"admin_network": {"admin_addr_mode": mode, "primary_oim_admin_ipv6": IPV6}}
             ]
         }
-        variables = {"_ldap_net_spec": spec, "host_name": "omniacp", "domain_name": DOMAIN}
+        variables = {"_ldap_net_spec": spec, "oim_canonical_name": NAME}
         result, values = support.run_tasks(
             tmp_path, [task], variables, outputs=("ldap_server_name", "ldap_server_ipv6")
         )

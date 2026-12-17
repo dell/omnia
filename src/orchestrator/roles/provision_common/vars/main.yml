@@ -314,3 +314,10 @@ provision_ci_group_common_template_rescue_msg: |
   The common cloud-init group template could not be rendered.
   What to fix: confirm the template exists and all values it uses are defined.
   Then re-run provisioning.
+
+oim_canonical_name_dns_mismatch_msg: |
+  The OIM canonical name {{ oim_canonical_name }} (SYSTEM_OIM_HOSTNAME, else
+  SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME) differs from the name CoreDNS serves for the OIM,
+  {{ cluster_name }}.{{ cluster_domain }}. Nodes would be configured with a name they cannot resolve.
+  What to fix: make SYSTEM_OIM_HOSTNAME equal to <SYSTEM_HOSTNAME>.<SYSTEM_DOMAIN_NAME> in omnia.env
+  (it is derived by omnia.sh and omnia-cli, so normally do not set it), then re-run the orchestrator.

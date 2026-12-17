@@ -57,6 +57,14 @@
     fail_msg: "{{ domain_name_invalid_fail_msg }}"
     quiet: true
 
+- name: Resolve the OIM canonical name (SYSTEM_OIM_HOSTNAME, else SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME)
+  ansible.builtin.set_fact:
+    oim_canonical_name: >-
+      {{ (lookup('env', 'SYSTEM_OIM_HOSTNAME') | default('', true) | trim)
+         if (lookup('env', 'SYSTEM_OIM_HOSTNAME') | default('', true) | trim) | length > 0
+         else (host_name ~ '.' ~ domain_name) }}
+    cacheable: true
+
 - name: Resolve component data paths
   ansible.builtin.set_fact:
     orchestrator_data_path: >-
