@@ -122,6 +122,8 @@ def classify_host(value: object) -> Tuple[Optional[str], str]:
         return None, "template syntax is not accepted"
     if "[" in value or "]" in value:
         return None, "an IPv6 address must be given without brackets"
+    if "%" in value:
+        return None, "an IPv6 zone index (%) is not accepted"
     try:
         address = ipaddress.ip_address(value)
     except ValueError:

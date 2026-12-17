@@ -23,6 +23,7 @@ from cadence_manager import (
     DEFAULT_CADENCE_CATALOG_FILENAME,
     DEFAULT_CADENCE_INTERVAL_DAYS,
     DEFAULT_CADENCE_PLAYBOOK_NAME,
+    _load_host_rule,
     _load_unified_config,
     load_cadence_config,
 )
@@ -412,3 +413,10 @@ cadence:
 
         assert result["gitlab_api_token"] == "glpat-test"
         assert result["gitlab_project_id"] == "7"
+
+
+@pytest.mark.unit
+def test_missing_host_rule_is_an_import_error(tmp_path):
+    """A missing host_rule.py disables cadence (ImportError) instead of stopping the watcher."""
+    with pytest.raises(ImportError, match="cannot load the host rule"):
+        _load_host_rule(tmp_path / "host_rule.py")

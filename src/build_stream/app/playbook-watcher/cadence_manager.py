@@ -90,11 +90,20 @@ HOST_RULE_PATH = (
 )
 
 
-def _load_host_rule():
-    """Load the shared host rule module by file path."""
-    spec = importlib.util.spec_from_file_location("bsm_host_rule", HOST_RULE_PATH)
+def _load_host_rule(path: Path = HOST_RULE_PATH):
+    """Load the shared host rule module by file path.
+
+    A missing or unreadable file raises ImportError, which the playbook watcher
+    already treats as "cadence unavailable" instead of failing to start.
+    """
+    spec = importlib.util.spec_from_file_location("bsm_host_rule", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load the host rule from {path}")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except OSError as exc:
+        raise ImportError(f"cannot load the host rule from {path}: {exc}") from exc
     return module
 
 

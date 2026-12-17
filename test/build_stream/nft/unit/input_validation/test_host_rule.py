@@ -84,6 +84,8 @@ class TestHostForms:
 
     @pytest.mark.parametrize("value,reason", [
         ("[fd00::60]", "without brackets"),
+        ("fd00::1%eth0", "zone index"),
+        ("fe80::1%eth0", "zone index"),
         ("fe80::1", "link-local"),
         ("127.0.0.1", "loopback"),
         ("::1", "loopback"),
