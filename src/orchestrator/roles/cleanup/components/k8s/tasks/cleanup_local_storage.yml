@@ -13,7 +13,7 @@
 # limitations under the License.
 
 ---
-# Kafka Local Storage Cleanup and Teardown (ER-ORCH-011 FR-5.1, FR-5.2, AC-006)
+# Kafka and Etcd Local Storage Cleanup and Teardown (ER-ORCH-011 FR-5.1, FR-5.2, AC-006)
 
 - name: Kafka Local Storage | Identify declared Kafka local storage entries
   ansible.builtin.set_fact:
@@ -58,12 +58,198 @@
         (cleanup_k8s_omnia_config.service_k8s_cluster | default([]) | first | default({})).virtual_ip_address
         | default((cleanup_k8s_omnia_config.service_k8s_cluster | default([]) | first | default({})).kube_vip | default('', true), true)
       }}
-  when: (_cleanup_kafka_disk_entries | default([]) | length) > 0
+  when:
+    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
+      (_cleanup_etcd_disk_entries | default([]) | length) > 0
+
+- name: Local Storage | Resolve local NFS share directory
+  ansible.builtin.set_fact:
+    _cleanup_k8s_local_share_dir: >-
+      {{
+        cleanup_k8s_mount_point
+        if (cleanup_k8s_mount_point | default('') | length > 0 and (cleanup_k8s_mount_point ~ '/cluster_state') is directory)
+        else (cleanup_k8s_nfs_source.split(':')[1] if ':' in (cleanup_k8s_nfs_source | default('')) else '')
+        if (':' in (cleanup_k8s_nfs_source | default('')) and ((cleanup_k8s_nfs_source.split(':')[1]) ~ '/cluster_state') is directory)
+        else cleanup_k8s_mount_point
+      }}
+
+# Read the PXE mapping CSV early so it is available for HAProxy control-plane
+# node selection (below) as well as the later etcd node discovery. The CSV
+# lives on the OIM (localhost) and is always available even when the cluster
+# is down. This is a harmless read (slurp) so it runs in both preserve and
+# wipe modes.
+- name: Local Storage | Read PXE mapping CSV for node discovery
+  ansible.builtin.slurp:
+    src: "{{ pxe_mapping_file_path }}"
+  register: _pxe_mapping_raw
+  failed_when: false
+  when:
+    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
+      (_cleanup_etcd_disk_entries | default([]) | length) > 0
+    - pxe_mapping_file_path | default('') | length > 0
+
+# In HAProxy (multi-subnet) mode there is no floating VIP on the network.
+# The virtual_ip_address from omnia_config.yml exists in config but no host
+# answers on that IP, so delegating kubectl/helm to it would time out.
+# Detect the mode from the cluster marker files (advertisement_mode: bgp)
+# and override cleanup_kube_vip with a real control-plane node IP.
+- name: Local Storage | Detect HAProxy mode from cluster markers
+  ansible.builtin.shell: |
+    set -o pipefail
+    for f in {{ _cleanup_k8s_local_share_dir }}/cluster_state/cluster_initialized_*; do
+      [ -f "$f" ] || continue
+      if grep -q 'advertisement_mode:.*bgp' "$f" 2>/dev/null; then
+        echo "haproxy"
+        exit 0
+      fi
+    done
+    if [ -f "{{ _cleanup_k8s_local_share_dir }}/haproxy/haproxy.cfg" ]; then
+      echo "haproxy"
+      exit 0
+    fi
+    echo "vip"
+  args:
+    executable: /bin/bash
+  register: _cleanup_detected_api_mode
+  changed_when: false
+  failed_when: false
+  when:
+    - _cleanup_k8s_local_share_dir | default('') | length > 0
+    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
+      (_cleanup_etcd_disk_entries | default([]) | length) > 0
+
+# Resolve a real control-plane node IP for HAProxy mode. We use the PXE
+# mapping CSV as the authoritative source because it identifies control-plane
+# nodes by functional group name (service_kube_control_plane_*). The marker
+# files (cluster_initialized_*) cover ALL nodes (workers included) and sort
+# alphabetically, so picking the first one could land on a worker that has
+# no /etc/kubernetes/admin.conf — causing the API reachability check to fail
+# and silently skipping all kubectl/helm cleanup.
+- name: Local Storage | Find a real control-plane node IP for HAProxy mode
+  ansible.builtin.set_fact:
+    _cleanup_haproxy_cp_ip: >-
+      {{
+        (
+          (_pxe_mapping_raw.content | default('') | b64decode).splitlines()
+          | map('trim')
+          | reject('match', '^$')
+          | reject('match', '^#')
+          | select('match', _haproxy_cp_pattern)
+          | map('regex_replace', '^(?:[^,]*,){6}([^,]+).*$', '\1')
+          | list
+        )
+        | first
+        | default('')
+      }}
+  vars:
+    _haproxy_cp_pattern: >-
+      ^({{
+        (
+          _cleanup_etcd_disk_entries
+          | map(attribute='functional_group_prefix')
+          | flatten
+          | list
+        )
+        | default(['service_kube_control_plane'], true)
+        | join('|')
+      }})
+  when:
+    - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
+    - _pxe_mapping_raw is defined
+    - _pxe_mapping_raw.content is defined
+    - _pxe_mapping_raw.content | length > 0
+
+- name: Local Storage | Override VIP with real CP node in HAProxy mode
+  ansible.builtin.set_fact:
+    cleanup_kube_vip: "{{ _cleanup_haproxy_cp_ip | trim }}"
+  when:
+    - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
+    - (_cleanup_haproxy_cp_ip | default('') | trim) | length > 0
+
+- name: Local Storage | HAProxy mode notice
+  ansible.builtin.debug:
+    msg: >-
+      HAProxy (multi-subnet) mode detected. Using control-plane node
+      '{{ cleanup_kube_vip }}' instead of the configured VIP for
+      kubectl/helm operations.
+  when:
+    - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
+    - cleanup_kube_vip | default('') | length > 0
+
+- name: Local Storage | Add control plane to in-memory inventory
+  ansible.builtin.add_host:
+    name: "{{ cleanup_kube_vip }}"
+    groups: _cleanup_control_plane
+    ansible_user: root
+    ansible_connection: ssh
+  changed_when: false
+  when: cleanup_kube_vip | default('') | length > 0
+
+# Probe the K8s API server. In VIP mode this delegates to the floating VIP;
+# in HAProxy mode it delegates to a real control-plane node IP (overridden
+# above). On a re-run after a previous full teardown the cluster is already
+# down and every kubectl/helm call would fail or hang. Recording the result
+# lets later tasks skip API-dependent work gracefully while still executing
+# the SSH-based disk wipe.
+- name: Local Storage | Check whether the K8s API server is reachable
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf cluster-info
+  delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+  register: _k8s_api_reachable
+  changed_when: false
+  failed_when: false
+  timeout: 15
+  when:
+    - not (_local_storage_preserve | bool)
+    - not dry_run | default(false) | bool
+    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
+      (_cleanup_etcd_disk_entries | default([]) | length) > 0
+    - cleanup_kube_vip | default('') | length > 0
+
+- name: Local Storage | Record API server availability
+  ansible.builtin.set_fact:
+    _k8s_api_available: >-
+      {{ (_k8s_api_reachable.rc | default(1)) == 0 }}
+
+- name: Local Storage | Warn when K8s API is unreachable (re-run after teardown)
+  ansible.builtin.debug:
+    msg: >-
+      K8s API server is not reachable via VIP '{{ cleanup_kube_vip | default('') }}'.
+      This is expected on a re-run after a previous full teardown. Skipping
+      kubectl/helm operations; SSH-based disk wipe will still execute if
+      volume groups remain.
+  when:
+    - not (_local_storage_preserve | bool)
+    - not (_k8s_api_available | bool)
+    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
+      (_cleanup_etcd_disk_entries | default([]) | length) > 0
+
+# Read the approved disk map once — both the Kafka and etcd teardown blocks
+# use it to discover their target nodes. The Kafka block deletes the mapping
+# directory from the NFS share after its teardown, so the etcd block cannot
+# re-read it later; this single early read makes it available to both.
+- name: Local Storage | Read approved disk map (shared by Kafka and etcd teardown)
+  ansible.builtin.slurp:
+    src: "{{ cleanup_k8s_mount_point }}/local_disk_mapping/disk-map.approved.json"
+  delegate_to: "{{ cleanup_kube_vip if (_k8s_api_available | default(false) | bool) else 'localhost' }}"
+  register: _disk_map_raw
+  failed_when: false
+  when:
+    - not (_local_storage_preserve | bool)
+    - not dry_run | default(false) | bool
+    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
+      (_cleanup_etcd_disk_entries | default([]) | length) > 0
+    - cleanup_k8s_mount_point | default('') | length > 0
+
+# PXE mapping CSV was already read at the top of this file (shared read)
+# for both HAProxy control-plane node selection and functional group node
+# discovery. No need to re-read it here.
 
 - name: Kafka Local Storage | Ordering safety guard (FR-5.1)
   when:
     - (_cleanup_kafka_disk_entries | default([]) | length) > 0
     - not (_local_storage_preserve | bool)
+    - _k8s_api_available | bool
   block:
 
     - name: Kafka Local Storage | Fail closed when kube_vip cannot be resolved
@@ -72,15 +258,6 @@
           Cannot resolve Kubernetes control-plane VIP (virtual_ip_address or kube_vip)
           from omnia_config.yml. Refusing to proceed with local storage teardown.
       when: cleanup_kube_vip | default('') | length == 0
-
-    - name: Kafka Local Storage | Add control plane to in-memory inventory
-      ansible.builtin.add_host:
-        name: "{{ cleanup_kube_vip }}"
-        groups: _cleanup_control_plane
-        ansible_user: root
-        ansible_connection: ssh
-      changed_when: false
-      when: cleanup_kube_vip | default('') | length > 0
 
     - name: Kafka Local Storage | Query active Kafka PVCs
       ansible.builtin.command: >
@@ -121,15 +298,7 @@
         - not (_local_storage_preserve | bool)
         - not dry_run | default(false) | bool
       block:
-        - name: Kafka Local Storage | Read approved disk map to identify worker nodes
-          ansible.builtin.slurp:
-            src: "{{ cleanup_k8s_mount_point }}/local_disk_mapping/disk-map.approved.json"
-          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
-          register: _disk_map_raw
-          failed_when: false
-          when:
-            - cleanup_k8s_mount_point | default('') | length > 0
-            - cleanup_kube_vip | default('') | length > 0
+        # _disk_map_raw is read once at the top of this file (shared read).
 
         - name: Kafka Local Storage | Discover Kafka-labelled nodes before label removal
           ansible.builtin.command: >
@@ -138,23 +307,46 @@
           register: _kafka_labelled_nodes
           changed_when: false
           failed_when: false
-          when: cleanup_kube_vip | default('') | length > 0
+          when:
+            - cleanup_kube_vip | default('') | length > 0
+            - _k8s_api_available | bool
 
+        # Kafka does NOT use PXE mapping for node discovery because:
+        # - functional_group_prefix matches ALL workers, but not all may have
+        #   a Kafka disk (some may have enabled: false, or the homogeneous
+        #   auto-select found no matching disk on the node).
+        # - Kafka has kubectl labels as a reliable discovery source when the
+        #   API is up. When the API is down, node_overrides + disk map cover
+        #   the known Kafka workers.
         - name: Kafka Local Storage | Parse Kafka worker nodes
           ansible.builtin.set_fact:
             _kafka_worker_nodes: >-
               {{
                 (
                   (
-                    (_disk_map_raw.content | default('') | b64decode | from_json).rows | default([])
-                    | selectattr('purpose', 'equalto', 'kafka')
-                    | map(attribute='node')
-                    | list
+                    (
+                      (_disk_map_raw.content | default('') | b64decode | from_json).rows | default([])
+                      | selectattr('purpose', 'equalto', 'kafka')
+                      | map(attribute='node')
+                      | list
+                    )
+                    if (_disk_map_raw is defined and _disk_map_raw.content is defined and _disk_map_raw.content | length > 0)
+                    else []
                   )
-                  if (_disk_map_raw is defined and _disk_map_raw.content is defined and _disk_map_raw.content | length > 0)
-                  else []
+                  + (
+                      (_kafka_labelled_nodes.stdout | default('') | split)
+                      if (_kafka_labelled_nodes is defined and _kafka_labelled_nodes.stdout is defined)
+                      else []
+                    )
+                  + (
+                      _cleanup_kafka_disk_entries
+                      | selectattr('node_overrides', 'defined')
+                      | map(attribute='node_overrides')
+                      | flatten
+                      | map(attribute='node')
+                      | list
+                    )
                 )
-                + (_kafka_labelled_nodes.stdout | default('') | split)
                 | unique
                 | reject('equalto', '')
                 | list
@@ -190,7 +382,9 @@
               register: _sc_delete_res
               changed_when: true
               failed_when: _sc_delete_res.rc != 0
-              when: cleanup_kube_vip | default('') | length > 0
+              when:
+                - cleanup_kube_vip | default('') | length > 0
+                - _k8s_api_available | bool
 
             - name: Kafka Local Storage | Remove node label omnia.dell.com/kafka-storage
               ansible.builtin.command: >
@@ -199,7 +393,9 @@
               register: _label_delete_res
               changed_when: true
               failed_when: _label_delete_res.rc != 0
-              when: cleanup_kube_vip | default('') | length > 0
+              when:
+                - cleanup_kube_vip | default('') | length > 0
+                - _k8s_api_available | bool
 
             - name: Kafka Local Storage | Uninstall TopoLVM release
               ansible.builtin.command: >
@@ -208,7 +404,9 @@
               register: _helm_uninstall_res
               changed_when: true
               failed_when: _helm_uninstall_res.rc != 0
-              when: cleanup_kube_vip | default('') | length > 0
+              when:
+                - cleanup_kube_vip | default('') | length > 0
+                - _k8s_api_available | bool
 
             - name: Kafka Local Storage | Delete TopoLVM namespace
               ansible.builtin.command: >
@@ -217,15 +415,16 @@
               register: _ns_delete_res
               changed_when: true
               failed_when: _ns_delete_res.rc != 0
-              when: cleanup_kube_vip | default('') | length > 0
+              when:
+                - cleanup_kube_vip | default('') | length > 0
+                - _k8s_api_available | bool
 
             - name: Kafka Local Storage | Resolve distinct Kafka volume groups
               ansible.builtin.set_fact:
                 _cleanup_kafka_volume_groups: >-
                   {{
                     _cleanup_kafka_disk_entries
-                    | map(attribute='volume_group')
-                    | default(['omnia-kafka-vg'])
+                    | map(attribute='volume_group', default='omnia-kafka-vg')
                     | unique
                     | reject('equalto', '')
                     | list
@@ -270,21 +469,218 @@
               failed_when: _vg_verify_res.rc == 0
               when: (_cleanup_kafka_volume_groups | default([]) | length) > 0
 
+            # NFS share files are accessed via the local mount point on the OIM,
+            # so these tasks use localhost — no VIP delegation needed.
             - name: Kafka Local Storage | Remove local_disk_mapping from NFS share
               ansible.builtin.file:
-                path: "{{ cleanup_k8s_mount_point }}/local_disk_mapping"
+                path: "{{ _cleanup_k8s_local_share_dir }}/local_disk_mapping"
                 state: absent
-              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+              delegate_to: localhost
               when:
-                - cleanup_k8s_mount_point | default('') | length > 0
-                - cleanup_kube_vip | default('') | length > 0
+                - _cleanup_k8s_local_share_dir | default('') | length > 0
 
             - name: Kafka Local Storage | Remove cluster markers for wiped worker nodes
               ansible.builtin.file:
-                path: "{{ cleanup_k8s_mount_point }}/cluster_state/cluster_initialized_{{ item }}"
+                path: "{{ _cleanup_k8s_local_share_dir }}/cluster_state/cluster_initialized_{{ item }}"
                 state: absent
-              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+              delegate_to: localhost
               loop: "{{ _kafka_worker_nodes | default([]) }}"
               when:
-                - cleanup_k8s_mount_point | default('') | length > 0
-                - cleanup_kube_vip | default('') | length > 0
+                - _cleanup_k8s_local_share_dir | default('') | length > 0
+
+# =============================================================================
+# Etcd Local Storage Cleanup and Teardown
+# =============================================================================
+# Runs AFTER the Kafka teardown because Kafka needs kubectl/helm (which depend
+# on the API server and etcd). Wiping etcd disks kills the control plane, so
+# nothing that needs the K8s API may follow this block.
+# Gated by the same delete_sinks_volume flag as Kafka: when true the user is
+# doing a full teardown before reprovision.
+
+- name: Etcd Local Storage | Skip when no etcd local storage is declared
+  ansible.builtin.debug:
+    msg: "No purpose: etcd entries in storage_config.yml; skipping etcd local storage cleanup."
+  when: (_cleanup_etcd_disk_entries | default([]) | length) == 0
+
+- name: Etcd Local Storage | Process local storage teardown
+  when: (_cleanup_etcd_disk_entries | default([]) | length) > 0
+  block:
+    - name: Etcd Local Storage | Display preservation status
+      ansible.builtin.debug:
+        msg: >-
+          Etcd local storage volume preservation is
+          {{ 'ENABLED (volumes and VG kept)' if _local_storage_preserve | bool else 'DISABLED (full wipe)' }}.
+
+    - name: Etcd Local Storage | Execute teardown tasks
+      when:
+        - not (_local_storage_preserve | bool)
+        - not dry_run | default(false) | bool
+      block:
+        - name: Etcd Local Storage | Fail closed when kube_vip cannot be resolved
+          ansible.builtin.fail:
+            msg: "{{ k8s_cleanup_etcd_no_vip_fail_msg }}"
+          when: cleanup_kube_vip | default('') | length == 0
+
+        # _disk_map_raw is read once at the top of this file (shared read).
+
+        - name: Etcd Local Storage | Discover control-plane nodes from Kubernetes API
+          ansible.builtin.command: >
+            kubectl get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
+          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+          register: _etcd_k8s_control_nodes
+          changed_when: false
+          failed_when: false
+          when:
+            - cleanup_kube_vip | default('') | length > 0
+            - _k8s_api_available | bool
+
+        - name: Etcd Local Storage | Discover control-plane nodes from PXE mapping CSV
+          ansible.builtin.set_fact:
+            _etcd_pxe_nodes: >-
+              {{
+                (_pxe_mapping_raw.content | default('') | b64decode).splitlines()
+                | map('trim')
+                | reject('match', '^$')
+                | reject('match', '^#')
+                | select('match', _etcd_pxe_prefix_pattern)
+                | map('regex_replace', '^(?:[^,]*,){6}([^,]+).*$', '\1')
+                | list
+              }}
+          vars:
+            _etcd_pxe_prefix_pattern: >-
+              ^({{
+                _cleanup_etcd_disk_entries
+                | map(attribute='functional_group_prefix')
+                | flatten
+                | join('|')
+              }})
+          when:
+            - _pxe_mapping_raw is defined
+            - _pxe_mapping_raw.content is defined
+            - _pxe_mapping_raw.content | length > 0
+            - _cleanup_etcd_disk_entries | map(attribute='functional_group_prefix') | flatten | list | length > 0
+
+        - name: Etcd Local Storage | Parse etcd control-plane nodes
+          ansible.builtin.set_fact:
+            _etcd_control_nodes: >-
+              {{
+                (
+                  (
+                    (
+                      (_disk_map_raw.content | default('') | b64decode | from_json).rows | default([])
+                      | selectattr('purpose', 'equalto', 'etcd')
+                      | map(attribute='node')
+                      | list
+                    )
+                    if (_disk_map_raw is defined and _disk_map_raw.content is defined and _disk_map_raw.content | length > 0)
+                    else []
+                  )
+                  + (
+                      (_etcd_k8s_control_nodes.stdout | default('') | split)
+                      if (_etcd_k8s_control_nodes is defined and _etcd_k8s_control_nodes.stdout is defined)
+                      else []
+                    )
+                  + (
+                      _cleanup_etcd_disk_entries
+                      | selectattr('node_overrides', 'defined')
+                      | map(attribute='node_overrides')
+                      | flatten
+                      | map(attribute='node')
+                      | list
+                    )
+                  + (_etcd_pxe_nodes | default([]))
+                )
+                | unique
+                | reject('equalto', '')
+                | list
+              }}
+          failed_when: false
+
+        - name: Etcd Local Storage | Warn and skip when no control-plane nodes identified
+          ansible.builtin.debug:
+            msg: >-
+              WARNING: Cannot identify etcd control-plane nodes from the approved
+              disk map, node overrides, or active control-plane nodes. Both sources
+              are unavailable — skipping etcd local storage teardown. If etcd
+              volumes remain on control-plane disks, they will be automatically
+              wiped on the next reprovision.
+          when: (_etcd_control_nodes | default([]) | length) == 0
+
+        - name: Etcd Local Storage | Execute control-plane teardown when nodes found
+          when: (_etcd_control_nodes | default([]) | length) > 0
+          block:
+            - name: Etcd Local Storage | Add control-plane nodes to in-memory inventory
+              ansible.builtin.add_host:
+                name: "{{ item }}"
+                groups: _cleanup_etcd_nodes
+                ansible_user: root
+                ansible_connection: ssh
+              loop: "{{ _etcd_control_nodes | default([]) }}"
+              changed_when: false
+
+            - name: Etcd Local Storage | Resolve distinct etcd volume groups
+              ansible.builtin.set_fact:
+                _cleanup_etcd_volume_groups: >-
+                  {{
+                    _cleanup_etcd_disk_entries
+                    | map(attribute='volume_group', default='omnia-etcd-vg')
+                    | unique
+                    | reject('equalto', '')
+                    | list
+                  }}
+
+            - name: Etcd Local Storage | Wipe etcd volume groups on control-plane nodes
+              ansible.builtin.shell: |
+                set -o pipefail
+                systemctl stop kubelet crio 2>/dev/null || true
+                for vg in {{ _cleanup_etcd_volume_groups | map('quote') | join(' ') }}; do
+                  if vgs "$vg" >/dev/null 2>&1; then
+                    for lv in $(lvs --noheadings -o lv_name "$vg" 2>/dev/null | xargs); do
+                      mp=$(findmnt -n -o TARGET -S "/dev/$vg/$lv" 2>/dev/null || true)
+                      [ -n "$mp" ] && umount -l -f "$mp" || true
+                      lvremove -y "$vg/$lv"
+                    done
+                    pvs_to_clean=$(pvs --noheadings -o pv_name -S "vg_name=$vg" 2>/dev/null | xargs || true)
+                    vgchange -an "$vg" || true
+                    vgremove -ff -y "$vg"
+                    for pv in $pvs_to_clean; do
+                      if [ -b "$pv" ]; then
+                        pvremove -ff -y "$pv"
+                        wipefs -af "$pv"
+                      fi
+                    done
+                  fi
+                done
+                # Clean the etcd fstab entries for wiped LVs
+                for vg in {{ _cleanup_etcd_volume_groups | map('quote') | join(' ') }}; do
+                  sed -i "\#/dev/${vg}/#d" /etc/fstab
+                done
+              args:
+                executable: /bin/bash
+              delegate_to: "{{ item }}"
+              loop: "{{ _etcd_control_nodes | default([]) }}"
+              register: _etcd_vg_wipe_res
+              changed_when: true
+              failed_when: _etcd_vg_wipe_res.rc != 0
+
+            - name: Etcd Local Storage | Verify volume groups wiped on control-plane nodes
+              ansible.builtin.command: >
+                vgs {{ item.1 }}
+              delegate_to: "{{ item.0 }}"
+              loop: "{{ _etcd_control_nodes | default([]) | product(_cleanup_etcd_volume_groups | default([])) | list }}"
+              register: _etcd_vg_verify_res
+              changed_when: false
+              failed_when: _etcd_vg_verify_res.rc == 0
+              when: (_cleanup_etcd_volume_groups | default([]) | length) > 0
+
+            # Cluster markers live on the NFS share, which is mounted locally
+            # on the OIM. After the etcd wipe the VIP is unreachable, so this
+            # task runs on localhost instead of delegating to the control plane.
+            - name: Etcd Local Storage | Remove cluster markers for wiped control-plane nodes
+              ansible.builtin.file:
+                path: "{{ _cleanup_k8s_local_share_dir }}/cluster_state/cluster_initialized_{{ item }}"
+                state: absent
+              delegate_to: localhost
+              loop: "{{ _etcd_control_nodes | default([]) }}"
+              when:
+                - _cleanup_k8s_local_share_dir | default('') | length > 0

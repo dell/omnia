@@ -17,6 +17,7 @@
 import pytest
 from library.functions import (
     TestLogger,
+    check_cleanup_etcd_local_storage,
     check_cleanup_kafka_local_storage,
     check_cleanup_kubernetes,
 )
@@ -44,4 +45,16 @@ def test_kafka_local_storage_cleanup(host):
     test_log = TestLogger(tc["title"], tc["id"])
     verify_cleanup(
         test_log, host, "Kafka local storage cleanup", check_cleanup_kafka_local_storage
+    )
+
+
+@pytest.mark.sanity
+@pytest.mark.destructive
+@pytest.mark.order(50403)
+def test_etcd_local_storage_cleanup(host):
+    """Verify etcd local storage teardown postconditions."""
+    tc = TC["cleanup_etcd_local_storage"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_cleanup(
+        test_log, host, "Etcd local storage cleanup", check_cleanup_etcd_local_storage
     )
