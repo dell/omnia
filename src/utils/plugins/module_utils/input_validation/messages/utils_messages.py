@@ -130,10 +130,10 @@ OCI_MAPPINGS_EMPTY_MSG = (
     "(see the commented example in oci_image_ingest_config.yml)"
 )
 OCI_HOSTNAME_PORT_MSG = (
-    "registries[{name}]: registry_hostname must not include a port; use registry_port"
+    "registries[{name}]: registry_host (or registry_hostname) must not include a port; use registry_port"
 )
 OCI_HOSTNAME_FORMAT_MSG = (
-    "registry_hostname must be a host name or IPv4 address without a port; use registry_port"
+    "registry_host (or registry_hostname) must be a host name or IPv4 address without a port; use registry_port"
 )
 OCI_FUNCTIONAL_GROUP_ARCH_MSG = (
     "functional_group must end in _x86_64 or _aarch64 (for example slurm_node_rhel_10_2_x86_64)"
