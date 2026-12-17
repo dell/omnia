@@ -307,3 +307,86 @@ class TestTCUT006IntegrationHarnessContract:
         result = check_fg_integration_matrix(MagicMock())
         assert result["success"] is True
         assert result["error"] == ""
+
+    @pytest.mark.parametrize(
+        "invalid_status",
+        ["timeout", "unreachable", "error", "PASSED", "", None],
+    )
+    def test_non_passing_stage_fails_closed(self, invalid_status):
+        """GIVEN any stage status that is not strictly 'passed', THEN cell verdict is failed."""
+        stages = {st: VERDICT_PASSED for st in MATRIX_STAGES}
+        stages["provision"] = invalid_status
+        run = evaluate_matrix_combination(
+            combination="pure_fg",
+            architecture="x86_64",
+            build_id="build_001",
+            environment_available=True,
+            stage_outcomes=stages,
+        )
+        assert run.verdict == VERDICT_FAILED
+        assert any("provision" in f for f in run.findings)
+
+    def test_check_fg_integration_matrix_detects_mixed_builds_across_active_roles(
+        self, monkeypatch
+    ):
+        """GIVEN active deployment with conflicting build IDs across roles, THEN rejected."""
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "load_runtime_context",
+            lambda host: {
+                "rows": [
+                    {
+                        "HOSTNAME": "node1",
+                        "ADMIN_IP": "10.0.0.1",
+                        "EXPECTED_FUNCTIONAL_GROUP": "slurm_control_node_rhel_10_2_x86_64",
+                    },
+                    {
+                        "HOSTNAME": "node2",
+                        "ADMIN_IP": "10.0.0.2",
+                        "EXPECTED_FUNCTIONAL_GROUP": "fg_custom_rhel_10_2_x86_64",
+                    },
+                ]
+            },
+        )
+        mock_build_status = {
+            "overall_status": "success",
+            "build_id": "b1",
+            "functional_group_images": [
+                {
+                    "x86_64": [
+                        {
+                            "functional_group": "slurm_control_node_rhel_10_2_x86_64",
+                            "build_id": "build_A",
+                        },
+                        {
+                            "functional_group": "fg_custom_rhel_10_2_x86_64",
+                            "build_id": "build_B",
+                        },
+                    ]
+                }
+            ],
+        }
+        monkeypatch.setattr(
+            fg_matrix_func, "_resolve_build_status", lambda host: mock_build_status
+        )
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_catalog",
+            lambda host: {
+                "functionallayer": [{"name": "fg_custom_rhel_10_2_x86_64"}]
+            },
+        )
+        monkeypatch.setattr(fg_matrix_func, "_resolve_package_groups", lambda host: {})
+        monkeypatch.setattr(fg_matrix_func, "_resolve_image_build_config", lambda host: {})
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_measure_active_stages",
+            lambda *args: {st: VERDICT_PASSED for st in MATRIX_STAGES},
+        )
+
+        result = check_fg_integration_matrix(MagicMock())
+        assert result["success"] is False
+        assert (
+            "mixed-build" in result["error"].lower()
+            or "not accepted" in result["error"].lower()
+        )

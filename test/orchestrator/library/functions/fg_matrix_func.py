@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from ._pxeboot_helpers import (
     load_runtime_context,
     parse_fg_identity,
+    ping_probe,
     runtime_exception,
     runtime_result,
 )
@@ -186,17 +187,21 @@ def evaluate_matrix_combination(
     for st in MATRIX_STAGES:
         stages.setdefault(st, VERDICT_NOT_EVIDENCED)
 
-    failed_stages: List[str] = [
-        st for st, res in stages.items() if res == VERDICT_FAILED
-    ]
-    unevidenced_stages: List[str] = [
-        st for st, res in stages.items() if res == VERDICT_NOT_EVIDENCED
-    ]
+    failed_stages: List[Tuple[str, str]] = []
+    unevidenced_stages: List[str] = []
+
+    for st, res in stages.items():
+        if res == VERDICT_PASSED:
+            continue
+        if res == VERDICT_NOT_EVIDENCED:
+            unevidenced_stages.append(st)
+        else:
+            failed_stages.append((st, str(res or "empty")))
 
     findings: List[str] = []
     if failed_stages:
         verdict = VERDICT_FAILED
-        findings = [f"Stage '{st}' failed" for st in failed_stages]
+        findings = [f"Stage '{st}' {res}" for st, res in failed_stages]
     elif unevidenced_stages:
         verdict = VERDICT_NOT_EVIDENCED
         findings = [f"Stage '{st}' not evidenced" for st in unevidenced_stages]
@@ -319,7 +324,7 @@ def _extract_build_ids(build_status: Optional[Dict[str, Any]]) -> Dict[str, str]
     return group_build_ids
 
 
-# pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments
+# pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments,too-many-branches,too-many-statements
 def _measure_active_stages(
     host,
     rows: Sequence[Dict[str, Any]],
@@ -331,25 +336,29 @@ def _measure_active_stages(
     """Measure workflow stage outcomes for the active deployment combination on host."""
     stages: Dict[str, str] = {}
 
-    # Stage: build
+    # Stage: build (verifies build_status exists and image artifacts declared)
     if build_status:
         build_overall = str(build_status.get("overall_status") or "").strip().lower()
-        is_build_ok = build_overall in ("success", "passed")
+        fg_imgs = build_status.get("functional_group_images") or []
+        is_build_ok = (build_overall in ("success", "passed")) and bool(fg_imgs)
         stages["build"] = VERDICT_PASSED if is_build_ok else VERDICT_FAILED
     else:
         stages["build"] = VERDICT_NOT_EVIDENCED
 
-    # Stage: publish
+    # Stage: publish (verifies S3 configurations have endpoint and bucket destination)
     if build_status:
-        has_s3 = bool(build_status.get("s3_configurations"))
-        has_images = bool(build_status.get("functional_group_images"))
-        stages["publish"] = VERDICT_PASSED if (has_s3 or has_images) else VERDICT_FAILED
+        s3_conf = build_status.get("s3_configurations") or {}
+        has_s3 = bool(s3_conf.get("endpoint_url") and s3_conf.get("bucket"))
+        stages["publish"] = VERDICT_PASSED if has_s3 else VERDICT_FAILED
     else:
         stages["publish"] = VERDICT_NOT_EVIDENCED
 
-    # Stage: provision
+    # Stage: provision (verifies nodes have both hostname and administrative address mapped)
     if rows:
-        provisioned = all(bool(str(r.get("HOSTNAME") or "").strip()) for r in rows)
+        provisioned = all(
+            bool(str(r.get("HOSTNAME") or "").strip() and str(r.get("ADMIN_IP") or "").strip())
+            for r in rows
+        )
         stages["provision"] = VERDICT_PASSED if provisioned else VERDICT_FAILED
     else:
         stages["provision"] = VERDICT_NOT_EVIDENCED
@@ -368,8 +377,19 @@ def _measure_active_stages(
     pkg_ok_list: List[bool] = []
     svc_ok_list: List[bool] = []
     ci_ok_list: List[bool] = []
+    boot_results: List[bool] = []
 
     for r in target_rows:
+        # Boot stage: ICMP reachability probe from OIM
+        if r.get("ADMIN_IP"):
+            try:
+                b_ok, _ = ping_probe(host, r)
+                boot_results.append(b_ok)
+            except (OSError, RuntimeError, TypeError, ValueError, KeyError):
+                boot_results.append(False)
+        else:
+            boot_results.append(False)
+
         try:
             pkg_ok, _ = _check_node_packages(
                 host, r, catalog, package_groups, build_status, functional_groups_source
@@ -386,8 +406,7 @@ def _measure_active_stages(
             ci_ok_list.append(False)
             svc_ok_list.append(False)
 
-    boot_ok = any(bool(str(r.get("ADMIN_IP") or "").strip()) for r in target_rows)
-    stages["boot"] = VERDICT_PASSED if boot_ok else VERDICT_FAILED
+    stages["boot"] = VERDICT_PASSED if (boot_results and all(boot_results)) else VERDICT_FAILED
     stages["cloud_init"] = VERDICT_PASSED if (ci_ok_list and all(ci_ok_list)) else VERDICT_FAILED
     stages["validation"] = (
         VERDICT_PASSED
@@ -521,8 +540,15 @@ def check_fg_integration_matrix(host) -> Dict[str, Any]:
                     cell_build_id = str(cell_evidence.get("build_id") or build_id).strip()
                     cell_stages = cell_evidence.get("stages")
                 elif comb == active_comb and arch in active_archs:
-                    primary_role = active_roles[0] if active_roles else ""
-                    cell_build_id = group_build_ids.get(primary_role, build_id)
+                    active_role_bids = {
+                        group_build_ids[r] for r in active_roles if r in group_build_ids
+                    }
+                    if len(active_role_bids) > 1:
+                        cell_build_id = "mixed_builds_" + "_".join(sorted(active_role_bids))
+                    elif len(active_role_bids) == 1:
+                        cell_build_id = next(iter(active_role_bids))
+                    else:
+                        cell_build_id = build_id
                     cell_stages = measured_active_stages
                 else:
                     cell_build_id = build_id
