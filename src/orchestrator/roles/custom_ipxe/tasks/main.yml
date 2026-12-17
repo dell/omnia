@@ -1,0 +1,213 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Build a cluster-CA-trusting iPXE and serve it from the coresmd TFTP root.
+
+- name: Verify the single cluster root CA is present
+  ansible.builtin.stat:
+    path: "{{ cluster_ca_cert }}"
+  register: _ipxe_ca_stat
+
+- name: Fail if the cluster root CA is missing
+  ansible.builtin.fail:
+    msg: >-
+      Cluster root CA not found at {{ cluster_ca_cert }}. The root CA is
+      generated only by the main domain; run './omnia.sh --setup-pki' (or
+      './omnia.sh -s') so the root exists to embed in iPXE, then re-run.
+  when: not _ipxe_ca_stat.stat.exists
+
+- name: Ensure the iPXE build and release directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ ipxe_build_root }}"
+    - "{{ ipxe_release_root }}"
+
+# --- Idempotency: the release directory is named by the fingerprint of the inputs,
+# so a build is needed only when that release does not exist or is incomplete ---
+# The build recipe now comes from the ipxe-binaries repo itself (its Hydrunfile),
+# so the fingerprint tracks the repo + ref instead of a local build script.
+- name: Stat the offline iPXE tarball
+  ansible.builtin.stat:
+    path: "{{ ipxe_offline_tarball }}"
+    checksum_algorithm: sha256
+  register: _ipxe_offline_stat
+  when: ipxe_offline_tarball | length > 0
+
+- name: Fail if the configured offline iPXE tarball is missing
+  ansible.builtin.fail:
+    msg: "ipxe_offline_tarball {{ ipxe_offline_tarball }} does not exist on the OIM."
+  when:
+    - ipxe_offline_tarball | length > 0
+    - not _ipxe_offline_stat.stat.exists
+
+# Provenance of the offline tarball: the operator records the SHA-256 of the
+# archive at build time and supplies it here. The embedded-root check proves the
+# trust anchor, the checksum proves the rest of the executable is the one built.
+- name: Require and match the SHA-256 of the offline iPXE tarball
+  ansible.builtin.assert:
+    that:
+      - ipxe_offline_tarball_sha256 | length > 0
+      - ipxe_offline_tarball_sha256 | lower == _ipxe_offline_stat.stat.checksum
+    fail_msg: >-
+      ipxe_offline_tarball requires ipxe_offline_tarball_sha256 (the sha256sum of
+      {{ ipxe_offline_tarball }}, recorded when it was built) and it must match the
+      file. Expected '{{ ipxe_offline_tarball_sha256 }}', found
+      '{{ _ipxe_offline_stat.stat.checksum | default('') }}'.
+    quiet: true
+  when: ipxe_offline_tarball | length > 0
+
+- name: Compute desired build fingerprint (root CA + iPXE version + binaries repo/commit/image)
+  ansible.builtin.set_fact:
+    _ipxe_fingerprint: >-
+      {{ (_ipxe_ca_stat.stat.checksum
+          ~ '|' ~ ipxe_version
+          ~ '|' ~ ipxe_binaries_repo
+          ~ '|' ~ ipxe_binaries_commit
+          ~ '|' ~ ipxe_build_image
+          ~ '|' ~ (_ipxe_offline_stat.stat.checksum | default('')))
+         | hash('sha1') }}
+
+- name: Check that all expected iPXE binaries are already staged
+  ansible.builtin.stat:
+    path: "{{ ipxe_release_dir }}/{{ item }}"
+  loop: "{{ ipxe_expected_binaries }}"
+  register: _ipxe_staged_stat
+
+- name: Decide whether an iPXE (re)build is required
+  ansible.builtin.set_fact:
+    _ipxe_need_build: "{{ _ipxe_staged_stat.results | rejectattr('stat.exists') | list | length > 0 }}"
+
+# Build iPXE by running the ipxe-binaries repo's OWN Hydrunfile with
+# IPXE_TRUST_CA (OpenCHAMI/ipxe-binaries#5, released in v0.3.0), so Omnia embeds
+# the cluster CA using the official upstream build recipe rather than a bespoke
+# script.
+- name: Compute the SHA-256 fingerprint of the cluster root CA
+  ansible.builtin.command:
+    argv: [openssl, x509, -in, "{{ cluster_ca_cert }}", -noout, -sha256, -fingerprint]
+  register: _ipxe_root_fp_raw
+  changed_when: false
+
+- name: Set the root CA fingerprint fact
+  ansible.builtin.set_fact:
+    _ipxe_root_fp: "{{ _ipxe_root_fp_raw.stdout.split('=')[1] | replace(':', '') | lower }}"
+
+- name: Build custom iPXE via the ipxe-binaries Hydrunfile (embeds the trust anchors)
+  when:
+    - _ipxe_need_build | bool
+    - ipxe_offline_tarball | length == 0
+  block:
+    - name: Require the iPXE build image to be pinned by digest
+      ansible.builtin.assert:
+        that: "'@sha256:' in ipxe_build_image"
+        fail_msg: "ipxe_build_image must be pinned by digest (<image>@sha256:<digest>): {{ ipxe_build_image }}"
+        quiet: true
+
+    - name: Pre-pull the iPXE build toolchain image
+      containers.podman.podman_image:
+        name: "{{ ipxe_build_image }}"
+        state: present
+      register: _ipxe_image_pull
+      retries: "{{ image_pull_retries }}"
+      delay: "{{ image_pull_delay }}"
+      until: _ipxe_image_pull is succeeded
+
+    - name: Clone the ipxe-binaries repo (carries the Hydrunfile + IPXE_TRUST_CA)
+      ansible.builtin.git:
+        repo: "{{ ipxe_binaries_repo }}"
+        version: "{{ ipxe_binaries_ref }}"
+        dest: "{{ ipxe_binaries_clone_dir }}"
+        force: true
+        single_branch: true
+        depth: 1
+      register: _ipxe_binaries_clone
+      retries: "{{ ipxe_build_retries }}"
+      delay: "{{ ipxe_build_delay }}"
+      until: _ipxe_binaries_clone is succeeded
+
+    - name: Verify the checked-out ipxe-binaries commit is the pinned one
+      ansible.builtin.command:
+        argv: [git, -C, "{{ ipxe_binaries_clone_dir }}", rev-parse, HEAD]
+      register: _ipxe_clone_head
+      changed_when: false
+      failed_when: _ipxe_clone_head.stdout | trim != ipxe_binaries_commit
+
+    # Stage the cluster root INSIDE the clone, because the clone is what gets
+    # mounted at /work in the build container; IPXE_TRUST_CA references it as
+    # /work/ca.crt. The cluster root is the only embedded trust anchor.
+    - name: Stage cluster root CA into the clone
+      ansible.builtin.copy:
+        src: "{{ cluster_ca_cert }}"
+        dest: "{{ ipxe_binaries_clone_dir }}/ca.crt"
+        remote_src: true
+        mode: "0644"
+
+    - name: Run the ipxe-binaries Hydrunfile build (IPXE_TRUST_CA embeds our CA)
+      ansible.builtin.command:
+        cmd: >-
+          podman run --rm
+          --network host
+          -e IPXE_VERSION={{ ipxe_version | quote }}
+          -e IPXE_TRUST_CA=/work/ca.crt
+          -v {{ ipxe_binaries_clone_dir }}:/work:Z
+          -w /work
+          {{ ipxe_build_image }}
+          bash Hydrunfile c
+      register: _ipxe_build
+      changed_when: true
+      async: "{{ ipxe_build_async_timeout }}"
+      poll: "{{ ipxe_build_async_poll }}"
+      retries: "{{ ipxe_build_retries }}"
+      delay: "{{ ipxe_build_delay }}"
+      until: _ipxe_build is succeeded
+
+    - name: Fail if the Hydrunfile did not produce the release tarball
+      ansible.builtin.stat:
+        path: "{{ ipxe_binaries_clone_dir }}/out/ipxe.tar.gz"
+      register: _ipxe_tarball_stat
+
+    - name: Assert the iPXE tarball exists
+      ansible.builtin.fail:
+        msg: >-
+          The ipxe-binaries Hydrunfile build did not produce out/ipxe.tar.gz in
+          {{ ipxe_binaries_clone_dir }}. Check the podman build output above.
+      when: not _ipxe_tarball_stat.stat.exists
+
+    - name: Stage the built binaries as a new release
+      ansible.builtin.include_tasks: stage_release.yml
+      vars:
+        _ipxe_source_tarball: "{{ ipxe_binaries_clone_dir }}/out/ipxe.tar.gz"
+
+# Air-gapped path: stage a tarball built elsewhere with this cluster's root.
+- name: Stage the offline iPXE tarball (no download, no build)
+  when:
+    - _ipxe_need_build | bool
+    - ipxe_offline_tarball | length > 0
+  block:
+    - name: Stage the offline tarball as a new release
+      ansible.builtin.include_tasks: stage_release.yml
+      vars:
+        _ipxe_source_tarball: "{{ ipxe_offline_tarball }}"
+
+# Always verify what is about to be served, also when nothing was rebuilt: files
+# of an existing release may have been replaced after it was staged.
+- name: Verify the cluster root CA in every binary of the release to be served
+  ansible.builtin.include_tasks: verify_embedded_root.yml
+  vars:
+    _ipxe_verify_dir: "{{ ipxe_release_dir }}"
+
+- name: Wire the custom iPXE binaries into the coresmd TFTP container
+  ansible.builtin.include_tasks: overlay_coresmd.yml

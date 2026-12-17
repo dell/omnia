@@ -1,0 +1,82 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Stage an iPXE archive as a NEW release directory. Used by the online build and
+# the offline tarball path. Input: _ipxe_source_tarball.
+#
+# The archive is extracted into a fresh directory (never into a directory that
+# already holds files), fully validated, and only then renamed into place, so an
+# incomplete archive can never pass by reusing files of an earlier build and
+# CoreSMD can never observe a half-written set. CoreSMD is pointed at the
+# release directory by overlay_coresmd.yml only after this succeeds.
+
+- name: List the iPXE archive members
+  ansible.builtin.command:
+    argv: [tar, -tzf, "{{ _ipxe_source_tarball }}"]
+  register: _ipxe_members
+  changed_when: false
+
+- name: Reject archives with absolute or parent-relative member paths
+  ansible.builtin.assert:
+    that: >-
+      _ipxe_members.stdout_lines
+      | select('match', '^(/|(.*/)?\.\.(/|$))') | list | length == 0
+    fail_msg: "{{ _ipxe_source_tarball }} contains absolute or '..' member paths and is rejected."
+    quiet: true
+
+- name: Remove any previous staging directory
+  ansible.builtin.file:
+    path: "{{ ipxe_release_root }}/.staging"
+    state: absent
+
+- name: Create a fresh staging directory
+  ansible.builtin.file:
+    path: "{{ ipxe_release_root }}/.staging"
+    state: directory
+    mode: "0755"
+
+- name: Extract the archive into the staging directory
+  ansible.builtin.unarchive:
+    src: "{{ _ipxe_source_tarball }}"
+    dest: "{{ ipxe_release_root }}/.staging"
+    remote_src: true
+
+- name: Stat every expected binary in the staging directory
+  ansible.builtin.stat:
+    path: "{{ ipxe_release_root }}/.staging/{{ item }}"
+  loop: "{{ ipxe_expected_binaries }}"
+  register: _ipxe_staged_files
+
+- name: Fail if the archive is incomplete
+  ansible.builtin.fail:
+    msg: "{{ _ipxe_source_tarball }} does not contain a non-empty {{ item.item }}."
+  loop: "{{ _ipxe_staged_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not item.stat.exists or item.stat.size | default(0) == 0
+
+- name: Verify the cluster root CA in every served binary (EFI and BIOS)
+  ansible.builtin.include_tasks: verify_embedded_root.yml
+  vars:
+    _ipxe_verify_dir: "{{ ipxe_release_root }}/.staging"
+
+- name: Remove an incomplete release left by an earlier run
+  ansible.builtin.file:
+    path: "{{ ipxe_release_dir }}"
+    state: absent
+
+- name: Move the validated staging directory into place atomically
+  ansible.builtin.command:
+    argv: [mv, -T, "{{ ipxe_release_root }}/.staging", "{{ ipxe_release_dir }}"]
+  changed_when: true
