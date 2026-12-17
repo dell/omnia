@@ -544,6 +544,66 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         ),
         "component": "Kubernetes cross-rack pod networking",
     },
+    # ── MetalLB BGP lab verification FVT cases (ER-ORCH-012-metallb-bgp-lab-verification) ──
+    "metallb_bgp_external_ip_reachable": {
+        "id": "ORCH_FVT_PXEBOOT_V907",
+        "title": (
+            "Verify multi-subnet BGP selects automatically and external IP "
+            "is reachable from every rack (TC-FVT-008)"
+        ),
+        "component": "MetalLB BGP external IP reachability",
+    },
+    "metallb_bgp_failover": {
+        "id": "ORCH_FVT_PXEBOOT_V908",
+        "title": (
+            "Verify failover moves the external IP to another rack (TC-FVT-010)"
+        ),
+        "component": "MetalLB BGP failover",
+    },
+    "metallb_bgp_pool_reachable_cross_rack": {
+        "id": "ORCH_FVT_PXEBOOT_V909",
+        "title": (
+            "Verify external pool is reachable from another rack after deployment (TC-FVT-021)"
+        ),
+        "component": "MetalLB BGP cross-rack pool reachability",
+    },
+    "metallb_bgp_telemetry_lb_reachable": {
+        "id": "ORCH_FVT_PXEBOOT_V910",
+        "title": (
+            "Verify telemetry service is reachable through a LoadBalancer IP "
+            "from every rack (TC-FVT-026)"
+        ),
+        "component": "MetalLB BGP telemetry LoadBalancer reachability",
+    },
+    "metallb_bgp_speaker_placement": {
+        "id": "ORCH_FVT_PXEBOOT_V911",
+        "title": (
+            "Verify MetalLB speakers run only on labelled nodes (TC-FVT-031)"
+        ),
+        "component": "MetalLB BGP speaker placement",
+    },
+    "metallb_bgp_peer_asn_mismatch": {
+        "id": "ORCH_FVT_PXEBOOT_V912",
+        "title": (
+            "Verify BGP peer ASN mismatch and unconfigured ToR are reported (TC-FVT-033)"
+        ),
+        "component": "MetalLB BGP peer ASN mismatch reporting",
+    },
+    "metallb_bgp_daemonset_scoping": {
+        "id": "ORCH_FVT_PXEBOOT_V913",
+        "title": (
+            "Verify one BGP speaker per node, DaemonSet scoping, "
+            "and Calico encapsulation mode (TC-FVT-034)"
+        ),
+        "component": "MetalLB BGP DaemonSet scoping and Calico CrossSubnet",
+    },
+    "metallb_bgp_speaker_removal": {
+        "id": "ORCH_FVT_PXEBOOT_V914",
+        "title": (
+            "Verify speaker removal and zero-match peer selector (TC-FVT-035)"
+        ),
+        "component": "MetalLB BGP speaker removal and zero-match selector",
+    },
     "kubernetes_workload": {
         "id": "ORCH_FVT_PXEBOOT_V011",
         "title": "Verify Kubernetes workload scheduling",
@@ -2113,6 +2173,27 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
     "metallb_rendered_no_credentials": {
         "id": "ORCH_NFT_017",
         "title": "Verify MetalLB rendered resources contain no credentials (TC-NFT-005)",
+    },
+    # ── MetalLB BGP lab verification NFT cases (ER-ORCH-012-metallb-bgp-lab-verification) ──
+    "metallb_bgp_peer_session_count": {
+        "id": "ORCH_NFT_018",
+        "title": (
+            "Verify peer session count stays proportional to subnet count (TC-NFT-003)"
+        ),
+    },
+    "metallb_bgp_rerun_idempotency": {
+        "id": "ORCH_NFT_019",
+        "title": "Verify rerun with unchanged inputs changes nothing (TC-NFT-006)",
+    },
+    "metallb_bgp_no_internet_access": {
+        "id": "ORCH_NFT_020",
+        "title": "Verify run completes with no internet access (TC-NFT-008)",
+    },
+    "metallb_bgp_node_identity_labels": {
+        "id": "ORCH_NFT_021",
+        "title": (
+            "Verify node identity cannot change speaker or subnet labels (TC-NFT-009)"
+        ),
     },
 }
 
