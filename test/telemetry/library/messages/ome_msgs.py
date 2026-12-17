@@ -148,6 +148,10 @@ OME_LOG_MSGS: Dict[str, str] = {
         "monitored, {unlicensed} not attempted (only an evaluation license), "
         "{rejected} rejected by OME"
     ),
+    "ome_telemetry_wait_start": (
+        "Waiting up to {total} min for OME telemetry in '{topic}': OME sends "
+        "about every 15 minutes, so Kafka is checked every {recheck}s"
+    ),
     "ome_telemetry_requested": (
         "Asked OME for its telemetry now (on-demand transfer)"
     ),
@@ -157,9 +161,12 @@ OME_LOG_MSGS: Dict[str, str] = {
     ),
     "ome_telemetry_waiting": (
         "Waiting for OME telemetry in '{topic}': not there yet (check {checks}, "
-        "{elapsed} of {total} min). OME sends about every 15 minutes; checking "
-        "again"
+        "{elapsed} of {total} min). {last}. Next check in {seconds}s"
     ),
+    "ome_telemetry_last": (
+        "OME's last Telemetry transfer was at {time} UTC ({status})"
+    ),
+    "ome_telemetry_no_transfer": "OME logged no Telemetry transfer yet",
     "ome_telemetry_arrived": (
         "OME telemetry reached '{topic}' after {elapsed} min"
     ),

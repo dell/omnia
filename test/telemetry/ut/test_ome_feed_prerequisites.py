@@ -234,9 +234,10 @@ def test_add_ome_monitored_devices_reports_failures(
 def _history(monkeypatch, answer, **kwargs):
     """Return the transfer history for a fake OME answer."""
     monkeypatch.setattr(ome_func, "_ome_get", lambda *args: answer)
-    return ome_func.get_ome_transfer_history(
+    history = ome_func.get_ome_transfer_history(
         None, "ome", "admin", "secret", **kwargs,
     )
+    return {key: value for key, value in history.items() if key != "latest"}
 
 
 def _rows(*items):
@@ -325,7 +326,10 @@ def _fvt_with(monkeypatch, transfers, records=False, monitoring=None,
 
     def history(*_args, since=None):
         module.history_since = since
-        return {"state": history_state, "transfers": transfers}
+        return {
+            "state": history_state, "transfers": transfers,
+            "latest": {"Telemetry": (datetime(2026, 12, 16, 23, 57, 40), "COMPLETED")},
+        }
 
     monkeypatch.setattr(module, "get_ome_transfer_history", history)
     monkeypatch.setattr(
@@ -427,9 +431,10 @@ def test_telemetry_waits_for_the_next_transfer_when_monitored(
     assert "3 device(s)" in reason
     assert "20 minutes" in reason
     assert "every 15 minutes" in reason
-    assert "Waiting for OME telemetry in 'ome.telemetry': not there yet" in (
-        capsys.readouterr().out
-    )
+    printed = capsys.readouterr().out
+    assert "Waiting up to 20 min for OME telemetry in 'ome.telemetry'" in printed
+    assert "Waiting for OME telemetry in 'ome.telemetry': not there yet" in printed
+    assert "last Telemetry transfer was at 23:57:40 UTC (COMPLETED)" in printed
 
     # The telemetry arrives on a later check: it is expected, and the output says so.
     module = _fvt_with(
@@ -437,7 +442,7 @@ def test_telemetry_waits_for_the_next_transfer_when_monitored(
     )
     assert module._ome_feed_reason(None, "ome.telemetry") == ""
     assert "OME telemetry reached 'ome.telemetry'" in capsys.readouterr().out
-    assert module.kafka_probes[-1][1] == 60
+    assert module.kafka_probes[-1][1] == 15
 
     # Without devices in power monitoring nothing is requested or waited for.
     module = _fvt_with(monkeypatch, {})

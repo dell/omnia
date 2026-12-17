@@ -768,10 +768,8 @@ def _license_is_proper(entry):
 def get_ome_licensed_device_ids(host, ome_ip, ome_user, ome_secret, device_ids):
     """Return the ids of the devices that hold a proper (non-evaluation) license.
 
-    Power Manager does not accept a device with only an evaluation license, so
-    these are never attempted. When the license inventory cannot be read for
-    any device (an OME version without it), every id is returned, to keep the
-    earlier behaviour.
+    Power Manager rejects an evaluation-only device. When no license inventory
+    can be read (an older OME), every id is returned.
     """
     licensed, readable = [], 0
     for device_id in device_ids:
@@ -792,18 +790,12 @@ def get_ome_licensed_device_ids(host, ome_ip, ome_user, ome_secret, device_ids):
 
 
 def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
-    """Add the properly licensed OME devices to power monitoring.
+    """Add the properly licensed OME devices to power monitoring (``AddDevices``).
 
-    Uses ``PowerService.AddDevices``. A device that has only an evaluation
-    license is never attempted, and a device already monitored is left alone.
-    OME rejects the whole request when one device cannot be monitored, so after
-    a rejected request the devices are added one by one and the rejected ones
-    are counted.
-
-    Returns:
-        dict with ``success`` (nothing failed to add and at least one device
-        has a proper license), ``added``, ``already`` (monitored before),
-        ``rejected`` and ``unlicensed`` (device counts) and ``error``.
+    Evaluation-only devices are never attempted and monitored ones are left
+    alone. OME rejects a whole request for one bad device, so after a rejection
+    the devices are added one by one. Returns ``success``, the counts ``added``,
+    ``already``, ``rejected`` and ``unlicensed``, and ``error``.
     """
     result = {
         "success": False, "added": 0, "already": 0, "rejected": 0,
@@ -847,13 +839,9 @@ def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
 def request_ome_telemetry_transfer(host, ome_ip, ome_user, ome_secret):
     """Ask OME to send its telemetry to Kafka now (``OnDemandTransfer``, delta).
 
-    OME forwards telemetry about every 15 minutes. A delta transfer sends what
-    it collected since its last successful transfer, so the data arrives in
-    seconds when OME already made a transfer before. The telemetry category
-    type is read from OME, with the documented value as fallback.
-
-    Returns:
-        dict with ``success`` and ``error``.
+    A delta transfer sends what OME collected since its last transfer, within
+    seconds. The category type is read from OME, with the documented fallback.
+    Returns ``success`` and ``error``.
     """
     data, status = _ome_get(
         host, ome_ip, ome_user, ome_secret, "DataForwardingService/CategoryTypes",
@@ -894,9 +882,7 @@ def parse_ome_timestamp(value):
 def get_kafka_created_at(host):
     """Return when the current Kafka cluster was created (UTC), or ``None``.
 
-    A pipeline run rebuilds the cluster and Kafka, and OME does not resend
-    alerts or telemetry it already sent, so only transfers after this moment
-    can have reached the current Kafka.
+    A pipeline run rebuilds Kafka and OME does not resend what it already sent.
     """
     command = (
         f"kubectl get kafka {KAFKA_CR_NAME} -n {TELEMETRY_NAMESPACE} "
@@ -909,23 +895,14 @@ def get_kafka_created_at(host):
 
 
 def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret, since=None):
-    """Count the forwarder's logged data transfers per category and status.
+    """Count the forwarder's logged transfers (last 1000) per category and status.
 
-    OME records every transfer it attempts, per category (``Telemetry``,
-    ``Alerts``, ``Health`` and so on), in the data sync history of the
-    forwarder (its last 1000 entries).
-
-    Args:
-        since: When given (a UTC datetime, the creation of the current Kafka),
-            only transfers from the first completed transfer at or after it
-            count, as that is when OME began delivering to this Kafka. A
-            transfer that failed before, while OME still pointed at a Kafka
-            that no longer exists, proves nothing, and an OME that delivered
-            nothing yet counts as having sent nothing.
-
-    Returns:
-        dict with ``state`` (``ok`` or ``unknown``) and ``transfers``
-        (``{category: {status: count}}``).
+    ``since`` (UTC, the creation of the current Kafka) keeps only transfers from
+    the first completed one at or after it, when OME began delivering to this
+    Kafka: an earlier failure proves nothing, and no delivery yet means nothing
+    sent. Returns ``state`` (``ok`` or ``unknown``), ``transfers``
+    (``{category: {status: count}}``) and ``latest`` (``{category: (time, status)}``
+    of the newest transfer, whatever ``since``).
     """
     data, status = _ome_get(
         host, ome_ip, ome_user, ome_secret,
@@ -933,7 +910,7 @@ def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret, since=None):
         "/DataSyncHistory?$top=1000",
     )
     if status != "ok" or not isinstance(data, dict):
-        return {"state": "unknown", "transfers": {}}
+        return {"state": "unknown", "transfers": {}, "latest": {}}
     entries = [
         (
             str(entry["Category"]), str(entry.get("Status")),
@@ -942,20 +919,24 @@ def get_ome_transfer_history(host, ome_ip, ome_user, ome_secret, since=None):
         for entry in data.get("value", [])
         if isinstance(entry, dict) and entry.get("Category")
     ]
+    latest = {}
+    for category, state, logged in entries:
+        if logged and (category not in latest or logged > latest[category][0]):
+            latest[category] = (logged, state)
     if since is not None:
         delivered = [
             logged for _, state, logged in entries
             if state == "COMPLETED" and logged is not None and logged >= since
         ]
         if not delivered:
-            return {"state": "ok", "transfers": {}}
+            return {"state": "ok", "transfers": {}, "latest": latest}
         began = min(delivered)
         entries = [e for e in entries if e[2] is not None and e[2] >= began]
     transfers = {}
     for category, state, _ in entries:
         counts = transfers.setdefault(category, {})
         counts[state] = counts.get(state, 0) + 1
-    return {"state": "ok", "transfers": transfers}
+    return {"state": "ok", "transfers": transfers, "latest": latest}
 
 
 def ome_category_attempted(history, category):

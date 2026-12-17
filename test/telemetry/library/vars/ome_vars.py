@@ -200,9 +200,9 @@ OME_TRANSFER_CATEGORIES = {
 }
 OME_FEED_PROBE_TIMEOUT_SECONDS = 15
 # OME forwards telemetry about every 15 minutes and collects it every 5: wait one
-# slot plus one collection cycle, looking in Kafka again every minute.
+# slot plus one collection cycle, looking in Kafka every 30 seconds.
 OME_TELEMETRY_WAIT_SECONDS = 20 * 60
-OME_TELEMETRY_RECHECK_SECONDS = 60
+OME_TELEMETRY_RECHECK_SECONDS = 30
 OME_CATEGORY_TYPE_TELEMETRY_DEFAULT = 4
 OME_LICENSE_STATUS_OK = "1000"
 OME_LICENSE_EVALUATION = "evaluation"
