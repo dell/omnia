@@ -27,17 +27,21 @@ Covers:
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from ._pxeboot_helpers import (
     load_runtime_context,
+    parse_fg_identity,
     runtime_exception,
     runtime_result,
 )
 from ._workload_helpers import optional_skip as _skip
 from .fg_validation_func import (
+    _check_node_packages,
+    _check_node_services_and_ci_stages,
     _resolve_build_status,
     _resolve_catalog,
     _resolve_image_build_config,
@@ -137,7 +141,7 @@ def classify_deployment_combination(
 
         pg_fgs = package_groups_fg_names or set()
         has_non_catalog_fg = any(
-            r not in catalog_fg_names and (r in pg_fgs or True) for r in fg_roles
+            r not in catalog_fg_names and r in pg_fgs for r in fg_roles
         )
         if has_non_catalog_fg:
             return "hybrid"
@@ -180,14 +184,25 @@ def evaluate_matrix_combination(
 
     stages = dict(stage_outcomes or {})
     for st in MATRIX_STAGES:
-        stages.setdefault(st, VERDICT_PASSED)
+        stages.setdefault(st, VERDICT_NOT_EVIDENCED)
 
-    failures: List[str] = []
-    for st, res in stages.items():
-        if res != VERDICT_PASSED:
-            failures.append(f"Stage '{st}' {res}")
+    failed_stages: List[str] = [
+        st for st, res in stages.items() if res == VERDICT_FAILED
+    ]
+    unevidenced_stages: List[str] = [
+        st for st, res in stages.items() if res == VERDICT_NOT_EVIDENCED
+    ]
 
-    verdict = VERDICT_PASSED if not failures else VERDICT_FAILED
+    findings: List[str] = []
+    if failed_stages:
+        verdict = VERDICT_FAILED
+        findings = [f"Stage '{st}' failed" for st in failed_stages]
+    elif unevidenced_stages:
+        verdict = VERDICT_NOT_EVIDENCED
+        findings = [f"Stage '{st}' not evidenced" for st in unevidenced_stages]
+    else:
+        verdict = VERDICT_PASSED
+
     return MatrixCombinationRun(
         combination=combination,
         architecture=architecture,
@@ -195,7 +210,7 @@ def evaluate_matrix_combination(
         environment_available=True,
         verdict=verdict,
         stages=stages,
-        findings=failures,
+        findings=findings,
     )
 
 
@@ -281,16 +296,166 @@ def evaluate_integration_matrix_suite(
     )
 
 
+def _extract_build_ids(build_status: Optional[Dict[str, Any]]) -> Dict[str, str]:
+    """Extract mapping of functional_group -> build_id from build_status, if present."""
+    if not build_status:
+        return {}
+    group_build_ids: Dict[str, str] = {}
+    fg_images = build_status.get("functional_group_images", [])
+    if not isinstance(fg_images, list):
+        return {}
+    for arch_block in fg_images:
+        if not isinstance(arch_block, dict):
+            continue
+        for items in arch_block.values():
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if isinstance(item, dict):
+                    fg = item.get("functional_group")
+                    b_id = item.get("build_id")
+                    if fg and b_id:
+                        group_build_ids[str(fg).strip()] = str(b_id).strip()
+    return group_build_ids
+
+
+# pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments
+def _measure_active_stages(
+    host,
+    rows: Sequence[Dict[str, Any]],
+    catalog: Optional[Dict[str, Any]],
+    package_groups: Optional[Dict[str, Any]],
+    build_status: Optional[Dict[str, Any]],
+    functional_groups_source: Optional[str] = None,
+) -> Dict[str, str]:
+    """Measure workflow stage outcomes for the active deployment combination on host."""
+    stages: Dict[str, str] = {}
+
+    # Stage: build
+    if build_status:
+        build_overall = str(build_status.get("overall_status") or "").strip().lower()
+        is_build_ok = build_overall in ("success", "passed")
+        stages["build"] = VERDICT_PASSED if is_build_ok else VERDICT_FAILED
+    else:
+        stages["build"] = VERDICT_NOT_EVIDENCED
+
+    # Stage: publish
+    if build_status:
+        has_s3 = bool(build_status.get("s3_configurations"))
+        has_images = bool(build_status.get("functional_group_images"))
+        stages["publish"] = VERDICT_PASSED if (has_s3 or has_images) else VERDICT_FAILED
+    else:
+        stages["publish"] = VERDICT_NOT_EVIDENCED
+
+    # Stage: provision
+    if rows:
+        provisioned = all(bool(str(r.get("HOSTNAME") or "").strip()) for r in rows)
+        stages["provision"] = VERDICT_PASSED if provisioned else VERDICT_FAILED
+    else:
+        stages["provision"] = VERDICT_NOT_EVIDENCED
+
+    # Stages: boot, cloud_init, validation, results
+    fg_rows = [r for r in rows if is_flexible_group_name(r.get("EXPECTED_FUNCTIONAL_GROUP", ""))]
+    target_rows = fg_rows if fg_rows else list(rows)
+
+    if not target_rows:
+        stages["boot"] = VERDICT_NOT_EVIDENCED
+        stages["cloud_init"] = VERDICT_NOT_EVIDENCED
+        stages["validation"] = VERDICT_NOT_EVIDENCED
+        stages["results"] = VERDICT_NOT_EVIDENCED
+        return stages
+
+    pkg_ok_list: List[bool] = []
+    svc_ok_list: List[bool] = []
+    ci_ok_list: List[bool] = []
+
+    for r in target_rows:
+        try:
+            pkg_ok, _ = _check_node_packages(
+                host, r, catalog, package_groups, build_status, functional_groups_source
+            )
+            pkg_ok_list.append(pkg_ok)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            pkg_ok_list.append(False)
+
+        try:
+            ci_ok, _, svc_ok, _, _ = _check_node_services_and_ci_stages(host, r)
+            ci_ok_list.append(ci_ok)
+            svc_ok_list.append(svc_ok)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            ci_ok_list.append(False)
+            svc_ok_list.append(False)
+
+    boot_ok = any(bool(str(r.get("ADMIN_IP") or "").strip()) for r in target_rows)
+    stages["boot"] = VERDICT_PASSED if boot_ok else VERDICT_FAILED
+    stages["cloud_init"] = VERDICT_PASSED if (ci_ok_list and all(ci_ok_list)) else VERDICT_FAILED
+    stages["validation"] = (
+        VERDICT_PASSED
+        if (pkg_ok_list and svc_ok_list and all(pkg_ok_list) and all(svc_ok_list))
+        else VERDICT_FAILED
+    )
+    stages["results"] = (
+        VERDICT_PASSED
+        if all(
+            stages.get(st) == VERDICT_PASSED
+            for st in ("build", "publish", "provision", "boot", "cloud_init", "validation")
+        )
+        else VERDICT_FAILED
+    )
+
+    return stages
+
+
+def _load_matrix_evidence(evidence_path: str) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """Load pre-recorded matrix combination evidence from a JSON file."""
+    if not evidence_path or not os.path.isfile(evidence_path):
+        return {}
+    try:
+        with open(evidence_path, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, list):
+            evidence: Dict[Tuple[str, str], Dict[str, Any]] = {}
+            for item in data:
+                if isinstance(item, dict):
+                    comb = item.get("combination")
+                    arch = item.get("architecture")
+                    if comb and arch:
+                        evidence[(str(comb), str(arch))] = item
+            return evidence
+    except (OSError, ValueError, TypeError):
+        pass
+    return {}
+
+
+# pylint: disable=too-many-locals,too-many-branches,too-many-statements
 def check_fg_integration_matrix(host) -> Dict[str, Any]:
     """TC-FVT-011: Parametrized integration matrix deployment combinations."""
     summary = "Flexible group integration matrix evaluation"
     try:
         context = load_runtime_context(host)
+        all_rows = context.get("rows", [])
+        if not all_rows:
+            return runtime_result(
+                False,
+                summary,
+                [("Deployed nodes", 0)],
+                "No deployed nodes found in runtime context: not evidenced",
+            )
+
         build_status = _resolve_build_status(host)
         build_id = (
             (build_status.get("build_id") if build_status else None)
-            or os.getenv("OMNIA_BUILD_ID", "build_candidate_current")
+            or os.getenv("OMNIA_BUILD_ID", "").strip()
+            or os.getenv("OMNIA_CANDIDATE_BUILD_ID", "").strip()
         )
+        if not build_id:
+            return runtime_result(
+                False,
+                summary,
+                [("Candidate Build ID", "missing")],
+                "Candidate build ID is missing from build_status.yml "
+                "and OMNIA_BUILD_ID is not set: not evidenced",
+            )
 
         catalog = _resolve_catalog(host)
         layers = catalog.get("functionallayer", []) if catalog else []
@@ -313,7 +478,6 @@ def check_fg_integration_matrix(host) -> Dict[str, Any]:
         )
 
         # Detect active deployment combination from scoped nodes
-        all_rows = context.get("rows", [])
         active_roles = [
             r.get("EXPECTED_FUNCTIONAL_GROUP", "")
             for r in all_rows
@@ -323,30 +487,56 @@ def check_fg_integration_matrix(host) -> Dict[str, Any]:
             active_roles, catalog_fgs, pg_fgs, functional_groups_source
         )
 
+        # Detect active architectures from deployed nodes
+        active_archs: Set[str] = set()
+        for r in all_rows:
+            fg = r.get("EXPECTED_FUNCTIONAL_GROUP", "")
+            arch, _, _ = parse_fg_identity(fg)
+            if arch and arch in SUPPORTED_ARCHITECTURES:
+                active_archs.add(arch)
+        if not active_archs:
+            active_archs.add("x86_64")
+
         # Architecture environments available
         aarch64_env = os.getenv("OMNIA_AARCH64_AVAILABLE", "false").lower()
         aarch64_available = aarch64_env in ("true", "1", "yes")
 
+        # Check for pre-recorded matrix evidence
+        evidence_file = os.getenv("OMNIA_MATRIX_RESULTS_FILE", "").strip()
+        matrix_evidence = _load_matrix_evidence(evidence_file) if evidence_file else {}
+
+        # Measure active stages on the live host
+        measured_active_stages = _measure_active_stages(
+            host, all_rows, catalog, package_groups, build_status, functional_groups_source
+        )
+        group_build_ids = _extract_build_ids(build_status)
+
         runs: List[MatrixCombinationRun] = []
         for comb in DEPLOYMENT_COMBINATIONS:
-            # x86_64 run
-            runs.append(
-                evaluate_matrix_combination(
-                    combination=comb,
-                    architecture="x86_64",
-                    build_id=build_id,
-                    environment_available=True,
+            for arch in SUPPORTED_ARCHITECTURES:
+                is_env_available = True if arch == "x86_64" else aarch64_available
+                cell_evidence = matrix_evidence.get((comb, arch))
+
+                if cell_evidence:
+                    cell_build_id = str(cell_evidence.get("build_id") or build_id).strip()
+                    cell_stages = cell_evidence.get("stages")
+                elif comb == active_comb and arch in active_archs:
+                    primary_role = active_roles[0] if active_roles else ""
+                    cell_build_id = group_build_ids.get(primary_role, build_id)
+                    cell_stages = measured_active_stages
+                else:
+                    cell_build_id = build_id
+                    cell_stages = None
+
+                runs.append(
+                    evaluate_matrix_combination(
+                        combination=comb,
+                        architecture=arch,
+                        build_id=cell_build_id,
+                        environment_available=is_env_available,
+                        stage_outcomes=cell_stages,
+                    )
                 )
-            )
-            # aarch64 run
-            runs.append(
-                evaluate_matrix_combination(
-                    combination=comb,
-                    architecture="aarch64",
-                    build_id=build_id,
-                    environment_available=aarch64_available,
-                )
-            )
 
         outcome = evaluate_integration_matrix_suite(runs, expected_build_id=build_id)
 
@@ -373,10 +563,10 @@ def check_fg_integration_matrix(host) -> Dict[str, Any]:
                 f"{status_symbol} {r.verdict} [build {r.build_id}]",
             ))
 
-        # The evaluation succeeds if the matrix evaluation ran safely and reported results.
-        # Even if aarch64 is not evidenced, the test verifies safe handling per AC-011.
+        # The evaluation succeeds only when all matrix combinations passed on a single build.
+        # Per AC-011 and Req 7, missing environment evidence is not evidenced and never passed.
         has_failed = any(r.verdict == VERDICT_FAILED for r in outcome.runs)
-        is_success = outcome.overall_status in ("passed", "incomplete") and not has_failed
+        is_success = outcome.overall_status == "passed" and not has_failed
         detail = "; ".join(outcome.findings) if outcome.findings else ""
 
         return runtime_result(is_success, summary, fields, detail)
