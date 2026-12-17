@@ -30,7 +30,7 @@
 #   gitlab_host     -- IP where GitLab CE is deployed
 #   gitlab_https_port -- HTTPS port
 #   gitlab_url      -- Full GitLab HTTPS URL
-#   build_stream_host -- build_stream_host input: hostname, IPv4 or IPv6 of the BSM API
+#   build_stream_host -- API hostname: the build_stream_host hostname, else the OIM canonical name
 #   build_stream_port -- BSM API listen port
 #   bsm_api_url     -- Full BSM API base URL
 # ============================================================================
@@ -43,6 +43,6 @@ gitlab_https_port: 443
 gitlab_url: "https://10.0.0.50:443"
 
 # --- BuildStream Manager (BSM) API ---
-build_stream_host: "10.0.0.100"
+build_stream_host: "omniacp.omnia.test"
 build_stream_port: 8010
-bsm_api_url: "https://10.0.0.100:8010"
+bsm_api_url: "https://omniacp.omnia.test:8010"

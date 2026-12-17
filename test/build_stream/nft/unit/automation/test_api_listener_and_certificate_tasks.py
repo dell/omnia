@@ -99,6 +99,12 @@ class TestPrepareRunsThePlanBeforeAnyChange:
         assert 'bsm_api_url: ""' in status
         assert "'[' ~ gitlab_host ~ ']'" in status
 
+    def test_status_host_is_the_api_hostname(self):
+        """FR-4.1: the status build_stream_host is the planned API hostname, not the configured address."""
+        status = _yaml(PREPARE)[-1]["tasks"][0]["ansible.builtin.copy"]["content"]
+        assert "build_stream_host: \"{{ build_stream_api_plan.advertised_name | default('') }}\"" in status
+        assert "build_stream_host | default" not in status
+
 
 class TestCertificateIsGeneratedOnlyWhenAbsent:
     """FR-1.2: generated on a fresh install; an installed certificate is never regenerated."""

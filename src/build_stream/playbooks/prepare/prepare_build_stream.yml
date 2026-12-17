@@ -217,7 +217,9 @@
         content: |
           ---
           overall_status: "prepared"
-          build_stream_host: "{{ build_stream_host | default('') }}"
+          # The API hostname (ER-BSM-006 FR-4.1): the build_stream_host hostname, else
+          # the OIM canonical name; an address in build_stream_host is never written here.
+          build_stream_host: "{{ build_stream_api_plan.advertised_name | default('') }}"
           build_stream_port: {{ build_stream_port | default(8010) }}
           gitlab_mode: "{{ gitlab_mode | default('') }}"
           gitlab_host: "{{ gitlab_host | default('') }}"
