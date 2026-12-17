@@ -324,7 +324,11 @@ class TestTCUT006IntegrationHarnessContract:
             stage_outcomes=stages,
         )
         assert run.verdict == VERDICT_FAILED
-        assert any("provision" in f for f in run.findings)
+        expected_status = str(invalid_status or "empty")
+        assert any(
+            "provision" in f and expected_status in f
+            for f in run.findings
+        )
 
     def test_check_fg_integration_matrix_detects_mixed_builds_across_active_roles(
         self, monkeypatch

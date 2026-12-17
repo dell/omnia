@@ -28,6 +28,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import logging
 import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -50,6 +51,8 @@ from .fg_validation_func import (
     is_flexible_group_name,
     redact_secrets,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 DEPLOYMENT_COMBINATIONS = ("pure_fg", "mixed", "hybrid")
 SUPPORTED_ARCHITECTURES = ("x86_64", "aarch64")
@@ -330,7 +333,72 @@ def _extract_build_ids(build_status: Optional[Dict[str, Any]]) -> Dict[str, str]
     return group_build_ids
 
 
-# pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments,too-many-branches,too-many-statements
+# pylint: disable=too-many-arguments,too-many-positional-arguments
+def _probe_single_node(
+    host,
+    row: Dict[str, Any],
+    catalog: Optional[Dict[str, Any]],
+    package_groups: Optional[Dict[str, Any]],
+    build_status: Optional[Dict[str, Any]],
+    functional_groups_source: Optional[str] = None,
+) -> Tuple[bool, bool, bool, bool]:
+    """Probe a single node for boot, cloud-init, service health, and package validation."""
+    hostname = str(row.get("HOSTNAME") or "unknown")
+    admin_ip = str(row.get("ADMIN_IP") or "").strip()
+
+    # Boot stage: ICMP reachability probe from OIM
+    boot_ok = False
+    if admin_ip:
+        try:
+            boot_ok, detail = ping_probe(host, row)
+            if not boot_ok:
+                LOGGER.warning("Node '%s' ping probe unreachable: %s", hostname, detail)
+        except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+            boot_ok = False
+            LOGGER.warning(
+                "Node '%s' ping probe error: %s (%s)",
+                hostname, exc, exc.__class__.__name__,
+            )
+    else:
+        LOGGER.warning("Node '%s' missing ADMIN_IP mapping; boot probe failed", hostname)
+
+    # Package stage
+    pkg_ok = False
+    try:
+        pkg_ok, pkg_detail = _check_node_packages(
+            host, row, catalog, package_groups, build_status, functional_groups_source
+        )
+        if not pkg_ok:
+            LOGGER.warning("Node '%s' package check failed: %s", hostname, pkg_detail)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        pkg_ok = False
+        LOGGER.warning(
+            "Node '%s' package check error: %s (%s)",
+            hostname, exc, exc.__class__.__name__,
+        )
+
+    # Services and cloud-init stage
+    ci_ok = False
+    svc_ok = False
+    try:
+        ci_ok, _, svc_ok, _, _ = _check_node_services_and_ci_stages(host, row)
+        if not ci_ok or not svc_ok:
+            LOGGER.warning(
+                "Node '%s' service/CI check failed (ci=%s, svc=%s)",
+                hostname, ci_ok, svc_ok,
+            )
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        ci_ok = False
+        svc_ok = False
+        LOGGER.warning(
+            "Node '%s' service/CI check error: %s (%s)",
+            hostname, exc, exc.__class__.__name__,
+        )
+
+    return boot_ok, ci_ok, svc_ok, pkg_ok
+
+
+# pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments
 def _measure_active_stages(
     host,
     rows: Sequence[Dict[str, Any]],
@@ -380,43 +448,25 @@ def _measure_active_stages(
         stages["results"] = VERDICT_NOT_EVIDENCED
         return stages
 
-    pkg_ok_list: List[bool] = []
-    svc_ok_list: List[bool] = []
-    ci_ok_list: List[bool] = []
     boot_results: List[bool] = []
+    ci_results: List[bool] = []
+    svc_results: List[bool] = []
+    pkg_results: List[bool] = []
 
     for r in target_rows:
-        # Boot stage: ICMP reachability probe from OIM
-        if r.get("ADMIN_IP"):
-            try:
-                b_ok, _ = ping_probe(host, r)
-                boot_results.append(b_ok)
-            except (OSError, RuntimeError, TypeError, ValueError, KeyError):
-                boot_results.append(False)
-        else:
-            boot_results.append(False)
-
-        try:
-            pkg_ok, _ = _check_node_packages(
-                host, r, catalog, package_groups, build_status, functional_groups_source
-            )
-            pkg_ok_list.append(pkg_ok)
-        except (OSError, RuntimeError, TypeError, ValueError):
-            pkg_ok_list.append(False)
-
-        try:
-            ci_ok, _, svc_ok, _, _ = _check_node_services_and_ci_stages(host, r)
-            ci_ok_list.append(ci_ok)
-            svc_ok_list.append(svc_ok)
-        except (OSError, RuntimeError, TypeError, ValueError):
-            ci_ok_list.append(False)
-            svc_ok_list.append(False)
+        boot_ok, ci_ok, svc_ok, pkg_ok = _probe_single_node(
+            host, r, catalog, package_groups, build_status, functional_groups_source
+        )
+        boot_results.append(boot_ok)
+        ci_results.append(ci_ok)
+        svc_results.append(svc_ok)
+        pkg_results.append(pkg_ok)
 
     stages["boot"] = VERDICT_PASSED if (boot_results and all(boot_results)) else VERDICT_FAILED
-    stages["cloud_init"] = VERDICT_PASSED if (ci_ok_list and all(ci_ok_list)) else VERDICT_FAILED
+    stages["cloud_init"] = VERDICT_PASSED if (ci_results and all(ci_results)) else VERDICT_FAILED
     stages["validation"] = (
         VERDICT_PASSED
-        if (pkg_ok_list and svc_ok_list and all(pkg_ok_list) and all(svc_ok_list))
+        if (pkg_results and svc_results and all(pkg_results) and all(svc_results))
         else VERDICT_FAILED
     )
     stages["results"] = (
@@ -454,7 +504,13 @@ def _load_matrix_evidence(evidence_path: str) -> Dict[Tuple[str, str], Dict[str,
 
 # pylint: disable=too-many-locals,too-many-branches,too-many-statements
 def check_fg_integration_matrix(host) -> Dict[str, Any]:
-    """TC-FVT-011: Parametrized integration matrix deployment combinations."""
+    """TC-FVT-011: Parametrized integration matrix deployment combinations.
+
+    Note on empty deployment data:
+        When no deployed nodes are found in the runtime context (empty rows), the
+        evaluation returns failure with 'not evidenced'. An unevidenced run
+        does not count as an active pass and cannot be waived per AC-011.
+    """
     summary = "Flexible group integration matrix evaluation"
     try:
         context = load_runtime_context(host)
