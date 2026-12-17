@@ -59,6 +59,12 @@
                   | map(attribute='admin_network')
                   | first
                   | default({})).ipv6_netmask_bits | default('64') }}
+            admin_ipv6_router: >-
+              {{ (_net_spec_pre.Networks
+                  | selectattr('admin_network', 'defined')
+                  | map(attribute='admin_network')
+                  | first
+                  | default({})).ipv6_router | default('') }}
             admin_addr_mode: >-
               {{ (_net_spec_pre.Networks
                   | selectattr('admin_network', 'defined')
