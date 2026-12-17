@@ -432,6 +432,16 @@ UT_TEST_CASE_IDS = {
             180: "test_minio_restart_rule_matches_registry",
         },
     ),
+    **_module_cases(
+        "test_oci_lab_prerequisites.py",
+        {
+            221: "test_lab_skip_reason_is_empty_when_the_source_image_is_available",
+            222: "test_lab_skip_reason_names_the_registry_and_image_when_regctl_cannot_read_it",
+            223: "test_lab_fixture_skips_before_it_creates_anything",
+            224: "test_lab_fixture_runs_normally_when_the_prerequisite_is_there",
+            225: "test_test_case_id_is_resolved_for_run_playbook_tests",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
