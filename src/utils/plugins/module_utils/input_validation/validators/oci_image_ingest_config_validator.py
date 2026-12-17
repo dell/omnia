@@ -60,7 +60,7 @@ def format_schema_error(err):
         return msg.oci_unsupported_value_msg(path, err.instance, ", ".join(SUPPORTED[field]))
     if err.validator == "required":
         return f"{path}: {err.message}"
-    if field == "registry_hostname":
+    if field in ("registry_hostname", "registry_host"):
         return f"{path}: {msg.OCI_HOSTNAME_FORMAT_MSG}"
     if field == "functional_group":
         return f"{path}: {msg.OCI_FUNCTIONAL_GROUP_ARCH_MSG}"
@@ -96,7 +96,8 @@ def _validate_registry_references(config_data, errors, logger=None):
 
 def _validate_hostnames(config_data, errors, logger=None):
     for registry in config_data["registries"]:
-        if ":" in registry["registry_hostname"]:
+        hostname = registry.get("registry_host") or registry.get("registry_hostname")
+        if hostname and ":" in hostname:
             _add(errors, msg.OCI_HOSTNAME_PORT_MSG.format(name=registry["registry_name"]), logger)
 
 

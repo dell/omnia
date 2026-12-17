@@ -28,14 +28,15 @@
 #   registry_name      unique label referenced by image_mappings
 #   registry_type      only "harbor" is supported in this increment
 #   registry_protocol  https (the only supported value)
-#   registry_hostname  host name or IP of the registry
+#   registry_host      host name or IP of the registry (canonical name)
+#   registry_hostname  deprecated alias for registry_host; accepted for one release
 #   registry_port      optional; defaults to 443
 registries: []
 # Example:
 #  - registry_name: harbor-local
 #    registry_type: harbor
 #    registry_protocol: https
-#    registry_hostname: harbor.example.com
+#    registry_host: harbor.example.com
 #    registry_port: 443
 
 # image_mappings: one OCI image per predefined functional group.

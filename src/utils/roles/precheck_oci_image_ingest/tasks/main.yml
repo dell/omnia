@@ -169,5 +169,5 @@
     log_dir: "{{ oci_ingest_log_dir }}"
     message: >-
       run started: project={{ project_name }} run_id={{ oci_ingest_run_id }}
-      registries={{ oci_ingest_config.registries | map(attribute='registry_hostname') | join(',') }}
+      registries={% for r in oci_ingest_config.registries %}{{ r.registry_host | default(r.registry_hostname) }}{{ ',' if not loop.last else '' }}{% endfor %}
       mappings={{ oci_ingest_config.image_mappings | length }} s3_endpoint={{ oci_ingest_s3_endpoint }}
