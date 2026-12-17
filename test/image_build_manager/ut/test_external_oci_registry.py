@@ -308,7 +308,7 @@ def _render_status(results):
     rendered = template.render(
         build_completed_images=images, status_image_build_type="image-thrillhouse",
         s3_endpoint="http://172.10.5.11:9000", admin_nic_ip="172.10.5.11", s3_configurations={"bucket": "boot-images"},
-        hostvars=hostvars,
+        oim_hostname="omniacp.omnia.test", hostvars=hostvars,
     )
     return yaml.safe_load(rendered)
 
