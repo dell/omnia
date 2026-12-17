@@ -86,14 +86,16 @@ kickstart_template: rhel10
 # Target Node Configuration
 # ─────────────────────────────────────────────────────────────────────────
 
-# iDRAC/BMC IP address (required for deploy mode)
-target_bmc_ip: ""
+# iDRAC/BMC IPv4 address (required for deploy mode)
+# The deprecated name 'target_bmc_ip' is accepted for one release.
+target_bmc_ipv4: ""
 
 # Hostname for the installed OS (required for build and end-to-end modes)
 target_hostname: ""
 
-# Admin network IP address for the installed OS
-target_admin_ip: ""
+# Admin network IPv4 address for the installed OS
+# The deprecated name 'target_admin_ip' is accepted for one release.
+target_admin_ipv4: ""
 
 # Target architecture (x86_64 or aarch64).
 # If empty, auto-detected from source ISO filename.

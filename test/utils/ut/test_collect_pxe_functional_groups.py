@@ -86,6 +86,26 @@ class TestValidFunctionalGroupsSet:
         errors = validator_module.validate({NEW_GROUP: ["192.168.1.55"]})
         assert errors == []
 
+    def test_validate_accepts_hostname_address(self, validator_module):
+        """FR-2.1: DNS hostnames are accepted as node addresses."""
+        errors = validator_module.validate({NEW_GROUP: ["compute-node-01.site.net"]})
+        assert errors == []
+
+    def test_validate_accepts_ipv6_global_unicast(self, validator_module):
+        """FR-2.1: Global unicast IPv6 addresses are accepted."""
+        errors = validator_module.validate({NEW_GROUP: ["2001:db8::55"]})
+        assert errors == []
+
+    def test_validate_accepts_ipv6_unique_local(self, validator_module):
+        """FR-2.1: Unique-local IPv6 addresses are accepted."""
+        errors = validator_module.validate({NEW_GROUP: ["fd00:10:43:1::55"]})
+        assert errors == []
+
+    def test_validate_rejects_ipv6_link_local(self, validator_module):
+        """FR-2.1: Link-local IPv6 addresses are rejected."""
+        errors = validator_module.validate({NEW_GROUP: ["fe80::1"]})
+        assert len(errors) >= 1
+
     def test_validate_rejects_unknown_group(self, validator_module):
         errors = validator_module.validate({"not_a_real_group": ["192.168.1.55"]})
         assert len(errors) == 1

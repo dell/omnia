@@ -37,11 +37,12 @@ CUSTOM_ISO_REQUIRED_MSG = (
 )
 
 TARGET_BMC_IP_REQUIRED_MSG = (
-    "install_os_config: target_bmc_ip is required for deploy and end-to-end modes."
+    "install_os_config: target_bmc_ipv4 (or target_bmc_ip) is required for "
+    "deploy and end-to-end modes."
 )
 
 TARGET_BMC_IP_INVALID_MSG = (
-    "install_os_config: target_bmc_ip must be a valid IPv4 address."
+    "install_os_config: target_bmc_ipv4 must be a valid IPv4 address."
 )
 
 TARGET_HOSTNAME_REQUIRED_MSG = (
@@ -49,7 +50,7 @@ TARGET_HOSTNAME_REQUIRED_MSG = (
 )
 
 TARGET_ADMIN_IP_INVALID_MSG = (
-    "install_os_config: target_admin_ip must be a valid IPv4 address."
+    "install_os_config: target_admin_ipv4 must be a valid IPv4 address."
 )
 
 KICKSTART_DELIVERY_INVALID_MSG = (

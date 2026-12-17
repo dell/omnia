@@ -26,9 +26,11 @@ kickstart_file: "{{ kickstart_file | default('') }}"
 kickstart_template: "{{ kickstart_template | default('rhel10') }}"
 
 # Target Node Configuration
-target_bmc_ip: "{{ target_bmc_ip }}"
+# target_bmc_ipv4 is the canonical name; target_bmc_ip is accepted as deprecated alias
+target_bmc_ipv4: "{{ target_bmc_ipv4 | default(target_bmc_ip) }}"
 target_hostname: "{{ target_hostname }}"
-target_admin_ip: "{{ target_admin_ip }}"
+# target_admin_ipv4 is the canonical name; target_admin_ip is accepted as deprecated alias
+target_admin_ipv4: "{{ target_admin_ipv4 | default(target_admin_ip) }}"
 target_architecture: "{{ target_architecture | default('x86_64') }}"
 network_device: "{{ network_device | default('') }}"
 netmask: "{{ netmask | default('255.255.255.0') }}"

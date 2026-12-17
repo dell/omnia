@@ -15,7 +15,8 @@
 Collect PXE configuration validator.
 
 This module validates collect_pxe.yml for:
-- IP address format validation for each functional group
+- Node address format validation for each functional group
+  (DNS hostname, IPv4, or allowed IPv6 — FR-2.1, ER-UTIL-002)
 - Valid functional group names
 
 Functional group names follow Omnia's PXE-mapping naming convention, which
@@ -104,49 +105,96 @@ def is_valid_functional_group(group_name):
     )
 
 
-def _validate_ip_addresses(config_data, errors, logger=None):
+def _is_valid_hostname(value):
+    """Return True if *value* is a valid RFC 1123 hostname."""
+    if not value or len(value) > 253:
+        return False
+    # Must contain at least one dot or be a bare label; each label 1-63 chars
+    hostname_re = re.compile(
+        r"^(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+        r"(?:\.(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+    )
+    return bool(hostname_re.match(value))
+
+
+def _is_allowed_ipv6(value):
+    """Return True if *value* is a global-unicast or unique-local IPv6 address.
+
+    Only 2000::/3 (global unicast) and fc00::/7 (unique-local) are accepted.
+    Link-local (fe80::), loopback (::1), multicast, unspecified, and all
+    other ranges are rejected (ER-UTIL-002 FR-2.1).
+
+    Python's ``is_private`` is too broad (includes link-local, loopback), so
+    we check the prefix bytes directly.
     """
-    Validate IP addresses in functional groups.
+    try:
+        addr = ipaddress.IPv6Address(value.strip())
+    except (ipaddress.AddressValueError, ValueError):
+        return False
+    first_byte = addr.packed[0]
+    # Global unicast: 2000::/3  ->  first byte 0x20..0x3F
+    is_global_unicast = 0x20 <= first_byte <= 0x3F
+    # Unique-local:   fc00::/7  ->  first byte 0xFC or 0xFD
+    is_unique_local = first_byte in (0xFC, 0xFD)
+    return is_global_unicast or is_unique_local
+
+
+def _validate_node_addresses(config_data, errors, logger=None):
+    """
+    Validate node addresses in functional groups (FR-2.1, ER-UTIL-002).
 
     Rules:
-    - All IP addresses must be valid IPv4 format
-    - Reserved IPs (127.0.0.1, 255.255.255.255) are not allowed
+    - Each address must be a valid DNS hostname (RFC 1123), IPv4 address,
+      or IPv6 address (global unicast or unique-local only).
+    - Reserved IPv4 addresses (127.0.0.1, 255.255.255.255) are not allowed.
     """
-    for group_name, ip_list in config_data.items():
-        if not isinstance(ip_list, list):
+    for group_name, addr_list in config_data.items():
+        if not isinstance(addr_list, list):
             continue
 
-        for ip_address in ip_list:
-            if not isinstance(ip_address, str):
-                error = f"collect_pxe_config: {group_name} contains non-string value: {ip_address}"
+        for address in addr_list:
+            if not isinstance(address, str):
+                error = f"collect_pxe_config: {group_name} contains non-string value: {address}"
                 errors.append(error)
                 if logger:
                     logger.error(error)
                 continue
 
-            # Strict IPv4 address validation
+            stripped = address.strip()
+
+            # Try IPv4
             try:
-                ipaddress.IPv4Address(ip_address.strip())
+                ipv4 = ipaddress.IPv4Address(stripped)
+                # Check for reserved IPs
+                if ipv4.is_loopback or stripped == "255.255.255.255":
+                    error = (
+                        f"collect_pxe_config: {group_name} contains reserved IP address: "
+                        f"{address}"
+                    )
+                    errors.append(error)
+                    if logger:
+                        logger.error(error)
+                continue  # Valid IPv4 (reserved check already done)
             except (ipaddress.AddressValueError, ValueError):
-                error = (
-                    f"collect_pxe_config: {group_name} contains invalid IP address: "
-                    f"{ip_address}"
-                )
-                errors.append(error)
-                if logger:
-                    logger.error(error)
+                pass
+
+            # Try allowed IPv6
+            if _is_allowed_ipv6(stripped):
                 continue
 
-            # Check for reserved IPs
-            reserved_ips = {"127.0.0.1", "255.255.255.255"}
-            if ip_address.strip() in reserved_ips:
-                error = (
-                    f"collect_pxe_config: {group_name} contains reserved IP address: "
-                    f"{ip_address}"
-                )
-                errors.append(error)
-                if logger:
-                    logger.error(error)
+            # Try hostname
+            if _is_valid_hostname(stripped):
+                continue
+
+            # None of the forms matched
+            error = (
+                f"collect_pxe_config: {group_name} contains invalid node address: "
+                f"{address}. Accepted forms are a DNS hostname (RFC 1123), "
+                f"an IPv4 address, or an IPv6 address (global unicast or unique-local only)."
+            )
+            errors.append(error)
+            if logger:
+                logger.error(error)
 
 
 def _validate_functional_groups(config_data, errors, logger=None):
@@ -185,5 +233,5 @@ def validate(config_data, logger=None):
     """
     errors = []
     _validate_functional_groups(config_data, errors, logger)
-    _validate_ip_addresses(config_data, errors, logger)
+    _validate_node_addresses(config_data, errors, logger)
     return errors

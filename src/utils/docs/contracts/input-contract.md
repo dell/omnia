@@ -73,9 +73,9 @@ deployment through iDRAC.
 
 | Field | Type | Shipped value | Requirement / behavior |
 |-------|------|---------------|------------------------|
-| `target_bmc_ip` | string | `""` | Required for deploy |
+| `target_bmc_ipv4` | string | `""` | Required for deploy. Deprecated alias: `target_bmc_ip` (accepted for one release) |
 | `target_hostname` | string | `""` | Used by generated Kickstart |
-| `target_admin_ip` | string | `""` | Required for deploy and used for SSH verification |
+| `target_admin_ipv4` | string | `""` | Required for deploy and used for SSH verification. Deprecated alias: `target_admin_ip` (accepted for one release) |
 | `target_architecture` | string | `""` | `x86_64` or `aarch64`; inferred from ISO name, then defaults to x86_64 |
 | `network_device` | string | `""` | Empty lets Kickstart select the active link |
 | `netmask` | string | `255.255.255.0` | Static network mask |
