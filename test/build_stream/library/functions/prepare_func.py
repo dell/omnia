@@ -85,6 +85,10 @@ def check_prepare_status_file(host: Any) -> Dict[str, Any]:
         value = str(status.get(key, "") or "")
         if key == "overall_status":
             probes.append((key, value or "MISSING", value == BUILD_STREAM_STATUS_PREPARED))
+        elif key == "bsm_api_url":
+            # Empty after prepare by design: execute publishes it after the runner's
+            # copy of the API certificate matches (ER-BSM-006 FR-1.2).
+            probes.append((key, value or "pending (published by execute)", True))
         elif key == "gitlab_host" and external:
             probes.append((key, value or "empty (external GitLab)", True))
         else:
