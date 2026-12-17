@@ -242,10 +242,10 @@ class TestPlan:
         assert PUBLIC_V4 in plan["required_ips"] and PUBLIC_V4 not in plan["required_dns"]
 
     def test_subject_falls_back_to_the_short_name(self, rule):
-        """GIVEN no SYSTEM_OIM_HOSTNAME THEN the subject is the short host name."""
-        dns = _resolver({"omniacp": [OIM_V4]})
-        plan = self._plan(rule, OIM_V4, oim_hostname="", oim_ipv6="", resolver=dns)
+        """GIVEN a hostname value and no SYSTEM_OIM_HOSTNAME THEN the subject is the short host name."""
+        plan = self._plan(rule, "bsm.omnia.test", oim_hostname="", oim_ipv6="")
         assert plan["errors"] == []
+        assert plan["advertised_name"] == "bsm.omnia.test"
         assert plan["subject"] == "omniacp"
 
     def test_san_extension_format(self, rule):
