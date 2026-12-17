@@ -54,11 +54,10 @@
     mapping_nodes: "{{ hostvars['localhost']['read_mapping_file']['dict'] | dict2items }}"
     mapping_group_data: "{{ (lookup('file', hostvars['localhost']['functional_groups_config_path']) | from_yaml).groups }}"
 
-# K8s deployment validation - kube_vip_group is written only when the deployed
-# Kubernetes cluster has a floating VIP (single admin subnet, kube-vip). Its address is the
-# virtual_ip_address of the deployed service_k8s_cluster entry in omnia_config.yml.
-# Multi-subnet clusters use the node-local HAProxy API endpoint, have no floating VIP and get
-# no kube_vip_group at all.
+# K8s deployment validation - kube_vip_group holds the floating VIP of a single-subnet (kube-vip)
+# cluster: the virtual_ip_address of the deployed service_k8s_cluster entry in omnia_config.yml.
+# Multi-subnet clusters use the node-local HAProxy API endpoint and have no floating VIP: the group
+# is still written, with a blank ansible_host, and the address is never taken from omnia_config.yml.
 - name: Check if Service K8s functional groups exist in mapping
   ansible.builtin.set_fact:
     k8s_groups_in_mapping: >-
@@ -148,7 +147,12 @@
     mode: "{{ file_permissions_644 }}"
   vars:
     mapping_nodes_var: "{{ mapping_nodes }}"
-    inventory_kube_vip: "{{ kube_vip | default('') }}"
+    # provision_common and k8s_config set kube_vip from omnia_config earlier in the same run, so a
+    # stale virtual_ip_address can already be defined here. In HAProxy mode there is no VIP:
+    # publish a blank address no matter what was set earlier.
+    inventory_haproxy_mode: "{{ (k8s_api_endpoint_mode | default('vip')) | trim == 'haproxy' }}"
+    inventory_kube_vip: "{{ '' if inventory_haproxy_mode | bool else (kube_vip | default('')) }}"
+    inventory_write_vip_group: "{{ inventory_haproxy_mode | bool or (inventory_kube_vip | length > 0) }}"
 
 - name: Copy orchestrator inventory to localhost
   ansible.builtin.fetch:

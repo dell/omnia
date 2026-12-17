@@ -113,8 +113,8 @@ delegation. The domain requires a functioning Kubernetes cluster with Helm
 support.
 
 On clusters without a floating VIP (for example multi-subnet clusters, whose
-API endpoint is a node-local HAProxy), the orchestrator inventory has no
-`kube_vip_group` entry. Telemetry then uses the first SSH-reachable
+API endpoint is a node-local HAProxy), the orchestrator inventory has a
+`kube_vip_group` entry with a blank `ansible_host`. Telemetry then uses the first SSH-reachable
 control plane, `service_kube_control_plane_first_*` first, as the `kube_vip`
 host. Each control plane's `admin.conf` targets its local HAProxy, so `kubectl`
 there reaches any live API server.

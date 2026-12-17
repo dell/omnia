@@ -38,9 +38,17 @@ CONFIG_PATH = "/etc/haproxy/haproxy.cfg"
 PUBLISH_BLOCK_NAME = "Publish the central API server load balancer configuration"
 
 
+def _ansible_bool(value: Any) -> bool:
+    """Mirror Ansible's bool filter, which plain Jinja2 does not have."""
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("true", "yes", "1", "on")
+
+
 def _render(path: Path, **variables: Any) -> str:
     """Render a role template with strict variables and an Ansible-style template lookup."""
     environment = Environment(undefined=StrictUndefined, keep_trailing_newline=True)
+    environment.filters["bool"] = _ansible_bool
 
     def lookup(kind: str, name: str) -> str:
         assert kind == "template"
@@ -210,7 +218,7 @@ GENERATE_INVENTORIES = ORCHESTRATOR_ROOT / "roles" / "generate_inventories"
 INVENTORY_TEMPLATE = GENERATE_INVENTORIES / "templates" / "nodes" / "orchestrator_inventory.yml.j2"
 
 
-def _render_inventory(kube_vip: str) -> dict[str, Any]:
+def _render_inventory(kube_vip: str, write_vip_group: Any = None) -> dict[str, Any]:
     """Render the orchestrator inventory for one control plane and one worker."""
     nodes = [
         {"value": {"FUNCTIONAL_GROUP_NAME": group, "XNAME": xname, "HOSTNAME": host,
@@ -220,16 +228,24 @@ def _render_inventory(kube_vip: str) -> dict[str, Any]:
             ("service_kube_node_rhel_10_2_x86_64", "x2", "w1", "10.40.2.114", "T2"),
         )
     ]
-    rendered = _render(INVENTORY_TEMPLATE, mapping_nodes_var=nodes, inventory_kube_vip=kube_vip)
-    return yaml.safe_load(rendered)["all"]["children"]
+    variables: dict[str, Any] = {"mapping_nodes_var": nodes, "inventory_kube_vip": kube_vip}
+    if write_vip_group is not None:
+        variables["inventory_write_vip_group"] = write_vip_group
+    return yaml.safe_load(_render(INVENTORY_TEMPLATE, **variables))["all"]["children"]
 
 
-def test_inventory_has_no_kube_vip_group_without_a_floating_vip() -> None:
-    """ORCH_UT_520: a multi-subnet (HAProxy) cluster has no VIP, so no kube_vip_group is written."""
-    children = _render_inventory("")
-    assert "kube_vip_group" not in children
+def test_inventory_writes_a_blank_kube_vip_group_without_a_floating_vip() -> None:
+    """ORCH_UT_520: a multi-subnet (HAProxy) cluster has no VIP: kube_vip_group is written blank."""
+    children = _render_inventory("", write_vip_group=True)
+    assert children["kube_vip_group"]["hosts"]["kube-vip"]["ansible_host"] == ""
     assert "service_kube_control_plane_first_rhel_10_2_x86_64" in children
     assert "service_kube_node_rhel_10_2_x86_64" in children
+
+
+def test_inventory_omits_kube_vip_group_when_a_flat_cluster_has_no_vip() -> None:
+    """ORCH_UT_527: a single-subnet cluster without a VIP still writes no kube_vip_group."""
+    assert "kube_vip_group" not in _render_inventory("")
+    assert "kube_vip_group" not in _render_inventory("", write_vip_group="False")
 
 
 def test_inventory_keeps_kube_vip_group_with_the_vip_for_a_flat_cluster() -> None:
@@ -260,3 +276,42 @@ def test_inventory_derives_the_endpoint_mode_when_no_earlier_play_set_it() -> No
     ) < names.index("Set kube_vip fact from the deployed cluster entry")
     vip = by_name["Set kube_vip fact from the deployed cluster entry"]
     assert "k8s_api_endpoint_mode | default('vip') != 'haproxy'" in vip["when"]
+
+
+def _inventory_vars(mode: str | None, kube_vip: str | None) -> dict[str, Any]:
+    """Evaluate the vars of the 'Generate orchestrator inventory file' task like Ansible does."""
+    tasks_file = GENERATE_INVENTORIES / "tasks" / "main.yml"
+    tasks = yaml.safe_load(tasks_file.read_text(encoding="utf-8"))
+    task = next(t for t in tasks if t["name"] == "Generate orchestrator inventory file")
+    environment = Environment(undefined=StrictUndefined)
+    environment.filters["bool"] = _ansible_bool
+    context: dict[str, Any] = {"mapping_nodes": []}
+    if mode is not None:
+        context["k8s_api_endpoint_mode"] = mode
+    if kube_vip is not None:
+        context["kube_vip"] = kube_vip
+    values: dict[str, Any] = {}
+    for _ in range(3):
+        for name, expression in task["vars"].items():
+            rendered = environment.from_string(expression).render(**context, **values)
+            values[name] = rendered
+    return values
+
+
+def test_inventory_never_publishes_a_stale_vip_in_haproxy_mode() -> None:
+    """ORCH_UT_528: a kube_vip set earlier in the run is ignored in HAProxy mode."""
+    values = _inventory_vars("haproxy", "10.40.2.10")
+    assert values["inventory_kube_vip"] == ""
+    assert values["inventory_write_vip_group"] == "True"
+    children = _render_inventory(values["inventory_kube_vip"], values["inventory_write_vip_group"])
+    assert children["kube_vip_group"]["hosts"]["kube-vip"]["ansible_host"] == ""
+
+
+def test_inventory_keeps_the_vip_in_flat_mode_and_omits_it_without_k8s() -> None:
+    """ORCH_UT_529: flat mode publishes the VIP; no Kubernetes nodes publish no kube_vip_group."""
+    flat = _inventory_vars("vip", "10.40.2.10")
+    assert flat["inventory_kube_vip"] == "10.40.2.10"
+    assert flat["inventory_write_vip_group"] == "True"
+    none = _inventory_vars(None, None)
+    assert none["inventory_kube_vip"] == ""
+    assert none["inventory_write_vip_group"] == "False"
