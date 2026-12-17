@@ -65,6 +65,10 @@ class TestListenSettings:
         """GIVEN HOSTS with both families THEN each address is bound once, in order."""
         assert serve.listen_hosts({"HOSTS": "0.0.0.0, ::,0.0.0.0"}) == ["0.0.0.0", "::"]
 
+    def test_equal_ipv6_spellings_are_one_address(self, serve):
+        """GIVEN one IPv6 address written two ways THEN it is bound once, in canonical form."""
+        assert serve.listen_hosts({"HOSTS": "fd00::1,FD00:0::1,0:0::0"}) == ["fd00::1", "::"]
+
     def test_host_is_the_fallback(self, serve):
         """GIVEN only HOST (older quadlet) THEN that single address is used."""
         assert serve.listen_hosts({"HOST": "0.0.0.0"}) == ["0.0.0.0"]

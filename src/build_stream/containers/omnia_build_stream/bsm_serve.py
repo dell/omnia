@@ -22,6 +22,7 @@ side by side on the same port. The host-side address set is enforced by the
 Quadlet PublishPort entries; this process only listens inside the container.
 """
 
+import ipaddress
 import os
 import socket
 import sys
@@ -33,10 +34,18 @@ from typing import List, Mapping
 TLS_ENV = ("SSL_CERTFILE", "SSL_KEYFILE", "SSL_CIPHERS")
 
 
+def _canonical(host: str) -> str:
+    """Return an address literal in canonical form, so fd00::1 and FD00:0::1 are one address."""
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return host
+
+
 def listen_hosts(env: Mapping[str, str]) -> List[str]:
     """Return the listen addresses from HOSTS (or HOST), without duplicates."""
     raw = env.get("HOSTS") or env.get("HOST") or ""
-    hosts = [host.strip() for host in raw.split(",") if host.strip()]
+    hosts = [_canonical(host.strip()) for host in raw.split(",") if host.strip()]
     if not hosts:
         raise ValueError("HOSTS or HOST environment variable is required")
     return list(dict.fromkeys(hosts))
