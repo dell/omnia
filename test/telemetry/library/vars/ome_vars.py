@@ -199,9 +199,9 @@ OME_TRANSFER_CATEGORIES = {
     OME_ALERTS_TOPIC_SUFFIX: "Alerts",
 }
 OME_FEED_PROBE_TIMEOUT_SECONDS = 15
-# OME forwards telemetry about every 15 minutes: wait one slot plus a minute,
-# looking in Kafka again every minute.
-OME_TELEMETRY_WAIT_SECONDS = 16 * 60
+# OME forwards telemetry about every 15 minutes and collects it every 5: wait one
+# slot plus one collection cycle, looking in Kafka again every minute.
+OME_TELEMETRY_WAIT_SECONDS = 20 * 60
 OME_TELEMETRY_RECHECK_SECONDS = 60
 OME_CATEGORY_TYPE_TELEMETRY_DEFAULT = 4
 OME_LICENSE_STATUS_OK = "1000"

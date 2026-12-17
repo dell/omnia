@@ -177,7 +177,7 @@ configure_ome: true
 # never attempted, so the setting can stay true. It changes the OME
 # configuration, so it is opt-in. OME forwards telemetry about every 15
 # minutes: the telemetry tests ask OME for it on demand and look in Kafka every
-# minute for up to 16 minutes, printing the progress, before they skip.
+# minute for up to 20 minutes, printing the progress, before they skip.
 ome_auto_add_monitored_devices: false
 
 # OME identifier string used in Kafka forwarder configuration.

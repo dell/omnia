@@ -425,7 +425,7 @@ def test_telemetry_waits_for_the_next_transfer_when_monitored(
 
     assert module.transfers == [True]
     assert "3 device(s)" in reason
-    assert "16 minutes" in reason
+    assert "20 minutes" in reason
     assert "every 15 minutes" in reason
     assert "Waiting for OME telemetry in 'ome.telemetry': not there yet" in (
         capsys.readouterr().out

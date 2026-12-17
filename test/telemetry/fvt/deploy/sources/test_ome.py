@@ -234,7 +234,7 @@ def _telemetry_hint(monitoring, added):
 
 
 def _wait_for_telemetry(host, access, topic_name, test_log):
-    """Ask OME for its telemetry now, then look in Kafka every minute for 16 minutes.
+    """Ask OME for its telemetry now, then look in Kafka every minute for 20 minutes.
 
     OME forwards telemetry about every 15 minutes, so a test that runs right
     after a deployment may have to wait for the next slot. The on-demand
@@ -279,7 +279,7 @@ def _ome_feed_reason(host, topic, test_log=None):
     a transfer of that category since OME began delivering to the current
     Kafka, or when the topic holds records anyway. For telemetry with devices
     in power monitoring, an on-demand transfer is requested and Kafka is checked
-    every minute for up to 16 minutes (OME's slot is 15 minutes), printing the
+    every minute for up to 20 minutes (OME's slot is 15 minutes), printing the
     progress. Only when OME sent nothing and Kafka is empty is the topic "not
     expected", with the reason. When OME or Kafka cannot be read,
     nothing is skipped, so a real gap still fails. Cached per topic family for

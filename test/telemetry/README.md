@@ -409,11 +409,11 @@ skipped with the reason instead of failing:
   deployment may have to wait for the next slot. The suite first asks OME for
   its telemetry right away (`DataForwardingService.OnDemandTransfer`, a delta
   transfer: OME sends what it collected since its last successful transfer),
-  then looks in Kafka every minute for up to 16 minutes (one slot plus a
-  minute) and prints the progress, for example `Waiting for OME telemetry in
-  'ome.telemetry': not there yet (check 3, 2 of 16 min)`. The waiting happens
+  then looks in Kafka every minute for up to 20 minutes (one 15-minute slot plus
+  one 5-minute collection cycle) and prints the progress, for example `Waiting
+  for OME telemetry in 'ome.telemetry': not there yet (check 3, 2 of 20 min)`. The waiting happens
   once for all OME telemetry tests. If nothing arrives, the skip says OME sent
-  no telemetry in 16 minutes.
+  no telemetry in 20 minutes.
 - **Alerts:** the skip shows the newest OME alert, because OME forwards an alert
   only when it raises one.
 - **Topic check (`TEL_FVT_DEPLOY_V077`):** `ome.telemetry` and `ome.alerts` are
