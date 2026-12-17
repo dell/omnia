@@ -220,11 +220,11 @@ def admin_addresses(oim_ipv4: str, oim_ipv6: str) -> List[str]:
     return _unique(_safe_normalize(value) for value in (oim_ipv4, oim_ipv6))
 
 
-def advertised_name(host_value: str, kind: str, oim_hostname: str, short_hostname: str) -> str:
+def advertised_name(host_value: str, kind: str, oim_hostname: str) -> str:
     """Return the API hostname: an explicit hostname value, else the OIM canonical name."""
     if kind == KIND_HOSTNAME:
         return host_value
-    return oim_hostname if _is_set(oim_hostname) else short_hostname
+    return str(oim_hostname).strip() if _is_set(oim_hostname) else ""
 
 
 def required_identities(
@@ -385,8 +385,15 @@ def plan_build_stream_host(  # pylint: disable=too-many-arguments,too-many-local
     plan["network_ipv6"] = any(":" in address for address in bound)
     admin = admin_addresses(oim_ipv4, oim_ipv6)
     plan["outside_admin_addresses"] = [address for address in bound if address not in admin]
-    name = advertised_name(host, kind, oim_hostname, short_hostname)
+    name = advertised_name(host, kind, oim_hostname)
     plan["advertised_name"] = name
+    if not name:
+        _error(errors, (
+            f"{HOST_FIELD} '{host}' is an address, so the API hostname is the OIM canonical name, "
+            "but SYSTEM_OIM_HOSTNAME is not set. Set SYSTEM_OIM_HOSTNAME or set "
+            f"{HOST_FIELD} to a hostname that resolves to an OIM address."
+        ))
+        return plan
     # An explicit hostname value is the API hostname: reuse its one resolution
     # (FR-7.2, Req-SEC-I-8). Only the OIM canonical name is looked up separately.
     if name == host:

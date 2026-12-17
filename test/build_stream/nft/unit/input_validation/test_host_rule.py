@@ -191,6 +191,21 @@ class TestPlan:
         message = plan["errors"][0]
         assert OIM_NAME in message and OIM_V4 in message and PUBLIC_V4 in message
 
+    @pytest.mark.parametrize("value", [OIM_V4, OIM_V6])
+    def test_address_value_needs_the_oim_canonical_name(self, rule, value):
+        """GIVEN an address and no SYSTEM_OIM_HOSTNAME THEN the short host name is not used for the URL."""
+        plan = self._plan(rule, value, oim_hostname="")
+        assert plan["advertised_name"] == ""
+        assert "SYSTEM_OIM_HOSTNAME is not set" in plan["errors"][0]
+        assert "omniacp" not in plan["errors"][0]
+
+    def test_hostname_value_does_not_need_the_oim_canonical_name(self, rule):
+        """GIVEN a hostname and no SYSTEM_OIM_HOSTNAME THEN that hostname is the API hostname."""
+        plan = self._plan(rule, "bsm.omnia.test", oim_hostname="")
+        assert plan["errors"] == []
+        assert plan["advertised_name"] == "bsm.omnia.test"
+        assert plan["subject"] == "omniacp"
+
     def test_ipv6_only_value_needs_the_oim_ipv4(self, rule):
         """GIVEN an IPv6 value without a declared OIM IPv4 THEN IPv6-only is refused."""
         assert "IPv6-only" in self._plan(rule, OIM_V6, oim_ipv4="")["errors"][0]
