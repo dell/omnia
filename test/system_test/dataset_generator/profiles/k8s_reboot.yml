@@ -22,7 +22,8 @@
 # ==============================================================================
 name: k8s_reboot
 description: >-
-  Inputs of the k8s_reboot system test: omnia.env and orchestrator only.
+  Inputs of the k8s_reboot system test: omnia.env, orchestrator and
+  telemetry config (kafka_on_local_disk for ER-ORCH-011).
 
 targets:
   - section: main.omnia_env
@@ -50,9 +51,14 @@ targets:
     file: src/orchestrator/input/pxe_mapping_file.csv
     format: csv
     out: orchestrator/input/pxe_mapping_file.csv
+  - section: telemetry.telemetry_config
+    file: src/telemetry/input/telemetry_config.yml
+    format: yaml
+    out: telemetry/input/telemetry_config.yml
 
 input_dirs:
   - src/orchestrator/input
+  - src/telemetry/input
 
 mandatory:
   - main.omnia_env.SYSTEM_ADMIN_NIC_IPV4

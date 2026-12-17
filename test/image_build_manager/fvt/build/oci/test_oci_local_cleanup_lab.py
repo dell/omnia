@@ -54,6 +54,9 @@ def _registry_lab():
 @pytest.fixture(name="lab")
 def _lab():
     """Two disposable runs, one cleaned and one that must survive, and a work directory."""
+    reason = lab_skip_reason()
+    if reason:
+        pytest.skip(reason)
     mine, other, wd = new_run(), new_run(), workdir()
     yield mine, other, wd
     for run in (mine, other):

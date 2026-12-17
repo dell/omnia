@@ -46,7 +46,10 @@ def local_registry() -> str:
 
 
 def _regctl(*arguments: str) -> Tuple[int, str]:
-    result = subprocess.run([REGCTL, *arguments], capture_output=True, text=True, check=False)
+    try:
+        result = subprocess.run([REGCTL, *arguments], capture_output=True, text=True, check=False)
+    except OSError:
+        return 127, ""
     return result.returncode, result.stdout
 
 

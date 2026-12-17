@@ -4,7 +4,7 @@
    and the @sha256 digest is kept. #}
 {% set _support = (telemetry_registry.images | default({})).support | default({}) %}
 {% set _kubectl_img = _support.kubectl | default('docker.io/alpine/kubectl:1.35.1@sha256:0829b6a99156e722033b3cadb441a3768ffb32a388f93695277740c81acd4a7c') %}
-{% set _busybox_img = _support.busybox | default('docker.io/library/busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4') %}
+{% set _busybox_img = _support.busybox | default('docker.io/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5') %}
 {% if telemetry_registry.host | default('') %}
 {% set _kubectl_img = telemetry_registry.host ~ '/' ~ (_kubectl_img | regex_replace('^[^/]*\\.[^/]*/', '')) %}
 {% set _busybox_img = telemetry_registry.host ~ '/' ~ (_busybox_img | regex_replace('^[^/]*\\.[^/]*/', '')) %}

@@ -83,6 +83,7 @@ REPORT_SUITES = ("main", "repo_manager", "image_build_manager", "discovery", "or
 CREDENTIAL_FILES: Dict[str, str] = {
     "repo_manager": "repo_manager_config_credentials.yml",
     "image_build_manager": "image_build_credentials.yml",
+    "discovery": "discovery_credentials.yml",
     "orchestrator": "orchestrator_credentials.yml",
     "build_stream": "build_stream_credentials.yml",
     # test/telemetry/setup_env.sh --domain-creds-stdin (one flat JSON object).
@@ -298,7 +299,8 @@ THEMES: Dict[str, Dict] = {
             "verify_telemetry": (
                 "Telemetry Verification",
                 "PowerScale telemetry deployment, metrics, logs, and "
-                "CSI driver health after reboot"),
+                "CSI driver health after reboot; Kafka local-storage PVCs "
+                "still bound on the TopoLVM StorageClass"),
         },
         "fvt_settings": {},
     },
@@ -482,16 +484,17 @@ THEMES: Dict[str, Dict] = {
     },
     "cluster_lifecycle": {
         "title": "Cluster Lifecycle (Slurm + Kubernetes)",
-        "description": "Cluster lifecycle: deploy Slurm and Kubernetes clusters, "
+        "description": "Cluster lifecycle: discovery, deploy Slurm and Kubernetes clusters, "
                        "run workloads, remove/add nodes, telemetry and token renewal",
         "profile": "cluster_lifecycle",
         "cleanup_steps": CLEANUP_STEPS,
         "nfs_shares": {"slurm_share": "nfs_slurm", "k8s_share": "nfs_k8s"},
-        "fvt_domains": ("orchestrator", "telemetry"),
-        "credential_domains": ("orchestrator",),
+        "fvt_domains": ("discovery", "orchestrator", "telemetry"),
+        "credential_domains": ("discovery", "orchestrator"),
         "creds_suite": "build_stream",
+        "creds_suites": {"discovery": "discovery"},
         "cleanup_requires": {},
-        "cleanup_when_deployed": ("telemetry",),
+        "cleanup_when_deployed": ("telemetry", "discovery"),
         "stages": ("deploy_slurm_cluster", "slurm_jobs",
                    "slurm_node_remove", "slurm_node_add",
                    "deploy_k8s_cluster", "k8s_telemetry",
@@ -502,9 +505,9 @@ THEMES: Dict[str, Dict] = {
         "stage_info": {
             "deploy_slurm_cluster": (
                 "Deploy Slurm Cluster",
-                "Orchestrator precheck, prepare, provision, PXE boot and "
-                "Slurm cluster verification (membership, services, "
-                "configuration consistency, hardware discovery)"),
+                "Discovery, then Orchestrator precheck, prepare, provision, "
+                "PXE boot and Slurm cluster verification (membership, "
+                "services, configuration consistency, hardware discovery)"),
             "slurm_jobs": (
                 "Run Jobs",
                 "Job submission from control, login and compiler nodes; "
@@ -522,16 +525,20 @@ THEMES: Dict[str, Dict] = {
                 "Verify Kubernetes cluster health: node membership, "
                 "services, control plane, system pods, VIP, etcd and storage"),
             "k8s_telemetry": (
-                "Telemetry (Offline)",
-                "Deploy and verify telemetry in offline mode "
-                "(nodes pull packages from Pulp, no internet required)"),
+                "Telemetry (Offline + Kafka Local Storage)",
+                "Deploy telemetry in offline mode, then verify Kafka "
+                "local-storage sanity (PVCs bound on TopoLVM, placement, "
+                "security context, non-Kafka PVCs, static node pools)"),
             "k8s_token_renew": (
                 "Renew Tokens",
                 "Run the bootstrap token refresh script and verify "
                 "each renewed token has the configured TTL"),
         },
         "state_probe": None,
-        "fvt_settings": {},
+        "fvt_settings": {
+            "discovery_mechanism": ("discovery", "", "discovery_mechanism",
+                                  "choice:ome,omrs,magellan"),
+        },
     },
     "external_contract": {
         "title": "External Contract",
