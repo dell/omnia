@@ -17,9 +17,28 @@
     src: "{{ external_gitlab_bs_cert_path }}"
   register: _egl_bs_cert
 
+# ER-BSM-006 FR-4.1: pipelines call the API hostname that the prepare step
+# resolved and checked (the build_stream_host hostname, else the OIM canonical
+# name), never an address given in build_stream_host.
+- name: Read the API hostname written by the prepare step
+  ansible.builtin.slurp:
+    src: "{{ hostvars['localhost']['output_project_dir'] }}/build_stream_status.yml"
+  register: _egl_status_read
+
+- name: Take the API hostname from build_stream_status.yml
+  ansible.builtin.set_fact:
+    _egl_bsm_api_name: "{{ (_egl_status_read.content | b64decode | from_yaml).build_stream_host | default('', true) | string | trim }}"
+
+- name: Require the API hostname from the prepare step
+  ansible.builtin.assert:
+    that:
+      - _egl_bsm_api_name | length > 0
+    fail_msg: "{{ external_gitlab_bs_api_name_missing_msg }}"
+    quiet: true
+
 - name: Work out the BSM API host for the CI/CD variables
   ansible.builtin.set_fact:
-    _egl_bsm_api_host: "{{ ('[' ~ build_stream_host ~ ']') if ':' in build_stream_host else build_stream_host }}"
+    _egl_bsm_api_host: "{{ ('[' ~ _egl_bsm_api_name ~ ']') if ':' in _egl_bsm_api_name else _egl_bsm_api_name }}"
   no_log: true
 
 - name: Work out the BSM API URL for the CI/CD variables

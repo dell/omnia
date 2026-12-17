@@ -90,12 +90,61 @@ class TestRunnerGateBeforeTheUrl:
         assert "_bsm_cert_stored.json.value" in text or "_egl_bsm_cert_stored.json.value" in text
         assert "b64decode | trim" in text
 
-    def test_published_url_brackets_an_ipv6_literal(self):
-        """The URL published after the gate stays valid when build_stream_host is an IPv6 literal."""
-        hosted = (BS / "roles" / "hosted_gitlab" / "tasks" / "set_pipeline_variables.yml").read_text(encoding="utf-8")
-        external = EXTERNAL_PUBLISH.read_text(encoding="utf-8")
-        assert "'[' ~ build_stream_host ~ ']'" in hosted
-        assert "'[' ~ build_stream_host ~ ']'" in external
+    def test_external_publish_reuses_the_cicd_url(self):
+        """The status-file URL is the BSM_API_URL that configure_cicd_variables built."""
+        text = EXTERNAL_PUBLISH.read_text(encoding="utf-8")
+        assert "_egl_bsm_api_url" in text
+        assert "build_stream_host" not in text
+
+
+class TestApiUrlUsesTheApiHostname:
+    """FR-4.1: BSM_API_URL uses the API hostname written by prepare, never the build_stream_host address."""
+
+    MODES = [
+        (BS / "roles" / "hosted_gitlab" / "tasks" / "set_pipeline_variables.yml",
+         "_gitlab_bsm_api_name", "_gitlab_bsm_api_host", "gitlab_bs_api_name_missing_msg"),
+        (BS / "roles" / "external_gitlab" / "tasks" / "configure_cicd_variables.yml",
+         "_egl_bsm_api_name", "_egl_bsm_api_host", "external_gitlab_bs_api_name_missing_msg"),
+    ]
+
+    @staticmethod
+    def _set_fact(tasks, key):
+        return next(t["ansible.builtin.set_fact"][key] for t in tasks
+                    if key in (t.get("ansible.builtin.set_fact") or {}))
+
+    @pytest.mark.parametrize("path,name_var,host_var,msg", MODES, ids=["hosted", "external"])
+    def test_name_comes_from_the_status_file(self, path, name_var, host_var, msg):
+        """The hostname is read from build_stream_status.yml and an empty value stops the run."""
+        tasks = _yaml(path)
+        slurp = next(t for t in tasks if "ansible.builtin.slurp" in t
+                     and "build_stream_status.yml" in t["ansible.builtin.slurp"]["src"])
+        assert ".build_stream_host" in self._set_fact(tasks, name_var)
+        guard = next(t for t in tasks if "ansible.builtin.assert" in t
+                     and t["ansible.builtin.assert"]["fail_msg"] == "{{ " + msg + " }}")
+        assert tasks.index(slurp) < tasks.index(guard)
+        assert "build_stream_host" not in self._set_fact(tasks, host_var)
+        assert "prepare step" in _yaml(path.parent.parent / "vars" / "main.yml")[msg]
+
+    @pytest.mark.parametrize("path,name_var,host_var,msg", MODES, ids=["hosted", "external"])
+    @pytest.mark.parametrize("status,expected", [
+        ({"build_stream_host": "omniacp.omnia.test"}, "https://omniacp.omnia.test:8010"),
+        ({"build_stream_host": "bsm.omnia.test"}, "https://bsm.omnia.test:8010"),
+        ({"build_stream_host": "fd00::150"}, "https://[fd00::150]:8010"),
+    ])
+    def test_rendered_url(self, path, name_var, host_var, msg, status, expected):  # pylint: disable=unused-argument
+        """GIVEN the API hostname in the status file THEN BSM_API_URL uses it, bracketing a literal."""
+        env = jinja2.Environment()
+        env.filters["b64decode"] = lambda value: value
+        env.filters["from_yaml"] = yaml.safe_load
+        tasks = _yaml(path)
+        read = "_bs_status_read" if path.parent.parent.name == "hosted_gitlab" else "_egl_status_read"
+        name = env.from_string(self._set_fact(tasks, name_var)).render(
+            **{read: {"content": yaml.safe_dump(status)}})
+        host = env.from_string(self._set_fact(tasks, host_var)).render(**{name_var: name})
+        url_var = "_gitlab_bsm_api_url" if path.parent.parent.name == "hosted_gitlab" else "_egl_bsm_api_url"
+        url = env.from_string(self._set_fact(tasks, url_var)).render(
+            **{host_var: host, "build_stream_port": 8010})
+        assert url == expected
 
     def test_gitlab_failure_messages_name_the_gate(self):
         """Both modes stop with a message that says the URL was not published."""

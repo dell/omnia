@@ -334,6 +334,10 @@ gitlab_bs_cert_not_refreshed_msg: >-
   Rerun the execute step; if it fails again, check the GitLab variable and the certificate
   file on the OIM.
 
+gitlab_bs_api_name_missing_msg: >-
+  build_stream_status.yml has no build_stream_host (the API hostname). Run the Build Stream
+  prepare step first; it resolves the API hostname and writes it to the status file.
+
 gitlab_bs_host_connectivity_fail_msg: "Cannot reach build stream host at {{ build_stream_host }}. GitLab server must be able to ping the build stream host."
 
 gitlab_watcher_not_running_msg: >
