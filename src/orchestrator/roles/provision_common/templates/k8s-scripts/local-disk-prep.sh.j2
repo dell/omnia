@@ -11,7 +11,7 @@ NFS_MOUNT="{{ k8s_client_mount_path }}"
 # Usage: local-disk-prep.sh --purpose etcd|kafka --entry NAME --node NODE \
 #          --map-file PATH --status-dir DIR --disk-type TYPE --disk-identity serial|wwn \
 #          [--model MODEL] [--fs-type ext4|xfs --mount-point PATH --mount-options OPTS] \
-#          [--volume-group NAME] [--marker PATH] [--nfs-dir PATH]
+#          [--volume-group NAME] [--marker PATH]
 #
 # Label step (kafka workers, run after the node has joined or the kubelet is up):
 #        local-disk-prep.sh --label-only --purpose kafka --entry NAME --node NODE --status-dir DIR \
@@ -29,7 +29,6 @@ LOG="/var/log/local-disk-prep.log"
 PURPOSE=""; ENTRY=""; NODE=""; MAP_FILE=""; STATUS_DIR=""
 DISK_TYPE=""; DISK_IDENTITY="serial"; MODEL=""
 FS_TYPE=""; MOUNT_POINT=""; MOUNT_OPTIONS=""; VOLUME_GROUP=""
-NFS_DIR="/etc/kubernetes"
 ETCD_LABEL="omnia_etcd"
 ETCD_VG="omnia-etcd-vg"
 LABEL_ONLY=""; KUBECONFIG_FILE="/etc/kubernetes/kubelet.conf"; LABEL_RETRIES=12; LABEL_INTERVAL=5
@@ -72,7 +71,6 @@ while [ $# -gt 0 ]; do
         --mount-point)   MOUNT_POINT="$2" ;;
         --mount-options) MOUNT_OPTIONS="$2" ;;
         --volume-group)  VOLUME_GROUP="$2" ;;
-        --nfs-dir)       NFS_DIR="$2" ;;
         --kubeconfig)    KUBECONFIG_FILE="$2" ;;
         --label-retries) LABEL_RETRIES="$2" ;;
         --label-interval) LABEL_INTERVAL="$2" ;;
@@ -95,7 +93,6 @@ else
     valid '^/[A-Za-z0-9/_.-]+$' "$MAP_FILE" --map-file
     valid '^(boss|hdd|ssd|nvme)$' "$DISK_TYPE" --disk-type
     valid '^(serial|wwn)$' "$DISK_IDENTITY" --disk-identity
-    valid '^/[A-Za-z0-9/_.-]+$' "$NFS_DIR" --nfs-dir
     [ -z "$MODEL" ] || valid '^[A-Za-z0-9 ._+/-]{1,128}$' "$MODEL" --model
     if [ "$PURPOSE" = "etcd" ]; then
         valid '^(ext4|xfs)$' "$FS_TYPE" --fs-type
@@ -202,11 +199,9 @@ fi
 echo ""
 echo "$(ts) [INFO] ===== START local-disk-prep node=$NODE entry=$ENTRY purpose=$PURPOSE ====="
 
-# ── NFS gate: fresh-install state must be confirmed ──────────────────────────
-
-mountpoint -q "$NFS_DIR" \
-    || fail "the NFS mount $NFS_DIR could not be confirmed; no disk changed." \
-            "Check the NFS export and reboot the node."
+# ── NFS gate: shared NFS mount must be confirmed before any disk changes ─────
+# Note: /etc/kubernetes may be on local LVM when extra_mounts is configured
+# (#2109), so only the shared k8s_client_mount_path is validated here.
 
 # ── Per-node marker on shared NFS (always readable before local LV mounts) ──
 mountpoint -q "$NFS_MOUNT" \

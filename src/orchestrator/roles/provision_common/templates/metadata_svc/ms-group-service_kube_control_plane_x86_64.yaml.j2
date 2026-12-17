@@ -306,13 +306,22 @@
         - bash /usr/local/bin/setup_iscsi_storage_{{ pv_entry.name }}.sh
 {% endfor %}
         # K8s NFS mount entries
+        # When etcd_disk_entry has extra_mounts for a path, that path is on
+        # local disk (LVM) — skip the NFS fstab entry so it is not overwritten.
+{% set _local_mounts = (etcd_disk_entry.extra_mounts | default([]) | map(attribute='mount_point') | list) if etcd_disk_entry is not none else [] %}
         - mkdir -p /tmp/crio-storage {{ k8s_client_mount_path }} /var/lib/etcd  /var/lib/kubelet /etc/kubernetes /var/log/pods /var/lib/packages
 {% if etcd_disk_entry is none %}
         - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/etcd      /var/lib/etcd        nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
 {% endif %}
+{% if '/var/lib/kubelet' not in _local_mounts %}
         - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/kubelet   /var/lib/kubelet     nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
+{% endif %}
+{% if '/etc/kubernetes' not in _local_mounts %}
         - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/kubernetes   /etc/kubernetes      nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
+{% endif %}
+{% if '/var/log/pods' not in _local_mounts %}
         - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/pod-logs   /var/log/pods      nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
+{% endif %}
         - echo "{{ k8s_nfs_server_path }}/packages   /var/lib/packages        nfs    {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }}     0 0" >> /etc/fstab
         - echo "tmpfs   /tmp/crio-storage   tmpfs   size={{ k8s_crio_storage_size }},noatime,nodev,nosuid   0 0" >> /etc/fstab
         - sudo swapoff -a
@@ -497,35 +506,47 @@
 {% endif %}
 
             NODE_IP="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
-            FIRST_CP_IP="{{ cp_first_ip_list[0] }}"
+            # All known control planes for round-robin SCP failover (L2 HA)
+            ALL_CPS=({% for ip in (cp_first_ip_list + cp_ip_list) | unique %}"{{ ip }}" {% endfor %})
             SSH_KEY="/root/.ssh/oim_rsa"
             # Strict IPv4 validation — prevent path traversal
             if ! [[ "$NODE_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
               echo "ERROR: Invalid IPv4 address from cloud-init metadata: '$NODE_IP'"
               exit 1
             fi
+            # Exclude self from CP list (a CP must not SCP from itself)
+            CP_SERVERS=()
+            for _cp in "${ALL_CPS[@]}"; do
+              [ "$_cp" != "$NODE_IP" ] && CP_SERVERS+=("$_cp")
+            done
             REMOTE_PATH="/run/omnia/join/${NODE_IP}/join.yaml"
             LOCAL_PATH="/run/join.yaml"
             umask 077
 
-            # VRT-68125: SCP join config from first CP RAM — no NFS, no secrets
-            # on command line. Retry until the first CP has generated the config.
+            # VRT-68125: SCP join config from any healthy CP — round-robin failover.
+            # Retry until one of the CPs has generated this node's config.
             echo "----------------------------------------------------------------------"
-            echo "Waiting for per-node join config from first control plane (${FIRST_CP_IP})."
+            echo "Waiting for per-node join config from control planes: ${CP_SERVERS[*]}"
             echo "This node will automatically join the cluster once its config is ready."
             echo "----------------------------------------------------------------------"
-            while ! scp \
-                -i "$SSH_KEY" \
-                -o StrictHostKeyChecking=no \
-                -o UserKnownHostsFile=/dev/null \
-                -o ConnectTimeout=5 \
-                "root@${FIRST_CP_IP}:${REMOTE_PATH}" \
-                "$LOCAL_PATH" 2>/dev/null; do
-              echo "Join config not ready on first CP yet. Retrying in 10s..."
+            while [ ! -s "$LOCAL_PATH" ]; do
+              for cp in "${CP_SERVERS[@]}"; do
+                if scp \
+                    -i "$SSH_KEY" \
+                    -o StrictHostKeyChecking=no \
+                    -o UserKnownHostsFile=/dev/null \
+                    -o ConnectTimeout=5 \
+                    "root@${cp}:${REMOTE_PATH}" \
+                    "$LOCAL_PATH" 2>/dev/null; then
+                  echo "Got join config from ${cp}"
+                  break 2
+                fi
+              done
+              echo "Join config not ready on any CP yet. Retrying in 10s..."
               sleep 10
             done
             chmod 0600 "$LOCAL_PATH"
-            echo "Join config SCP'd to RAM: $LOCAL_PATH"
+            echo "Join config fetched successfully."
 
             # Validate join config
             if [ ! -s "$LOCAL_PATH" ]; then
@@ -567,7 +588,6 @@
               if [ "$CLEANUP_DONE" -eq 0 ]; then
                 CLEANUP_DONE=1
                 rm -f "$LOCAL_PATH"
-                echo "Join config deleted from RAM."
               fi
             }
             trap cleanup EXIT
