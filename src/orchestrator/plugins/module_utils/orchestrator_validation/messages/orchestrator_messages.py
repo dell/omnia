@@ -1022,7 +1022,7 @@ def ha_api_endpoint_mode_msg(
     noun = "subnet" if count == 1 else "subnets"
     return (
         f"Kubernetes API endpoint mode '{api_mode}' (advertisement mode "
-        f"'{advertisement_mode}') derived from {count} Kubernetes node {noun}: "
+        f"'{advertisement_mode}') derived from {count} control-plane {noun}: "
         f"{', '.join(subnets)}."
     )
 
