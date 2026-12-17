@@ -169,6 +169,18 @@ ome_ip: ""
 # connectivity, certificate, Kafka data, and Victoria data tests are skipped.
 configure_ome: true
 
+# OME only sends telemetry (ome.telemetry) for devices in its power monitoring
+# (PowerService of Power Manager); without any, the telemetry tests skip with
+# the reason. When true, the OME suite adds the OME devices whose proper
+# (non-evaluation) license was read from OME to power monitoring
+# (PowerService.AddDevices) before it checks telemetry. A device already
+# monitored is skipped; the others, including one whose license cannot be read,
+# are never attempted, so the setting can stay true. It changes the OME
+# configuration, so it is opt-in. OME forwards telemetry about every 15
+# minutes: the telemetry tests ask OME for it on demand and check Kafka every 30
+# seconds for up to 20 minutes, printing the progress, before they skip.
+ome_auto_add_monitored_devices: false
+
 # OME identifier string used in Kafka forwarder configuration.
 # This identifies the OME instance in Kafka messages.
 # Kafka bootstrap server is auto-discovered from K8s services.
