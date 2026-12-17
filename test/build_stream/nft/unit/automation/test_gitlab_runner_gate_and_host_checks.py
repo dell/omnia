@@ -17,6 +17,7 @@
 import re
 from pathlib import Path
 
+import jinja2
 import pytest
 import yaml
 
@@ -33,6 +34,11 @@ GITLAB_HOST_CHECKS = [
 ]
 HOSTED_PUBLISH = BS / "roles" / "hosted_gitlab" / "tasks" / "publish_bsm_api_url.yml"
 EXTERNAL_PUBLISH = BS / "roles" / "external_gitlab" / "tasks" / "publish_bsm_api_url.yml"
+GITLAB_URL_TASKS = [
+    (BS / "roles" / "hosted_gitlab" / "tasks" / "configure_gitlab.yml", "Set external URL"),
+    (BS / "roles" / "pxe_buildstream_manager" / "tasks" / "upload_to_gitlab.yml", "Set external URL"),
+    (BS / "playbooks" / "build" / "sync_gitlab_files.yml", "Set GitLab external URL"),
+]
 
 
 def _yaml(path):
@@ -97,6 +103,25 @@ class TestRunnerGateBeforeTheUrl:
         external = _yaml(BS / "roles" / "external_gitlab" / "vars" / "main.yml")
         assert "was not published" in hosted["gitlab_bs_cert_not_refreshed_msg"]
         assert "was not published" in external["external_gitlab_bs_cert_not_refreshed_msg"]
+
+
+class TestGitlabUrlsBracketIpv6:
+    """FR-2.1: every GitLab URL built from gitlab_host stays valid for an IPv6 literal."""
+
+    @pytest.mark.parametrize("path,name", GITLAB_URL_TASKS, ids=lambda value: getattr(value, "stem", value))
+    @pytest.mark.parametrize("host,port,expected", [
+        ("fd00::60", 443, "https://[fd00::60]"),
+        ("fd00::60", 8443, "https://[fd00::60]:8443"),
+        ("192.0.2.60", 443, "https://192.0.2.60"),
+        ("gitlab.omnia.test", 8443, "https://gitlab.omnia.test:8443"),
+    ])
+    def test_url_brackets_an_ipv6_literal(self, path, name, host, port, expected):
+        """GIVEN each gitlab_host form THEN the computed GitLab URL is well formed."""
+        data = _yaml(path)
+        tasks = [task for play in data for task in play.get("tasks", [])] if "hosts" in data[0] else data
+        task = next(task for task in _flatten(tasks) if task.get("name") == name)
+        template = task["ansible.builtin.set_fact"]["gitlab_external_url_computed"]
+        assert jinja2.Template(template).render(gitlab_host=host, gitlab_https_port=port) == expected
 
 
 class TestGitlabHostPlaybookChecks:

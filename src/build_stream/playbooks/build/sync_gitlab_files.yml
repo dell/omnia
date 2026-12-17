@@ -115,7 +115,8 @@
     - name: Set GitLab external URL
       ansible.builtin.set_fact:
         gitlab_external_url_computed: >-
-          https://{{ gitlab_host }}{% if gitlab_https_port | int != 443 %}:{{ gitlab_https_port }}{% endif %}
+          https://{{ ('[' ~ gitlab_host ~ ']') if ':' in gitlab_host
+          else gitlab_host }}{% if gitlab_https_port | int != 443 %}:{{ gitlab_https_port }}{% endif %}
 
     # The token comes from the vault-encrypted credentials loaded on localhost,
     # not from a plaintext file on the GitLab host.
