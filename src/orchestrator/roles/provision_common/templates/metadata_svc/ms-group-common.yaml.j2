@@ -93,11 +93,13 @@
             OIM_HOST="{{ cluster_name }}.{{ cluster_domain }}"
             OIM_PORT="8443"
             IPV6_PREFIX_LEN="{{ admin_ipv6_netmask_bits | default('64') }}"
+            IPV6_ROUTER="{{ admin_ipv6_router | default('') }}"
 
-            # Discover admin NIC via default route to OIM
-            ADMIN_NIC=$(ip route | grep "^default via ${OIM_IP}" | awk '{print $5}' | head -1)
+            # Discover the admin NIC from the route to the OIM; this holds whatever
+            # the DHCP router is (the OIM or a separate gateway).
+            ADMIN_NIC=$(ip -o route get "${OIM_IP}" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1 || true)
             if [ -z "$ADMIN_NIC" ]; then
-                echo "ERROR: Cannot find admin NIC (no default route via ${OIM_IP})"
+                echo "ERROR: Cannot find admin NIC (no route to ${OIM_IP})"
                 exit 1
             fi
             echo "INFO: Admin NIC: ${ADMIN_NIC}"
@@ -147,15 +149,18 @@
             fi
             echo "INFO: Found IPv6 address ${MY_IPV6} from SMD"
 
-            # Apply IPv6 address; disable SLAAC and privacy extensions.
+            # Apply IPv6 address; disable SLAAC and privacy extensions. The IPv6
+            # default route comes only from ipv6_router; an empty value clears any
+            # gateway and leaves the node on-link only.
             nmcli con mod "$NM_CON" \
                 ipv6.method manual \
                 ipv6.addresses "${MY_IPV6}/${IPV6_PREFIX_LEN}" \
+                ipv6.gateway "${IPV6_ROUTER}" \
                 ipv6.ip6-privacy 0 \
                 ipv6.addr-gen-mode eui64
             nmcli con up "$NM_CON"
 
-            echo "SUCCESS: Assigned ${MY_IPV6}/${IPV6_PREFIX_LEN} to ${ADMIN_NIC} via '${NM_CON}'"
+            echo "SUCCESS: Assigned ${MY_IPV6}/${IPV6_PREFIX_LEN} to ${ADMIN_NIC} via '${NM_CON}' (IPv6 default route: ${IPV6_ROUTER:-none})"
 
       runcmd:
         - /usr/local/bin/configure-admin-ipv6.sh
