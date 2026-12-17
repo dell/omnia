@@ -223,6 +223,69 @@ If any domain fails, execution stops immediately.
 
 ---
 
+## Cluster PKI (`omnia.sh --setup-pki`)
+
+There are two separate trust scopes. Omnia only operates a certificate authority
+for the first one.
+
+### 1. Omnia-owned internal endpoints (Omnia CA)
+
+One **Omnia Cluster Root CA** per cluster protects the Omnia-owned HTTPS
+endpoints of the image-build and PXE-boot chain: MinIO and the local OCI
+registry (`image_build_manager`) and the HTTPS boot listener (`orchestrator`).
+
+- The **main domain creates the root CA**, and only the main domain does.
+- Each domain (`image_build_manager`, `orchestrator`) issues **only its own leaf
+  certificates** from that root. No other domain creates a root.
+- Servers present a leaf (plus the root, as a full chain). Clients, including
+  iPXE, built images and the OIM, trust only the root.
+- Private keys stay on the OIM.
+
+```bash
+./omnia.sh --setup-pki      # create the root CA (also run by -s; idempotent)
+```
+
+`./omnia.sh -s` runs `--setup-pki` for you, and an
+existing root is reused, never regenerated, so issued leaves stay valid.
+
+| Path (under `$OMNIA_DATA_PATH/pki/`) | What it is |
+|------|-----------|
+| `ca/cluster-root-ca.crt` | Root CA (RSA 4096, 10 years). Copied to `/etc/pki/ca-trust/source/anchors/omnia-cluster-ca.crt` |
+| `ca/cluster-root-ca.key` | Root private key (`0600` in a `0700` directory, OIM only; back it up) |
+| `minio/`, `registry/` | Leaves issued by `image_build_manager` |
+| `boot/` | Boot listener leaf issued by `orchestrator` |
+
+Domain leaves are valid for 5 years and are reissued automatically when they are
+missing, no longer match the current root, or expire within 30 days. If the root
+is missing, a domain stops with a message to run `./omnia.sh --setup-pki`.
+
+### 2. External systems (OME, OMRS, PowerScale and similar)
+
+The Omnia CA **never signs certificates for external systems**. Those systems
+own their private keys and the lifecycle of their server certificates, and the
+OIM only *consumes* them:
+
+- The external system keeps its existing PKI and certificates.
+- Import its **issuing CA certificate** (preferred) or, when direct pinning is
+  required, its **server leaf certificate** into the OIM trust store. During TLS
+  the server presents its leaf and any intermediates, and the OIM verifies the
+  chain against that trust anchor.
+- Prefer the issuing CA when it is controlled and appropriately scoped:
+  normal leaf renewals then need no OIM change. With direct leaf trust the OIM
+  trust store must be updated every time the external leaf is renewed or
+  replaced.
+- Each integration documents how its trust anchor is supplied; this section
+  introduces no CSR-signing workflow for external systems.
+
+### Starting over with a new root
+
+To start over with a new root: run the orchestrator and `image_build_manager`
+cleanups, remove `$OMNIA_DATA_PATH/pki` and the trust anchor (or use
+`--cleanup --all`), then run `./omnia.sh -s`. Images built with the old root
+must be rebuilt. See [docs/omnia-setup.md](docs/omnia-setup.md).
+
+---
+
 ## Execution (`omnia.sh`)
 
 ```bash
