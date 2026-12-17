@@ -768,10 +768,12 @@ def _license_is_proper(entry):
 def get_ome_licensed_device_ids(host, ome_ip, ome_user, ome_secret, device_ids):
     """Return the ids of the devices that hold a proper (non-evaluation) license.
 
-    Power Manager rejects an evaluation-only device. When no license inventory
-    can be read (an older OME), every id is returned.
+    Power Manager rejects an evaluation-only device. A device whose license
+    cannot be read is not assumed to be licensed: only a license verified in
+    OME's inventory counts, so an API error or an OME without the endpoint
+    returns no id.
     """
-    licensed, readable = [], 0
+    licensed = []
     for device_id in device_ids:
         data, status = _ome_get(
             host, ome_ip, ome_user, ome_secret,
@@ -779,21 +781,20 @@ def get_ome_licensed_device_ids(host, ome_ip, ome_user, ome_secret, device_ids):
         )
         if status != "ok" or not isinstance(data, dict):
             continue
-        readable += 1
         if any(
             _license_is_proper(entry)
             for entry in data.get("InventoryInfo") or []
             if isinstance(entry, dict)
         ):
             licensed.append(device_id)
-    return licensed if readable else list(device_ids)
+    return licensed
 
 
 def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
     """Add the properly licensed OME devices to power monitoring (``AddDevices``).
 
-    Evaluation-only devices are never attempted and monitored ones are left
-    alone. OME rejects a whole request for one bad device, so after a rejection
+    Only devices with a verified proper license are attempted (not evaluation-only
+    ones, not ones whose license cannot be read) and monitored ones are left alone. OME rejects a whole request for one bad device, so after a rejection
     the devices are added one by one. Returns ``success``, the counts ``added``,
     ``already``, ``rejected`` and ``unlicensed``, and ``error``.
     """
@@ -809,7 +810,7 @@ def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
     licensed = get_ome_licensed_device_ids(*access, ids)
     result["unlicensed"] = len(ids) - len(licensed)
     if not licensed:
-        result["error"] = "No OME device has a proper (non-evaluation) license"
+        result["error"] = "No OME device has a verified proper (non-evaluation) license"
         return result
     monitored = set(_ome_ids(
         *access, f"PowerService/MonitoredDevices?$top={OME_DEVICE_LIST_LIMIT}",

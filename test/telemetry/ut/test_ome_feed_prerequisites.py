@@ -206,11 +206,13 @@ def test_add_ome_monitored_devices_posts_every_device_id(monkeypatch):
     (({"value": [{"Id": 1}]}, "ok"), {1: (_license(), "ok")},
      '{"error": {}}HTTP_CODE:500'),
     (({"value": [{"Id": 1}]}, "ok"), {1: (_license("Evaluation"), "ok")}, ""),
+    (({"value": [{"Id": 1}]}, "ok"), {1: (None, "unreachable")}, ""),
+    (({"value": [{"Id": 1}]}, "ok"), {1: (_license(status="3000"), "ok")}, ""),
     ((None, "unreachable"), {}, ""),
 ])
 def test_add_ome_monitored_devices_reports_failures(
         monkeypatch, devices, licenses, stdout):
-    """No devices, no proper license, a rejected request or no OME is a failure."""
+    """No devices, no verified license, a rejected request or no OME is a failure."""
     def fake_get(_host, _ip, _user, _secret, path):
         if path.startswith("DeviceService/Devices?"):
             return devices
@@ -219,9 +221,11 @@ def test_add_ome_monitored_devices_reports_failures(
                 return answer
         return {"value": []}, "ok"
 
+    posts = []
     monkeypatch.setattr(ome_func, "_ome_get", fake_get)
     monkeypatch.setattr(
-        ome_func, "_run_ome_api_command", lambda *args: _curl(stdout),
+        ome_func, "_run_ome_api_command",
+        lambda *args: posts.append(args) or _curl(stdout),
     )
 
     result = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
@@ -229,6 +233,8 @@ def test_add_ome_monitored_devices_reports_failures(
     assert result["success"] is False
     assert result["added"] == 0
     assert result["error"]
+    if "verified" in result["error"]:
+        assert not posts  # an unverified license is never attempted
 
 
 def _history(monkeypatch, answer, **kwargs):

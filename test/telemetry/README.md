@@ -398,9 +398,10 @@ skipped with the reason instead of failing:
   `PowerService.AddDevices` call. Set `ome_auto_add_monitored_devices: true` in
   `test_config.yml` to let the suite add the OME devices to power monitoring
   first (it changes the OME configuration, so it is off by default). Only
-  devices with a proper license are added: a device that has only an
-  evaluation license (or no usable license) is never attempted, because Power
-  Manager rejects it. A device that is already monitored is skipped, so the
+  devices whose proper license was read from OME are added: a device that has
+  only an evaluation license, or whose license cannot be read, is never
+  attempted (Power Manager rejects evaluation licenses, and an unreadable one is
+  not assumed to be licensed). A device that is already monitored is skipped, so the
   setting can stay `true`: a second run sends no request when everything is
   added, and the output shows how many devices were added, already monitored,
   not attempted and rejected.

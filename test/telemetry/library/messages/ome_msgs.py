@@ -145,7 +145,7 @@ OME_LOG_MSGS: Dict[str, str] = {
     ),
     "ome_feed_devices_added": (
         "OME power monitoring: {added} device(s) added, {already} already "
-        "monitored, {unlicensed} not attempted (only an evaluation license), "
+        "monitored, {unlicensed} not attempted (no verified proper license), "
         "{rejected} rejected by OME"
     ),
     "ome_telemetry_wait_start": (
