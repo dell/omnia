@@ -367,8 +367,19 @@ The SFM cases run in this order:
    prove network reachability.
 4. Import the CA, configure and read back Remote Write, and prove target-scoped
    forwarding health before accepting the change.
-5. Verify three SFM transceiver metrics on one switch/interface series and show
-   their earliest and latest original timestamps in the query window.
+5. Verify the default SFM metrics (`ifcounters_in_octets`,
+   `ifcounters_out_octets`, `cpu_cpu_state_idle_avg`) on one switch series and
+   show their earliest and latest original timestamps in the query window.
+   Every SFM build collects these, so this case shows the SFM to
+   VictoriaMetrics path is live.
+6. Verify three SFM transceiver (DOM) metrics on one switch/interface series
+   and show their earliest and latest original timestamps. SFM is asked first:
+   the test opens the SFM SSH shell and queries SFM's own Prometheus for recent
+   `transceiver_dom_*` series. If it holds none, SFM is not producing them and
+   the test skips with that evidence (and the SFM telegraf image). If it has
+   them, they must reach VictoriaMetrics or the test fails. A probe that
+   cannot run (no SSH values, shell or query error) never skips: the test then
+   checks VictoriaMetrics and fails on missing metrics.
 
 Warning: this flow may import a certificate, create or update the `victoria`
 Remote Write target, and modify `/etc/hosts` inside the SFM Prometheus pod.
@@ -548,13 +559,13 @@ test/telemetry/
 |------|-----|--------|
 | Precheck | 5 | sanity |
 | Validate | 2 | sanity |
-| Deploy | 90 | sanity + functional + source + sink |
+| Deploy | 91 | sanity + functional + source + sink |
 | Deploy Sinks | 8 | sanity + sink |
 | Cleanup | 18* | sanity + functional |
 | Cleanup Sinks | 4 | functional + sink |
 | Cleanup Per-Source | 12 | sanity + source |
 | Full-stack alternate ID | 1 | deploy |
-| **FVT Total** | **140 tests / 130 reportable IDs** | |
+| **FVT Total** | **141 tests / 131 reportable IDs** | |
 
 \* Cleanup test case IDs are dynamically selected based on `test_config.yml`:
 - `delete_sinks_volume=false` (default): Reports V014 (PVCs preserved), V015/V017 (credentials/logs preserved)
@@ -600,7 +611,7 @@ All 26 NFT tests execute in a single `./run_validation.sh nft_telemetry test` ru
 
 | Suite | Tests | Reportable IDs |
 |-------|-------|----------------|
-| FVT | 140 | 130 |
+| FVT | 141 | 131 |
 | UT | 119 IDs (77 registered + 42 documented) | 119 |
 | NFT | 26 | 27 |
 
