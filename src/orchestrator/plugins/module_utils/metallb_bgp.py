@@ -280,7 +280,7 @@ def validate_bgp_input(
     """
     rows = list(rows)
     if not k8s_bgp:
-        return ["Kubernetes nodes span more than one subnet, so MetalLB uses BGP and network_spec.yml "
+        return ["The control-plane nodes span more than one subnet, so MetalLB uses BGP and network_spec.yml "
                 "needs a k8s_bgp block with my_asn, peer_asn and speakers."], []
     try:
         check_supported_input(k8s_bgp)
