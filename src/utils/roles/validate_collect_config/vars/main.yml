@@ -18,13 +18,14 @@ config_file_missing_msg: >-
   collect_pxe.yml not found at '{{ _collect_pxe_path }}'.
   Please create the configuration file in the input directory.
 
-invalid_ip_format_msg: >-
-  Invalid IP address format in collect_pxe.yml: '{{ invalid_ip }}'.
-  IP addresses must be in valid IPv4 format (e.g., 192.168.1.10).
+invalid_address_format_msg: >-
+  collect_pxe_config: '{{ invalid_address }}' is not a valid node address.
+  Accepted forms are a DNS hostname (RFC 1123), an IPv4 address or an IPv6
+  address (global unicast or unique-local only).
 
 empty_group_msg: >-
   All functional groups in collect_pxe.yml are empty.
-  At least one IP address must be provided under a functional group.
+  At least one node address must be provided under a functional group.
 
 invalid_group_name_msg: >-
   Invalid group name '{{ invalid_group }}' in collect_pxe.yml.
@@ -37,4 +38,14 @@ invalid_group_name_msg: >-
 config_validated_msg: >-
   collect_pxe.yml validated successfully.
   Groups found: {{ validated_groups | join(', ') }}.
-  Total IPs: {{ total_ip_count }}.
+  Total addresses: {{ total_ip_count }}.
+
+# Node address validation patterns (FR-2.1, ER-UTIL-002)
+# IPv4: dotted quad
+_ipv4_pattern: '^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$'
+# IPv6 global unicast: first nibble 2 or 3 (2000::/3)
+_ipv6_global_unicast_pattern: '^[23][0-9A-Fa-f]{3}:[0-9A-Fa-f:]+$'
+# IPv6 unique-local: first two nibbles fc or fd (fc00::/7)
+_ipv6_unique_local_pattern: '^[Ff][CcDd][0-9A-Fa-f]{2}:[0-9A-Fa-f:]+$'
+# DNS hostname: RFC 1123 (labels up to 63 chars, total up to 253)
+_hostname_pattern: '^(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'

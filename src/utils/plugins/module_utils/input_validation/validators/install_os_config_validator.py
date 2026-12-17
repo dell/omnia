@@ -63,16 +63,41 @@ def _validate_custom_iso(config_data, errors, logger=None):
             logger.error(msg.CUSTOM_ISO_REQUIRED_MSG)
 
 
+def _resolve_alias(config_data, new_name, old_name, errors, logger=None):
+    """
+    Resolve a deprecated alias to its canonical name (FR-3.1, ER-UTIL-002).
+
+    If only the old name is set, its value is used (a deprecation warning is
+    logged at the Ansible layer).  If both names are set with different values,
+    a conflict error is appended.  Returns the resolved value (may be empty).
+    """
+    new_val = config_data.get(new_name, "")
+    old_val = config_data.get(old_name, "")
+    if new_val and old_val and new_val.strip() != old_val.strip():
+        conflict_msg = (
+            f"install_os_config: '{old_name}' and '{new_name}' are both set "
+            f"with different values. Remove '{old_name}' (deprecated) and keep "
+            f"'{new_name}'."
+        )
+        errors.append(conflict_msg)
+        if logger:
+            logger.error(conflict_msg)
+    return (new_val or old_val or "").strip()
+
+
 def _validate_target_bmc_ip(config_data, errors, logger=None):
     """
     Validate target BMC IP configuration.
 
     Rules:
-    - target_bmc_ip is required for deploy and end-to-end modes
+    - target_bmc_ipv4 (or deprecated target_bmc_ip) is required for deploy
+      and end-to-end modes
     - Must be a valid IPv4 address format
     """
-    bmc_ip = config_data.get("target_bmc_ip", "")
-    if not bmc_ip or not bmc_ip.strip():
+    bmc_ip = _resolve_alias(
+        config_data, "target_bmc_ipv4", "target_bmc_ip", errors, logger
+    )
+    if not bmc_ip:
         errors.append(msg.TARGET_BMC_IP_REQUIRED_MSG)
         if logger:
             logger.error(msg.TARGET_BMC_IP_REQUIRED_MSG)
@@ -80,7 +105,7 @@ def _validate_target_bmc_ip(config_data, errors, logger=None):
 
     # Basic IPv4 validation
     ipv4_pattern = r'^(\d{1,3}\.){3}\d{1,3}$'
-    if not re.match(ipv4_pattern, bmc_ip.strip()):
+    if not re.match(ipv4_pattern, bmc_ip):
         errors.append(msg.TARGET_BMC_IP_INVALID_MSG)
         if logger:
             logger.error(msg.TARGET_BMC_IP_INVALID_MSG)
@@ -91,15 +116,18 @@ def _validate_target_admin_ip(config_data, errors, logger=None):
     Validate target admin IP configuration.
 
     Rules:
-    - target_admin_ip must be a valid IPv4 address format if provided
+    - target_admin_ipv4 (or deprecated target_admin_ip) must be a valid IPv4
+      address format if provided
     """
-    admin_ip = config_data.get("target_admin_ip", "")
-    if not admin_ip or not admin_ip.strip():
+    admin_ip = _resolve_alias(
+        config_data, "target_admin_ipv4", "target_admin_ip", errors, logger
+    )
+    if not admin_ip:
         return  # Optional field
 
     # Basic IPv4 validation
     ipv4_pattern = r'^(\d{1,3}\.){3}\d{1,3}$'
-    if not re.match(ipv4_pattern, admin_ip.strip()):
+    if not re.match(ipv4_pattern, admin_ip):
         errors.append(msg.TARGET_ADMIN_IP_INVALID_MSG)
         if logger:
             logger.error(msg.TARGET_ADMIN_IP_INVALID_MSG)
