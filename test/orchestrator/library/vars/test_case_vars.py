@@ -1036,7 +1036,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "hpc_benchmarks_prerequisites": {
         "id": "ORCH_FVT_PXEBOOT_V225",
-        "title": "Verify benchmark prerequisites: script, platform, tools list, mount (NFS export informational)",
+        "title": (
+            "Verify benchmark prerequisites: script, platform, tools list, "
+            "mount (NFS export informational)"
+        ),
         "component": "HPC benchmarks prerequisites",
     },
     "hpc_benchmarks_staging_fingerprint_idempotency": {
@@ -1946,6 +1949,75 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify ordered Kubernetes cluster shutdown and power-on",
         "component": "Kubernetes ordered cluster reboot",
     },
+    # ── Flexible group composition validation (V720 series, ER-MAIN-003) ──
+    "fg_expected_packages": {
+        "id": "ORCH_FVT_PXEBOOT_V721",
+        "title": "Derive expected package list from software definition",
+        "component": "FG expected package list",
+    },
+    "fg_scoped_validation": {
+        "id": "ORCH_FVT_PXEBOOT_V722",
+        "title": "Verify scoped flexible group validation and rejection of unknown groups",
+        "component": "FG scoped validation",
+    },
+    "fg_installed_packages": {
+        "id": "ORCH_FVT_PXEBOOT_V723",
+        "title": "Verify installed packages on deployed flexible group nodes",
+        "component": "FG installed packages",
+    },
+    "fg_services_and_cloudinit": {
+        "id": "ORCH_FVT_PXEBOOT_V724",
+        "title": "Verify service health and cloud-init completion on flexible group nodes",
+        "component": "FG services and cloud-init",
+    },
+    "fg_unreachable_partial": {
+        "id": "ORCH_FVT_PXEBOOT_V725",
+        "title": "Handle unreachable flexible group nodes with partial status",
+        "component": "FG unreachable and partial",
+    },
+    "fg_validation_results": {
+        "id": "ORCH_FVT_PXEBOOT_V726",
+        "title": (
+            "Ensure flexible group validation results are structured per-node, "
+            "per-stage, and redacted"
+        ),
+        "component": "FG validation results",
+    },
+    "fg_non_pulp_repositories": {
+        "id": "ORCH_FVT_PXEBOOT_V727",
+        "title": "Verify flexible group validation independence from Pulp and repo_status.yml",
+        "component": "FG non-Pulp repositories",
+    },
+    "fg_buildstream_validate": {
+        "id": "ORCH_FVT_PXEBOOT_V729",
+        "title": "Verify flexible group validation in BuildStream validate stage",
+        "component": "FG BuildStream validate integration",
+    },
+    "fg_recovery_validation": {
+        "id": "ORCH_FVT_PXEBOOT_V728",
+        "title": "Verify flexible group validation after ER-ORCH-009 recovery",
+        "component": "FG recovery validation",
+    },
+    "fg_integration_matrix": {
+        "id": "ORCH_FVT_PXEBOOT_V730",
+        "title": "Verify integration matrix deployment combinations (pure-FG, mixed, hybrid across x86_64 and aarch64)",
+        "component": "FG integration matrix",
+    },
+    "fg_reference_slurm_node": {
+        "id": "ORCH_FVT_PXEBOOT_V731",
+        "title": "Verify reference Slurm node FG end-to-end validation and daemon version check",
+        "component": "FG reference Slurm node",
+    },
+    "fg_release_qualification_single_build": {
+        "id": "ORCH_FVT_PXEBOOT_V732",
+        "component": "FG single-build release qualification",
+        "title": "Verify minimum release suite passes on a single qualifying build",
+    },
+    "fg_pipeline_evidence_dual_gitlab": {
+        "id": "ORCH_FVT_PXEBOOT_V733",
+        "component": "FG dual GitLab pipeline evidence",
+        "title": "Verify pipeline-level evidence on both hosted and external GitLab modes",
+    },
 }
 
 CLEANUP_TEST_CASES: dict[str, dict[str, str]] = {
@@ -2062,6 +2134,29 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
     "ipoib_artifact_generation_throughput": {
         "id": "ORCH_NFT_016",
         "title": "Measure IPoIB artifact generation throughput at scale",
+    },
+    "fg_validation_node_latency": {
+        "id": "ORCH_NFT_017",
+        "title": "Verify flexible group per-node validation completes within 60s",
+    },
+    "fg_validation_batch_duration": {
+        "id": "ORCH_NFT_018",
+        "title": "Verify 100-node flexible group validation completes within 15m",
+    },
+    "fg_validation_redaction_security": {
+        "id": "ORCH_NFT_019",
+        "title": "Verify secret redaction and credential protection in validation output",
+    },
+    "fg_validation_safe_parsing": {
+        "id": "ORCH_NFT_020",
+        "title": "Verify safe parsing and exact group matching in validation",
+    },
+    "fg_validate_stage_limit": {
+        "id": "ORCH_NFT_021",
+        "title": (
+            "Verify flexible group validation completes within 150-minute "
+            "validate stage limit"
+        ),
     },
 }
 
@@ -2326,6 +2421,7 @@ TEST_ORDER_BLOCKS: dict[str, dict[str, int]] = {
         "slurm_lifecycle": 42400,
         "ipoib_network": 42500,
         "ipoib_resilience": 42600,
+        "flexible_groups": 42700,
     },
     "cleanup": {
         "root": 50000,

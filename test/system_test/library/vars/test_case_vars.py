@@ -222,6 +222,11 @@ TEST_CASES = {
         "step": ("telemetry", ("deploy", "verify", "--suite", "sources",
                                "--marker", "sanity")),
     },
+    "k8s_reboot_telemetry_kafka_local_storage_verify": {
+        "id": "SVT_K8S_REBOOT_032", "order": 4312, "stage": "verify_telemetry",
+        "title": "Verify Kafka local-storage PVCs and placement after reboot (ER-ORCH-011)",
+        "step": ("telemetry", ("deploy_sinks", "verify", "--marker", "sanity")),
+    },
     # ======================================================== theme observability
     # The cluster stages (prepare_base ... cluster_deploy) are skipped by default
     # (theme default_skip_stages): the theme runs on a deployed cluster.
@@ -409,6 +414,24 @@ TEST_CASES = {
         "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "sfm")),
     },
     # ============================================================ theme cluster_lifecycle
+    # Discovery: run the selected mechanism (ome/omrs/magellan), then verify
+    # the mapping, XNAME column, status and mechanism-specific outputs.
+    # Runs before SVT_CLUSTER_LIFECYCLE_014 (use_discovery_mapping), which
+    # copies the mapping to the orchestrator input.
+    "cluster_lifecycle_discovery_exec": {
+        "id": "SVT_CLUSTER_LIFECYCLE_019", "order": 3001, "stage": "deploy_slurm_cluster",
+        "title": "Discovery: execute the selected mechanism "
+                 "(ome, omrs or magellan)",
+        "step": ("discovery", ("execute", "exec")),
+        "skip_unless": "use_discovery_mapping",
+    },
+    "cluster_lifecycle_discovery_verify": {
+        "id": "SVT_CLUSTER_LIFECYCLE_020", "order": 3002, "stage": "deploy_slurm_cluster",
+        "title": "Discovery: verify mapping, XNAME, status and "
+                 "mechanism-specific outputs",
+        "step": ("discovery", ("execute", "verify")),
+        "skip_unless": "use_discovery_mapping",
+    },
     # When use_discovery_mapping=true in the theme's test_config, the
     # orchestrator's pxe_mapping_file.csv is replaced with the latest
     # timestamped bmc_pxe_mapping_file_<ts>.csv from the discovery output.
@@ -502,6 +525,11 @@ TEST_CASES = {
         "id": "SVT_CLUSTER_LIFECYCLE_016", "order": 3070, "stage": "k8s_telemetry",
         "title": "Telemetry deploy and verify (offline / Pulp)",
         "step": (_TEL, ("deploy", "exec")),
+    },
+    "cluster_lifecycle_k8s_telemetry_sinks_verify": {
+        "id": "SVT_CLUSTER_LIFECYCLE_018", "order": 3071, "stage": "k8s_telemetry",
+        "title": "Telemetry deploy_sinks: Kafka local-storage sanity checks (ER-ORCH-011)",
+        "step": (_TEL, ("deploy_sinks", "verify", "--marker", "sanity")),
     },
     # k8s_token_renew -------------------------------------------------
     "cluster_lifecycle_k8s_token_renew": {

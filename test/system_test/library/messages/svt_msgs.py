@@ -19,6 +19,8 @@ TEST_LOG_MSGS = {
     "test_failed": "{step} failed (rc={rc})",
     "blocked": "not run: {test} of this stage failed earlier",
     "resumed": "not run again: it passed in attempt {attempt}; the retry resumes at {point}",
+    "skip_unless": "{key} is false: skipped (set {key}: true in the theme's test_config to run "
+                   "this test)",
 }
 
 TEST_ASSERT_MSGS = {
@@ -359,4 +361,5 @@ CONFIG_MSGS = {
     "invalid_report_value": "{path}: report.{key} has an invalid value {value!r}",
     "unknown_openbao_key": "{path}: openbao has unknown key(s) {names} (known: {known})",
     "invalid_openbao_value": "{path}: openbao.{key} has an invalid value {value!r}: {why}",
+    "invalid_choice": "{path}: {where} must be one of {choices} (got {value!r})",
 }
