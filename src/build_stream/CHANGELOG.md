@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `build_stream_status.yml` now writes the API hostname in `build_stream_host`: the
+  `build_stream_host` input when it is a hostname, else `SYSTEM_OIM_HOSTNAME`. It no longer
+  repeats an address given in the input (ER-BSM-006 FR-4.1). `bsm_api_url` is empty after
+  `prepare` and is written by `execute` once the GitLab runner holds the API certificate.
+  `omnia-cli` shows `bsm_api_url` only when it is set. An address-valued `build_stream_host`
+  now needs `SYSTEM_OIM_HOSTNAME`; the run stops before any change without it. Operators who
+  read `build_stream_host` from the status file expect a hostname there after upgrading.
 - omnia_build_stream and postgres, whose quadlet `Image=` already uses the
   pinned reference, are now also pulled by tag and digest
   (`name:tag@sha256:...`), so the pinned image is present before the service
