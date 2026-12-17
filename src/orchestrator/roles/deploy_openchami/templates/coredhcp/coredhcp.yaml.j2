@@ -8,7 +8,7 @@ server4:
     - netmask: {{ coredhcp_netmask }}
     - coresmd: |
         svc_base_uri=https://{{ cluster_name }}.{{ cluster_domain }}:8443
-        ipxe_uri=http://{{ cluster_boot_ip }}:8081/boot-service/bootscript
+        ipxe_uri={{ boot_base_url }}/boot-service/bootscript
         ca_cert=/root_ca/root_ca.crt
         cache_valid={{ coredhcp_cache_validity }}
         lease_time={{ coredhcp_lease_duration }}

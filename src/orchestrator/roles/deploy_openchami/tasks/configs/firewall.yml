@@ -29,6 +29,15 @@
     state: enabled
   loop: "{{ tcp_ports }}"
 
+# Earlier releases opened the plain-HTTP boot-service port. Close it on upgrade so
+# only the HTTPS listeners are reachable.
+- name: Close the legacy plain-HTTP boot ports
+  ansible.posix.firewalld:
+    port: "{{ item }}/tcp"
+    permanent: true
+    state: disabled
+  loop: "{{ legacy_http_ports }}"
+
 - name: Open UDP ports for PXE/DHCP/TFTP
   ansible.posix.firewalld:
     port: "{{ item }}/udp"
@@ -85,6 +94,14 @@
     permanent: true
     state: enabled
   loop: "{{ podman_zone_tcp_ports }}"
+
+- name: Close the legacy plain-HTTP boot ports in the podman zone
+  ansible.posix.firewalld:
+    port: "{{ item }}/tcp"
+    zone: podman
+    permanent: true
+    state: disabled
+  loop: "{{ legacy_http_ports }}"
 
 - name: Allow required UDP ports in podman zone
   ansible.posix.firewalld:

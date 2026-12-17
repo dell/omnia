@@ -29,6 +29,15 @@
         name: orchestrator_common
         tasks_from: configure_s3_access.yml
 
+# The boot listener leaf is issued on the OIM controller from the main-domain
+# cluster root CA (./omnia.sh --setup-pki). The orchestrator never creates a root.
+- name: Issue the HTTPS boot listener leaf certificate
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  roles:
+    - cluster_leaf_certs
+
 - name: Deploy OpenCHAMI containers on OIM
   hosts: oim
   connection: ssh

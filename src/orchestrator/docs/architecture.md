@@ -216,7 +216,13 @@ credential file and key by default; `cleanup_credentials=false` preserves them.
 - Deploy OpenCHAMI containers and configuration on the OIM.
 - Deploy `omnia_auth` OpenLDAP when enabled.
 - Establish TokenSmith authentication and the trusted gateway CA.
+- Issue the HTTPS boot leaf from the cluster root CA, start the TLS 1.2 boot listener on `:8082`,
+  and build iPXE with the cluster root embedded (`custom_ipxe`).
 - Validate OpenCHAMI, OpenLDAP, object storage, and required artifacts.
+
+PXE clients boot over verified HTTPS: iPXE trusts the embedded cluster root CA, and DHCP,
+boot-service, metadata-service and MinIO URLs are `https://`. The root CA comes from the main
+domain (`./omnia.sh --setup-pki`).
 
 OpenCHAMI is exposed through its HTTPS gateway. Orchestrator API clients require
 a TokenSmith JWT and verify the configured CA certificate.

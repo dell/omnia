@@ -20,8 +20,10 @@ frontend stats
   stats uri /
   stats refresh 10s
 
+# No plain-HTTP bind: the legacy :80 listener (published as host port 8081 by the
+# OpenCHAMI quadlet) is intentionally absent so boot-service and metadata-service
+# are reachable only over TLS.
 frontend openchami
-  bind :80
   bind :443 ssl crt /etc/haproxy/certs/ strict-sni
   option forwardfor
 
@@ -36,6 +38,22 @@ frontend openchami
   use_backend boot-service if PATH_boot-service
   use_backend metadata-service if PATH_metadata-service
   use_backend tokensmith if PATH_tokensmith
+
+# Dedicated TLS 1.2 boot listener for the provisioning data plane.
+# iPXE is TLS 1.2 only and cannot speak the TLS 1.3 :443/:8443 edge above, so
+# this is a separate bind pinned to TLS 1.2 serving the single cluster-CA boot
+# leaf. The cipher list is limited to the ECDHE + AES-GCM suites that the
+# generated iPXE binary implements (forward secrecy, AEAD only). It fronts ONLY the boot-service (iPXE bootscript) and metadata-service
+# (cloud-init) paths; the per-bind ssl options override the global TLS 1.3 min.
+frontend openchami_boot
+  bind :{{ boot_port }} ssl crt {{ haproxy_boot_cert_ctr_dir }}/boot.pem ssl-min-ver TLSv1.2 ssl-max-ver TLSv1.2 ciphers {{ boot_tls_ciphers }}
+  option forwardfor
+
+  acl PATH_boot-service     path_beg -i /boot-service/
+  acl PATH_metadata-service path_beg -i /metadata-service/
+
+  use_backend boot-service if PATH_boot-service
+  use_backend metadata-service if PATH_metadata-service
 
 backend smd
   server smd smd:27779
