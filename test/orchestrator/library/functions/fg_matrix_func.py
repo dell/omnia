@@ -302,7 +302,13 @@ def evaluate_integration_matrix_suite(
 
 
 def _extract_build_ids(build_status: Optional[Dict[str, Any]]) -> Dict[str, str]:
-    """Extract mapping of functional_group -> build_id from build_status, if present."""
+    """Extract mapping of functional_group -> build_id from build_status, if present.
+
+    Note: In production Omnia, build_status.yml templates do not emit per-image
+    build IDs (per ER-MAIN-003 non-goal 5). Single-build provenance across combinations
+    is primarily ingested via OMNIA_MATRIX_RESULTS_FILE. This helper extracts IDs when
+    provided by custom or test build_status payloads.
+    """
     if not build_status:
         return {}
     group_build_ids: Dict[str, str] = {}
