@@ -114,6 +114,9 @@
           content: |
             search {{ domain_name }}
             nameserver {{ admin_nic_ip }}
+{% if admin_dual_stack | default(false) | bool %}
+            nameserver {{ admin_ipv6 }}
+{% endif %}
             options timeout:1 attempts:2
 {% else %}
         - path: /etc/hosts
@@ -300,7 +303,7 @@
           [ -n "$resolv_target" ] || resolv_target=/etc/resolv.conf
           resolv_tmp=$(mktemp "$(dirname "$resolv_target")/.resolv.conf.XXXXXX")
           trap 'rm -f "$resolv_tmp"' EXIT
-          printf 'search {{ domain_name }}\nnameserver {{ admin_nic_ip }}\noptions timeout:1 attempts:2\n' > "$resolv_tmp"
+          printf 'search {{ domain_name }}\nnameserver {{ admin_nic_ip }}\n{% if admin_dual_stack | default(false) | bool %}nameserver {{ admin_ipv6 }}\n{% endif %}options timeout:1 attempts:2\n' > "$resolv_tmp"
           if [ -e "$resolv_target" ]; then
             chown --reference="$resolv_target" "$resolv_tmp"
             chmod --reference="$resolv_target" "$resolv_tmp"

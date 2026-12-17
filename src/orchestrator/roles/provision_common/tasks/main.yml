@@ -274,6 +274,13 @@
       ansible.builtin.set_fact:
         oim_timezone: "{{ _oim_tz_iana.stdout | default('UTC') }}"
 
+    - name: Set OIM canonical name and dual-stack facts for metadata-service templates
+      ansible.builtin.set_fact:
+        oim_canonical_name: "{{ cluster_name }}.{{ cluster_domain }}"
+        admin_dual_stack: >-
+          {{ admin_addr_mode | default('ipv4-only') == 'dual-stack'
+             and (admin_ipv6 | default('') | length > 0) }}
+
     - name: Configure metadata-service common group
       ansible.builtin.include_tasks: configure_metadata_svc_common.yml
 

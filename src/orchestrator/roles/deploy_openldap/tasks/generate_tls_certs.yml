@@ -32,8 +32,22 @@
           -keyout {{ auth_certs_dir }}/{{ tls_key_file }}
           -out {{ auth_certs_dir }}/{{ tls_cert_file }}
           -subj "/CN={{ ldap_server_ip }}/O=Omnia/OU=HPC"
-          -addext "subjectAltName=IP:{{ ldap_server_ip }},DNS:{{ domain_name }}"
+          -addext "subjectAltName={{ ldap_cert_san }}"
       changed_when: true
+
+    - name: Read the SHA-256 fingerprint of the generated TLS certificate
+      ansible.builtin.command:
+        argv: [openssl, x509, -noout, -fingerprint, -sha256, -in, "{{ auth_certs_dir }}/{{ tls_cert_file }}"]
+      register: _tls_new_fingerprint
+      changed_when: false
+
+    - name: Report the generated certificate identities and the holders to refresh
+      ansible.builtin.debug:
+        msg: "{{ tls_cert_generated_msg }}"
+
+    - name: Record that a new TLS certificate was generated
+      ansible.builtin.set_fact:
+        omnia_auth_tls_cert_generated: true
 
 - name: Set certificate file permissions
   ansible.builtin.file:

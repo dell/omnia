@@ -1,0 +1,62 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+# Stop before any change when an existing OpenLDAP certificate lacks a required identity.
+# The certificate is never regenerated to add the identity: the operator removes the
+# certificate and key and reruns (general certificate rule).
+
+- name: Check for an existing TLS certificate
+  ansible.builtin.stat:
+    path: "{{ auth_certs_dir }}/{{ tls_cert_file }}"
+  register: _tls_precheck_stat
+
+- name: Verify the identities of the existing TLS certificate
+  when: _tls_precheck_stat.stat.exists
+  block:
+    - name: Check each required identity against the certificate
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - x509
+          - -noout
+          - "{{ '-checkip' if item.startswith('IP:') else '-checkhost' }}"
+          - "{{ item.split(':', 1)[1] }}"
+          - -in
+          - "{{ auth_certs_dir }}/{{ tls_cert_file }}"
+      register: _tls_identity_checks
+      changed_when: false
+      failed_when: false
+      loop: "{{ ldap_cert_required_identities }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Collect the identities missing from the certificate
+      ansible.builtin.set_fact:
+        _tls_missing_identities: >-
+          {{ _tls_identity_checks.results | rejectattr('rc', 'equalto', 0)
+             | map(attribute='item') | list }}
+
+    - name: Read the SHA-256 fingerprint of the existing certificate
+      ansible.builtin.command:
+        argv: [openssl, x509, -noout, -fingerprint, -sha256, -in, "{{ auth_certs_dir }}/{{ tls_cert_file }}"]
+      register: _tls_cert_fingerprint
+      changed_when: false
+      failed_when: false
+      when: _tls_missing_identities | length > 0
+
+    - name: Stop when the existing certificate lacks a required identity
+      ansible.builtin.fail:
+        msg: "{{ tls_cert_missing_identities_msg }}"
+      when: _tls_missing_identities | length > 0

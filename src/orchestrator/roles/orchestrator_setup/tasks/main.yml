@@ -358,6 +358,7 @@
   ansible.builtin.set_fact:
     cluster_os_type: "rhel"
     pulp_port: 2225
+    pulp_server_host: "{{ admin_nic_ip | default('') }}"
     pulp_cert_path: ""
     repositories: {}
     cacheable: true
@@ -384,6 +385,9 @@
   ansible.builtin.set_fact:
     cluster_os_type: "{{ cluster_os_type | default('rhel') }}"
     pulp_port: "{{ repo_manager.port | default(2225) }}"
+    pulp_server_host: >-
+      {%- set _h = (repo_manager.hostname | default('') | string | trim) or (admin_nic_ip | default('')) -%}
+      {{ '[' ~ _h ~ ']' if ':' in _h and not _h.startswith('[') else _h }}
     pulp_cert_path: "{{ repo_manager.certificates.server_crt }}"
     cacheable: true
   when:

@@ -132,7 +132,7 @@ controller_empty_msg: "Slurm controller functional group is missing from PXE map
 download_container_image_path: "{{ hpc_tools_path }}/scripts/download_container_image.sh"
 container_image_list_path: "{{ hpc_tools_path }}/scripts/container_image.list"
 slurm_config_omnia_platform_script_path: "{{ hpc_tools_path }}/scripts/omnia_platform.sh"
-pulp_mirror: "{{ hostvars['localhost']['admin_nic_ip'] }}:{{ hostvars['localhost']['pulp_port'] | default(2225) }}"
+pulp_mirror: "{{ hostvars['localhost']['pulp_server_host'] | default(hostvars['localhost']['admin_nic_ip']) }}:{{ hostvars['localhost']['pulp_port'] | default(2225) }}"
 packages_base_dir_x86_64: "{{ slurm_config_path }}/packages/x86_64"
 packages_base_dir_aarch64: "{{ slurm_config_path }}/packages/aarch64"
 offline_repo_basepath_x86_64: >-
