@@ -15,6 +15,22 @@
 # OIM metadata (loaded on localhost via include_input_dir with omnia_metadata_support)
 shared_path: "{{ hostvars['localhost']['shared_path'] }}"
 
+# --- HTTPS (single cluster CA) ------------------------------------------------
+# HTTPS is the only transport for the registry; there is no HTTP mode or toggle.
+registry_scheme: "https"
+# Cluster-global PKI. Root CA from the main domain (./omnia.sh --setup-pki);
+# registry leaf from the cluster_leaf_certs role.
+omnia_pki_dir: >-
+  {{ hostvars['localhost']['omnia_pki_dir']
+     | default((hostvars['localhost']['omnia_data_path'] | default(lookup('ansible.builtin.env', 'OMNIA_DATA_PATH'), true)) ~ '/pki') }}
+cluster_ca_cert: "{{ omnia_pki_dir }}/ca/cluster-root-ca.crt"
+registry_leaf_dir: "{{ omnia_pki_dir }}/registry"
+# Host dir mounted into the registry container at /certs
+registry_host_certs_dir: "{{ shared_path }}/registry/certs"
+# In-container cert paths consumed by REGISTRY_HTTP_TLS_*
+registry_tls_cert_in_container: /certs/registry-fullchain.crt
+registry_tls_key_in_container: /certs/registry.key
+
 # Directory paths (image_build_manager domain-specific)
 data_oci_dir: "{{ shared_path }}/oci/data"
 
@@ -42,3 +58,6 @@ regctl_url: "https://github.com/regclient/regclient/releases/download/{{ regctl_
 regctl_sha256: "3737fbbdd791e04e7a831640b681f3397a376498e80e2ad9b1b2d27296f239bc"
 regctl_dest: "/usr/local/bin/regctl"
 file_perm_rwx: "0755"
+
+# Registry entry that regctl must hold with verified TLS.
+regctl_local_registry: "{{ hostvars['localhost']['admin_nic_ip'] }}:{{ registry_port }}"
