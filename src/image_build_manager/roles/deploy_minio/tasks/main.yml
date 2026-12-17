@@ -77,6 +77,45 @@
 - name: Deploy MinIO S3 storage backend
   when: s3_configurations.provider | default('minio') != 'powerscale'
   block:
+    # Stage TLS material into the MinIO --certs-dir. Idempotent, and done even
+    # when the container is already running so a cert rotation is picked up (the
+    # restart-on-change task below applies it).
+    # public.crt MUST be the leaf+root fullchain; private.key the leaf key.
+    - name: Create MinIO certs directory
+      ansible.builtin.file:
+        path: "{{ minio_host_certs_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Verify MinIO leaf certificate exists (cluster_leaf_certs must run first)
+      ansible.builtin.stat:
+        path: "{{ minio_leaf_dir }}/minio-fullchain.crt"
+      register: _minio_leaf_stat
+
+    - name: Fail early if MinIO leaf certificate is missing
+      ansible.builtin.fail:
+        msg: >-
+          {{ minio_leaf_dir }}/minio-fullchain.crt is missing. The cluster_leaf_certs
+          role must run before deploy_minio (it is wired into the prepare
+          playbook ahead of deploy_minio). Re-run the prepare playbook.
+      when: not _minio_leaf_stat.stat.exists
+
+    - name: Install MinIO public certificate (leaf + root fullchain)
+      ansible.builtin.copy:
+        src: "{{ minio_leaf_dir }}/minio-fullchain.crt"
+        dest: "{{ minio_host_certs_dir }}/public.crt"
+        remote_src: true
+        mode: "0644"
+      register: _minio_pubcrt
+
+    - name: Install MinIO private key
+      ansible.builtin.copy:
+        src: "{{ minio_leaf_dir }}/minio.key"
+        dest: "{{ minio_host_certs_dir }}/private.key"
+        remote_src: true
+        mode: "0600"
+      register: _minio_privkey
+
     - name: Create MinIO S3 data directory
       ansible.builtin.file:
         path: "{{ data_s3_dir }}"
@@ -139,7 +178,9 @@
         name: minio
         state: >-
           {{ (minio_quadlet.changed or (minio_image_pull.changed | default(false))
-              or ((_minio_pinned_pull | default({})).changed | default(false)))
+              or ((_minio_pinned_pull | default({})).changed | default(false))
+              or ((_minio_pubcrt | default({})).changed | default(false))
+              or ((_minio_privkey | default({})).changed | default(false)))
              | ternary('restarted', 'started') }}
         enabled: true
 
@@ -153,11 +194,16 @@
         - minio_container_status.containers | length > 0
         - minio_container_status.containers[0].State.Status == 'running'
 
+    # Health check over HTTPS. We hit localhost (which is a SAN on the MinIO
+    # leaf) and verify against the cluster root, so there is no DNS dependency
+    # for this OIM-local check.
     - name: Wait for MinIO health endpoint to be ready
       ansible.builtin.uri:
-        url: "http://localhost:{{ minio_port }}/minio/health/live"
+        url: "{{ minio_scheme }}://localhost:{{ minio_port }}/minio/health/live"
         method: GET
         status_code: 200
+        validate_certs: true
+        ca_path: "{{ cluster_ca_cert }}"
       register: minio_health
       retries: "{{ health_check_retries }}"
       delay: "{{ health_check_delay }}"

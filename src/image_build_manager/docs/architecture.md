@@ -111,10 +111,11 @@ at startup with a clear error message.
 
 ### Step 4: Prepare (tag: prepare)
 
-- Deploy MinIO S3 via Podman Quadlet (if provider=minio)
-- Deploy local OCI container registry via Podman Quadlet
+- Issue the MinIO and registry leaf certificates from the cluster root CA (`cluster_leaf_certs`)
+- Deploy MinIO S3 via Podman Quadlet (if provider=minio), serving HTTPS
+- Deploy local OCI container registry via Podman Quadlet, serving HTTPS
 - Install `regctl` when absent and configure that new installation for the
-  local HTTP registry
+  local registry with TLS enabled
 - For local MinIO, create S3 buckets `boot-images` and `efi`
 
 The Quadlets expose 9000/9001 for MinIO and 5000 for the registry. These roles
@@ -155,6 +156,7 @@ When `aarch64_inventory_host_ip` is set in `image_build_config.yml`:
 ### Step 6: Cleanup (tag: cleanup, opt-in only)
 
 - Stop and remove MinIO + Registry containers
+- Remove the MinIO and registry leaf certificates (the cluster root CA is kept)
 - Remove local build artifacts, credentials, and data. PowerScale object data
   is not removed by full cleanup.
 - Remove firewall ports and systemd entries
@@ -183,7 +185,7 @@ overall_status: "success"
 image_build_type: "image-thrillhouse"
 
 s3_configurations:
-  endpoint_url: "http://10.20.0.1:9000"
+  endpoint_url: "https://10.20.0.1:9000"
   bucket: "boot-images"
 
 functional_group_images:
@@ -207,8 +209,8 @@ boot-images/<functional_group>/<image_name>-imgth/<release>/
 
 | Service | Ports | Purpose |
 |---------|-------|---------|
-| MinIO S3 (Podman Quadlet) | 9000 (API), 9001 (Console) | Boot image storage |
-| OCI Registry (Podman Quadlet) | 5000 (HTTP) | Image verification |
+| MinIO S3 (Podman Quadlet) | 9000 (API, HTTPS), 9001 (Console) | Boot image storage |
+| OCI Registry (Podman Quadlet) | 5000 (HTTPS) | Image verification |
 
 ---
 

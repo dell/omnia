@@ -23,6 +23,15 @@
   delegate_to: localhost
   connection: local
 
+- name: Remove image_build_manager leaf certificates (cluster root CA is kept)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ domain_pki_cleanup_directories }}"
+  become: true
+  delegate_to: localhost
+  connection: local
+
 - name: Reset runtime output and log directories
   ansible.builtin.file:
     path: "{{ item }}"

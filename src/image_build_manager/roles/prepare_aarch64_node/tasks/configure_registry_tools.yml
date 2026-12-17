@@ -64,9 +64,60 @@
       {{ hostvars['localhost']['admin_nic_ip']
          if hostvars['localhost']['standalone_mode'] | default(false) | bool
          else hostvars['localhost']['oim_hostname'] }}
+    _aarch64_pki_dir: >-
+      {{ hostvars['localhost']['omnia_pki_dir']
+         | default((hostvars['localhost']['omnia_data_path'] | default(lookup('ansible.builtin.env', 'OMNIA_DATA_PATH'), true)) ~ '/pki') }}
 
-- name: Configure regctl to use HTTP for local registry
-  ansible.builtin.command: "{{ regctl_bin_path | quote }} registry set --tls disabled {{ _aarch64_registry_host | quote }}:5000"
-  register: regctl_result
-  changed_when: regctl_result.rc == 0
+# The local OCI registry serves the single cluster-CA leaf over HTTPS, so the
+# remote aarch64 build node must trust the cluster root before using regctl.
+- name: Install cluster root CA into the aarch64 node trust store
+  ansible.builtin.copy:
+    src: "{{ _aarch64_pki_dir }}/ca/cluster-root-ca.crt"
+    dest: /etc/pki/ca-trust/source/anchors/omnia-cluster-ca.crt
+    mode: "0644"
+  register: _aarch64_ca_anchor
+  become: true
+
+- name: Rebuild aarch64 node CA trust bundle
+  ansible.builtin.command: update-ca-trust extract
+  when: _aarch64_ca_anchor is changed  # noqa: no-handler
+  changed_when: true
+  become: true
+
+- name: Read the regctl entry of the local registry on the aarch64 node
+  ansible.builtin.command:
+    argv: ["{{ regctl_bin_path }}", registry, config, "{{ _aarch64_registry_host }}:5000"]
+  register: _aarch64_regctl_cfg
+  changed_when: false
+  failed_when: false
+  become: true
+
+- name: Configure regctl to use TLS (verified) for local registry
+  ansible.builtin.command:
+    argv: ["{{ regctl_bin_path }}", registry, set, --tls, enabled, "{{ _aarch64_registry_host }}:5000"]
+  when: >-
+    (_aarch64_regctl_cfg.stdout | trim | length == 0)
+    or ((_aarch64_regctl_cfg.stdout | from_json).tls | default('')) != 'enabled'
+  changed_when: true
+  become: true
+
+# The image builder container on this aarch64 node pushes to the OIM registry
+# over HTTPS using the containers/image library, which trusts a per-registry CA
+# at /etc/containers/certs.d/<host>:<port>/ca.crt. That tree is mounted into the
+# builder from build_certs_d_dir ({{ omnia_pki_dir }}/certs.d). Installing the
+# root into the node system trust store is not sufficient, because Go selects
+# the system trust file by distro-specific path order inside the builder image.
+# Stage the cluster root here so the push verifies on the aarch64 node too.
+- name: Ensure per-registry certs.d directory on the aarch64 build node
+  ansible.builtin.file:
+    path: "{{ _aarch64_pki_dir }}/certs.d/{{ _aarch64_registry_host }}:5000"
+    state: directory
+    mode: "0755"
+  become: true
+
+- name: Stage cluster root CA as the registry trust anchor on the aarch64 node (certs.d)
+  ansible.builtin.copy:
+    src: "{{ _aarch64_pki_dir }}/ca/cluster-root-ca.crt"
+    dest: "{{ _aarch64_pki_dir }}/certs.d/{{ _aarch64_registry_host }}:5000/ca.crt"
+    mode: "0644"
   become: true

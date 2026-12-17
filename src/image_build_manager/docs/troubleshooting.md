@@ -112,13 +112,26 @@ package entry in the catalog. The requested RPM is not in any configured repo:
 ### 7. Registry TLS error
 
 ```
-http: server gave HTTP response to HTTPS client
+x509: certificate signed by unknown authority
 ```
 
-**Fix**: The local registry uses HTTP. If `regctl` defaults to HTTPS:
+**Fix**: The local registry and MinIO use HTTPS with leaf certificates that this domain issues
+from the Omnia cluster root CA. The root CA is created independently, once, by the main domain
+(`./omnia.sh -s` or `./omnia.sh --setup-pki`); Image Build Manager never creates or invokes it, it only
+reads the root from `$OMNIA_DATA_PATH/pki/ca/` and signs its own leaves. Check that the root is
+present and trusted on the OIM:
 ```bash
-/usr/local/bin/regctl registry set --tls disabled <registry_ip>:5000
+ls "$OMNIA_DATA_PATH/pki/ca/cluster-root-ca.crt"
+trust list | grep "Omnia Cluster Root CA"
+/usr/local/bin/regctl registry set --tls enabled <registry_ip>:5000
 ```
+If either check fails, create the root as a separate step (see 7a). If the root CA was recreated,
+rerun `--tags prepare` (leaves are reissued) and rebuild the images.
+
+### 7a. Cluster root CA is missing
+
+`The Omnia cluster root CA is missing`: this domain does not create it. As a separate step, run
+`./omnia.sh --setup-pki` (or `./omnia.sh -s`) from `src/main`, then rerun `prepare`.
 
 ---
 

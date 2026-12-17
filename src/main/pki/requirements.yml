@@ -1,0 +1,10 @@
+# =============================================================================
+# Main domain cluster PKI — Ansible Galaxy Collections
+# =============================================================================
+# Installed by: ./omnia.sh --setup-pki
+# Same pinned version as image_build_manager.
+# =============================================================================
+---
+collections:
+  - name: community.crypto
+    version: "2.23.0"

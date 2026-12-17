@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 ---
-# configure_registry.yml — Compute registry host and verify regctl is installed.
-# TLS configuration is handled by the deploy_registry role.
+# configure_registry.yml — Compute registry host, verify regctl is installed and
+# reconcile its entry for registry_host to verified TLS (the entry of the admin IP
+# is reconciled by the deploy_registry role).
 #
 # Inputs (must be set before including):
 #   host_name     — OIM short hostname
@@ -32,7 +33,7 @@
 
 - name: Verify regctl binary is installed
   ansible.builtin.stat:
-    path: /usr/local/bin/regctl
+    path: "{{ regctl_binary }}"
   register: _regctl_stat
 
 - name: Fail if regctl is not installed
@@ -40,7 +41,41 @@
     msg: "{{ regctl_not_found_fail_msg }}"
   when: not _regctl_stat.stat.exists
 
-- name: Ensure regctl TLS disabled for registry_host
+# The registry serves the cluster-CA leaf and the cluster root is in the OIM
+# system trust store (installed by ./omnia.sh --setup-pki), so regctl verifies TLS.
+- name: Read the regctl entry of registry_host
   ansible.builtin.command:
-    cmd: "/usr/local/bin/regctl registry set --tls disabled {{ registry_host }}:5000"
+    argv: ["{{ regctl_binary }}", registry, config, "{{ registry_host }}:5000"]
+  register: _registry_host_regctl_cfg
   changed_when: false
+  failed_when: false
+
+# Reconcile only when the entry is missing or not verified TLS, and report a
+# change only when one was made.
+- name: Ensure regctl TLS enabled (verified) for registry_host
+  ansible.builtin.command:
+    argv: ["{{ regctl_binary }}", registry, set, --tls, enabled, "{{ registry_host }}:5000"]
+  when: >-
+    (_registry_host_regctl_cfg.stdout | trim | length == 0)
+    or ((_registry_host_regctl_cfg.stdout | from_json).tls | default('')) != 'enabled'
+  changed_when: true
+
+# The image builder container pushes to this registry over HTTPS using the
+# containers/image library. That library trusts a per-registry CA at
+# /etc/containers/certs.d/<host>:<port>/ca.crt, which is mounted into the
+# builder (see build_certs_d_dir in vars/main.yml). Stage the single cluster
+# root there so the push verifies regardless of the builder base OS. This is
+# more reliable than overriding the system CA bundle, because Go selects the
+# system trust file by distro-specific path order inside the builder image.
+- name: Ensure per-registry certs.d directory for the build container
+  ansible.builtin.file:
+    path: "{{ build_certs_d_dir }}/{{ registry_host }}:5000"
+    state: directory
+    mode: "0755"
+
+- name: Stage cluster root CA as the registry trust anchor (certs.d)
+  ansible.builtin.copy:
+    src: "{{ cluster_ca_cert }}"
+    dest: "{{ build_certs_d_dir }}/{{ registry_host }}:5000/ca.crt"
+    remote_src: true
+    mode: "0644"

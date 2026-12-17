@@ -28,8 +28,13 @@ layer:
         priority={{ repo.priority | default("99") }}
 {% endif %}
 {% endfor %}
-{% if (repo_ssl_verify | default(true) | bool) and (repo_cert_path | default('') | length > 0) %}
   files:
+    # Single cluster root CA baked into the image trust store so the booted node
+    # (dracut rootfs fetch + cloud-init metadata fetch) verifies HTTPS against
+    # the one cluster root — this is what lets us drop rd.noverifyssl.
+    - path: {{ image_ca_anchor_dest }}
+      src: {{ image_ca_anchor_src }}
+{% if (repo_ssl_verify | default(true) | bool) and (repo_cert_path | default('') | length > 0) %}
     - path: {{ anchors_path }}
       src: {{ anchors_path }}
 {% endif %}
@@ -42,16 +47,42 @@ layer:
 {% for pkg in _base_pkgs %}
         - {{ pkg }}
 {% endfor %}
-{% if thrillhouse_base_image_commands | default([]) | length > 0 %}
     commands:
-{% for cmd in thrillhouse_base_image_commands %}
+      # Trust the cluster root in the image system store, and make sure the
+      # regenerated initramfs embeds the CA bundle so dracut's HTTPS rootfs
+      # fetch verifies (no rd.noverifyssl). Runs on every base image build.
+      - script: |
+          #!/bin/bash
+          set -e
+          # A failed trust rebuild or initramfs regeneration must fail the build:
+          # an image without the CA boots locally but cannot fetch its rootfs
+          # over verified HTTPS.
+          update-ca-trust extract || update-ca-trust
+          mkdir -p /etc/dracut.conf.d
+          cat > /etc/dracut.conf.d/omnia-cluster-ca.conf <<'EOF'
+          install_items+=" /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/pki/tls/certs/ca-bundle.crt "
+          EOF
+          if command -v dracut >/dev/null 2>&1; then
+            dracut --force --regenerate-all
+            # Assert the cluster root is inside every regenerated initramfs.
+            for img in /boot/initramfs-*.img /usr/lib/modules/*/initramfs.img; do
+              [ -f "$img" ] || continue
+              bundle="$(lsinitrd "$img" -f etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem)"
+              grep -v '^-----' {{ image_ca_anchor_dest }} | while IFS= read -r line; do
+                printf '%s\n' "$bundle" | grep -qF -- "$line" || {
+                  echo "cluster root CA missing from $img" >&2
+                  exit 1
+                }
+              done
+            done
+          fi
+{% for cmd in thrillhouse_base_image_commands | default([]) %}
       - script: |
           #!/bin/bash
           {{ cmd }}
 {% endfor %}
-{% endif %}
 
 publish:
   - type: registry
     url: '{{ registry_host }}:5000/{{ oim_node_name }}'
-    tls-verify: false
+    tls-verify: true

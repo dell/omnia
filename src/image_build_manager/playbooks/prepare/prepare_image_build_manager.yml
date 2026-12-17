@@ -53,6 +53,13 @@
         name: build_os_images
         tasks_from: preflight_selinux_check.yml
 
+    # MinIO + registry leaf certs issued from the main-domain cluster root CA
+    # (./omnia.sh --setup-pki / -s). Must run BEFORE MinIO/registry so their
+    # leaf certs exist. This domain never creates a root CA.
+    - name: Issue MinIO and registry leaf certificates from the cluster root CA
+      ansible.builtin.include_role:
+        name: cluster_leaf_certs
+
     - name: Deploy MinIO S3 storage
       ansible.builtin.include_role:
         name: deploy_minio

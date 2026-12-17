@@ -18,6 +18,7 @@ the public-read policy to `boot-images`.
 
 - Podman 5.0+
 - systemd for Quadlet service management
+- `minio` leaf certificate issued by `cluster_leaf_certs`; MinIO serves HTTPS on `:9000` and `s3cmd` verifies against the cluster root CA
 
 ## Role Variables
 
