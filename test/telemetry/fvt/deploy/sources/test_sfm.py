@@ -24,6 +24,8 @@ Validates the opt-in SFM workflow in dependency order:
   three attributed SFM transceiver metrics with earliest/latest timestamps
 """
 
+import textwrap
+
 import pytest
 
 from library.functions import (
@@ -40,6 +42,14 @@ from library.messages import SFM_LOG_MSGS as LOG
 from library.vars import TEST_CASES as TC
 
 
+def _log_skip(test_log, reason):
+    """Print the whole skip reason: the headline alone is cut at 100 characters."""
+    test_log.skipped(
+        reason.partition(":")[0].partition("\n")[0],
+        "\n".join(textwrap.fill(line, 96) for line in reason.splitlines()),
+    )
+
+
 @pytest.mark.source
 @pytest.mark.sanity
 @pytest.mark.sfm
@@ -51,7 +61,7 @@ def test_sfm_omnia_pods(host):
     test_log.check(LOG["omnia_pods_check"])
     result = verify_sfm_omnia_pods(host)
     if result.get("skipped", False):
-        test_log.skipped(result["details"])
+        _log_skip(test_log, result["details"])
         pytest.skip(result["details"])
     if result["success"]:
         test_log.passed(LOG["omnia_pods_passed"], result["details"])
@@ -76,7 +86,7 @@ def test_sfm_omnia_services(host):
     test_log.check(LOG["omnia_services_check"])
     result = verify_sfm_omnia_services(host)
     if result.get("skipped", False):
-        test_log.skipped(result["details"])
+        _log_skip(test_log, result["details"])
         pytest.skip(result["details"])
     if result["success"]:
         test_log.passed(LOG["omnia_services_passed"], result["details"])
@@ -101,7 +111,7 @@ def test_sfm_switch_configuration(host):
     test_log.check(LOG["switch_check"])
     result = configure_sfm_switch(host)
     if result.get("skipped", False):
-        test_log.skipped(result["details"])
+        _log_skip(test_log, result["details"])
         pytest.skip(result["details"])
     if result["success"]:
         test_log.passed(LOG["switch_passed"], result["details"])
@@ -126,7 +136,7 @@ def test_sfm_observability_configuration(host):
     test_log.check(LOG["observability_check"])
     result = configure_sfm_observability(host)
     if result.get("skipped", False):
-        test_log.skipped(result["details"])
+        _log_skip(test_log, result["details"])
         pytest.skip(result["details"])
     if result["success"]:
         test_log.passed(LOG["observability_passed"], result["details"])
@@ -151,7 +161,7 @@ def test_sfm_default_metrics_in_victoria(host):
     test_log.check(LOG["default_metrics_check"])
     result = verify_sfm_default_metrics_in_victoria(host)
     if result.get("skipped", False):
-        test_log.skipped(result["details"])
+        _log_skip(test_log, result["details"])
         pytest.skip(result["details"])
     if result["success"]:
         test_log.passed(
@@ -181,7 +191,7 @@ def test_sfm_metrics_in_victoria(host):
     test_log.check(LOG["metrics_check"])
     result = verify_sfm_metrics_in_victoria(host)
     if result.get("skipped", False):
-        test_log.skipped(result["details"])
+        _log_skip(test_log, result["details"])
         pytest.skip(result["details"])
     if result["success"]:
         test_log.passed(
