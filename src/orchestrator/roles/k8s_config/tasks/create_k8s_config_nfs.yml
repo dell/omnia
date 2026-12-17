@@ -195,7 +195,9 @@
 
 - name: Set fact for pulp mirror
   ansible.builtin.set_fact:
-    pulp_mirror: "{{ hostvars['localhost']['pulp_server_host'] | default(hostvars['localhost']['admin_nic_ip']) }}:{{ hostvars['localhost']['pulp_port'] | default(2225) }}"
+    pulp_mirror: >-
+      {{ (hostvars['localhost']['pulp_server_host'] | default(hostvars['localhost']['admin_nic_ip']))
+         ~ ':' ~ (hostvars['localhost']['pulp_port'] | default(2225)) }}
 
 - name: Set fact for dns and service_k8s_version
   ansible.builtin.set_fact:

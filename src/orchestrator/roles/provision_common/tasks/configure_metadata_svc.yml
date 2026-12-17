@@ -255,7 +255,9 @@
     k8s_crio_storage_size: "{{ metadata_service_k8s_cluster.k8s_crio_storage_size }}"
     k8s_bootstrap_token_ttl: "{{ metadata_service_k8s_cluster.k8s_bootstrap_token_ttl | default('2h') }}"
     admin_netmask_bits: "{{ hostvars['localhost']['admin_netmask_bits'] }}"
-    pulp_mirror: "{{ hostvars['localhost']['pulp_server_host'] | default(hostvars['localhost']['admin_nic_ip']) }}:{{ hostvars['localhost']['pulp_port'] | default(2225) }}"
+    pulp_mirror: >-
+      {{ (hostvars['localhost']['pulp_server_host'] | default(hostvars['localhost']['admin_nic_ip']))
+         ~ ':' ~ (hostvars['localhost']['pulp_port'] | default(2225)) }}
     pulp_server_host: "{{ hostvars['localhost']['pulp_server_host'] | default(hostvars['localhost']['admin_nic_ip']) }}"
     dns: "{{ hostvars['localhost']['dns'] | default([]) }}"
     offline_pip_module_path: >-
