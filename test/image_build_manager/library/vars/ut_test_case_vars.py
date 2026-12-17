@@ -336,6 +336,7 @@ UT_TEST_CASE_IDS = {
         {
             150: "test_registry_image_pin_is_aligned_across_lifecycle",
             151: "test_registry_deploy_reconciles_pin_changes_for_active_service",
+            312: "test_domain_cleanup_removes_the_run_guard_directory",
         },
     ),
     **_module_cases(
@@ -544,6 +545,16 @@ UT_TEST_CASE_IDS = {
             299: "test_an_external_s3_is_passed_through_and_boot_only_for_an_ipv6_literal",
             300: "test_a_missing_status_is_reported_as_not_found",
             301: "test_the_external_oim_repo_url_uses_the_name_before_any_address",
+        },
+    ),
+    **_module_cases(
+        "test_oci_lab_prerequisites.py",
+        {
+            307: "test_lab_skip_reason_is_empty_when_the_source_image_is_available",
+            308: "test_lab_skip_reason_names_the_registry_and_image_when_regctl_cannot_read_it",
+            309: "test_lab_fixture_skips_before_it_creates_anything",
+            310: "test_lab_fixture_runs_normally_when_the_prerequisite_is_there",
+            311: "test_test_case_id_is_resolved_for_run_playbook_tests",
         },
     ),
 }

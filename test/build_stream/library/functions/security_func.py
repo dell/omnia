@@ -13,7 +13,7 @@
 # limitations under the License.
 """File-permission and ownership security helpers for BuildStream NFT.
 
-Back the BSM_NFT_SECURITY_00[6-8] cases that guard the 0600 root:root
+Back the BSM_NFT_010 and BSM_NFT_011 cases that guard the 0600 root:root
 posture of credential-bearing quadlet files (omnia_postgres.container,
 omnia_build_stream.container) against accidental regression to
 world-readable modes.

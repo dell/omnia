@@ -322,7 +322,6 @@ the docstrings and the classes in agreement.
 | RM_UT_153 | `test_direct_manifest_requires_target_architecture` | A single-platform manifest must match the requested architecture. |
 | RM_UT_154 | `test_wrong_container_architecture_is_incomplete` | A mismatched image cannot be reported ready. |
 | RM_UT_155 | `test_multiarch_index_supports_arm64_context` | A multi-architecture index satisfies an ARM64 context when present. |
-| RM_UT_156 | `test_digest_image_is_synced_and_architecture_verified` | Digest-pinned images retain platform verification. |
 | RM_UT_157 | `test_ready_public_image_skips_upstream_tag_validation` | A verified ready tag does not require another upstream query. |
 | RM_UT_158 | `test_ready_configured_image_reconciles_without_tag_validation` | Configured ready images reconcile through local Pulp state. |
 | RM_UT_159 | `test_incomplete_public_image_validates_and_synchronizes` | Missing local content is validated before synchronization. |

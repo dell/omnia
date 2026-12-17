@@ -21,6 +21,10 @@ try:
     from ansible.module_utils.functional_group_resolver import (
         resolve_group,
     )
+    from ansible.module_utils.hybrid_group_resolver import (
+        load_build_status_images,
+        match_image_entry,
+    )
 except ImportError:
     # Fallback for linting when ansible.module_utils is not in path
     import sys
@@ -31,6 +35,10 @@ except ImportError:
         sys.path.insert(0, str(ORCHESTRATOR_ROOT / "plugins/module_utils"))
     from functional_group_resolver import (
         resolve_group,
+    )
+    from hybrid_group_resolver import (
+        load_build_status_images,
+        match_image_entry,
     )
 
 
@@ -73,6 +81,12 @@ def resolve_functional_group_config(
     }
 
 
+def has_matching_build_image(group: str, build_status_data: Any) -> bool:
+    """Check if build_status data contains a matching image for the group."""
+    images = load_build_status_images(build_status_data)
+    return match_image_entry(group, images) is not None
+
+
 class FilterModule:
     """Ansible filter plugin class."""
 
@@ -80,4 +94,5 @@ class FilterModule:
         """Return the filter mapping."""
         return {
             "resolve_functional_group_config": resolve_functional_group_config,
+            "has_matching_build_image": has_matching_build_image,
         }
