@@ -129,10 +129,12 @@ class TestApiUrlUsesTheApiHostname:
     @pytest.mark.parametrize("status,expected", [
         ({"build_stream_host": "omniacp.omnia.test"}, "https://omniacp.omnia.test:8010"),
         ({"build_stream_host": "bsm.omnia.test"}, "https://bsm.omnia.test:8010"),
+        # Defensive compatibility only: prepare writes a hostname, but a consumer
+        # must still form a valid URL from an IPv6 literal in an older status file.
         ({"build_stream_host": "fd00::150"}, "https://[fd00::150]:8010"),
-    ])
+    ], ids=["oim-name", "explicit-hostname", "compat-ipv6-literal"])
     def test_rendered_url(self, path, name_var, host_var, msg, status, expected):  # pylint: disable=unused-argument
-        """GIVEN the API hostname in the status file THEN BSM_API_URL uses it, bracketing a literal."""
+        """GIVEN the status API host THEN BSM_API_URL uses it; an IPv6 literal is compatibility only."""
         env = jinja2.Environment()
         env.filters["b64decode"] = lambda value: value
         env.filters["from_yaml"] = yaml.safe_load
