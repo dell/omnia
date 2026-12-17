@@ -13,9 +13,18 @@
 # limitations under the License.
 
 ---
+- name: Gather the packages installed on the GitLab host
+  ansible.builtin.package_facts:
+    manager: auto
+
+- name: Drop the Podman docker shim when Docker is already installed
+  ansible.builtin.set_fact:
+    gitlab_hosted_prereq_packages_resolved: "{{ gitlab_hosted_prereq_packages | difference(gitlab_docker_shim_packages) }}"
+  when: gitlab_conflicting_docker_packages | intersect(ansible_facts.packages.keys() | list) | length > 0
+
 - name: Install prerequisites
   ansible.builtin.package:
-    name: "{{ gitlab_hosted_prereq_packages }}"
+    name: "{{ gitlab_hosted_prereq_packages_resolved | default(gitlab_hosted_prereq_packages) }}"
     state: present
 
 - name: Enable Podman socket (for runner)

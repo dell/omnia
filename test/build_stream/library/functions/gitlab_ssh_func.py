@@ -165,7 +165,7 @@ def get_gitlab_root_token(host) -> Dict[str, Any]:
         host,
         f"test -f {shlex.quote(cred_file)} && test -f {shlex.quote(vault_key)}",
     )
-    if not check_result["success"]:
+    if check_result.rc != 0:
         return {
             "success": False,
             "token": "",
@@ -178,17 +178,20 @@ def get_gitlab_root_token(host) -> Dict[str, Any]:
         f"ansible-vault view {shlex.quote(cred_file)} "
         f"--vault-password-file {shlex.quote(vault_key)}",
     )
-    if not decrypt_result["success"]:
+    if decrypt_result.rc != 0:
         return {
             "success": False,
             "token": "",
-            "error": f"Failed to decrypt credentials: {decrypt_result['error']}",
+            "error": (
+                f"Failed to decrypt credentials (rc={decrypt_result.rc}): "
+                f"{(decrypt_result.stderr or '').strip()}"
+            ),
         }
 
     # Parse the decrypted YAML to extract gitlab_root_password
     try:
         import yaml
-        credentials = yaml.safe_load(decrypt_result["stdout"])
+        credentials = yaml.safe_load(decrypt_result.stdout)
         if not isinstance(credentials, dict):
             return {
                 "success": False,

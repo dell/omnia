@@ -519,12 +519,12 @@ orchestrator:
 build_stream:
   # +--------------------------------------------------------------------------+
   # | build_stream_config.yml                                                  |
-  # |   build_stream_host_ip  MANDATORY  IP where the BuildStream API runs     |
+  # |   build_stream_host     MANDATORY  Hostname, IPv4 or IPv6 of the OIM    |
   # |                                    (normally the OIM)                    |
   # |   gitlab_host           MANDATORY  IP of the GitLab host                 |
   # +--------------------------------------------------------------------------+
   build_stream_config:
-    build_stream_host_ip: ""
+    build_stream_host: ""
     gitlab_host: ""
 
 # ------------------------------------------------------------------------------
