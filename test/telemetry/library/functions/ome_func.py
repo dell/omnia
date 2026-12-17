@@ -724,17 +724,35 @@ def get_ome_power_monitoring(host, ome_ip, ome_user, ome_secret):
     return result
 
 
-def _post_power_devices(host, ome_ip, ome_user, ome_secret, ids):
-    """POST ``PowerService.AddDevices`` for ``ids``; return ``(done, error)``."""
+def _post_ome_action(host, ome_ip, ome_user, ome_secret, action, payload):
+    """POST an OME action with a JSON payload; return ``(done, error)``."""
     result = _run_ome_api_command(
         host, "ome_add_power_devices", ome_user, ome_secret,
-        json.dumps({"Ids": ids}),
-        f"https://{ome_ip}/api/PowerService/Actions/PowerService.AddDevices",
+        json.dumps(payload), f"https://{ome_ip}/api/{action}",
     )
     body, http_code = _parse_http_code(result.stdout)
     if result.rc == 0 and _is_success_http_code(http_code):
         return True, ""
     return False, _format_ome_action_error(result, body, http_code)
+
+
+def _post_power_devices(host, ome_ip, ome_user, ome_secret, ids):
+    """POST ``PowerService.AddDevices`` for ``ids``; return ``(done, error)``."""
+    return _post_ome_action(
+        host, ome_ip, ome_user, ome_secret,
+        "PowerService/Actions/PowerService.AddDevices", {"Ids": ids},
+    )
+
+
+def _ome_ids(host, ome_ip, ome_user, ome_secret, path):
+    """Return the ``Id`` of every entry of an OME collection, or ``None`` if unreadable."""
+    data, status = _ome_get(host, ome_ip, ome_user, ome_secret, path)
+    if status != "ok" or not isinstance(data, dict):
+        return None
+    return [
+        int(item["Id"]) for item in data.get("value", [])
+        if isinstance(item, dict) and str(item.get("Id", "")).isdigit()
+    ]
 
 
 def _license_is_proper(entry):
@@ -791,35 +809,19 @@ def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
         "success": False, "added": 0, "already": 0, "rejected": 0,
         "unlicensed": 0, "error": "",
     }
-    data, status = _ome_get(
-        host, ome_ip, ome_user, ome_secret,
-        f"DeviceService/Devices?$top={OME_DEVICE_LIST_LIMIT}",
-    )
-    if status != "ok" or not isinstance(data, dict):
-        result["error"] = f"Cannot list OME devices ({status})"
-        return result
-    ids = [
-        device["Id"] for device in data.get("value", [])
-        if isinstance(device, dict) and isinstance(device.get("Id"), int)
-    ]
+    access = (host, ome_ip, ome_user, ome_secret)
+    ids = _ome_ids(*access, f"DeviceService/Devices?$top={OME_DEVICE_LIST_LIMIT}")
     if not ids:
-        result["error"] = "OME reports no devices"
+        result["error"] = "Cannot list the OME devices" if ids is None else "OME reports no devices"
         return result
-    licensed = get_ome_licensed_device_ids(host, ome_ip, ome_user, ome_secret, ids)
+    licensed = get_ome_licensed_device_ids(*access, ids)
     result["unlicensed"] = len(ids) - len(licensed)
     if not licensed:
         result["error"] = "No OME device has a proper (non-evaluation) license"
         return result
-    monitored_data, monitored_status = _ome_get(
-        host, ome_ip, ome_user, ome_secret,
-        f"PowerService/MonitoredDevices?$top={OME_DEVICE_LIST_LIMIT}",
-    )
-    monitored = set()
-    if monitored_status == "ok" and isinstance(monitored_data, dict):
-        monitored = {
-            int(item["Id"]) for item in monitored_data.get("value", [])
-            if isinstance(item, dict) and str(item.get("Id", "")).isdigit()
-        }
+    monitored = set(_ome_ids(
+        *access, f"PowerService/MonitoredDevices?$top={OME_DEVICE_LIST_LIMIT}",
+    ) or [])
     todo = [device_id for device_id in licensed if device_id not in monitored]
     result["already"] = len(licensed) - len(todo)
     if not todo:
@@ -853,34 +855,25 @@ def request_ome_telemetry_transfer(host, ome_ip, ome_user, ome_secret):
     Returns:
         dict with ``success`` and ``error``.
     """
-    category_type = OME_CATEGORY_TYPE_TELEMETRY_DEFAULT
     data, status = _ome_get(
         host, ome_ip, ome_user, ome_secret, "DataForwardingService/CategoryTypes",
     )
-    if status == "ok" and isinstance(data, dict):
-        for item in data.get("value", []):
-            if (
-                isinstance(item, dict)
-                and str(item.get("Name", "")).lower() == "telemetry"
-                and isinstance(item.get("CategoryType"), int)
-            ):
-                category_type = item["CategoryType"]
-    result = _run_ome_api_command(
-        host, "ome_add_power_devices", ome_user, ome_secret,
-        json.dumps({
-            "Id": OME_FORWARDER_ID, "CategoryType": category_type,
-            "TransferType": "Delta",
-        }),
-        f"https://{ome_ip}/api/DataForwardingService/Actions/"
-        "DataForwardingService.OnDemandTransfer",
-    )
-    body, http_code = _parse_http_code(result.stdout)
-    if result.rc == 0 and _is_success_http_code(http_code):
-        return {"success": True, "error": ""}
-    return {
-        "success": False,
-        "error": _format_ome_action_error(result, body, http_code),
+    types = {
+        str(item.get("Name", "")).lower(): item.get("CategoryType")
+        for item in (data or {}).get("value", []) if status == "ok" and isinstance(item, dict)
     }
+    category_type = types.get("telemetry")
+    done, error = _post_ome_action(
+        host, ome_ip, ome_user, ome_secret,
+        "DataForwardingService/Actions/DataForwardingService.OnDemandTransfer",
+        {
+            "Id": OME_FORWARDER_ID,
+            "CategoryType": category_type if isinstance(category_type, int)
+            else OME_CATEGORY_TYPE_TELEMETRY_DEFAULT,
+            "TransferType": "Delta",
+        },
+    )
+    return {"success": done, "error": error}
 
 
 def parse_ome_timestamp(value):

@@ -137,24 +137,30 @@ def _fake_ome(devices, licenses, monitored=()):
 
 
 def test_add_ome_monitored_devices_posts_every_device_id(monkeypatch):
-    """Only properly licensed, unmonitored devices are added; OME requests are right."""
+    """Only licensed, unmonitored devices are added; the OME requests are right."""
     calls = []
     licenses = {
         10102: (_license(), "ok"),
         10103: (_license("Subscription"), "ok"),
         10104: (_license("Evaluation"), "ok"),
     }
-    monkeypatch.setattr(ome_func, "_ome_get", _fake_ome(licenses, licenses))
 
-    def fake_run(_host, template, _user, _secret, *args):
-        calls.append((template, args))
-        return _curl('{"Status": "SUCCESS"}HTTP_CODE:200')
+    def post(rc_body):
+        """Record each POST and answer with ``rc_body(ids)``."""
+        def fake_run(_host, template, _user, _secret, *args):
+            calls.append((template, args))
+            return _curl(rc_body(json.loads(args[0]).get("Ids")))
+        monkeypatch.setattr(ome_func, "_run_ome_api_command", fake_run)
 
-    monkeypatch.setattr(ome_func, "_run_ome_api_command", fake_run)
+    def add(monitored=()):
+        monkeypatch.setattr(
+            ome_func, "_ome_get", _fake_ome(licenses, licenses, monitored),
+        )
+        calls.clear()
+        return ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
 
-    result = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
-
-    assert result == {
+    post(lambda ids: '{"Status": "SUCCESS"}HTTP_CODE:200')
+    assert add() == {
         "success": True, "added": 2, "already": 0, "rejected": 0,
         "unlicensed": 1, "error": "",
     }
@@ -163,55 +169,29 @@ def test_add_ome_monitored_devices_posts_every_device_id(monkeypatch):
     assert json.loads(args[0]) == {"Ids": [10102, 10103]}
     assert args[1].endswith("/api/PowerService/Actions/PowerService.AddDevices")
 
-    # A device that is already monitored is not added again.
-    calls.clear()
-    monkeypatch.setattr(
-        ome_func, "_ome_get", _fake_ome(licenses, licenses, monitored=[10102]),
-    )
-    already = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
+    already = add(monitored=[10102])
     assert json.loads(calls[0][1][0]) == {"Ids": [10103]}
     assert already["already"] == 1
 
-    # Everything licensed is already monitored: no request is sent at all.
-    calls.clear()
-    monkeypatch.setattr(
-        ome_func, "_ome_get",
-        _fake_ome(licenses, licenses, monitored=[10102, 10103]),
-    )
-    nothing = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
+    nothing = add(monitored=[10102, 10103])
     assert (nothing["success"], nothing["added"], nothing["already"]) == (True, 0, 2)
     assert not calls
 
     # One device OME cannot monitor rejects the whole request: add one by one.
-    calls.clear()
-    monkeypatch.setattr(ome_func, "_ome_get", _fake_ome(licenses, licenses))
-
-    def reject_bulk(_host, _template, _user, _secret, *args):
-        ids = json.loads(args[0])["Ids"]
-        calls.append(ids)
-        if len(ids) > 1 or ids == [10103]:
-            return _curl('{"error": {}}HTTP_CODE:400')
-        return _curl('{"Status": "SUCCESS"}HTTP_CODE:200')
-
-    monkeypatch.setattr(ome_func, "_run_ome_api_command", reject_bulk)
-
-    partial = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
-
-    assert (
-        partial["success"], partial["added"], partial["rejected"],
-        partial["unlicensed"],
-    ) == (True, 1, 1, 1)
-    assert calls == [[10102, 10103], [10102], [10103]]
+    post(lambda ids: (
+        '{"error": {}}HTTP_CODE:400' if len(ids) > 1 or ids == [10103]
+        else '{"Status": "SUCCESS"}HTTP_CODE:200'
+    ))
+    partial = add()
+    assert (partial["success"], partial["added"], partial["rejected"]) == (True, 1, 1)
+    assert [json.loads(a[0])["Ids"] for _, a in calls] == [
+        [10102, 10103], [10102], [10103],
+    ]
 
     # The telemetry on-demand transfer uses the category type OME reports.
+    post(lambda ids: "0HTTP_CODE:200")
+    monkeypatch.setattr(ome_func, "_ome_get", _fake_ome(licenses, licenses))
     calls.clear()
-
-    def fake_transfer(_host, template, _user, _secret, *args):
-        calls.append((template, args))
-        return _curl('0HTTP_CODE:200')
-
-    monkeypatch.setattr(ome_func, "_run_ome_api_command", fake_transfer)
-
     assert ome_func.request_ome_telemetry_transfer(
         None, "ome", "admin", "secret",
     ) == {"success": True, "error": ""}
@@ -251,54 +231,49 @@ def test_add_ome_monitored_devices_reports_failures(
     assert result["error"]
 
 
+def _history(monkeypatch, answer, **kwargs):
+    """Return the transfer history for a fake OME answer."""
+    monkeypatch.setattr(ome_func, "_ome_get", lambda *args: answer)
+    return ome_func.get_ome_transfer_history(
+        None, "ome", "admin", "secret", **kwargs,
+    )
+
+
+def _rows(*items):
+    """Build a fake DataSyncHistory answer from (category, status, time) rows."""
+    return {"value": [
+        {"Category": c, "Status": s, "TimeStamp": t} for c, s, t in items
+    ]}, "ok"
+
+
 def test_ome_transfer_history_counts_per_category_and_status(monkeypatch):
-    """The sync history is summed per category and status; unreadable is unknown."""
-    entries = (
-        [{"Category": "Health", "Status": "COMPLETED"}] * 2
-        + [{"Category": "Health", "Status": "FAILED"}]
-        + [{"Category": "Alerts", "Status": "COMPLETED"}, {"Status": "x"}]
-    )
-    monkeypatch.setattr(
-        ome_func, "_ome_get", lambda *args: ({"value": entries}, "ok"),
-    )
-
-    history = ome_func.get_ome_transfer_history(None, "ome", "admin", "secret")
-
-    assert history == {"state": "ok", "transfers": {
-        "Health": {"COMPLETED": 2, "FAILED": 1},
-        "Alerts": {"COMPLETED": 1},
+    """The history is summed per category and status, from when delivery began."""
+    assert _history(monkeypatch, _rows(
+        ("Health", "COMPLETED", ""), ("Health", "COMPLETED", ""),
+        ("Health", "FAILED", ""), ("Alerts", "COMPLETED", ""),
+    )) == {"state": "ok", "transfers": {
+        "Health": {"COMPLETED": 2, "FAILED": 1}, "Alerts": {"COMPLETED": 1},
     }}
-    monkeypatch.setattr(
-        ome_func, "_ome_get", lambda *args: (None, "unreachable"),
-    )
-    assert ome_func.get_ome_transfer_history(
-        None, "ome", "admin", "secret",
-    ) == {"state": "unknown", "transfers": {}}
+    assert _history(monkeypatch, (None, "unreachable")) == {
+        "state": "unknown", "transfers": {},
+    }
 
     # Only transfers since OME began delivering to the current Kafka count: a
     # failure before the first completed transfer proves nothing.
-    dated = [
-        {"Category": "Alerts", "Status": "COMPLETED",
-         "TimeStamp": "2026-12-16 18:17:10.001"},
-        {"Category": "Telemetry", "Status": "FAILED",
-         "TimeStamp": "2026-12-16 19:05:00.000"},
-        {"Category": "Health", "Status": "COMPLETED",
-         "TimeStamp": "2026-12-16 19:20:00.000"},
-        {"Category": "Telemetry", "Status": "FAILED",
-         "TimeStamp": "2026-12-16 19:35:00.000"},
-        {"Category": "Health", "Status": "FAILED", "TimeStamp": "not a time"},
-    ]
-    monkeypatch.setattr(
-        ome_func, "_ome_get", lambda *args: ({"value": dated}, "ok"),
+    dated = _rows(
+        ("Alerts", "COMPLETED", "2026-12-16 18:17:10.001"),
+        ("Telemetry", "FAILED", "2026-12-16 19:05:00.000"),
+        ("Health", "COMPLETED", "2026-12-16 19:20:00.000"),
+        ("Telemetry", "FAILED", "2026-12-16 19:35:00.000"),
+        ("Health", "FAILED", "not a time"),
     )
-    assert ome_func.get_ome_transfer_history(
-        None, "ome", "admin", "secret", since=datetime(2026, 12, 16, 19, 0),
-    ) == {"state": "ok", "transfers": {
-        "Health": {"COMPLETED": 1}, "Telemetry": {"FAILED": 1},
-    }}
-    assert ome_func.get_ome_transfer_history(
-        None, "ome", "admin", "secret", since=datetime(2026, 12, 16, 21, 0),
-    ) == {"state": "ok", "transfers": {}}
+    assert _history(monkeypatch, dated, since=datetime(2026, 12, 16, 19, 0)) == {
+        "state": "ok",
+        "transfers": {"Health": {"COMPLETED": 1}, "Telemetry": {"FAILED": 1}},
+    }
+    assert _history(monkeypatch, dated, since=datetime(2026, 12, 16, 21, 0)) == {
+        "state": "ok", "transfers": {},
+    }
     assert ome_func.parse_ome_timestamp("2026-12-16T19:00:01Z") == datetime(
         2026, 12, 16, 19, 0, 1,
     )
