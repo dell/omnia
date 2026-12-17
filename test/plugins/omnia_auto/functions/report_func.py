@@ -134,6 +134,57 @@ def _redact_sensitive(text: str) -> str:
     return text
 
 
+_CAUSE_MAX_CHARS = 240
+
+
+def _short_cause(*texts) -> str:
+    """Return a short, redacted, one-line cause from an error or details text.
+
+    The pytest ``E`` line wins, otherwise the first non-empty line is used.
+    """
+    for text in texts:
+        lines = [
+            ln.strip()
+            for ln in _strip_ansi(str(text or "")).splitlines()
+            if ln.strip()
+        ]
+        if not lines:
+            continue
+        pytest_lines = [ln for ln in lines if ln.startswith("E ")]
+        line = pytest_lines[-1][2:].strip() if pytest_lines else lines[0]
+        return _redact_sensitive(line)[:_CAUSE_MAX_CHARS]
+    return ""
+
+
+def _result_key(result: Dict[str, Any]) -> tuple:
+    """Return the identity of a result: the pytest node ID, else name and TC ID."""
+    if result.get("node_id"):
+        return ("node", result["node_id"])
+    return ("name", result.get("test_name"), result.get("tc_id"))
+
+
+def _redact_report_fields(report: Dict[str, Any]):
+    """Redact the free-text fields of a report before it is written to JSON.
+
+    Server keys, IPs and hostnames stay as they are: they identify the target.
+    """
+    def redact(container, key):
+        if isinstance(container.get(key), str):
+            container[key] = _redact_sensitive(container[key])
+
+    for server in (report.get("servers") or {}).values():
+        for run in server.get("runs", []):
+            for module in run.get("modules", []):
+                redact(module, "playbook_logs")
+                for result in module.get("results", []):
+                    redact(result, "details")
+                    redact(result, "error")
+                    for field in result.get("detail_fields") or []:
+                        redact(field, "value")
+                    for attempt in result.get("previous_attempts") or []:
+                        redact(attempt, "cause")
+
+
 # ── Playbook / Molecule Log Analysis ────────────────────────────────────────
 
 def _count_log_issues(logs: str) -> dict:
@@ -172,6 +223,7 @@ def _load_report(report_dir: str, report_name: str) -> Dict[str, Any]:
 
 def _save_json(data: Dict[str, Any], report_dir: str, report_name: str):
     """Save report data as JSON."""
+    _redact_report_fields(data)
     path = os.path.join(report_dir, f"{report_name}.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2, default=str)
@@ -312,8 +364,13 @@ class TestReport:
         error: Optional[str] = None,
         status: Optional[str] = None,
         tc_id: Optional[str] = None,
+        node_id: Optional[str] = None,
     ):
-        """Add a test result to the report."""
+        """Add a test result to the report.
+
+        ``node_id`` is the full pytest node ID; it tells apart tests that share
+        a short name.
+        """
         if isinstance(test_name, dict):
             self._add_dict_result(test_name)
             return
@@ -330,6 +387,8 @@ class TestReport:
         }
         if tc_id:
             result["tc_id"] = str(tc_id)
+        if node_id:
+            result["node_id"] = str(node_id)
         if details:
             result["details"] = details
         if error:
@@ -368,6 +427,8 @@ class TestReport:
         }
         if payload.get("tc_id"):
             result["tc_id"] = str(payload["tc_id"])
+        if payload.get("node_id"):
+            result["node_id"] = str(payload["node_id"])
         if payload.get("details"):
             result["details"] = payload.get("details")
         detail_fields = payload.get("detail_fields")
@@ -392,6 +453,68 @@ class TestReport:
             result["markers"] = payload.get("markers")
 
         self.results.append(result)
+
+    def _find_result(
+        self, test_name: str, tc_id: Optional[str], node_id: Optional[str]
+    ) -> Optional[Dict[str, Any]]:
+        """Return the active result of one test, or ``None`` when it is unclear.
+
+        The full pytest node ID decides. Without one, the test name and TC ID
+        decide, and a bare name only counts when a single result has it.
+        """
+        if node_id:
+            for result in reversed(self.results):
+                if result.get("node_id") == node_id:
+                    return result
+        if tc_id:
+            for result in reversed(self.results):
+                if (
+                    result.get("test_name") == test_name
+                    and result.get("tc_id") == str(tc_id)
+                    and not (node_id and result.get("node_id"))
+                ):
+                    return result
+        same_name = [
+            r for r in self.results if r.get("test_name") == test_name
+        ]
+        if len(same_name) == 1 and not (
+            node_id and same_name[0].get("node_id")
+        ):
+            return same_name[0]
+        return None
+
+    def record_teardown_failure(
+        self,
+        test_name: str,
+        error: str,
+        tc_id: Optional[str] = None,
+        node_id: Optional[str] = None,
+    ):
+        """Mark a test FAILED because its fixture teardown raised.
+
+        pytest reports a teardown error after the test body already passed, so the
+        test has a PASSED result by then. That result is turned into FAILED with
+        the teardown error attached. It is found by the full pytest node ID (the
+        latest attempt of that node), so a test that shares its short name with
+        another one is never mixed up. Without a matching result, a new FAILED
+        result is added.
+        """
+        message = f"Teardown error:\n{error}"
+        result = self._find_result(test_name, tc_id, node_id)
+        if result is not None:
+            result["status"] = "FAILED"
+            previous = result.get("error")
+            result["error"] = f"{previous}\n\n{message}" if previous else message
+            return
+        self.add_result(
+            {
+                "test_name": test_name,
+                "tc_id": tc_id or "",
+                "node_id": node_id or "",
+                "status": "FAILED",
+                "error": message,
+            }
+        )
 
     # ── Save & Persist ───────────────────────────────────────────────
 
@@ -538,9 +661,34 @@ class TestReport:
         if existing_mod_idx is not None:
             mod = run["modules"][existing_mod_idx]
             # A retried run replaces the earlier result of the same test instead of repeating it.
-            fresh = {(r.get("test_name"), r.get("tc_id")) for r in self.results}
-            mod["results"] = [r for r in mod["results"]
-                              if (r.get("test_name"), r.get("tc_id")) not in fresh]
+            # The replaced attempts stay on the new result as ``previous_attempts`` (status,
+            # timestamp and a short redacted cause), so a test that failed and then passed
+            # keeps why it failed first.
+            fresh = {_result_key(r) for r in self.results}
+            replaced: Dict[Any, List[Dict[str, Any]]] = defaultdict(list)
+            kept = []
+            for old in mod["results"]:
+                key = _result_key(old)
+                if key in fresh:
+                    replaced[key].extend(old.get("previous_attempts") or [])
+                    attempt = {
+                        "status": old.get("status"),
+                        "timestamp": old.get("timestamp"),
+                    }
+                    cause = _short_cause(old.get("error"), old.get("details"))
+                    if cause and old.get("status") != "PASSED":
+                        attempt["cause"] = cause
+                    replaced[key].append(attempt)
+                else:
+                    kept.append(old)
+            for new in self.results:
+                history = replaced.get(_result_key(new))
+                if history:
+                    new["previous_attempts"] = history
+                    new["passed_on_retry"] = new.get("status") == "PASSED" and any(
+                        a.get("status") != "PASSED" for a in history
+                    )
+            mod["results"] = kept
             mod["results"].extend(self.results)
             mod["playbook_logs"] = self.playbook_logs
             mod["command_type"] = self.command_type
@@ -705,9 +853,11 @@ def set_current_report(report: TestReport):
 # ── Playbook Failure Capture ─────────────────────────────────────────────────
 
 _FAILURE_KW = [
-    "failed=", "unreachable=", "fatal:", "failed: [",
-    "CRITICAL", "PLAY RECAP",
+    "fatal:", "failed: [", "CRITICAL", "PLAY RECAP",
 ]
+# failed=0 and unreachable=0 appear in every healthy PLAY RECAP, so only a
+# non-zero count marks a line as failure context.
+_RECAP_FAILURE_RE = re.compile(r"(?:failed|unreachable)=[1-9]\d*", re.IGNORECASE)
 
 
 def record_playbook_failure(
@@ -734,32 +884,18 @@ def record_playbook_failure(
         log_file:     Path to playbook log file with execution output.
         command_type:  Command that failed (``deploy``, ``test``, etc.).
     """
-    # Check if this module already has results in the report
-    existing = _load_report(report_path, report_name)
-    for _srv in existing.get("servers", {}).values():
-        for run in _srv.get("runs", []):
-            if run.get("run_id") != run_id:
-                continue
-            for mod in run.get("modules", []):
-                if (
-                    mod.get("module") == module_name
-                    and mod.get("results")
-                ):
-                    return  # Tests already recorded, skip
-
-    report = TestReport(
-        module_name=module_name,
-        report_path=report_path,
-        report_name=report_name,
-        server_ip=server_ip,
-        run_id=run_id,
-    )
-    report.command_type = command_type
+    # Record the failure even when the module already has test results: a
+    # playbook can fail after some tests passed. A failure is only skipped
+    # when this very failure of this target was recorded before (same run,
+    # module, command, target and content), so calling this twice adds nothing
+    # while another target's failure, or a different attempt, is kept.
+    result_name = f"playbook_{command_type}_{module_name}"
 
     failure_details = ""
     failure_summary = (
         f"Playbook {command_type} failed for {module_name}"
     )
+    playbook_logs = None
 
     if log_file and os.path.exists(log_file):
         try:
@@ -767,14 +903,14 @@ def record_playbook_failure(
                 content = fh.read()
 
             clean_content = _strip_ansi(content)
-            report.playbook_logs = clean_content
+            playbook_logs = clean_content
 
             lines = clean_content.strip().split("\n")
 
             # Extract lines around failure indicators for context
             context_lines: List[str] = []
             for i, log_line in enumerate(lines):
-                if any(
+                if _RECAP_FAILURE_RE.search(log_line) or any(
                     kw.lower() in log_line.lower()
                     for kw in _FAILURE_KW
                 ):
@@ -808,15 +944,43 @@ def record_playbook_failure(
                 f"Could not read log file: {log_file}"
             )
 
+    failure_details = failure_details or (
+        f"Playbook {command_type} command failed. "
+        "Check logs for details."
+    )
+
+    target = _load_report(report_path, report_name).get(
+        "servers", {}
+    ).get(server_ip, {})
+    for run in target.get("runs", []):
+        if run.get("run_id") != run_id:
+            continue
+        for mod in run.get("modules", []):
+            if mod.get("module") != module_name:
+                continue
+            if any(
+                r.get("test_name") == result_name
+                and r.get("error") == _redact_sensitive(failure_summary)
+                and r.get("details") == _redact_sensitive(failure_details)
+                for r in mod.get("results", [])
+            ):
+                return  # This failure of this target is already in the report
+
+    report = TestReport(
+        module_name=module_name,
+        report_path=report_path,
+        report_name=report_name,
+        server_ip=server_ip,
+        run_id=run_id,
+    )
+    report.command_type = command_type
+    report.playbook_logs = playbook_logs
+
     report.add_result(
-        test_name=f"playbook_{command_type}_{module_name}",
+        test_name=result_name,
         passed=False,
         duration=0.0,
-        details=failure_details
-        or (
-            f"Playbook {command_type} command failed. "
-            "Check logs for details."
-        ),
+        details=failure_details,
         error=failure_summary,
         status="FAILED",
     )

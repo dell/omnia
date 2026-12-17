@@ -8,11 +8,11 @@ An enterprise-grade test report generator that produces **JSON** and **HTML**
 report files. The HTML report includes:
 
 - Dark/light theme toggle with localStorage persistence
-- Overall PASSED/FAILED status banner
+- Overall status banner: `PASSED`, `FAILED`, or `NO TESTS RUN` when nothing executed (for example every test skipped)
 - Summary cards (Total, Passed, Failed, Skipped, Pass Rate, Duration)
 - CSS conic-gradient donut chart
 - Suite breakdown table with progress bars
-- Detailed test results with search/filter/collapse by run_id
+- Detailed test results with a combined status filter and search box, and collapse by run_id (see [Filtering the HTML report](#filtering-the-html-report))
 - Sensitive data redaction (IPs, passwords, secrets, paths)
 - Pipeline-aware report naming (pipelineId_reportName for CI, reportName for CLI)
 - Multiple test run segregation by run_id (collapsible sections)
@@ -133,12 +133,50 @@ report.add_result(
 | Parameter | Type | Required? | What to give | Example |
 |-----------|------|-----------|--------------|---------|
 | `tc_id` | `str` | No | Stable test-case ID stored in JSON and shown with the HTML test name. | `"IMGBM_FVT_BUILD_V006"` |
+| `node_id` | `str` | No | Full pytest node ID (`item.nodeid`). It tells apart tests that share a short name and is used to find the result of a teardown failure. | `"fvt/a/test_x.py::test_y[1]"` |
 | `test_name` | `str` | **Yes** | Name of the test. | `"test_s3_images_x86_64"` |
 | `passed` | `bool` | No | `True` for pass, `False` for fail. Only used if `status` is not given. | `True` |
 | `status` | `str` | No | `"PASSED"`, `"FAILED"`, or `"SKIPPED"`. Overrides `passed`. | `"PASSED"` |
 | `duration` | `float` | No | Duration in seconds. Default: `0.0`. | `1.58` |
 | `details` | `str` | No | Multi-line output from the test (shown in expandable section). | `"PASS: All images found"` |
 | `error` | `str` | No | Error message (shown in red box in the report). | `"AssertionError: ..."` |
+
+### What is recorded for each pytest phase
+
+A domain `conftest.py` records one result per test through `pytest_runtest_makereport`:
+
+| Phase and outcome | Recorded as |
+|-------------------|-------------|
+| `call` passed, failed or skipped | `PASSED`, `FAILED` or `SKIPPED` |
+| `setup` skipped (marker, fixture skip) | `SKIPPED` with the skip reason |
+| `setup` failed or errored (for example a fixture raises) | `FAILED` with the error. A setup error is never silently dropped. |
+| `teardown` failed after the test body ran | The test's result becomes `FAILED` and the teardown error is appended to its error text, using `report.record_teardown_failure(test_name, error, node_id=item.nodeid)`. The result is found by the full pytest node ID (its latest attempt), so two tests that share a short name are never mixed up. Without a node ID the test name and `tc_id` decide, and a bare name only matches when a single result has it. With no matching result, a new `FAILED` result is added. |
+| `xfail` (expected failure) | `SKIPPED` with the details line `expected failure (xfail): <reason>` |
+
+### Retries keep their history
+
+When a test is saved again in the same run (same `run_id`, module and the same test:
+the pytest `node_id`, else test name and `tc_id`), the new result replaces the old one.
+The replaced attempts are kept on the new result as `previous_attempts`: the `status` and
+`timestamp` of each, and for an attempt that did not pass a short `cause` (one line,
+redacted, at most 240 characters, taken from the error or the output). A result that
+passed after an earlier failure also gets `"passed_on_retry": true`.
+
+The HTML shows such a test with a `PASSED ON RETRY` badge and a `passed on retry,
+earlier: FAILED` tag, and the expanded row lists the earlier attempts with their cause, so
+a flaky test is not shown as a clean pass and the first failure is not lost. The counts
+still treat it as one passed test.
+
+### Tests of the reporter
+
+The reporter is shared by every test domain, so its failure modes have regression tests in
+`test/plugins/ut/`: the retry history and its cause, the teardown error matching by node ID,
+the per-target playbook failure de-duplication, the redaction of the JSON report, the retry
+badge of the HTML page, the page's combined status and search filter (its own `applyFilters()`
+runs in `gjs` or `node` on a fake DOM, against the plugin source and against the wheel in
+`dist/`), and that the wheel holds the plugin source file by file. Run them with
+`python3 -m pytest test/plugins/ut -q`; rebuild the wheel with `build_wheel.sh` after a change
+of the plugin source, otherwise the wheel test fails.
 
 ### Skip classification
 
@@ -153,6 +191,31 @@ the skip reason into one of three categories:
 
 The classification appears as a colored badge next to the SKIP status in the
 HTML report.
+
+---
+
+## Filtering the HTML report
+
+The Pass, Fail and Skip buttons, the summary cards and the search box all feed one
+filter (`applyFilters()`), so they combine:
+
+- A row is shown only when it matches the chosen status **and** the search text.
+- Runs and suites with no matching row are hidden, so choosing **Fail** lists only the
+  suites that have failures.
+- Runs and suites that have a match are expanded, and open log rows are closed.
+- Each filtered suite header shows `showing N of M`, and a line above the list shows
+  `Showing X of Y tests`. A filter with no match shows a short message instead of an empty page.
+- **All** with an empty search box restores the full report.
+
+### Reading failures
+
+- A long error keeps its first 600 characters and its end, with the omitted size
+  between them, because pytest prints the assertion at the end of the text.
+- `PASS:`, `FAIL:` and `SKIP:` in the output are coloured only as whole words, so
+  `BYPASS:` is left alone.
+- Playbook output counts as failed when the recap shows a non-zero `failed=` or
+  `unreachable=` count (`failed=2`, `unreachable=1`), or a `fatal:` or `failed: [` line.
+  `failed=0` and `unreachable=0` are normal and are not failures.
 
 ---
 
@@ -175,6 +238,11 @@ When generating the HTML report, the following data is automatically redacted:
 - **Passwords/secrets/keys/tokens** — field values replaced with `***REDACTED***`
 - **NFS share paths** — replaced with `***REDACTED***`
 - **Hostnames/domain names** — field values replaced with `***REDACTED***`
+
+The same redaction is applied to the free-text fields of the **JSON** report before it
+is written: `details`, `error`, the values of `detail_fields`, the `cause` of
+`previous_attempts` and `playbook_logs` (also in results saved by earlier runs). Server
+keys, IPs and hostnames stay as they are, because they identify the target.
 
 This ensures no sensitive infrastructure information leaks into shared reports.
 
@@ -267,7 +335,7 @@ record_playbook_failure(
 
 ### Behavior
 
-- Checks if this module already has test results — skips if so
+- Skips only when this same failure is already in the report: same run, module, command (`playbook_<command_type>_<module>`), **target (`server_ip`)** and content, so calling it twice adds nothing. Another target's failure, or a different attempt of the same target (it replaces the earlier result, which stays in `previous_attempts`), is recorded. A module that already has test results still gets the playbook failure recorded, because a playbook can fail after some tests passed.
 - Creates a `TestReport` with the given parameters
 - Reads the log file (if provided) and extracts failure context
 - Adds a single FAILED result with playbook failure details
@@ -311,7 +379,14 @@ def pytest_runtest_makereport(item, call):
     outcome = yield
     result = outcome.get_result()
 
-    if result.when == "call":
+    if result.when == "teardown":
+        # A fixture teardown error arrives after the test body already passed.
+        if result.failed and get_current_report():
+            get_current_report().record_teardown_failure(item.name, str(result.longrepr))
+        return
+
+    # Record the call, a skipped setup, and a failed setup (a passed setup is silent).
+    if result.when == "call" or (result.when == "setup" and not result.passed):
         tc_id = get_last_tc_id()
         # Determine status
         if result.passed:
