@@ -424,6 +424,27 @@ orchestrator:
       - name: "vast_storage"
         source: ""
         mount_point: "/mnt/vast"
+    # +------------------------------------------------------------------------+
+    # | local_storage - local data disks for Kafka (ER-ORCH-011)               |
+    # |   purpose "kafka": the service_kube_node workers get an LVM volume     |
+    # |     group managed by TopoLVM; Kafka PVCs use omnia-kafka-local.        |
+    # |   Each worker needs one spare, EMPTY data disk of disk_type: a disk    |
+    # |     with a filesystem or LVM signature is refused. Add node_overrides  |
+    # |     (node, disk_id) when a node has several disks of the same type.    |
+    # |   Shared by every theme that deploys service_kube_node workers         |
+    # |     (cluster_lifecycle, k8s_reboot, observability). To run a theme     |
+    # |     without it, set local_storage: [] here and kafka_on_local_disk:    |
+    # |     false under telemetry_sinks.kafka.                                 |
+    # |   No purpose "etcd" entry is set: etcd stays on the default disk.      |
+    # +------------------------------------------------------------------------+
+    local_storage:
+      - name: "kafka_disk"
+        purpose: "kafka"
+        functional_group_prefix: ["service_kube_node"]
+        disk_type: "ssd"
+        disk_identity: "serial"
+        volume_group: "omnia-kafka-vg"
+        mount_options: "noatime,nodiratime"
     powervault_config:
       - ip: []
         iscsi_initiator: ""
@@ -440,7 +461,7 @@ orchestrator:
   # |     virtual_ip_address     control-plane VIP (used when enable_k8s_ha),  |
   # |                            inside the admin subnet                       |
   # |   Options:                                                               |
-  # |     enable_k8s_ha, etcd_on_local_disk   true | false                     |
+  # |     enable_k8s_ha                       true | false                     |
   # |     k8s_bootstrap_token_ttl             join token lifetime, e.g. "2h"   |
   # |   PowerScale CSI (optional): enable_powerscale_csi true needs the two    |
   # |   files below. secret.yaml and values.yaml sit next to this file: in the |
@@ -472,7 +493,6 @@ orchestrator:
         k8s_pod_network_cidr: "10.233.64.0/18"
         virtual_ip_address: "172.16.107.1"
         enable_k8s_ha: true
-        etcd_on_local_disk: true
         k8s_bootstrap_token_ttl: "2h"
         enable_powerscale_csi: false
         csi_powerscale_driver_secret_file_path: "$ORCHESTRATOR_DATA_PATH/input/$OMNIA_PROJECT_NAME/secret.yaml"
@@ -593,6 +613,14 @@ telemetry:
       vector_ome:
         metrics_enabled: true
         logs_enabled: true
+    # Kafka on local disks (ER-ORCH-011): when true, Kafka PVCs use the
+    # omnia-kafka-local StorageClass provisioned by TopoLVM on the labelled
+    # worker nodes. Requires a purpose "kafka" entry under local_storage in
+    # storage_config.yml above. When false, Kafka uses the cluster default
+    # StorageClass (unchanged behaviour).
+    telemetry_sinks:
+      kafka:
+        kafka_on_local_disk: true
     idrac_telemetry_configurations:
       bmc_group_data_path: ""
     powerscale_configurations:

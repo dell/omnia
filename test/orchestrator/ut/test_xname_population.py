@@ -62,6 +62,7 @@ from orchestrator_validation.validators.pxe_mapping_validator import (  # noqa: 
     LEGACY_HEADERS,
     validate,
 )
+from csv_sanitizer import check_csv_injection  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -591,3 +592,59 @@ def test_validator_rejects_unknown_layout(tmp_path):
     assert "WRONG_COL" in combined or "header" in combined.lower(), (
         f"Error should name the header read: {errors}"
     )
+
+
+# ---------------------------------------------------------------------------
+# check_csv_injection unit tests
+# ---------------------------------------------------------------------------
+
+
+def test_check_csv_injection_detects_each_trigger():
+    for char in ('=', '+', '-', '@', '\t', '\r'):
+        rows = [{"HOSTNAME": f"{char}cmd", "ADMIN_IP": "10.0.0.1"}]
+        errors = check_csv_injection(rows)
+        assert errors, f"Expected error for trigger char '{repr(char)}'"
+        assert "CWE-1236" in errors[0]
+
+
+def test_check_csv_injection_clean_rows():
+    rows = [
+        {"HOSTNAME": "node001", "ADMIN_IP": "10.0.0.1"},
+        {"HOSTNAME": "node002", "ADMIN_IP": "10.0.0.2"},
+    ]
+    errors = check_csv_injection(rows)
+    assert errors == []
+
+
+def test_check_csv_injection_empty_and_none_cells():
+    rows = [{"HOSTNAME": "", "ADMIN_IP": None}]
+    errors = check_csv_injection(rows)
+    assert errors == []
+
+
+def test_check_csv_injection_columns_filter():
+    rows = [{"HOSTNAME": "=cmd", "ADMIN_IP": "10.0.0.1"}]
+    errors = check_csv_injection(rows, columns=["ADMIN_IP"])
+    assert errors == []
+    errors = check_csv_injection(rows, columns=["HOSTNAME"])
+    assert len(errors) == 1
+
+
+def test_xname_module_rejects_formula_injection():
+    fieldnames = ["SERVICE_TAG", "HOSTNAME", "ADMIN_IP"]
+    rows = [
+        {"SERVICE_TAG": "ABC123", "HOSTNAME": "=cmd", "ADMIN_IP": "10.0.0.1"},
+    ]
+    path = _create_test_mapping_file(fieldnames, rows)
+
+    mock_module = MagicMock()
+    mock_module.fail_json = MagicMock()
+    mock_module.exit_json = MagicMock()
+
+    xname_module.generate_xname_in_mapping_file(path, mock_module)
+
+    assert mock_module.fail_json.called
+    error_msg = mock_module.fail_json.call_args[1]["msg"]
+    assert "CWE-1236" in error_msg
+
+    os.unlink(path)
