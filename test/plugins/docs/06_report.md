@@ -167,6 +167,17 @@ earlier: FAILED` tag, and the expanded row lists the earlier attempts with their
 a flaky test is not shown as a clean pass and the first failure is not lost. The counts
 still treat it as one passed test.
 
+### Tests of the reporter
+
+The reporter is shared by every test domain, so its failure modes have regression tests in
+`test/plugins/ut/`: the retry history and its cause, the teardown error matching by node ID,
+the per-target playbook failure de-duplication, the redaction of the JSON report, the retry
+badge of the HTML page, the page's combined status and search filter (its own `applyFilters()`
+runs in `gjs` or `node` on a fake DOM, against the plugin source and against the wheel in
+`dist/`), and that the wheel holds the plugin source file by file. Run them with
+`python3 -m pytest test/plugins/ut -q`; rebuild the wheel with `build_wheel.sh` after a change
+of the plugin source, otherwise the wheel test fails.
+
 ### Skip classification
 
 When a test is skipped (`status="SKIPPED"`), the report automatically classifies
