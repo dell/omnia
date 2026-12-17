@@ -175,6 +175,7 @@ def pytest_configure(config):
         "hosted_only": "Verifies gitlab_mode: hosted; skipped when the input selects external",
         "external_only": "Verifies gitlab_mode: external; skipped when the input selects hosted",
         "oci_metadata": "OCI image name in build_status, images table and API, and the migration (ER-BSM-004)",
+        "dual_stack": "Hosted GitLab dual-stack, SSH pinning and external GitLab URL forms in IPv4-only and dual-stack modes (ER-BSM-006)",
     }
     for name, desc in markers.items():
         config.addinivalue_line("markers", f"{name}: {desc}")

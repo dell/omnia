@@ -57,11 +57,14 @@
       delegate_to: localhost
       run_once: true
 
+    # ER-BSM-006 FR-3.1: the GitLab base URL brackets an IPv6 literal and names
+    # the port, like the status file and the scheduling service
+    # (https://[fd00::60]:443).
     - name: Set external URL
       ansible.builtin.set_fact:
         gitlab_external_url_computed: >-
           https://{{ ('[' ~ gitlab_host ~ ']') if ':' in gitlab_host
-          else gitlab_host }}{% if gitlab_https_port != 443 %}:{{ gitlab_https_port }}{% endif %}
+          else gitlab_host }}:{{ gitlab_https_port }}
 
     - name: Check the hosted GitLab CA is present on the OIM
       ansible.builtin.stat:

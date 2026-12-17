@@ -41,6 +41,12 @@ from .http_func import http_status, tls_from_pem
 from ._config_helpers import resolve_build_stream_input_path
 
 
+def url_host(value: str) -> str:
+    """Return a host ready for a URL authority: an IPv6 literal is bracketed (ER-BSM-006 FR-3.1)."""
+    text = str(value or "")
+    return f"[{text}]" if ":" in text and not text.startswith("[") else text
+
+
 def _get_gitlab_config_path(host) -> str:
     """Return the resolved path to build_stream_config.yml on the target host."""
     return f"{resolve_build_stream_input_path(host)}/build_stream_config.yml"
@@ -246,12 +252,12 @@ def probe_gitlab_url(host) -> Dict[str, Any]:
     gitlab_config = get_gitlab_config(host)
     gitlab_host = gitlab_config.get("gitlab_host", "")
     gitlab_port = gitlab_config.get("gitlab_https_port", "443")
-    probe = {"host": gitlab_host, "address": f"{gitlab_host}:{gitlab_port}",
+    probe = {"host": gitlab_host, "address": f"{url_host(gitlab_host)}:{gitlab_port}",
              "config_path": gitlab_config.get("_config_path", "unknown"),
              "url": "", "http_code": 0}
     if not gitlab_host:
         return probe
-    probe["url"] = f"https://{gitlab_host}:{gitlab_port}/"
+    probe["url"] = f"https://{url_host(gitlab_host)}:{gitlab_port}/"
     try:
         probe["http_code"] = http_status(gitlab_tls(host), probe["url"])
     except RuntimeError:

@@ -39,10 +39,6 @@ Probe = Tuple[str, str, bool]
 DEFAULT_TOKEN_MIN_DAYS_REMAINING = 30
 GITLAB_BLOCK_KEYS = {"expected_mode", "token_min_days_remaining"}
 
-# Same syntax rules as plugins/module_utils/external_gitlab/url_checks.py.
-_URL_RE = re.compile(
-    r"^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$"
-)
 _NAMESPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*$")
 
 # The product host rule (ER-BSM-006 FR-2.1): hostname, IPv4 or unbracketed IPv6.
@@ -101,12 +97,19 @@ def external_settings(config: Dict[str, Any]) -> Dict[str, str]:
     }
 
 
+def external_url_error(value: str) -> str:
+    """Return the product rule's reason for rejecting ``value`` ("" when accepted).
+
+    Same rule as plugins/module_utils/external_gitlab/url_checks.py (ER-BSM-006
+    FR-5.1): hostname, IPv4 or bracketed IPv6; an unbracketed IPv6 literal is
+    rejected because IPv6 literals must be bracketed.
+    """
+    return _HOST_RULE.external_url_error(value or "")
+
+
 def is_valid_external_url(value: str) -> bool:
     """Return whether ``value`` is an HTTPS URL with a valid host and port."""
-    if not _URL_RE.match(value or ""):
-        return False
-    port = re.search(r"^https://[^/:]+:([0-9]+)", value)
-    return not port or 1 <= int(port.group(1)) <= 65535
+    return not external_url_error(value)
 
 
 def is_valid_namespace(value: str) -> bool:

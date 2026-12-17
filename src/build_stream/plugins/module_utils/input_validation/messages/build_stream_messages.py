@@ -88,14 +88,6 @@ def missing_external_param_msg(param) -> str:
     return f"{param} is required when gitlab_mode is 'external'."
 
 
-def invalid_external_url_msg(value) -> str:
-    """Returns message when gitlab_external_url is not an HTTPS URL."""
-    return (
-        f"gitlab_external_url '{value}' is invalid. Provide an HTTPS URL, "
-        "for example https://gitlab.example.com."
-    )
-
-
 def invalid_project_namespace_msg(value) -> str:
     """Returns message when gitlab_project_namespace is malformed."""
     return (

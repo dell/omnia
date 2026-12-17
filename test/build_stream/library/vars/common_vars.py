@@ -615,7 +615,7 @@ CMDS: Dict[str, str] = {
     # pipelines. The token is read on the server and never placed on a command line.
     "runner_job_network_probe": (
         "set -u\n"
-        "api() {{ curl -sS --fail --cacert {ca} "
+        "api() {{ curl -sS -g --fail --cacert {ca} "
         "-K <(printf 'header = \"PRIVATE-TOKEN: %s\"\\n' \"$(cat {token_file})\") \"$@\"; }}\n"
         "API=https://{gitlab_host}/api/v4/projects/{project}\n"
         "BRANCH={branch_prefix}-$$\n"
@@ -700,5 +700,58 @@ CMDS: Dict[str, str] = {
     "nfs_exports": "exportfs -s 2>/dev/null",
     "path_fstype": "findmnt -n -o FSTYPE -T {path}",
 
+    # --- Hosted GitLab dual-stack (ER-BSM-006 FR-3.1, FR-3.2) ---
+    # Every value is shell-quoted by run_cmd; {family} is -4 or -6.
+    "dual_stack_https_code": (
+        "curl {family} -g -sS -o /dev/null -w '%{{http_code}}' --max-time 15"
+        " --cacert {ca} {url} 2>/dev/null"
+    ),
+    "dual_stack_getent": "getent {database} {name} 2>/dev/null | awk '{{print $1}}' | sort -u",
+    "dual_stack_known_host": "ssh-keygen -F {name} -f {known_hosts} >/dev/null 2>&1",
+    "dual_stack_known_fingerprints": "ssh-keygen -l -F {name} -f {known_hosts} 2>/dev/null",
+    "dual_stack_ssh_family": (
+        "ssh {family} -i {key} -o BatchMode=yes -o StrictHostKeyChecking=yes"
+        " -o UserKnownHostsFile={known_hosts} -o ConnectTimeout=10 {target} true 2>&1"
+    ),
+    "dual_stack_mktemp": "mktemp -d /tmp/bsm_fvt_dual_stack.XXXXXX",
+    "dual_stack_rmdir": "rm -rf -- {path}",
+    # Stand-in: a throw-away self-signed certificate that names an IPv6 literal,
+    # checked the way the hosted_gitlab reissue check does (openssl -checkip).
+    "dual_stack_ipv6_cert_standin": (
+        "openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=fvt-standin"
+        " -addext subjectAltName=IP:{address} -keyout {dir}/standin.key"
+        " -out {dir}/standin.crt >/dev/null 2>&1"
+        " && openssl x509 -noout -in {dir}/standin.crt -checkip {address} 2>&1"
+        " && openssl x509 -noout -ext subjectAltName -in {dir}/standin.crt 2>&1"
+    ),
+    # Stand-in: a temporary known_hosts that pins a different key for gitlab_host;
+    # strict checking must refuse the real host key. The real known_hosts is untouched.
+    "dual_stack_wrong_key_standin": (
+        "ssh-keygen -q -t ed25519 -N '' -C fvt-wrong-key -f {dir}/wrong_key >/dev/null"
+        " && printf '%s %s\\n' {name} \"$(cut -d' ' -f1,2 {dir}/wrong_key.pub)\""
+        " > {dir}/known_hosts"
+        " && ssh -i {key} -o BatchMode=yes -o StrictHostKeyChecking=yes"
+        " -o UserKnownHostsFile={dir}/known_hosts -o ConnectTimeout=10 {target} true 2>&1;"
+        " echo \"ssh_rc=$?\"; ssh-keygen -l -f {dir}/wrong_key.pub"
+    ),
+
     # --- Registry catalog ---
 }
+
+# =============================================================================
+# HOSTED GITLAB DUAL-STACK (ER-BSM-006 FR-3.1, FR-3.2, FR-5.1)
+# =============================================================================
+# Product paths on the GitLab host (hosted_gitlab gitlab_rb_path, gitlab_ssl_dir).
+GITLAB_RB_PATH = "/etc/gitlab/gitlab.rb"
+GITLAB_SSL_DIR = "/etc/gitlab/ssl"
+# OIM copy of the hosted GitLab CA (hosted_gitlab gitlab_oim_ca_cert_path),
+# relative to OMNIA_DATA_PATH.
+GITLAB_OIM_CA_RELATIVE = "build_stream/ssl/gitlab_ca.crt"
+# HTTP codes the GitLab version endpoint returns to an unauthenticated client
+# (hosted_gitlab gitlab_default_status_codes.api_version).
+GITLAB_VERSION_CODES = ("200", "401")
+GITLAB_VERSION_PATH = "/api/v4/version"
+# Address of the stand-in scenarios; never configured on a lab host.
+DUAL_STACK_STANDIN_IPV6 = "fd00::60"
+DUAL_STACK_STANDIN_EXTERNAL_IPV6 = "fd00::70"
+DUAL_STACK_BRACKET_RULE = "IPv6 literals must be bracketed"

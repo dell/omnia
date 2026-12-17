@@ -1,0 +1,55 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+---
+# ER-BSM-006 FR-3.1: decide, before any change on the GitLab host, what the
+# GitLab server certificate names and which address families GitLab serves.
+#   - a literal gitlab_host (IPv4 or IPv6) is an IP entry only and must be
+#     assigned on the GitLab host; a hostname is a DNS entry only;
+#   - the OIM canonical name and OIM IPv6 are added only when the GitLab host
+#     is the OIM (it carries a declared OIM admin address);
+#   - when the GitLab host has a usable IPv6 address, nginx also listens on
+#     [::] and the runner network gets an IPv6 subnet.
+- name: Plan the hosted GitLab identities and address families (ER-BSM-006 FR-3.1)
+  hosted_gitlab_plan:
+    gitlab_host: "{{ gitlab_host }}"
+    host_addresses: "{{ (ansible_facts['all_ipv4_addresses'] | default([])) + (ansible_facts['all_ipv6_addresses'] | default([])) }}"
+    host_label: "{{ inventory_hostname }}"
+    oim_hostname: "{{ gitlab_oim_hostname }}"
+    oim_ipv4: "{{ gitlab_oim_ipv4 }}"
+    oim_ipv6: "{{ gitlab_oim_ipv6 }}"
+    additional_dns_sans: "{{ gitlab_additional_dns_sans }}"
+    additional_ip_sans: "{{ gitlab_additional_ip_sans }}"
+  delegate_to: localhost
+  register: _gitlab_plan
+
+- name: Set the hosted GitLab identity facts
+  ansible.builtin.set_fact:
+    gitlab_nginx_listen_ipv6: "{{ _gitlab_plan.host_ipv6 | bool }}"
+    gitlab_runner_network_ipv6: "{{ _gitlab_plan.host_ipv6 | bool }}"
+    _gitlab_san_dns: "{{ _gitlab_plan.san_dns }}"
+    _gitlab_san_ips: "{{ _gitlab_plan.san_ips }}"
+    _gitlab_cert_subject: "{{ _gitlab_plan.subject }}"
+    _gitlab_identity_checks: "{{ _gitlab_plan.identity_checks }}"
+    _gitlab_probe_addresses: "{{ _gitlab_plan.probe_addresses }}"
+
+- name: Report the hosted GitLab identities and address families
+  ansible.builtin.debug:
+    msg: "{{ gitlab_identity_plan_msg }}"
+
+- name: Report hosted GitLab address warnings
+  ansible.builtin.debug:
+    msg: "WARNING: {{ item }}"
+  loop: "{{ _gitlab_plan.warnings_text }}"
+  when: _gitlab_plan.warnings_text | length > 0
