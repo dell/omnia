@@ -1,0 +1,158 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License").
+---
+# Overlay the custom (CA-embedded) iPXE binaries onto the coresmd TFTP root via a
+# Quadlet drop-in, so PXE clients TFTP our binaries instead of the stock ones
+# baked into the coresmd image at /tftpboot.
+
+- name: Discover coresmd TFTP quadlet files
+  ansible.builtin.find:
+    paths: "{{ coresmd_quadlet_glob_dirs }}"
+    patterns: "{{ coresmd_tftp_quadlet_patterns }}"
+    file_type: file
+  register: _coresmd_quadlets
+
+- name: Fail if no coresmd TFTP quadlet was found
+  ansible.builtin.fail:
+    msg: >-
+      Could not find a coresmd TFTP quadlet ({{ coresmd_tftp_quadlet_patterns | join(', ') }})
+      under {{ coresmd_quadlet_glob_dirs | join(', ') }}. OpenCHAMI must be
+      deployed (its coresmd container serves /tftpboot) before the custom iPXE
+      can be wired in. If your build uses a different quadlet name, override
+      coresmd_tftp_quadlet_patterns.
+  when: _coresmd_quadlets.files | length == 0
+
+# Place drop-ins only in /etc (writable, overrides /usr/share). If a match was
+# found under /usr/share (RPM-owned), the drop-in dir must be created under /etc
+# so systemd picks it up without modifying RPM-owned files. Create the resolved
+# destination directory FIRST, using the same /etc-or-same-dir logic as the copy
+# below, so the drop-in write never lands in a missing directory.
+- name: Create Quadlet drop-in directories for coresmd TFTP containers
+  ansible.builtin.file:
+    path: >-
+      {{ (item.path | dirname == '/usr/share/containers/systemd')
+         | ternary('/etc/containers/systemd', item.path | dirname) }}/{{ item.path | basename }}.d
+    state: directory
+    mode: "0755"
+  loop: "{{ _coresmd_quadlets.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+# The drop-in mounts THIS release directory (named by the fingerprint of the
+# build inputs). Each build gets a new directory, so activating it is a single
+# drop-in rewrite plus a restart; files of earlier builds are never visible.
+- name: Install coresmd TFTP overlay drop-in (mount the active iPXE release)
+  ansible.builtin.copy:
+    dest: >-
+      {{ (item.path | dirname == '/usr/share/containers/systemd')
+         | ternary('/etc/containers/systemd', item.path | dirname) }}/{{ item.path | basename }}.d/omnia-ipxe.conf
+    content: |
+      # Managed by Omnia custom_ipxe role - overlay CA-embedded iPXE binaries.
+      [Container]
+      Volume={{ ipxe_release_dir }}:{{ coresmd_tftp_ctr_path }}:ro,Z
+    mode: "0644"
+  loop: "{{ _coresmd_quadlets.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: _coresmd_dropins
+
+- name: Reload systemd so Quadlet regenerates the coresmd unit(s)
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: _coresmd_dropins is changed  # noqa: no-handler
+
+# Read what each container really mounts. A container that does not exist yet
+# (first deployment) or that still mounts an older release must be restarted.
+- name: Read the mounts of the coresmd TFTP container(s)
+  ansible.builtin.command:
+    argv:
+      - podman
+      - inspect
+      - --format
+      - "{{ '{{ range .Mounts }}{{ .Source }} {{ end }}' }}"
+      - "{{ (item.path | basename | splitext | first) }}"
+  loop: "{{ _coresmd_quadlets.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: _coresmd_mounts_before
+  changed_when: false
+  failed_when: false
+
+- name: Restart coresmd TFTP container(s) that do not serve the active release
+  ansible.builtin.systemd_service:
+    name: "{{ (item.item.path | basename | splitext | first) }}.service"
+    state: restarted
+  loop: "{{ _coresmd_mounts_before.results }}"
+  loop_control:
+    label: "{{ item.item.path | basename }}"
+  when: item.rc != 0 or ipxe_release_dir not in item.stdout.split()
+
+# A failed restart must fail the deployment: otherwise PXE clients keep getting
+# the stock iPXE, which does not trust the cluster root CA.
+- name: Gather the coresmd TFTP service state
+  ansible.builtin.systemd_service:
+    name: "{{ (item.path | basename | splitext | first) }}.service"
+  loop: "{{ _coresmd_quadlets.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: _coresmd_state
+  changed_when: false
+
+- name: Require the coresmd TFTP service to be active
+  ansible.builtin.assert:
+    that: item.status.ActiveState == 'active'
+    fail_msg: >-
+      {{ item.item.path | basename }} is not active after applying the custom
+      iPXE overlay; PXE clients would receive the stock iPXE.
+    quiet: true
+  loop: "{{ _coresmd_state.results }}"
+  loop_control:
+    label: "{{ item.item.path | basename }}"
+
+- name: Read the mounts of the running coresmd TFTP container(s)
+  ansible.builtin.command:
+    argv:
+      - podman
+      - inspect
+      - --format
+      - "{{ '{{ range .Mounts }}{{ .Source }} {{ end }}' }}"
+      - "{{ (item.path | basename | splitext | first) }}"
+  loop: "{{ _coresmd_quadlets.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: _coresmd_mounts
+  changed_when: false
+
+- name: Require the active iPXE release to be mounted in the running container
+  ansible.builtin.assert:
+    that: ipxe_release_dir in item.stdout.split()
+    fail_msg: >-
+      {{ item.item.path | basename }} does not have {{ ipxe_release_dir }}
+      mounted; the custom iPXE is not being served.
+    quiet: true
+  loop: "{{ _coresmd_mounts.results }}"
+  loop_control:
+    label: "{{ item.item.path | basename }}"
+
+# Only now that the new release is verified in service, drop the old ones.
+- name: Find superseded iPXE releases
+  ansible.builtin.find:
+    paths: "{{ ipxe_release_root }}"
+    file_type: directory
+    hidden: true
+    excludes: ["{{ _ipxe_fingerprint }}"]
+  register: _ipxe_old_releases
+
+- name: Remove superseded iPXE releases and the legacy TFTP directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ (_ipxe_old_releases.files | map(attribute='path') | list) + [ipxe_legacy_tftpboot_dir] }}"
+
+- name: Report custom iPXE overlay result
+  ansible.builtin.debug:
+    msg: >-
+      Custom iPXE release {{ ipxe_release_dir }} is mounted at
+      {{ coresmd_tftp_ctr_path }} in:
+      {{ _coresmd_quadlets.files | map(attribute='path') | map('basename') | list }}
