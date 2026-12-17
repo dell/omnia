@@ -49,7 +49,9 @@ options:
     type: str
     default: ""
   short_hostname:
-    description: Short host name of the OIM.
+    description:
+      - Short host name of the OIM, used only as the certificate subject and an extra DNS entry.
+      - It is never the API hostname.
     type: str
     default: ""
   oim_ipv4:
@@ -102,7 +104,9 @@ bind_addresses:
   type: list
   returned: success
 advertised_name:
-  description: API hostname used by consumers.
+  description: >-
+    API hostname used by consumers: build_stream_host when it is a hostname,
+    else SYSTEM_OIM_HOSTNAME. An address without SYSTEM_OIM_HOSTNAME fails.
   type: str
   returned: success
 san_dns:
