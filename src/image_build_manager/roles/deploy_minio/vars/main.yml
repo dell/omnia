@@ -29,6 +29,20 @@ s3_configurations: "{{ hostvars['localhost']['s3_configurations'] | default({}) 
 # Storage backend (derived from s3_configurations.provider)
 storage_backend: "{{ s3_configurations.provider | default('minio') | lower }}"
 
+# --- HTTPS (single cluster CA) ------------------------------------------------
+# HTTPS is the only transport for MinIO; there is no HTTP mode and no toggle.
+minio_scheme: "https"
+# Cluster-global PKI. Root CA from the main domain (./omnia.sh --setup-pki);
+# MinIO leaf from the cluster_leaf_certs role.
+omnia_pki_dir: >-
+  {{ hostvars['localhost']['omnia_pki_dir']
+     | default((hostvars['localhost']['omnia_data_path'] | default(lookup('ansible.builtin.env', 'OMNIA_DATA_PATH'), true)) ~ '/pki') }}
+cluster_ca_cert: "{{ omnia_pki_dir }}/ca/cluster-root-ca.crt"
+minio_leaf_dir: "{{ omnia_pki_dir }}/minio"
+# Host dir mounted into the MinIO container at /certs. MinIO auto-enables TLS
+# when public.crt + private.key exist in its --certs-dir.
+minio_host_certs_dir: "{{ shared_path }}/s3/certs"
+
 # Directory paths (image_build_manager domain-specific)
 data_s3_dir: "{{ shared_path }}/s3/data"
 s3_work_dir: "{{ shared_path }}/s3"

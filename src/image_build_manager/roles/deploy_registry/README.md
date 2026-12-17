@@ -6,30 +6,33 @@ image verification.
 
 ## Structure
 
-- `tasks/main.yml` installs `regctl`, renders the Quadlet, and validates health.
+- `tasks/main.yml` renders the Quadlet, validates health, installs `regctl` when needed and reconciles its TLS entry.
 - `templates/registry.container.j2` defines the managed registry service.
 - `vars/main.yml` owns the pinned image, retry settings, paths, and messages.
 
 ## What It Does
 
-1. Creates registry storage directories
+1. Creates registry storage directories and installs the registry leaf certificate and key (HTTPS on `:5000`)
 2. Renders `/etc/containers/systemd/registry.container`; systemd generates the service
 3. Pulls `docker.io/library/registry:3.1.2` and starts the systemd service
 4. Waits for registry health check (configurable retries/delay)
-5. If `regctl` is absent, downloads it and configures the local registry for HTTP
+5. Downloads `regctl` only when it is absent or its checksum differs from the pinned one
+6. Always reconciles the local registry entry of `regctl` to verified TLS (reads it with
+   `regctl registry config` and runs `regctl registry set --tls enabled` only when it is missing or
+   not enabled), so an upgraded OIM that still has the old `tls: disabled` entry is corrected
 
 The role always reconciles the Quadlet and pinned image. A changed service file
 or image restarts an existing registry; an unchanged deployment remains
 idempotent.
 
-Current behavior skips both installation and registry configuration when the
-`regctl` binary already exists. Ensure an existing installation already has
-the local registry configured with TLS disabled.
+Installation and configuration are separate: an existing `regctl` binary is kept, but the
+registry entry is reconciled on every run and a change is reported only when one was made.
 
 ## Requirements
 
 - Podman 5.0+
 - systemd for Quadlet service management
+- `registry` leaf certificate issued by `cluster_leaf_certs`
 - Access to GitHub releases for `regctl`, unless the binary is preinstalled
 - Access to the configured registry container image
 

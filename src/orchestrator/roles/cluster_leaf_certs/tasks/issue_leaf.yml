@@ -1,0 +1,177 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# issue_leaf.yml — issue ONE server leaf ({{ svc.name }}) from the main-domain
+# cluster root CA. Called in a loop from main.yml with loop_var: svc.
+#
+# svc:
+#   name: <service>              (required) output dir name
+#   san:  ["DNS:...", "IP:..."]  (optional) overrides cluster_leaf_common_san
+#
+# The leaf is signed with openssl x509 -req and an extensions file, the same
+# way as the main domain signs leaves (src/main/pki/.../sign_csr.yml).
+
+- name: "Resolve leaf paths for {{ svc.name }}"
+  ansible.builtin.set_fact:
+    _leaf_dir: "{{ omnia_pki_dir }}/{{ svc.name }}"
+    _leaf_base: "{{ omnia_pki_dir }}/{{ svc.name }}/{{ svc.name }}"
+    _leaf_san: "{{ svc.san | default(cluster_leaf_common_san) }}"
+
+- name: "Ensure leaf directory for {{ svc.name }}"
+  ansible.builtin.file:
+    path: "{{ _leaf_dir }}"
+    state: directory
+    mode: "{{ pki_leaf_dir_mode }}"
+
+- name: "Write leaf extensions for {{ svc.name }}"
+  ansible.builtin.copy:
+    dest: "{{ _leaf_base }}-ext.cnf"
+    content: |
+      # Managed by Omnia (cluster_leaf_certs). Extensions of the {{ svc.name }} leaf.
+      basicConstraints = critical, CA:FALSE
+      keyUsage = critical, digitalSignature, keyEncipherment
+      extendedKeyUsage = serverAuth
+      subjectAltName = {{ _leaf_san | join(', ') }}
+      subjectKeyIdentifier = hash
+      authorityKeyIdentifier = keyid
+    mode: "{{ pki_cert_mode }}"
+  register: _leaf_ext
+
+- name: "Generate leaf private key (kept if present) for {{ svc.name }}"
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - genpkey
+      - -algorithm
+      - RSA
+      - -pkeyopt
+      - "rsa_keygen_bits:{{ cluster_leaf_key_size }}"
+      - -out
+      - "{{ _leaf_base }}.key"
+    creates: "{{ _leaf_base }}.key"
+
+- name: "Set leaf private key permissions for {{ svc.name }}"
+  ansible.builtin.file:
+    path: "{{ _leaf_base }}.key"
+    mode: "{{ pki_key_mode }}"
+
+- name: "Check the existing leaf against the current root for {{ svc.name }}"
+  ansible.builtin.command:
+    argv: [openssl, verify, -CAfile, "{{ cluster_ca_cert }}", -purpose, sslserver, "{{ _leaf_base }}.crt"]
+  register: _leaf_verify
+  changed_when: false
+  failed_when: false
+
+- name: "Check the existing leaf expiry for {{ svc.name }}"
+  ansible.builtin.command:
+    argv: [openssl, x509, -checkend, "{{ cluster_leaf_renew_before_seconds }}", -noout, -in, "{{ _leaf_base }}.crt"]
+  register: _leaf_checkend
+  changed_when: false
+  failed_when: false
+
+- name: "Read the public keys of the leaf and its key for {{ svc.name }}"
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop:
+    - [openssl, x509, -noout, -pubkey, -in, "{{ _leaf_base }}.crt"]
+    - [openssl, pkey, -pubout, -in, "{{ _leaf_base }}.key"]
+  loop_control:
+    label: "{{ item[1] }}"
+  register: _leaf_pubkeys
+  changed_when: false
+  failed_when: false
+
+- name: "Decide whether the leaf must be (re)issued for {{ svc.name }}"
+  ansible.builtin.set_fact:
+    _leaf_reissue: >-
+      {{ _leaf_ext is changed
+         or _leaf_verify.rc != 0
+         or _leaf_checkend.rc != 0
+         or _leaf_pubkeys.results[0].rc != 0
+         or _leaf_pubkeys.results[0].stdout != _leaf_pubkeys.results[1].stdout }}
+
+- name: "Issue the leaf from the cluster root CA for {{ svc.name }}"
+  when: _leaf_reissue | bool
+  block:
+    - name: "Create the leaf CSR for {{ svc.name }}"
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -new
+          - -key
+          - "{{ _leaf_base }}.key"
+          - -subj
+          - "/C={{ cluster_leaf_country }}/O={{ cluster_leaf_org }}/CN={{ ca_fqdn }}"
+          - -out
+          - "{{ _leaf_base }}.csr"
+      changed_when: true
+
+    # openssl x509 -req applies only the extensions file (never CSR extensions).
+    - name: "Sign the leaf with the cluster root CA (backdated) for {{ svc.name }}"
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - x509
+          - -req
+          - -in
+          - "{{ _leaf_base }}.csr"
+          - -CA
+          - "{{ cluster_ca_cert }}"
+          - -CAkey
+          - "{{ cluster_ca_key }}"
+          - -CAserial
+          - "{{ cluster_ca_serial }}"
+          - -CAcreateserial
+          - -sha256
+          - -not_before
+          - "{{ '%Y%m%d%H%M%SZ' | strftime((_now | int) - cluster_leaf_backdate_seconds, utc=true) }}"
+          - -not_after
+          - "{{ '%Y%m%d%H%M%SZ' | strftime((_now | int) + cluster_leaf_valid_days * 86400, utc=true) }}"
+          - -extfile
+          - "{{ _leaf_base }}-ext.cnf"
+          - -out
+          - "{{ _leaf_base }}.crt"
+      vars:
+        _now: "{{ now().timestamp() | int }}"
+      changed_when: true
+
+    - name: "Verify the new leaf against the cluster root CA for {{ svc.name }}"
+      ansible.builtin.command:
+        argv: [openssl, verify, -CAfile, "{{ cluster_ca_cert }}", -purpose, sslserver, "{{ _leaf_base }}.crt"]
+      changed_when: false
+
+- name: "Set leaf certificate permissions for {{ svc.name }}"
+  ansible.builtin.file:
+    path: "{{ _leaf_base }}.crt"
+    mode: "{{ pki_cert_mode }}"
+
+# Ship the FULL chain (leaf + root) so clients never have a chain gap.
+- name: "Assemble server fullchain (leaf + root) for {{ svc.name }}"
+  ansible.builtin.copy:
+    dest: "{{ _leaf_base }}-fullchain.crt"
+    content: |
+      {{ lookup('ansible.builtin.file', _leaf_base ~ '.crt') }}
+      {{ lookup('ansible.builtin.file', cluster_ca_cert) }}
+    mode: "{{ pki_cert_mode }}"
+
+- name: "Assemble combined PEM (fullchain + key) for {{ svc.name }}"
+  ansible.builtin.copy:
+    dest: "{{ _leaf_base }}.pem"
+    content: |
+      {{ lookup('ansible.builtin.file', _leaf_base ~ '.crt') }}
+      {{ lookup('ansible.builtin.file', cluster_ca_cert) }}
+      {{ lookup('ansible.builtin.file', _leaf_base ~ '.key') }}
+    mode: "{{ pki_pem_mode }}"
+  no_log: true

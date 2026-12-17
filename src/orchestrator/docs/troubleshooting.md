@@ -254,6 +254,19 @@ restart the service through the deployment workflow.
 
 ---
 
+### 14a. Cluster root CA is missing or iPXE/boot TLS fails
+
+`Cluster root CA not found` or `The boot TLS material is missing`: create the root from the main
+domain, then rerun the orchestrator (the boot leaf and iPXE are rebuilt automatically):
+
+```bash
+cd src/main && ./omnia.sh --setup-pki
+```
+
+If the root was recreated, rebuild the node images with `image_build_manager` first, then rerun
+the orchestrator. Check the boot listener with
+`openssl s_client -connect <admin_ip>:8082 -tls1_2 -CAfile $OMNIA_DATA_PATH/pki/ca/cluster-root-ca.crt`.
+
 ### 15. Cleanup removed credentials unexpectedly
 
 Full cleanup removes the encrypted credential file and vault key by default.

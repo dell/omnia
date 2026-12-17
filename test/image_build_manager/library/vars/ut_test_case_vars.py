@@ -432,6 +432,29 @@ UT_TEST_CASE_IDS = {
             180: "test_minio_restart_rule_matches_registry",
         },
     ),
+    **_module_cases(
+        "test_cluster_leaf_certs.py",
+        {
+            258: "test_leaf_role_requires_the_main_domain_root_ca",
+            259: "test_leaf_role_issues_verified_leaves_and_never_creates_a_root",
+            260: "test_leaf_role_is_idempotent",
+            261: "test_leaf_role_reissues_after_root_replacement",
+            262: "test_leaf_role_reissues_when_sans_change",
+            263: "test_leaf_role_reissues_when_key_does_not_match",
+            264: "test_leaf_role_reissues_an_expiring_leaf",
+            265: "test_leaf_role_issues_only_this_domains_services_and_no_root",
+            266: "test_cleanup_removes_domain_leaves_but_never_the_root_ca",
+            267: "test_services_restart_after_certificate_rotation",
+            268: "test_health_checks_use_verified_https",
+            269: "test_build_trust_failures_are_not_suppressed",
+            270: "test_existing_regctl_with_tls_disabled_is_upgraded_to_tls_enabled",
+            271: "test_both_architectures_trust_the_cluster_root",
+            272: "test_regctl_configuration_uses_argv_and_is_separate_from_installation",
+            273: "test_powerscale_tls_exception_is_documented_and_local_minio_is_verified",
+            274: "test_build_registry_entry_is_reconciled_idempotently",
+            275: "test_no_regctl_registry_set_uses_a_templated_cmd_string",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

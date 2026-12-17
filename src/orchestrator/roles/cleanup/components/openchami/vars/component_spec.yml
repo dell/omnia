@@ -68,4 +68,18 @@ openchami_config:
   log_dir: "{{ orchestrator_data_path }}/log/openchami"
   inventory_dirs:
     - "{{ omnia_data_path }}/openchami/inventory"
+  # Orchestrator-owned HTTPS boot material: the boot listener leaf issued by
+  # cluster_leaf_certs, the HAProxy boot-cert dir, the custom (CA-embedded) iPXE
+  # staging + build dirs, and the Quadlet drop-ins that wire them in. The
+  # cluster root CA ({{ omnia_data_path }}/pki/ca) belongs to the main domain and
+  # is never removed here (only ./omnia.sh --cleanup --all removes it).
+  https_boot_quadlet_dropins:
+    - "/etc/containers/systemd/haproxy.container.d/omnia-boot.conf"
+    - "/etc/containers/systemd/coresmd-coredhcp.container.d/omnia-ipxe.conf"
+    - "/etc/containers/systemd/coresmd.container.d/omnia-ipxe.conf"
+  https_boot_dirs:
+    - "{{ omnia_data_path }}/pki/boot"
+    - "{{ omnia_data_path }}/pki/haproxy-boot"
+    - "{{ omnia_data_path }}/pki/ipxe"
+    - "{{ omnia_data_path }}/custom-ipxe"
   output_dir: "{{ orchestrator_output_dir }}"

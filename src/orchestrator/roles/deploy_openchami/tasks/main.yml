@@ -19,6 +19,11 @@
 - name: Deployment prereq
   ansible.builtin.include_tasks: deployment_prereq.yml
 
+# Stage the TLS 1.2 boot listener's cert + haproxy quadlet drop-in BEFORE the
+# gateway starts, so a fresh haproxy start never races a missing boot cert.
+- name: Configure the HTTPS boot listener (cert + quadlet drop-in)
+  ansible.builtin.include_tasks: configure_boot_tls.yml
+
 - name: Deploy openchami
   ansible.builtin.include_tasks: deploy_openchami.yml
   when: not hostvars['oim']['openchami_install_status']
@@ -29,6 +34,10 @@
 
 - name: Apply firewall configuration
   ansible.builtin.include_tasks: configs/firewall.yml
+
+- name: Build and stage custom (CA-embedded) iPXE into the coresmd TFTP root
+  ansible.builtin.include_role:
+    name: custom_ipxe
 
 - name: Configure OpenCHAMI certificate renewal
   ansible.builtin.include_tasks: configure_certificate_renewal.yml

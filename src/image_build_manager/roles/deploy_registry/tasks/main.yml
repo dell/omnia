@@ -24,6 +24,43 @@
     - "{{ registry_storage_dir }}"
     - "{{ data_oci_dir }}"
 
+# Stage the registry leaf (fullchain + key) into the host certs dir mounted at
+# /certs. Idempotent; the reconcile task below restarts on change.
+- name: Create registry certs directory
+  ansible.builtin.file:
+    path: "{{ registry_host_certs_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Verify registry leaf certificate exists (cluster_leaf_certs must run first)
+  ansible.builtin.stat:
+    path: "{{ registry_leaf_dir }}/registry-fullchain.crt"
+  register: _registry_leaf_stat
+
+- name: Fail early if registry leaf certificate is missing
+  ansible.builtin.fail:
+    msg: >-
+      {{ registry_leaf_dir }}/registry-fullchain.crt is missing. The cluster_leaf_certs
+      role must run before deploy_registry (it is wired into the prepare
+      playbook ahead of deploy_registry). Re-run the prepare playbook.
+  when: not _registry_leaf_stat.stat.exists
+
+- name: Install registry TLS certificate (leaf + root fullchain)
+  ansible.builtin.copy:
+    src: "{{ registry_leaf_dir }}/registry-fullchain.crt"
+    dest: "{{ registry_host_certs_dir }}/registry-fullchain.crt"
+    remote_src: true
+    mode: "0644"
+  register: _registry_cert
+
+- name: Install registry TLS private key
+  ansible.builtin.copy:
+    src: "{{ registry_leaf_dir }}/registry.key"
+    dest: "{{ registry_host_certs_dir }}/registry.key"
+    remote_src: true
+    mode: "0600"
+  register: _registry_key
+
 - name: Render registry Quadlet service file
   ansible.builtin.template:
     src: registry/registry.service.j2
@@ -76,7 +113,9 @@
     name: registry
     state: >-
       {{ (registry_quadlet.changed or (registry_image_pull.changed | default(false))
-          or ((registry_pinned_pull | default({})).changed | default(false)))
+          or ((registry_pinned_pull | default({})).changed | default(false))
+          or ((_registry_cert | default({})).changed | default(false))
+          or ((_registry_key | default({})).changed | default(false)))
          | ternary('restarted', 'started') }}
     enabled: true
 
@@ -92,9 +131,11 @@
 
 - name: Wait for registry health endpoint to be ready
   ansible.builtin.uri:
-    url: "http://localhost:{{ registry_port }}/v2/"
+    url: "{{ registry_scheme }}://localhost:{{ registry_port }}/v2/"
     method: GET
     status_code: 200
+    validate_certs: true
+    ca_path: "{{ cluster_ca_cert }}"
   register: registry_health
   retries: "{{ health_check_retries }}"
   delay: "{{ health_check_delay }}"
@@ -108,7 +149,7 @@
     checksum_algorithm: sha256
   register: _regctl_stat
 
-- name: Install and configure regctl
+- name: Install regctl
   when: not _regctl_stat.stat.exists or _regctl_stat.stat.checksum | default('') != regctl_sha256
   block:
     - name: Install regctl binary
@@ -124,20 +165,32 @@
       delay: "{{ download_delay }}"
       until: regctl_download is succeeded
 
-    - name: Configure regctl to use HTTP for local registry
-      ansible.builtin.command:
-        cmd: >-
-          /usr/local/bin/regctl registry set --tls disabled
-          {{ hostvars['localhost']['admin_nic_ip'] }}:{{ registry_port }}
-      changed_when: true
+# Always reconcile the local registry entry, also when regctl was already
+# installed: an upgraded OIM can still hold the old "tls: disabled" entry.
+# The registry serves the cluster-CA leaf and the cluster root is in the OIM
+# system trust store (./omnia.sh --setup-pki), so TLS is enabled and verified.
+- name: Read the regctl entry of the local registry
+  ansible.builtin.command:
+    argv: ["{{ regctl_dest }}", registry, config, "{{ regctl_local_registry }}"]
+  register: _regctl_registry_cfg
+  changed_when: false
+  failed_when: false
 
-    - name: Verify regctl config
-      ansible.builtin.command:
-        cmd: cat ~/.regctl/config.json
-      changed_when: false
-      register: regctl_config
+- name: Reconcile regctl to verified TLS for the local registry
+  ansible.builtin.command:
+    argv: ["{{ regctl_dest }}", registry, set, --tls, enabled, "{{ regctl_local_registry }}"]
+  when: >-
+    (_regctl_registry_cfg.stdout | trim | length == 0)
+    or ((_regctl_registry_cfg.stdout | from_json).tls | default('')) != 'enabled'
+  changed_when: true
 
-    - name: Display regctl config
-      ansible.builtin.debug:
-        msg: "{{ regctl_config.stdout_lines }}"
-        verbosity: 1
+- name: Verify regctl config
+  ansible.builtin.command:
+    argv: [cat, "{{ ansible_env.HOME | default('/root') }}/.regctl/config.json"]
+  changed_when: false
+  register: regctl_config
+
+- name: Display regctl config
+  ansible.builtin.debug:
+    msg: "{{ regctl_config.stdout_lines }}"
+    verbosity: 1

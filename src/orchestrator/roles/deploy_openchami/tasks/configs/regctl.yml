@@ -24,14 +24,27 @@
   delay: 10
   until: regctl_download is succeeded
 
-- name: Configure regctl  # noqa: command-instead-of-shell
-  ansible.builtin.shell: |
-    /usr/local/bin/regctl registry set --tls disabled {{ cluster_name }}.{{ cluster_domain }}:5000
+# The local OCI registry serves HTTPS with the cluster-CA leaf (FQDN in its
+# SAN) and the cluster root is in the OIM system trust store (installed by the
+# main domain, ./omnia.sh --setup-pki), so regctl verifies TLS.
+- name: Read the regctl entry of the local registry
+  ansible.builtin.command:
+    argv: ["{{ regctl_dest }}", registry, config, "{{ cluster_name }}.{{ cluster_domain }}:5000"]
+  register: _regctl_registry_cfg
+  changed_when: false
+  failed_when: false
+
+- name: Reconcile regctl to verified TLS for the local registry
+  ansible.builtin.command:
+    argv: ["{{ regctl_dest }}", registry, set, --tls, enabled, "{{ cluster_name }}.{{ cluster_domain }}:5000"]
+  when: >-
+    (_regctl_registry_cfg.stdout | trim | length == 0)
+    or ((_regctl_registry_cfg.stdout | from_json).tls | default('')) != 'enabled'
   changed_when: true
 
-- name: Verify regctl configs  # noqa: command-instead-of-shell
-  ansible.builtin.shell: |
-    cat ~/.regctl/config.json
+- name: Verify regctl configs
+  ansible.builtin.command:
+    argv: [cat, "{{ ansible_env.HOME | default('/root') }}/.regctl/config.json"]
   changed_when: false
   register: regctl_config
 

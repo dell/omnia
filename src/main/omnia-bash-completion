@@ -369,7 +369,7 @@ _omnia_sh_completions() {
     _omnia_init_completion || return
 
     local commands="--setup-venv -s --init -i --prepare-base --run -r \
---list-catalogs --select-catalog --check-deps --cleanup --help -h"
+--list-catalogs --select-catalog --check-deps --setup-pki --cleanup --help -h"
     local setup_options="--deps-only --force-deps --force-env --skip --dry-run \
 --skip-catalog --skip-omnia-cli"
     local init_options="--deps-only --force-deps --skip --dry-run"

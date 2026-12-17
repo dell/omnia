@@ -10,11 +10,12 @@ The `omnia.sh` script handles initial setup and environment configuration for Om
 | `--init, -i [domain,...]` | Run domain-init.sh scripts (all or comma-separated subset) |
 | `--run, -r <domain> [--tags <tags>]` | Activate venv and run a domain's playbook |
 | `--prepare-base` | Prepare Repo Manager, Image Build Manager, and Orchestrator in dependency order |
+| `--setup-pki` | Generate the single Omnia cluster root CA in `$OMNIA_DATA_PATH/pki/ca/` and trust it on the OIM. Idempotent; also runs automatically with `--setup-venv`. |
 | `--check-deps` | Audit all domains for pip/Galaxy version mismatches |
 | `--list-catalogs` | List bundled catalogs with selectors, descriptions, content-derived summaries, and source paths |
 | `--select-catalog [selection]` | Prompt for or select a described bundled catalog and atomically activate it at `CATALOG_FILE_PATH` |
 | `--cleanup` | Remove the venv, system env, omnia-cli, shared Bash completion, activation script, and dependency cache. Runtime data is preserved. |
-| `--cleanup --all` | Guarded full reset. Refuses to start while a domain contains uncleared state. `log`/`output` trees containing only empty directories and known Build Stream initializer files are allowed, then initializer input/log paths and all remaining Omnia data are removed. |
+| `--cleanup --all` | Guarded full reset (also removes the cluster root CA and its OIM trust anchor). Refuses to start while a domain contains uncleared state. `log`/`output` trees containing only empty directories and known Build Stream initializer files are allowed, then initializer input/log paths and all remaining Omnia data are removed. |
 | `--help, -h` | Show help message |
 
 ## Options

@@ -22,6 +22,15 @@ telemetry_share_path: "{{ hostvars['localhost']['omnia_data_path'] }}/telemetry"
 openchami_config_vars_path: "{{ openchami_share_path }}/configs_vars.yaml"
 openchami_api_uri: "https://{{ cluster_name }}.{{ cluster_domain }}:8443"
 
+# HTTPS boot path (single cluster CA). Must match deploy_openchami/vars so the
+# metadata/cloud-init URLs point at the TLS 1.2 boot listener the node trusts.
+boot_port: 8082
+boot_base_url: "https://{{ cluster_boot_ip }}:{{ boot_port }}"
+omnia_pki_dir: >-
+  {{ hostvars['localhost']['omnia_pki_dir']
+     | default((hostvars['localhost']['omnia_data_path'] | default(lookup('ansible.builtin.env', 'OMNIA_DATA_PATH'), true)) ~ '/pki') }}
+cluster_ca_cert: "{{ omnia_pki_dir }}/ca/cluster-root-ca.crt"
+
 # Provisioning templates owned by this role
 ochami_template_dir: "{{ role_path }}/templates"
 openchami_nodes_template: "{{ ochami_template_dir }}/nodes/nodes.yaml.j2"
@@ -100,7 +109,7 @@ sasl_nacanon_replace3: "SASL_NOCANON\ton\nTLS_CACERT\t{{ tls_cert_path }}"
 sasl_nacanon_replace4: "SASL_NOCANON\ton\nURI\tldap://{{ hostvars['localhost']['ldap_server_ip'] }}:636"
 
 # Boot-service params
-boot_svc_params_metadata_svc: 'cloud-init=enabled ds=nocloud;s=http://{{ cluster_boot_ip }}:8081/metadata-service/'
+boot_svc_params_metadata_svc: 'cloud-init=enabled ds=nocloud;s={{ boot_base_url }}/metadata-service/'
 # Security boot defaults (single source). RHEL: SELinux Permissive (staged rollout).
 # Ubuntu: AppArmor (no SELinux policy shipped).
 # boot_kernel_params is appended last, so it overrides these
