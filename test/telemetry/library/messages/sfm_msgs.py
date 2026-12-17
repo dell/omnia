@@ -33,6 +33,13 @@ SFM_LOG_MSGS: dict[str, str] = {
         "SFM earliest and latest data verified for all {count} metrics"
     ),
     "metrics_failed": "SFM earliest/latest data is incomplete",
+    "default_metrics_check": (
+        "Verifying earliest and latest default SFM data in VictoriaMetrics"
+    ),
+    "default_metrics_passed": (
+        "Default SFM data verified for all {count} metrics"
+    ),
+    "default_metrics_failed": "Default SFM data is incomplete",
     "cleanup_complete": "No SFM pods remaining",
     "cleanup_incomplete": "SFM pods are still present",
 }
@@ -73,7 +80,17 @@ SFM_ASSERT_MSGS: dict[str, str] = {
         "HOW TO FIX:\n"
         "  1. Verify the SFM observability configuration test passes.\n"
         "  2. Confirm the managed switch is producing transceiver DOM metrics.\n"
-        "  3. Query VictoriaMetrics for the three expected metric names."
+        "  3. Query VictoriaMetrics for the three expected metric names.\n"
+        "  4. When SFM's own Prometheus holds no recent transceiver series, this "
+        "test is skipped; here SFM has them, so they must reach VictoriaMetrics."
+    ),
+    "default_metrics_failed": (
+        "The default SFM metrics were not verified in VictoriaMetrics: {error}\n"
+        "HOW TO FIX:\n"
+        "  1. Verify the SFM observability configuration test passes.\n"
+        "  2. Check the SFM Prometheus Remote Write health and queue.\n"
+        "  3. Query VictoriaMetrics for ifcounters_in_octets and "
+        "cpu_cpu_state_idle_avg."
     ),
     "cleanup_incomplete": (
         "SFM pods are still present after cleanup\n"
@@ -117,6 +134,7 @@ SFM_ERROR_MSGS: dict[str, str] = {
     "pods_json_invalid": "SFM pod response is not valid JSON: {error}",
     "pods_shape_invalid": "SFM pod response has an invalid Kubernetes shape",
     "pod_missing": "No ready SFM Prometheus pod was found in {namespace}",
+    "telegraf_pod_missing": "No SFM telegraf pod was found in {namespace}",
     "hosts_read_failed": "Unable to read /etc/hosts from {pod}: {error}",
     "hosts_write_failed": "Unable to update /etc/hosts in {pod}: {error}",
     "hosts_verify_failed": "The expected vminsert mapping is absent after update",
@@ -177,6 +195,9 @@ SFM_ERROR_MSGS: dict[str, str] = {
     ),
     "vm_metrics_stale": "Stale SFM metrics in VictoriaMetrics: {metrics}",
     "vm_metrics_unknown_failure": "SFM metric verification failed without a result",
+    "vm_default_identity_missing": (
+        "The default SFM metrics do not share one switch series"
+    ),
 }
 
 
@@ -252,6 +273,23 @@ SFM_DETAIL_MSGS: dict[str, str] = {
         "Series labels: {series_labels}\n"
         "Window: {start_display} to {end_display} ({window_seconds}s)\n\n"
         "Earliest and latest data per metric:\n{metric_results}"
+    ),
+    "default_metrics_ready": (
+        "VictoriaMetrics: {vmselect_ip}:{vmselect_port}\n"
+        "Default metrics: {expected_metrics}\n"
+        "Found metrics: {found}/{expected}\n"
+        "Switch: {switch_id}\n"
+        "Series labels: {series_labels}\n"
+        "Window: {start_display} to {end_display} ({window_seconds}s)\n\n"
+        "Earliest and latest data per metric:\n{metric_results}"
+    ),
+    "transceiver_not_produced": (
+        "SFM is not producing the transceiver (DOM) metrics: its own "
+        "Prometheus holds no recent series of {metrics}.\n"
+        "SFM telegraf image: {image}\n"
+        "The default SFM metrics are verified by their own test case; this "
+        "one runs when SFM produces the transceiver metrics, which must then "
+        "reach VictoriaMetrics."
     ),
     "metric_result_line": (
         "    \u2713 {metric} ({series_count} live series)\n"

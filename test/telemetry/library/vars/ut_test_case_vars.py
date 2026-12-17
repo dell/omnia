@@ -260,6 +260,40 @@ UT_TEST_CASE_IDS = {
             202: "test_module_fails_listing_every_failing_node",
         },
     ),
+    **_module_cases(
+        "test_ome_feed_prerequisites.py",
+        {
+            210: "test_ome_get_classifies_the_outcome",
+            211: "test_ome_power_monitoring_state",
+            212: "test_ome_power_monitoring_reports_missing_power_service",
+            213: "test_add_ome_monitored_devices_posts_every_device_id",
+            214: "test_add_ome_monitored_devices_reports_failures",
+            215: "test_ome_transfer_history_counts_per_category_and_status",
+            216: "test_ome_category_attempted_counts_done_and_failed_transfers",
+            217: "test_ome_newest_alert",
+            218: "test_feed_is_expected_when_ome_logged_a_transfer",
+            219: "test_feed_is_expected_when_kafka_holds_records_anyway",
+            220: "test_telemetry_is_not_expected_without_a_power_service",
+            221: "test_telemetry_is_not_expected_without_monitored_devices",
+            222: "test_telemetry_waits_for_the_next_transfer_when_monitored",
+            223: "test_auto_add_adds_the_devices_and_says_so",
+            224: "test_auto_add_failure_keeps_the_reason_and_the_error",
+            225: "test_alerts_are_not_expected_when_ome_sent_none",
+            226: "test_feed_is_expected_when_ome_or_kafka_cannot_be_read",
+            227: "test_other_topics_are_always_expected",
+        },
+    ),
+    **_module_cases(
+        "test_sfm_feed_prerequisites.py",
+        {
+            228: "test_parse_prometheus_series_count",
+            229: "test_default_metrics_need_only_the_common_labels",
+            230: "test_transceiver_metrics_skip_when_sfm_produces_none",
+            231: "test_transceiver_metrics_fail_when_sfm_has_them_but_victoria_does_not",
+            232: "test_transceiver_metrics_fail_not_skip_when_the_probe_cannot_run",
+            233: "test_transceiver_metrics_pass_when_sfm_and_victoria_have_them",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

@@ -189,6 +189,26 @@ OME_MAX_FIELDS_SHOWN = 6
 # Default Kafka forwarder ID in OME
 OME_FORWARDER_ID = 10
 
+# OME produces ome.telemetry only for devices in power monitoring (the
+# PowerService of Power Manager) and ome.alerts only when OME raises an alert.
+# The data sync history of the forwarder names these transfers by category.
+OME_TELEMETRY_TOPIC_SUFFIX = "telemetry"
+OME_ALERTS_TOPIC_SUFFIX = "alerts"
+OME_TRANSFER_CATEGORIES = {
+    OME_TELEMETRY_TOPIC_SUFFIX: "Telemetry",
+    OME_ALERTS_TOPIC_SUFFIX: "Alerts",
+}
+OME_FEED_PROBE_TIMEOUT_SECONDS = 15
+# OME forwards telemetry about every 15 minutes and collects it every 5: wait one
+# slot plus one collection cycle, looking in Kafka every 30 seconds.
+OME_TELEMETRY_WAIT_SECONDS = 20 * 60
+OME_TELEMETRY_RECHECK_SECONDS = 30
+OME_CATEGORY_TYPE_TELEMETRY_DEFAULT = 4
+OME_LICENSE_STATUS_OK = "1000"
+OME_LICENSE_EVALUATION = "evaluation"
+OME_DEVICE_LIST_LIMIT = 1000
+OME_URI_NOT_FOUND_MESSAGE_ID = "CGEN1006"
+
 
 # =============================================================================
 # OME Command Templates
@@ -319,6 +339,14 @@ OME_CMD_TEMPLATES: Dict[str, str] = {
 
     # Test Kafka connection
     "ome_test_kafka_connection": (
+        "curl -sk -u %s --max-time 30"
+        " -w 'HTTP_CODE:%%{http_code}'"
+        " -X POST -H 'Content-Type: application/json'"
+        " -d %s %s"
+    ),
+
+    # Add devices to OME power monitoring (Power Manager, source of telemetry)
+    "ome_add_power_devices": (
         "curl -sk -u %s --max-time 30"
         " -w 'HTTP_CODE:%%{http_code}'"
         " -X POST -H 'Content-Type: application/json'"
