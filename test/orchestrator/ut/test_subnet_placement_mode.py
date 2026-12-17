@@ -98,10 +98,13 @@ def _project(tmp_path, rows):
     return str(tmp_path)
 
 
-def _validate(tmp_path, rows):
+def _validate(tmp_path, rows, **cluster):
     log, warnings = _Log(), []
     errors = ha.validate_deployed_cluster_ha(
-        {"deployment": True, "enable_k8s_ha": True}, _project(tmp_path, rows), log, warnings
+        {"deployment": True, "enable_k8s_ha": True, **cluster},
+        _project(tmp_path, rows),
+        log,
+        warnings,
     )
     # One-node racks have one BGP speaker; that advisory is covered in test_metallb_bgp.py.
     placement = [w for w in warnings if not w.startswith("network_spec.yml k8s_bgp:")]
@@ -205,9 +208,9 @@ def test_one_control_plane_per_rack_has_no_advisory(tmp_path):
     assert not errors and not warnings
 
 
-def test_all_control_planes_in_one_rack_are_advised_even_with_workers_elsewhere(tmp_path):
-    """ORCH_UT_427: workers in other racks make it multi-subnet; one control-plane rack risks it."""
-    errors, warnings, _ = _validate(
+def test_control_planes_in_one_rack_with_workers_elsewhere_keep_the_flat_flow(tmp_path):
+    """ORCH_UT_427 (AC-024): the mode follows the control-plane subnets, so no BGP and no rack advisory."""
+    errors, warnings, log = _validate(
         tmp_path,
         [
             (CONTROL_PLANE, "192.0.2.10"),
@@ -215,8 +218,10 @@ def test_all_control_planes_in_one_rack_are_advised_even_with_workers_elsewhere(
             (CONTROL_PLANE, "192.0.2.12"),
             (WORKER, "198.51.100.20"),
         ],
+        virtual_ip_address="192.0.2.50",
     )
-    assert errors == [] and len(warnings) == 1 and "3 of 3" in warnings[0]
+    assert errors == [] and not warnings and not log.warning_lines
+    assert "mode 'vip' (advertisement mode 'l2')" in log.info_lines[0]
 
 
 def test_flat_cluster_is_never_advised_about_racks(tmp_path):
@@ -233,16 +238,22 @@ def test_flat_cluster_is_never_advised_about_racks(tmp_path):
 
 
 def test_validation_output_names_the_mode_and_its_subnets(tmp_path):
-    """ORCH_UT_429 (FR-4): the log states the derived mode and the subnets that caused it."""
-    _, _, split = _validate(tmp_path, [(CONTROL_PLANE, "192.0.2.10"), (WORKER, "198.51.100.20")])
+    """ORCH_UT_429 (FR-4): the log states the derived mode and the control-plane subnets that caused it."""
+    _, _, split = _validate(
+        tmp_path, [(CONTROL_PLANE, "192.0.2.10"), (CONTROL_PLANE, "198.51.100.20")]
+    )
     assert split.info_lines == [
         "Kubernetes API endpoint mode 'haproxy' (advertisement mode 'bgp') derived from 2 "
-        "Kubernetes node subnets: 192.0.2.0/24, 198.51.100.0/24."
+        "control-plane subnets: 192.0.2.0/24, 198.51.100.0/24."
     ]
-    _, _, flat = _validate(tmp_path, [(CONTROL_PLANE, "192.0.2.10"), (WORKER, "192.0.2.20")])
+    _, _, flat = _validate(
+        tmp_path,
+        [(CONTROL_PLANE, "192.0.2.10"), (WORKER, "198.51.100.20")],
+        virtual_ip_address="192.0.2.50",
+    )
     assert flat.info_lines == [
         "Kubernetes API endpoint mode 'vip' (advertisement mode 'l2') derived from 1 "
-        "Kubernetes node subnet: 192.0.2.0/24."
+        "control-plane subnet: 192.0.2.0/24."
     ]
 
 
@@ -250,13 +261,23 @@ def test_control_plane_outside_every_subnet_fails_naming_it(tmp_path):
     """ORCH_UT_430 (AC-002): a control-plane address in no declared subnet is rejected."""
     errors, _, _ = _validate(
         tmp_path,
-        [(CONTROL_PLANE, "10.9.9.9"), (CONTROL_PLANE, "192.0.2.10"), (WORKER, "198.51.100.20")],
+        [
+            (CONTROL_PLANE, "10.9.9.9"),
+            (CONTROL_PLANE, "192.0.2.10"),
+            (CONTROL_PLANE, "198.51.100.10"),
+        ],
     )
     assert len(errors) == 1 and "10.9.9.9" in errors[0]
+    flat_errors, _, _ = _validate(
+        tmp_path,
+        [(CONTROL_PLANE, "10.9.9.9"), (CONTROL_PLANE, "192.0.2.10"), (WORKER, "198.51.100.20")],
+        virtual_ip_address="192.0.2.50",
+    )
+    assert any("10.9.9.9" in message for message in flat_errors)
 
 
 def test_worker_placement_is_independent_of_the_control_plane(tmp_path):
-    """ORCH_UT_431 (AC-003, FR-2): workers in racks that hold no control plane pass."""
+    """ORCH_UT_431 (AC-003, FR-2, AC-024): workers in racks that hold no control plane pass."""
     errors, warnings, _ = _validate(
         tmp_path,
         [
@@ -265,5 +286,22 @@ def test_worker_placement_is_independent_of_the_control_plane(tmp_path):
             (WORKER, "203.0.113.20"),
             (WORKER, "198.51.100.21"),
         ],
+        virtual_ip_address="192.0.2.50",
     )
     assert not errors and not warnings
+
+
+def test_worker_subnets_never_change_the_derived_mode(tmp_path):
+    """ORCH_UT_530 (AC-024): control planes in one subnet stay on the VIP flow, whatever the workers."""
+    networks = [ha.ipaddress.ip_network(net) for net in ("192.0.2.0/24", "198.51.100.0/24")]
+    one_rack = [
+        {"FUNCTIONAL_GROUP_NAME": CONTROL_PLANE, "ADMIN_IP": "192.0.2.10"},
+        {"FUNCTIONAL_GROUP_NAME": WORKER, "ADMIN_IP": "198.51.100.20"},
+    ]
+    two_racks = one_rack + [{"FUNCTIONAL_GROUP_NAME": CONTROL_PLANE, "ADMIN_IP": "198.51.100.10"}]
+    assert ha.resolve_api_endpoint_mode(one_rack, networks) == "vip"
+    assert ha.resolve_api_endpoint_mode(two_racks, networks) == "haproxy"
+    project = _project(tmp_path, [(CONTROL_PLANE, "192.0.2.10"), (WORKER, "198.51.100.20")])
+    assert ha.is_multi_subnet(project) is False
+    project = _project(tmp_path, [(CONTROL_PLANE, "192.0.2.10"), (CONTROL_PLANE, "198.51.100.10")])
+    assert ha.is_multi_subnet(project) is True
