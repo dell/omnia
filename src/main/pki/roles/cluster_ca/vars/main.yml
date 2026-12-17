@@ -1,0 +1,56 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# cluster_ca (main domain) — the single Omnia cluster root CA.
+#
+# Same root CA policy as image_build_manager's cluster_ca role, moved to the
+# main domain: the root is generated ONLY here, once per cluster, and every
+# domain issues or obtains leaf certificates from it. Self-contained PKI
+# (community.crypto + openssl): no Step-CA server, no OCSP, no CROSSCERT, so
+# the chain validates offline (design §19.8).
+
+# Cluster-global PKI location, read by every domain.
+omnia_pki_dir: >-
+  {{ (lookup('ansible.builtin.env', 'OMNIA_DATA_PATH') | default('/opt/omnia', true)) ~ '/pki' }}
+cluster_ca_dir: "{{ omnia_pki_dir }}/ca"
+cluster_ca_key: "{{ cluster_ca_dir }}/cluster-root-ca.key"
+cluster_ca_cert: "{{ cluster_ca_dir }}/cluster-root-ca.crt"
+cluster_ca_csr: "{{ cluster_ca_dir }}/cluster-root-ca.csr"
+cluster_ca_serial: "{{ cluster_ca_dir }}/cluster-root-ca.srl"
+
+# OIM trust-store anchor (so the controller's own tools verify by default)
+cluster_ca_trust_anchor: /etc/pki/ca-trust/source/anchors/omnia-cluster-ca.crt
+
+# Key + validity policy — long-lived, backdated notBefore to absorb node RTC
+# skew on freshly racked hardware (design §19.8.1 / §6.1 clock dependency).
+cluster_ca_root_key_size: 4096
+cluster_ca_root_valid_days: 3650      # 10 years
+cluster_ca_leaf_valid_days: 1825      # 5 years
+cluster_ca_backdate: "-86400s"        # notBefore = now - 24h
+cluster_ca_backdate_seconds: 86400
+
+# Subject
+cluster_ca_country: "US"
+cluster_ca_org: "Omnia"
+cluster_ca_root_cn: "Omnia Cluster Root CA"
+
+# File permissions
+pki_dir_mode: "0755"
+pki_ca_dir_mode: "0700"
+pki_key_mode: "0600"
+pki_cert_mode: "0644"
+
+cluster_ca_missing_msg: |-
+  The Omnia cluster root CA does not exist in {{ cluster_ca_dir }}.
+  Action: run ./omnia.sh --setup-pki first.

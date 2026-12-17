@@ -1,0 +1,95 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# cluster_ca/tasks/main.yml — generate (idempotently) the single Omnia cluster
+# root CA. Keys and certificates are reused on re-run; the root is never
+# regenerated while its files exist, so issued leaves stay valid.
+
+- name: Report cluster CA target
+  ansible.builtin.debug:
+    msg: "cluster_ca: pki_dir={{ omnia_pki_dir }} root={{ cluster_ca_cert }}"
+
+- name: Ensure PKI directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ omnia_pki_dir }}", mode: "{{ pki_dir_mode }}" }
+    - { path: "{{ cluster_ca_dir }}", mode: "{{ pki_ca_dir_mode }}" }
+  loop_control:
+    label: "{{ item.path }}"
+
+# --- Root CA (self-signed, long-lived, backdated) ---------------------------
+- name: Generate cluster root CA private key
+  community.crypto.openssl_privatekey:
+    path: "{{ cluster_ca_key }}"
+    size: "{{ cluster_ca_root_key_size }}"
+    type: RSA
+    mode: "{{ pki_key_mode }}"
+
+- name: Generate cluster root CA CSR
+  community.crypto.openssl_csr:
+    path: "{{ cluster_ca_csr }}"
+    privatekey_path: "{{ cluster_ca_key }}"
+    common_name: "{{ cluster_ca_root_cn }}"
+    country_name: "{{ cluster_ca_country }}"
+    organization_name: "{{ cluster_ca_org }}"
+    basic_constraints:
+      - "CA:TRUE"
+    basic_constraints_critical: true
+    key_usage:
+      - keyCertSign
+      - cRLSign
+      - digitalSignature
+    key_usage_critical: true
+    mode: "{{ pki_cert_mode }}"
+
+- name: Issue cluster root CA certificate (self-signed, backdated)
+  community.crypto.x509_certificate:
+    path: "{{ cluster_ca_cert }}"
+    csr_path: "{{ cluster_ca_csr }}"
+    privatekey_path: "{{ cluster_ca_key }}"
+    provider: selfsigned
+    selfsigned_not_before: "{{ cluster_ca_backdate }}"
+    selfsigned_not_after: "+{{ cluster_ca_root_valid_days }}d"
+    mode: "{{ pki_cert_mode }}"
+
+# --- Trust the root on the OIM controller itself ----------------------------
+- name: Install cluster root CA into the OIM trust store
+  ansible.builtin.copy:
+    src: "{{ cluster_ca_cert }}"
+    dest: "{{ cluster_ca_trust_anchor }}"
+    remote_src: true
+    mode: "0644"
+  register: cluster_ca_anchor
+
+- name: Rebuild OIM CA trust bundle
+  ansible.builtin.command: update-ca-trust extract
+  when: cluster_ca_anchor is changed  # noqa: no-handler
+  changed_when: true
+
+- name: Read the cluster root CA details
+  community.crypto.x509_certificate_info:
+    path: "{{ cluster_ca_cert }}"
+  register: cluster_ca_info
+
+- name: Confirm cluster CA readiness
+  ansible.builtin.debug:
+    msg:
+      - "Omnia cluster root CA ready: {{ cluster_ca_cert }}"
+      - "Subject:     {{ cluster_ca_info.subject.commonName | default('') }}"
+      - "Valid until: {{ cluster_ca_info.not_after }}"
+      - "SHA-256:     {{ cluster_ca_info.fingerprints.sha256 | default('') }}"
+      - "OIM trust anchor: {{ cluster_ca_trust_anchor }}"
