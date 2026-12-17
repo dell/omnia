@@ -54,6 +54,7 @@ from library.functions import (
     get_ome_newest_alert,
     get_ome_power_monitoring,
     get_ome_transfer_history,
+    request_ome_telemetry_transfer,
     get_ome_pipeline_context,
     load_telemetry_config_from_target,
     load_test_config,
@@ -108,7 +109,9 @@ from library.vars import (
 )
 from library.vars.ome_vars import (
     OME_ALERTS_TOPIC_SUFFIX,
+    OME_TELEMETRY_TOPIC_SUFFIX,
     OME_FEED_PROBE_TIMEOUT_SECONDS,
+    OME_ON_DEMAND_WAIT_SECONDS,
     OME_TRANSFER_CATEGORIES,
 )
 
@@ -193,7 +196,7 @@ def _ome_no_data_hint(host, suffix, access):
         )
     if monitoring["state"] == "monitored":
         return OME_LOG_MSGS["ome_feed_monitored_waiting"].format(
-            count=monitoring["monitored_count"],
+            count=monitoring["monitored_count"], wait=OME_ON_DEMAND_WAIT_SECONDS,
         )
     if monitoring["state"] != "none":
         return ""
@@ -204,19 +207,41 @@ def _ome_no_data_hint(host, suffix, access):
     if added["success"]:
         return OME_LOG_MSGS["ome_feed_devices_added"].format(
             count=added["added"], rejected=added["rejected"],
+            unlicensed=added["unlicensed"],
         )
     return no_devices + ". " + OME_LOG_MSGS["ome_feed_add_failed"].format(
         error=added["error"],
     )
 
 
+def _telemetry_delivered_on_demand(host, access, topic_name):
+    """Ask OME for its telemetry now and return whether it reached Kafka.
+
+    OME sends telemetry about every 15 minutes, so a test that runs right after
+    a deployment would otherwise wait for the next slot. It only asks when
+    devices are in power monitoring, and OME sends what it collected since its
+    last successful transfer within seconds.
+    """
+    monitoring = get_ome_power_monitoring(host, *access)
+    if monitoring["state"] != "monitored":
+        return False
+    if not request_ome_telemetry_transfer(host, *access)["success"]:
+        return False
+    probe = verify_ome_data_in_kafka(
+        host, topic=topic_name, timeout_seconds=OME_ON_DEMAND_WAIT_SECONDS,
+    )
+    return probe["success"]
+
+
 def _ome_feed_reason(host, topic):
     """Return why OME sent no data to ``topic`` (``""`` when it is expected).
 
     The source decides: data is expected when OME's own transfer history shows
-    a transfer of that category (done or failed) since the current Kafka was
-    created, or when the topic holds records anyway. Only when OME never logged one and Kafka is empty is the
-    topic "not expected", with the reason. When OME or Kafka cannot be read,
+    a transfer of that category since OME began delivering to the current
+    Kafka, or when the topic holds records anyway. For telemetry with devices
+    in power monitoring, an on-demand transfer is requested first, so the data
+    does not wait for OME's next 15-minute slot. Only when OME sent nothing and
+    Kafka is empty is the topic "not expected", with the reason. When OME or Kafka cannot be read,
     nothing is skipped, so a real gap still fails. Cached per topic family for
     the session.
     """
@@ -240,6 +265,13 @@ def _ome_feed_reason(host, topic):
                 host, topic=name,
                 timeout_seconds=OME_FEED_PROBE_TIMEOUT_SECONDS,
             )
+            if (
+                not probe["success"] and probe.get("attempts", 0) > 0
+                and suffix == OME_TELEMETRY_TOPIC_SUFFIX
+            ):
+                probe["success"] = _telemetry_delivered_on_demand(
+                    host, access, name,
+                )
             if not probe["success"] and probe.get("attempts", 0) > 0:
                 reason = OME_LOG_MSGS["ome_feed_none_sent"].format(
                     category=category, topic=name,

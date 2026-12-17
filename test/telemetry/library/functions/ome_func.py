@@ -61,6 +61,9 @@ from ..vars.ome_vars import (
     OME_LOG_TOPIC_SUFFIXES,
     OME_METRIC_TOPIC_SUFFIXES,
     OME_URI_NOT_FOUND_MESSAGE_ID,
+    OME_CATEGORY_TYPE_TELEMETRY_DEFAULT,
+    OME_LICENSE_EVALUATION,
+    OME_LICENSE_STATUS_OK,
 )
 from .telemetry_func import (
     get_kafka_external_bootstrap,
@@ -734,47 +737,148 @@ def _post_power_devices(host, ome_ip, ome_user, ome_secret, ids):
     return False, _format_ome_action_error(result, body, http_code)
 
 
-def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
-    """Add the OME devices to power monitoring (``PowerService.AddDevices``).
+def _license_is_proper(entry):
+    """Return whether one OME device license entry is a usable, non-evaluation one."""
+    kind = entry.get("LicenseType")
+    name = kind.get("Name") if isinstance(kind, dict) else kind
+    return (
+        str(name or "").strip().lower() != OME_LICENSE_EVALUATION
+        and str(entry.get("LicenseStatus")) == OME_LICENSE_STATUS_OK
+    )
 
-    OME rejects the whole request when one device cannot be monitored (for
-    example one that has only an evaluation licence), so after a rejected
-    request the devices are added one by one and the rejected ones are counted.
+
+def get_ome_licensed_device_ids(host, ome_ip, ome_user, ome_secret, device_ids):
+    """Return the ids of the devices that hold a proper (non-evaluation) license.
+
+    Power Manager does not accept a device with only an evaluation license, so
+    these are never attempted. When the license inventory cannot be read for
+    any device (an OME version without it), every id is returned, to keep the
+    earlier behaviour.
+    """
+    licensed, readable = [], 0
+    for device_id in device_ids:
+        data, status = _ome_get(
+            host, ome_ip, ome_user, ome_secret,
+            f"DeviceService/Devices({device_id})/InventoryDetails('deviceLicense')",
+        )
+        if status != "ok" or not isinstance(data, dict):
+            continue
+        readable += 1
+        if any(
+            _license_is_proper(entry)
+            for entry in data.get("InventoryInfo") or []
+            if isinstance(entry, dict)
+        ):
+            licensed.append(device_id)
+    return licensed if readable else list(device_ids)
+
+
+def add_ome_monitored_devices(host, ome_ip, ome_user, ome_secret):
+    """Add the properly licensed OME devices to power monitoring.
+
+    Uses ``PowerService.AddDevices``. A device that has only an evaluation
+    license is never attempted, and a device already monitored is left alone.
+    OME rejects the whole request when one device cannot be monitored, so after
+    a rejected request the devices are added one by one and the rejected ones
+    are counted.
 
     Returns:
-        dict with ``success`` (at least one device added), ``added`` and
-        ``rejected`` (device counts) and ``error``.
+        dict with ``success`` (nothing failed to add and at least one device
+        has a proper license), ``added``, ``rejected`` and ``unlicensed``
+        (device counts) and ``error``.
     """
+    result = {
+        "success": False, "added": 0, "rejected": 0, "unlicensed": 0,
+        "error": "",
+    }
     data, status = _ome_get(
         host, ome_ip, ome_user, ome_secret,
         f"DeviceService/Devices?$top={OME_DEVICE_LIST_LIMIT}",
     )
     if status != "ok" or not isinstance(data, dict):
-        return {
-            "success": False, "added": 0, "rejected": 0,
-            "error": f"Cannot list OME devices ({status})",
-        }
+        result["error"] = f"Cannot list OME devices ({status})"
+        return result
     ids = [
         device["Id"] for device in data.get("value", [])
         if isinstance(device, dict) and isinstance(device.get("Id"), int)
     ]
     if not ids:
-        return {
-            "success": False, "added": 0, "rejected": 0,
-            "error": "OME reports no devices",
+        result["error"] = "OME reports no devices"
+        return result
+    licensed = get_ome_licensed_device_ids(host, ome_ip, ome_user, ome_secret, ids)
+    result["unlicensed"] = len(ids) - len(licensed)
+    if not licensed:
+        result["error"] = "No OME device has a proper (non-evaluation) license"
+        return result
+    monitored_data, monitored_status = _ome_get(
+        host, ome_ip, ome_user, ome_secret,
+        f"PowerService/MonitoredDevices?$top={OME_DEVICE_LIST_LIMIT}",
+    )
+    monitored = set()
+    if monitored_status == "ok" and isinstance(monitored_data, dict):
+        monitored = {
+            int(item["Id"]) for item in monitored_data.get("value", [])
+            if isinstance(item, dict) and str(item.get("Id", "")).isdigit()
         }
-    done, error = _post_power_devices(host, ome_ip, ome_user, ome_secret, ids)
+    todo = [device_id for device_id in licensed if device_id not in monitored]
+    if not todo:
+        result["success"] = True
+        return result
+    done, error = _post_power_devices(host, ome_ip, ome_user, ome_secret, todo)
     if done:
-        return {"success": True, "added": len(ids), "rejected": 0, "error": ""}
+        result.update(success=True, added=len(todo))
+        return result
     added = 0
-    for device_id in ids:
+    for device_id in todo:
         done_one, _ = _post_power_devices(
             host, ome_ip, ome_user, ome_secret, [device_id],
         )
         added += 1 if done_one else 0
+    result.update(
+        success=added > 0, added=added, rejected=len(todo) - added,
+        error="" if added else error,
+    )
+    return result
+
+
+def request_ome_telemetry_transfer(host, ome_ip, ome_user, ome_secret):
+    """Ask OME to send its telemetry to Kafka now (``OnDemandTransfer``, delta).
+
+    OME forwards telemetry about every 15 minutes. A delta transfer sends what
+    it collected since its last successful transfer, so the data arrives in
+    seconds when OME already made a transfer before. The telemetry category
+    type is read from OME, with the documented value as fallback.
+
+    Returns:
+        dict with ``success`` and ``error``.
+    """
+    category_type = OME_CATEGORY_TYPE_TELEMETRY_DEFAULT
+    data, status = _ome_get(
+        host, ome_ip, ome_user, ome_secret, "DataForwardingService/CategoryTypes",
+    )
+    if status == "ok" and isinstance(data, dict):
+        for item in data.get("value", []):
+            if (
+                isinstance(item, dict)
+                and str(item.get("Name", "")).lower() == "telemetry"
+                and isinstance(item.get("CategoryType"), int)
+            ):
+                category_type = item["CategoryType"]
+    result = _run_ome_api_command(
+        host, "ome_add_power_devices", ome_user, ome_secret,
+        json.dumps({
+            "Id": OME_FORWARDER_ID, "CategoryType": category_type,
+            "TransferType": "Delta",
+        }),
+        f"https://{ome_ip}/api/DataForwardingService/Actions/"
+        "DataForwardingService.OnDemandTransfer",
+    )
+    body, http_code = _parse_http_code(result.stdout)
+    if result.rc == 0 and _is_success_http_code(http_code):
+        return {"success": True, "error": ""}
     return {
-        "success": added > 0, "added": added, "rejected": len(ids) - added,
-        "error": "" if added else error,
+        "success": False,
+        "error": _format_ome_action_error(result, body, http_code),
     }
 
 

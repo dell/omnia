@@ -112,13 +112,38 @@ def test_ome_power_monitoring_reports_missing_power_service(monkeypatch):
     assert result["version"] == "4.1.0"
 
 
+def _license(kind="Perpetual", status="1000"):
+    """Build the license inventory OME returns for one device."""
+    return {"InventoryInfo": [{
+        "LicenseType": {"Name": kind}, "LicenseStatus": status,
+    }]}
+
+
+def _fake_ome(devices, licenses, monitored=()):
+    """Build a fake ``_ome_get`` for the device, license and monitoring paths."""
+    def fake_get(_host, _ip, _user, _secret, path):
+        if path.startswith("DeviceService/Devices?"):
+            return {"value": [{"Id": i} for i in devices]}, "ok"
+        if path.startswith("PowerService/MonitoredDevices?"):
+            return {"value": [{"Id": i} for i in monitored]}, "ok"
+        if path.startswith("DataForwardingService/CategoryTypes"):
+            return {"value": [{"CategoryType": 7, "Name": "Telemetry"}]}, "ok"
+        for device_id, answer in licenses.items():
+            if f"Devices({device_id})/InventoryDetails" in path:
+                return answer
+        return None, "unreachable"
+    return fake_get
+
+
 def test_add_ome_monitored_devices_posts_every_device_id(monkeypatch):
-    """AddDevices receives the id of each OME device and reports the count."""
+    """Only properly licensed, unmonitored devices are added; OME requests are right."""
     calls = []
-    monkeypatch.setattr(
-        ome_func, "_ome_get",
-        lambda *args: ({"value": [{"Id": 10102}, {"Id": 10103}]}, "ok"),
-    )
+    licenses = {
+        10102: (_license(), "ok"),
+        10103: (_license("Subscription"), "ok"),
+        10104: (_license("Evaluation"), "ok"),
+    }
+    monkeypatch.setattr(ome_func, "_ome_get", _fake_ome(licenses, licenses))
 
     def fake_run(_host, template, _user, _secret, *args):
         calls.append((template, args))
@@ -128,14 +153,25 @@ def test_add_ome_monitored_devices_posts_every_device_id(monkeypatch):
 
     result = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
 
-    assert result == {"success": True, "added": 2, "rejected": 0, "error": ""}
+    assert result == {
+        "success": True, "added": 2, "rejected": 0, "unlicensed": 1, "error": "",
+    }
     template, args = calls[0]
     assert template == "ome_add_power_devices"
     assert json.loads(args[0]) == {"Ids": [10102, 10103]}
     assert args[1].endswith("/api/PowerService/Actions/PowerService.AddDevices")
 
+    # A device that is already monitored is not added again.
+    calls.clear()
+    monkeypatch.setattr(
+        ome_func, "_ome_get", _fake_ome(licenses, licenses, monitored=[10102]),
+    )
+    ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
+    assert json.loads(calls[0][1][0]) == {"Ids": [10103]}
+
     # One device OME cannot monitor rejects the whole request: add one by one.
     calls.clear()
+    monkeypatch.setattr(ome_func, "_ome_get", _fake_ome(licenses, licenses))
 
     def reject_bulk(_host, _template, _user, _secret, *args):
         ids = json.loads(args[0])["Ids"]
@@ -148,21 +184,49 @@ def test_add_ome_monitored_devices_posts_every_device_id(monkeypatch):
 
     partial = ome_func.add_ome_monitored_devices(None, "ome", "admin", "secret")
 
-    assert (partial["success"], partial["added"], partial["rejected"]) == (
-        True, 1, 1,
-    )
+    assert (
+        partial["success"], partial["added"], partial["rejected"],
+        partial["unlicensed"],
+    ) == (True, 1, 1, 1)
     assert calls == [[10102, 10103], [10102], [10103]]
 
+    # The telemetry on-demand transfer uses the category type OME reports.
+    calls.clear()
 
-@pytest.mark.parametrize("devices, stdout", [
-    (({"value": []}, "ok"), ""),
-    (({"value": [{"Id": 1}]}, "ok"), '{"error": {}}HTTP_CODE:500'),
-    ((None, "unreachable"), ""),
+    def fake_transfer(_host, template, _user, _secret, *args):
+        calls.append((template, args))
+        return _curl('0HTTP_CODE:200')
+
+    monkeypatch.setattr(ome_func, "_run_ome_api_command", fake_transfer)
+
+    assert ome_func.request_ome_telemetry_transfer(
+        None, "ome", "admin", "secret",
+    ) == {"success": True, "error": ""}
+    assert json.loads(calls[0][1][0]) == {
+        "Id": 10, "CategoryType": 7, "TransferType": "Delta",
+    }
+    assert calls[0][1][1].endswith("DataForwardingService.OnDemandTransfer")
+
+
+@pytest.mark.parametrize("devices, licenses, stdout", [
+    (({"value": []}, "ok"), {}, ""),
+    (({"value": [{"Id": 1}]}, "ok"), {1: (_license(), "ok")},
+     '{"error": {}}HTTP_CODE:500'),
+    (({"value": [{"Id": 1}]}, "ok"), {1: (_license("Evaluation"), "ok")}, ""),
+    ((None, "unreachable"), {}, ""),
 ])
 def test_add_ome_monitored_devices_reports_failures(
-        monkeypatch, devices, stdout):
-    """No devices, a rejected request or an unreachable OME is a failure."""
-    monkeypatch.setattr(ome_func, "_ome_get", lambda *args: devices)
+        monkeypatch, devices, licenses, stdout):
+    """No devices, no proper license, a rejected request or no OME is a failure."""
+    def fake_get(_host, _ip, _user, _secret, path):
+        if path.startswith("DeviceService/Devices?"):
+            return devices
+        for device_id, answer in licenses.items():
+            if f"Devices({device_id})/InventoryDetails" in path:
+                return answer
+        return {"value": []}, "ok"
+
+    monkeypatch.setattr(ome_func, "_ome_get", fake_get)
     monkeypatch.setattr(
         ome_func, "_run_ome_api_command", lambda *args: _curl(stdout),
     )
@@ -257,7 +321,8 @@ def test_ome_newest_alert(monkeypatch, answer, expected):
 
 
 def _fvt_with(monkeypatch, transfers, records=False, monitoring=None,
-              auto_add=False, added=None, history_state="ok", attempts=1):
+              auto_add=False, added=None, history_state="ok", attempts=1,
+              kafka_script=None, transfer_ok=True):
     """Load the OME FVT module with fake OME and Kafka answers.
 
     ``transfers`` is the per-category history; ``records`` tells whether the
@@ -282,9 +347,12 @@ def _fvt_with(monkeypatch, transfers, records=False, monitoring=None,
         module, "get_ome_pipeline_context", lambda _host: {"identifier": "ome"},
     )
 
+    script = list(kafka_script) if kafka_script else []
+
     def probe(_host, topic, timeout_seconds):
         module.kafka_probes.append((topic, timeout_seconds))
-        return {"success": records, "attempts": attempts}
+        success = script.pop(0) if script else records
+        return {"success": success, "attempts": attempts}
 
     monkeypatch.setattr(module, "verify_ome_data_in_kafka", probe)
     monkeypatch.setattr(
@@ -298,10 +366,18 @@ def _fvt_with(monkeypatch, transfers, records=False, monitoring=None,
         module, "load_test_config",
         lambda: {"ome_auto_add_monitored_devices": auto_add},
     )
+    module.transfers = []
+
+    def transfer(*_args):
+        module.transfers.append(True)
+        return {"success": transfer_ok, "error": ""}
+
+    monkeypatch.setattr(module, "request_ome_telemetry_transfer", transfer)
     monkeypatch.setattr(
         module, "add_ome_monitored_devices",
         lambda *args: added or {
-            "success": True, "added": 12, "rejected": 0, "error": "",
+            "success": True, "added": 12, "rejected": 0, "unlicensed": 3,
+            "error": "",
         },
     )
     return module
@@ -347,15 +423,27 @@ def test_telemetry_is_not_expected_without_monitored_devices(monkeypatch):
 
 
 def test_telemetry_waits_for_the_next_transfer_when_monitored(monkeypatch):
-    """Monitored devices but no transfer yet: skip and say how often OME sends."""
-    module = _fvt_with(
-        monkeypatch, {}, monitoring={"state": "monitored", "monitored_count": 3},
-    )
+    """Monitored devices: ask OME for its telemetry now, and skip only if none comes."""
+    monitored = {"state": "monitored", "monitored_count": 3}
+    module = _fvt_with(monkeypatch, {}, monitoring=monitored)
 
     reason = module._ome_feed_reason(None, "ome.telemetry")
 
+    assert module.transfers == [True]
     assert "3 device(s)" in reason
     assert "every 15 minutes" in reason
+
+    # The on-demand transfer delivers the data: the telemetry is expected.
+    module = _fvt_with(
+        monkeypatch, {}, monitoring=monitored, kafka_script=[False, True],
+    )
+    assert module._ome_feed_reason(None, "ome.telemetry") == ""
+    assert module.kafka_probes[-1][1] > module.kafka_probes[0][1]
+
+    # Without devices in power monitoring no transfer is requested.
+    module = _fvt_with(monkeypatch, {})
+    module._ome_feed_reason(None, "ome.telemetry")
+    assert module.transfers == []
 
 
 def test_auto_add_adds_the_devices_and_says_so(monkeypatch):
@@ -366,6 +454,7 @@ def test_auto_add_adds_the_devices_and_says_so(monkeypatch):
 
     assert "Added 12 device(s)" in reason
     assert "0 rejected" in reason
+    assert "3 with only an evaluation license were not attempted" in reason
 
 
 def test_auto_add_failure_keeps_the_reason_and_the_error(monkeypatch):
@@ -373,7 +462,8 @@ def test_auto_add_failure_keeps_the_reason_and_the_error(monkeypatch):
     module = _fvt_with(
         monkeypatch, {}, auto_add=True,
         added={
-            "success": False, "added": 0, "rejected": 12, "error": "HTTP 403",
+            "success": False, "added": 0, "rejected": 12, "unlicensed": 0,
+            "error": "HTTP 403",
         },
     )
 

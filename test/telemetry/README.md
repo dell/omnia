@@ -396,11 +396,20 @@ skipped with the reason instead of failing:
   the skip names the OME version.
 - **Telemetry, `PowerService/MonitoredDevices` empty:** the skip shows the
   `PowerService.AddDevices` call. Set `ome_auto_add_monitored_devices: true` in
-  `test_config.yml` to let the suite add every OME device to power monitoring
-  first (it changes the OME configuration, so it is off by default). OME
-  forwards telemetry about every 15 minutes, so the telemetry tests keep skipping until the
-  first transfer arrives.
-- **Telemetry, devices monitored but nothing sent yet:** the skip says OME
+  `test_config.yml` to let the suite add the OME devices to power monitoring
+  first (it changes the OME configuration, so it is off by default). Only
+  devices with a proper license are added: a device that has only an
+  evaluation license (or no usable license) is never attempted, because Power
+  Manager rejects it, and a device already monitored is left alone. The skip
+  names how many were added, rejected by OME and left out for their license.
+  OME forwards telemetry about every 15 minutes, so the first data can take up
+  to 15 minutes.
+- **Telemetry, devices monitored but nothing sent yet:** the suite asks OME for
+  its telemetry right away (`DataForwardingService.OnDemandTransfer`, a delta
+  transfer) and waits up to 60 s for it in Kafka, so a test that runs just
+  after a deployment does not have to wait for OME's next 15-minute slot.
+  OME sends what it collected since its last successful transfer. If nothing
+  arrives (OME had no earlier transfer to compare with), the skip says OME
   forwards about every 15 minutes.
 - **Alerts:** the skip shows the newest OME alert, because OME forwards an alert
   only when it raises one.

@@ -139,13 +139,15 @@ OME_LOG_MSGS: Dict[str, str] = {
         "ome_auto_add_monitored_devices: true in test_config.yml"
     ),
     "ome_feed_monitored_waiting": (
-        "OME has {count} device(s) in power monitoring but has not sent "
-        "telemetry yet; it forwards about every 15 minutes"
+        "OME has {count} device(s) in power monitoring but sent no telemetry "
+        "within {wait}s of an on-demand transfer request; it forwards about "
+        "every 15 minutes"
     ),
     "ome_feed_devices_added": (
-        "Added {count} device(s) to OME power monitoring ({rejected} rejected "
-        "by OME). OME forwards telemetry about every 15 minutes, so the first "
-        "data can take up to 15 minutes"
+        "Added {count} device(s) with a proper license to OME power monitoring "
+        "({rejected} rejected by OME; {unlicensed} with only an evaluation "
+        "license were not attempted). OME forwards telemetry about every 15 "
+        "minutes, so the first data can take up to 15 minutes"
     ),
     "ome_feed_add_failed": (
         "Could not add devices to OME power monitoring: {error}"
