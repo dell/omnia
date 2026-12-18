@@ -387,34 +387,41 @@
             done
             REMOTE_PATH="/run/omnia/join/${NODE_IP}/join.yaml"
             LOCAL_PATH="/run/join.yaml"
+            TMP_PATH="${LOCAL_PATH}.tmp"
             umask 077
 
             # VRT-68125: SCP join config from any healthy CP — round-robin failover.
             # Retry until one of the CPs has generated this node's config.
+            # Download to a temp file and validate before atomic mv to prevent
+            # a partial transfer from ending the retry loop.
             echo "----------------------------------------------------------------------"
             echo "Waiting for per-node join config from control planes: ${CP_SERVERS[*]}"
             echo "This node will automatically join the cluster once its config is ready."
             echo "----------------------------------------------------------------------"
             while [ ! -s "$LOCAL_PATH" ]; do
               for cp in "${CP_SERVERS[@]}"; do
+                rm -f "$TMP_PATH"
                 if scp \
                     -i "$SSH_KEY" \
                     -o StrictHostKeyChecking=no \
                     -o UserKnownHostsFile=/dev/null \
                     -o ConnectTimeout=5 \
                     "root@${cp}:${REMOTE_PATH}" \
-                    "$LOCAL_PATH" 2>/dev/null; then
+                    "$TMP_PATH" 2>/dev/null \
+                   && grep -q "kind: JoinConfiguration" "$TMP_PATH" 2>/dev/null; then
+                  mv "$TMP_PATH" "$LOCAL_PATH"
+                  chmod 0600 "$LOCAL_PATH"
                   echo "Got join config from ${cp}"
                   break 2
                 fi
+                rm -f "$TMP_PATH"
               done
               echo "Join config not ready on any CP yet. Retrying in 10s..."
               sleep 10
             done
-            chmod 0600 "$LOCAL_PATH"
             echo "Join config fetched successfully."
 
-            # Validate join config
+            # Belt-and-suspenders validation after the loop
             if [ ! -s "$LOCAL_PATH" ]; then
               echo "ERROR: Join config is empty: $LOCAL_PATH"
               exit 1
