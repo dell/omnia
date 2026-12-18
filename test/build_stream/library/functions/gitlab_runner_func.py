@@ -26,7 +26,7 @@ import re
 import shlex
 from typing import Any, Dict, List
 
-from library.functions.gitlab_ssh_func import get_gitlab_config, ssh_to_gitlab
+from library.functions.gitlab_ssh_func import get_gitlab_config, ssh_to_gitlab, url_host
 from library.functions.probe_func import Probe, summarize_probes
 from library.vars.common_vars import (
     CMDS,
@@ -173,7 +173,7 @@ def check_gitlab_runner_job_network(host: Any) -> Dict[str, Any]:
     command = CMDS["runner_job_network_probe"].format(
         ca=shlex.quote(GITLAB_CA_CERT),
         token_file=shlex.quote(GITLAB_ROOT_TOKEN_FILE),
-        gitlab_host=shlex.quote(config.get("gitlab_host", "")),
+        gitlab_host=shlex.quote(url_host(config.get("gitlab_host", ""))),
         project=shlex.quote(f"root%2F{config.get('gitlab_project_name', _DEFAULT_PROJECT)}"),
         ref=shlex.quote(config.get("default_branch", _DEFAULT_BRANCH)),
         branch_prefix=GITLAB_RUNNER_PROBE_BRANCH_PREFIX,

@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Hosted GitLab dual-stack (ER-BSM-006 FR-3.1, FR-3.2): the GitLab server certificate
+  names a literal `gitlab_host` (IPv4 or IPv6) as an IP entry only and a hostname as a DNS
+  entry; the OIM canonical name and OIM IPv6 are added only when GitLab runs on the OIM.
+  The reissue check verifies each identity with `openssl x509 -checkhost/-checkip`, so a
+  certificate that already names an IPv6 literal is not reissued on every run (an IPv4
+  certificate that already names its address is kept). When the GitLab host has IPv6,
+  `gitlab.rb` sets `nginx['listen_addresses'] = ['*', '[::]']` and the runner network gets
+  an IPv6 subnet (the network is recreated once). A literal `gitlab_host` that is not
+  assigned on the GitLab host fails before any change. GitLab answers are probed on each
+  address of `gitlab_host`. The playbook and upload-role GitLab URLs now name the port
+  (`https://[fd00::60]:443`), like the status file and the scheduler. A pinned
+  `gitlab_host_key_fingerprint` is also checked against a host key already in
+  `known_hosts`.
+- `gitlab_external_url` (external mode) accepts a hostname, an IPv4 address or a bracketed
+  IPv6 address and rejects an unbracketed IPv6 literal with "gitlab_external_url: IPv6
+  literals must be bracketed" in the schema validation, the playbook check and the
+  scheduler (ER-BSM-006 FR-5.1).
 - `build_stream_status.yml` now writes the API hostname in `build_stream_host`: the
   `build_stream_host` input when it is a hostname, else `SYSTEM_OIM_HOSTNAME`. It no longer
   repeats an address given in the input (ER-BSM-006 FR-4.1). `bsm_api_url` is empty after

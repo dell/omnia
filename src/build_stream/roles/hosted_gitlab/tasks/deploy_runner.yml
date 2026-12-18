@@ -30,12 +30,18 @@
     state: directory
     mode: "{{ quadlet_dir_mode }}"
 
+# ER-BSM-006 FR-3.1: when the GitLab host has IPv6, the runner and its jobs
+# reach GitLab (for example https://[fd00::60]) and the API over IPv6, so the
+# runner network gets an IPv6 subnet. Without IPv6 the network is unchanged.
 - name: Create dedicated GitLab runner network quadlet
   ansible.builtin.copy:
     dest: "{{ gitlab_runner_network_quadlet_path }}"
     content: |
       [Network]
       NetworkName={{ gitlab_runner_network_name }}
+      {% if gitlab_runner_network_ipv6 | default(false) | bool %}
+      IPv6=true
+      {% endif %}
     owner: root
     group: root
     mode: "{{ quadlet_file_mode }}"
@@ -51,6 +57,36 @@
   register: gitlab_runner_network_exists
   changed_when: false
   failed_when: gitlab_runner_network_exists.rc not in [0, 1]
+
+# Podman does not change an existing network, so an IPv6 change recreates it.
+# The runner container is recreated by the quadlet service below.
+- name: Read the IPv6 setting of the existing GitLab runner network
+  ansible.builtin.command: podman network inspect {{ gitlab_runner_network_name | quote }}
+  register: gitlab_runner_network_inspect
+  changed_when: false
+  when: gitlab_runner_network_exists.rc == 0
+
+- name: Recreate the GitLab runner network when its IPv6 setting changed
+  when:
+    - gitlab_runner_network_exists.rc == 0
+    - >-
+      (gitlab_runner_network_inspect.stdout | from_json | first).ipv6_enabled | default(false) | bool
+      != gitlab_runner_network_ipv6 | default(false) | bool
+  block:
+    - name: Stop the GitLab runner before its network is recreated
+      ansible.builtin.systemd_service:
+        name: "{{ gitlab_runner_container_name }}.service"
+        state: stopped
+      failed_when: false
+
+    - name: Remove the GitLab runner network so it is recreated with the new IPv6 setting
+      ansible.builtin.command: podman network rm {{ gitlab_runner_network_name | quote }}
+      changed_when: true
+
+    - name: Record that the GitLab runner network must be created again
+      ansible.builtin.set_fact:
+        gitlab_runner_network_exists:
+          rc: 1
 
 - name: Ensure the GitLab runner network exists
   ansible.builtin.systemd_service:

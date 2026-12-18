@@ -6,6 +6,12 @@ letsencrypt['enable'] = false
 {% if gitlab_https_port != 443 %}
 nginx['listen_port'] = {{ gitlab_https_port }}
 {% endif %}
+{% if gitlab_nginx_listen_ipv6 | default(false) %}
+# ER-BSM-006 FR-3.1: Omnibus nginx listens on IPv4 only by default ('*');
+# the GitLab host has IPv6, so nginx also listens on [::]. The key is
+# nginx['listen_addresses'] in GitLab {{ gitlab_package_name }}.
+nginx['listen_addresses'] = {{ gitlab_nginx_listen_addresses_ipv6 | to_json }}
+{% endif %}
 nginx['ssl_certificate'] = '{{ gitlab_ssl_dir }}/{{ gitlab_host }}.crt'
 nginx['ssl_certificate_key'] = '{{ gitlab_ssl_dir }}/{{ gitlab_host }}.key'
 # TLS policy (GitLab 19.2+ keys): TLS 1.2+, forward-secret AEAD suites, HSTS.

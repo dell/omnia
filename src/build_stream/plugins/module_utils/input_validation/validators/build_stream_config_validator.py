@@ -186,7 +186,7 @@ def _validate_external(config_data, logger, msg) -> List[str]:
     # pylint: disable=C0415
     from ansible.module_utils.external_gitlab.ca_cert import validate_pem_bundle
     from ansible.module_utils.external_gitlab.url_checks import (
-        is_valid_external_url,
+        external_url_error,
         is_valid_namespace,
     )
 
@@ -194,8 +194,12 @@ def _validate_external(config_data, logger, msg) -> List[str]:
     url = str(config_data.get("gitlab_external_url") or "").strip()
     if not url:
         errors.append(msg.missing_external_param_msg("gitlab_external_url"))
-    elif not is_valid_external_url(url):
-        errors.append(msg.invalid_external_url_msg(url))
+    else:
+        # ER-BSM-006 FR-5.1: hostname, IPv4 or bracketed IPv6; an unbracketed
+        # IPv6 literal is rejected with "IPv6 literals must be bracketed".
+        url_error = external_url_error(url)
+        if url_error:
+            errors.append(url_error)
 
     namespace = str(config_data.get("gitlab_project_namespace") or "").strip()
     if not namespace:
