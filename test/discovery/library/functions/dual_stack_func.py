@@ -340,40 +340,76 @@ def check_real_omrs_console_address(host) -> Dict[str, Any]:
     return check_console_address_accepted(omrs_host, mechanism="omrs")
 
 
-def check_real_magellan_bmc_ipv6(host) -> Dict[str, Any]:
-    """V011: Read the real PXE mapping and check Magellan BMC_IPV6 behavior.
+def check_real_idrac_bmc_ipv6(host) -> Dict[str, Any]:
+    """V011: Read the real PXE mapping and check iDRAC BMC_IPV6 behavior.
 
-    If mechanism is not magellan, skip. Otherwise verify BMC_IPV6 empty
-    and BMC_IPV4 populated.
+    Skipped unless the mechanism is idrac (or the deprecated magellan).
+    ipv4-only: BMC_IPV6, ADMIN_IPV6 and IB_IPV6 are empty for every row.
+    dual-stack: every populated BMC_IPV6 is a global-unicast or unique-local
+    IPv6, a row without BMC_IPV6 has empty ADMIN_IPV6 and IB_IPV6, and every
+    populated ADMIN_IPV6 shares the last 16 bits of its BMC_IPV6.
+    BMC_IPV4 is populated in both modes.
     """
+    import ipaddress as _ipa
     from .discovery_func import check_discovery_status_mechanism
 
     status = check_discovery_status_mechanism(host)
     mechanism = status.get("mechanism", "")
-    if mechanism != "magellan":
+    if mechanism not in ("idrac", "magellan"):
         return {
             "success": True, "skipped": True,
-            "details": f"Mechanism is '{mechanism}' — Magellan BMC_IPV6 check not applicable",
+            "details": f"Mechanism is '{mechanism}' — iDRAC BMC_IPV6 check not applicable",
             "error": "",
         }
+    ns = read_real_network_spec(host)
+    if not ns["success"]:
+        return {"success": False, "details": "", "error": ns["error"]}
+    admin_mode = (ns["admin_network"].get("admin_addr_mode") or "ipv4-only")
     mapping = read_real_pxe_mapping(host)
     if not mapping["success"]:
         return {"success": False, "details": "", "error": mapping["error"]}
+
+    allowed = (_ipa.IPv6Network("2000::/3"), _ipa.IPv6Network("fc00::/7"))
     failures = []
     for row in mapping["rows"]:
         svc = row.get("SERVICE_TAG", "?")
         bmc_ipv6 = row.get("BMC_IPV6", "").strip()
+        admin_ipv6 = row.get("ADMIN_IPV6", "").strip()
+        ib_ipv6 = row.get("IB_IPV6", "").strip()
         bmc_ipv4 = (row.get("BMC_IPV4") or row.get("BMC_IP") or "").strip()
-        if bmc_ipv6:
-            failures.append(f"{svc}: BMC_IPV6='{bmc_ipv6}' (should be empty)")
         if not bmc_ipv4:
             failures.append(f"{svc}: BMC_IPV4 is empty")
+        if admin_mode != "dual-stack":
+            for name, value in (("BMC_IPV6", bmc_ipv6), ("ADMIN_IPV6", admin_ipv6),
+                                ("IB_IPV6", ib_ipv6)):
+                if value:
+                    failures.append(f"{svc}: {name}='{value}' (ipv4-only: should be empty)")
+            continue
+        if not bmc_ipv6:
+            for name, value in (("ADMIN_IPV6", admin_ipv6), ("IB_IPV6", ib_ipv6)):
+                if value:
+                    failures.append(f"{svc}: {name}='{value}' without a BMC_IPV6")
+            continue
+        try:
+            addr = _ipa.IPv6Address(bmc_ipv6)
+        except ValueError:
+            failures.append(f"{svc}: BMC_IPV6='{bmc_ipv6}' is not valid IPv6")
+            continue
+        if not any(addr in net for net in allowed):
+            failures.append(
+                f"{svc}: BMC_IPV6='{bmc_ipv6}' is not global unicast or unique-local"
+            )
+        if admin_ipv6 and (int(_ipa.IPv6Address(admin_ipv6)) & 0xFFFF) != (int(addr) & 0xFFFF):
+            failures.append(
+                f"{svc}: ADMIN_IPV6='{admin_ipv6}' does not share the last 16 bits "
+                f"of BMC_IPV6='{bmc_ipv6}'"
+            )
     if failures:
         msg = "; ".join(failures[:5])
         return {"success": False, "details": msg, "error": msg}
     return {
         "success": True,
-        "details": f"All {len(mapping['rows'])} rows: BMC_IPV6 empty, BMC_IPV4 populated",
+        "details": f"All {len(mapping['rows'])} rows consistent for admin_addr_mode={admin_mode}",
         "error": "",
     }
 
@@ -808,13 +844,13 @@ def check_omrs_ipv6_url_bracketed(
             del _sys.modules["urllib3"]
 
 
-# ── Magellan BMC_IPV6 checks (FR-1.3 / TC-FVT-014) ─────────────────────────
+# ── iDRAC BMC_IPV6 checks (FR-1.3 / TC-FVT-014) ─────────────────────────────
 
 
-def check_magellan_bmc_ipv6_empty(
+def check_idrac_bmc_ipv6_empty(
     pxe_mapping_path: str,
 ) -> Dict[str, Any]:
-    """Check that BMC_IPV6 is empty for every row in a Magellan PXE mapping.
+    """Check that BMC_IPV6 is empty for every row in an ipv4-only iDRAC PXE mapping.
 
     Reads the CSV at *pxe_mapping_path* and asserts that every data row
     has an empty ``BMC_IPV6`` column.  Returns the standard FVT result

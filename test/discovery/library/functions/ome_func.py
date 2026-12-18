@@ -36,6 +36,7 @@ from omnia_auto import (
 )
 from ..vars.common_vars import (
     DEFAULT_DISCOVERY_MECHANISM,
+    DISCOVERY_MECHANISM_ALIASES,
     DISCOVERY_MECHANISM_PROFILES,
     OME_API_TIMEOUT,
     OME_SESSION_ENDPOINT,
@@ -56,7 +57,7 @@ OME_SESSION_LOGOUT_ENDPOINT: str = "/SessionService/Sessions('current')"
 
 
 def get_discovery_mechanism() -> str:
-    """Return the discovery mechanism under test (``ome`` or ``omrs``).
+    """Return the discovery mechanism under test (``ome``, ``omrs`` or ``idrac``).
 
     Read from ``discovery_mechanism`` in test_config.yml, which the FVT also
     passes to discovery.yml as an extra var, so the live console checks always
@@ -65,6 +66,7 @@ def get_discovery_mechanism() -> str:
     mechanism = str(
         load_test_config().get("discovery_mechanism") or DEFAULT_DISCOVERY_MECHANISM
     ).strip()
+    mechanism = DISCOVERY_MECHANISM_ALIASES.get(mechanism, mechanism)
     if mechanism not in DISCOVERY_MECHANISM_PROFILES:
         raise ValueError(
             f"Unsupported discovery_mechanism '{mechanism}'. "

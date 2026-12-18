@@ -2666,12 +2666,12 @@ def check_ipv6_columns_in_mapping(host) -> Dict[str, Any]:
 
 
 def check_admin_ipv6_derivation(host) -> Dict[str, Any]:
-    """TC-FVT-005: Verify ADMIN_IPV6 derived from BMC_IPV4 in dual-stack mode.
+    """TC-FVT-005: Verify ADMIN_IPV6 derived from BMC_IPV6 in dual-stack mode.
 
     Reads the real PXE mapping and network_spec to verify:
-    - In dual-stack: ADMIN_IPV6 = ipv6_subnet + (octet3 * 256 + octet4)
+    - In dual-stack: ADMIN_IPV6 = ipv6_subnet + (last 16 bits of BMC_IPV6)
     - In ipv4-only: ADMIN_IPV6 is empty for every row
-    - Repeatable: same BMC_IPV4 always produces same ADMIN_IPV6
+    - Repeatable: same BMC_IPV6 always produces same ADMIN_IPV6
     """
     import ipaddress as _ipa
 
@@ -2699,7 +2699,8 @@ def check_admin_ipv6_derivation(host) -> Dict[str, Any]:
         return result
 
     ipv6_idx = headers.index("ADMIN_IPV6")
-    bmc_idx = headers.index("BMC_IPV4") if "BMC_IPV4" in headers else -1
+    bmc6_idx = headers.index("BMC_IPV6") if "BMC_IPV6" in headers else -1
+    bmc4_idx = headers.index("BMC_IPV4") if "BMC_IPV4" in headers else -1
     svc_idx = headers.index("SERVICE_TAG") if "SERVICE_TAG" in headers else -1
 
     if ns["addr_mode"] != "dual-stack":
@@ -2729,17 +2730,24 @@ def check_admin_ipv6_derivation(host) -> Dict[str, Any]:
     if not subnet:
         result["error"] = "dual-stack mode but ipv6_subnet is empty"
         return result
+    if bmc6_idx < 0:
+        result["error"] = "BMC_IPV6 column not in PXE mapping header"
+        return result
 
     mismatches: List[str] = []
     for row in mapping["rows"]:
-        bmc_ip = row[bmc_idx] if bmc_idx >= 0 and bmc_idx < len(row) else ""
+        bmc_ipv4 = row[bmc4_idx] if 0 <= bmc4_idx < len(row) else ""
+        bmc_ipv6 = row[bmc6_idx] if bmc6_idx < len(row) else ""
         actual = row[ipv6_idx] if ipv6_idx < len(row) else ""
         svc = row[svc_idx] if svc_idx >= 0 and svc_idx < len(row) else "?"
 
-        if not bmc_ip:
-            # No BMC_IPV4 -> ADMIN_IPV6 should be empty (skipped: no BMC IP)
+        if not bmc_ipv4 or not bmc_ipv6:
+            # Missing BMC address -> ADMIN_IPV6 must be empty
+            # (skipped: missing BMC address)
             if actual:
-                mismatches.append(f"{svc}: no BMC_IPV4 but ADMIN_IPV6='{actual}'")
+                mismatches.append(
+                    f"{svc}: missing BMC address but ADMIN_IPV6='{actual}'"
+                )
             else:
                 result["skipped_count"] += 1
             continue
@@ -2749,14 +2757,10 @@ def check_admin_ipv6_derivation(host) -> Dict[str, Any]:
             result["empty_count"] += 1
             continue
 
-        # Verify derivation formula
-        parts = bmc_ip.split(".")
-        if len(parts) != 4:
-            continue
+        # Verify derivation formula: subnet + last 16 bits of BMC_IPV6
         try:
-            offset = int(parts[2]) * 256 + int(parts[3])
-            base = _ipa.IPv6Address(subnet)
-            expected = str(base + offset)
+            offset = int(_ipa.IPv6Address(bmc_ipv6)) & 0xFFFF
+            expected = str(_ipa.IPv6Address(subnet) + offset)
             if actual != expected:
                 mismatches.append(
                     f"{svc}: expected '{expected}', got '{actual}'"
@@ -2777,7 +2781,7 @@ def check_admin_ipv6_derivation(host) -> Dict[str, Any]:
     result["details"] = (
         f"{result['derived_count']} derived, "
         f"{result['empty_count']} empty (collision), "
-        f"{result['skipped_count']} skipped (no BMC IP)"
+        f"{result['skipped_count']} skipped (missing BMC address)"
     )
     return result
 
@@ -2786,8 +2790,8 @@ def check_discovery_report_ipv6_status(host) -> Dict[str, Any]:
     """TC-FVT-007: Verify discovery report shows ADMIN_IPV4, ADMIN_IPV6
     and ADMIN_IPV6_STATUS per node.
 
-    In dual-stack mode: status is 'derived', 'skipped: collision', or
-    'skipped: no BMC IP'.
+    In dual-stack mode: status is 'derived', a 'skipped: collision...'
+    status, 'skipped: outside admin prefix' or 'skipped: missing BMC address'.
     In ipv4-only mode: status is 'not requested' and ADMIN_IPV6 is empty.
     """
     result: Dict[str, Any] = {
@@ -2820,7 +2824,11 @@ def check_discovery_report_ipv6_status(host) -> Dict[str, Any]:
         result["error"] = "Discovery report has no data rows"
         return result
 
-    valid_statuses_dual = {"derived", "skipped: collision", "skipped: no BMC IP"}
+    valid_statuses_dual = {
+        "derived", "skipped: collision", "skipped: collision with OIM",
+        "skipped: collision with IB_IPV6", "skipped: outside admin prefix",
+        "skipped: missing BMC address",
+    }
     valid_statuses_ipv4 = {"not requested"}
     expected_statuses = (
         valid_statuses_dual if ns["addr_mode"] == "dual-stack"
@@ -2868,8 +2876,9 @@ def check_bmc_ipv6_column(host) -> Dict[str, Any]:
     IPv6 address, empty otherwise.  BMC_IPV6 is an inventory fact — it
     must NOT be suppressed by admin_addr_mode (even in ipv4-only mode,
     OME-discovered IPv6 addresses are preserved).
-    For Magellan (FR-1.3): BMC_IPV6 is always empty (Magellan does not
-    collect iDRAC IPv6 in MVP per Pod Lead decision).
+    For the iDRAC mechanism (FR-1.3): BMC_IPV6 is read from the Redfish
+    EthernetInterfaces and written in dual-stack mode; in ipv4-only mode
+    the column is empty.
     BMC_IPV4 must remain in a separate column, never merged.
     """
     import ipaddress as _ipa
@@ -2911,10 +2920,14 @@ def check_bmc_ipv6_column(host) -> Dict[str, Any]:
         bmc_ipv4 = row[ipv4_idx] if ipv4_idx < len(row) else ""
         svc = row[svc_idx] if svc_idx >= 0 and svc_idx < len(row) else "?"
 
-        if result["mechanism"] == "magellan" and bmc_ipv6:
-            # Magellan: BMC_IPV6 must be empty per FR-1.3
+        if (
+            result["mechanism"] in ("idrac", "magellan")
+            and result["addr_mode"] != "dual-stack"
+            and bmc_ipv6
+        ):
+            # iDRAC: BMC_IPV6 is recorded only in dual-stack mode (FR-3.3)
             bad_rows.append(
-                f"{svc}: Magellan but BMC_IPV6='{bmc_ipv6}' (should be empty)"
+                f"{svc}: iDRAC ipv4-only but BMC_IPV6='{bmc_ipv6}' (should be empty)"
             )
             continue
 

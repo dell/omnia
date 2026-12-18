@@ -228,9 +228,9 @@ TEST_NAMES: Dict[str, str] = {
         "Verify OMRS IPv6 URL uses brackets with /api/v1 prefix"
     ),
 
-    # Magellan BMC_IPV6 TC-FVT-014 (V011-V012)
-    "magellan_bmc_ipv6_empty": (
-        "Verify Magellan leaves BMC_IPV6 empty for every row"
+    # iDRAC BMC_IPV6 TC-FVT-014 (V011-V012)
+    "idrac_bmc_ipv6": (
+        "Verify iDRAC BMC_IPV6 follows admin_addr_mode and derives ADMIN_IPV6"
     ),
     "magellan_canonical_header_layout": (
         "Verify PXE mapping header includes ADMIN_IPV6 and BMC_IPV6"
@@ -536,12 +536,12 @@ TEST_LOG_MSGS: Dict[str, str] = {
         "OMRS IPv6 URL not bracketed correctly: {url}"
     ),
 
-    # Magellan BMC_IPV6 TC-FVT-014 (V011-V012)
-    "magellan_bmc_ipv6_empty_ok": (
-        "Magellan row BMC_IPV6 is correctly empty for server '{service_tag}'"
+    # iDRAC BMC_IPV6 TC-FVT-014 (V011-V012)
+    "idrac_bmc_ipv6_ok": (
+        "iDRAC BMC_IPV6, ADMIN_IPV6 and IB_IPV6 are consistent for '{service_tag}'"
     ),
-    "magellan_bmc_ipv6_empty_failed": (
-        "Magellan row BMC_IPV6 is NOT empty for server '{service_tag}': '{value}'"
+    "idrac_bmc_ipv6_failed": (
+        "iDRAC BMC_IPV6 check failed: {error}"
     ),
     "magellan_header_layout_ok": (
         "PXE mapping header includes ADMIN_IPV6 and BMC_IPV6 in canonical order"

@@ -111,9 +111,7 @@ These cases validate the input configuration and credentials before executing di
 | 20224 | `DISCOVERY_FVT_VALIDATE_V010` | `test_omrs_ipv6_url_brackets` | `dual_stack` | functional | OMRS IPv6 URL uses brackets with /api/v1 prefix. | api_url is `https://[fd00::101]/api/v1`. |
 | 20225 | `DISCOVERY_FVT_VALIDATE_V010` | `test_omrs_ipv4_url_no_brackets` | `dual_stack` | functional | OMRS IPv4 URL has no brackets with /api/v1 prefix. | api_url is `https://192.168.1.101/api/v1`. |
 | 20226 | `DISCOVERY_FVT_VALIDATE_V010` | `test_omrs_hostname_url_no_brackets` | `dual_stack` | functional | OMRS hostname URL has no brackets with /api/v1 prefix. | api_url is `https://omrs.omnia.test/api/v1`. |
-| 20227 | `DISCOVERY_FVT_VALIDATE_V011` | `test_magellan_bmc_ipv6_empty_basic` | `dual_stack` | functional | Magellan BMC_IPV6 is empty for all rows (batch check). | BMC_IPV6 empty, BMC_IP populated. |
-| 20228 | `DISCOVERY_FVT_VALIDATE_V011` | `test_magellan_bmc_ipv6_empty_per_row` | `dual_stack` | functional | Each Magellan row individually has empty BMC_IPV6. | Per-row BMC_IPV6 assertion. |
-| 20229 | `DISCOVERY_FVT_VALIDATE_V011` | `test_magellan_bmc_ipv4_still_populated` | `dual_stack` | functional | BMC_IP (IPv4) is populated for every Magellan row. | BMC_IP non-empty. |
+| 20227 | `DISCOVERY_FVT_VALIDATE_V011` | `test_idrac_bmc_ipv6` | `dual_stack` | functional | iDRAC BMC_IPV6, ADMIN_IPV6 and IB_IPV6 follow admin_addr_mode (empty in ipv4-only; global/ULA and BMC_IPV6-derived in dual-stack). | BMC_IPV4 populated; IPv6 columns consistent. |
 | 20230 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_has_ipv6_columns` | `dual_stack` | functional | PXE mapping header includes ADMIN_IPV6 and BMC_IPV6. | Canonical header check. |
 | 20231 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_column_order` | `dual_stack` | functional | Columns in order: IB_IPV6, ADMIN_IPV6, BMC_IPV6, XNAME. | Column index ordering. |
 | 20232 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_total_count` | `dual_stack` | functional | Header has exactly 15 columns (canonical + XNAME). | Column count = 15. |

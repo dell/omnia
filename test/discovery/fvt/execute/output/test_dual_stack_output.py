@@ -66,7 +66,7 @@ def test_ipv6_columns_in_mapping(host):
 @pytest.mark.order(40142)
 def test_admin_ipv6_derivation(host):
     """DISCOVERY_FVT_EXECUTE_V042: TC-FVT-005 — Verify ADMIN_IPV6 derived
-    from BMC_IPV4 using the formula (ipv6_subnet + octet3*256 + octet4)
+    from BMC_IPV6 using the formula (ipv6_subnet + last 16 bits of BMC_IPV6)
     in dual-stack mode, or empty in ipv4-only mode."""
     tc = TC["admin_ipv6_derivation"]
     tl = TestLogger(TEST_NAMES["admin_ipv6_derivation"], tc["id"])
@@ -123,7 +123,7 @@ def test_discovery_report_ipv6_status(host):
 def test_bmc_ipv6_column(host):
     """DISCOVERY_FVT_EXECUTE_V044: TC-FVT-012 — Verify BMC_IPV6 column:
     - OME: populated if OME reports IPv6, empty otherwise
-    - Magellan: always empty per FR-1.3 MVP decision
+    - iDRAC: populated in dual-stack mode, empty in ipv4-only mode
     BMC_IPV4 must remain in a separate column."""
     tc = TC["bmc_ipv6_column"]
     tl = TestLogger(TEST_NAMES["bmc_ipv6_column"], tc["id"])

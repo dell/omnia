@@ -86,10 +86,10 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "Verify OMRS IPv6 URL uses brackets with /api/v1 prefix",
     },
 
-    # ── Validate — Magellan BMC_IPV6 TC-FVT-014 (V011-V012) ──────────────
-    "magellan_bmc_ipv6_empty": {
+    # ── Validate — iDRAC BMC_IPV6 TC-FVT-014 (V011-V012) ─────────────────
+    "idrac_bmc_ipv6": {
         "id": "DISCOVERY_FVT_VALIDATE_V011",
-        "title": "Verify Magellan leaves BMC_IPV6 empty for every row",
+        "title": "Verify iDRAC BMC_IPV6 follows admin_addr_mode and derives ADMIN_IPV6",
     },
     "magellan_canonical_header_layout": {
         "id": "DISCOVERY_FVT_VALIDATE_V012",
