@@ -266,6 +266,26 @@ class TestNidFormatHostnames:
             f"but got: {hostname_errors}"
         )
 
+    @pytest.mark.parametrize("hostname", ["nid007", "nid042"])
+    def test_nid_zero_padded_variants(self, tmp_path, hostname):
+        """ORCH_UT_HN_014: Zero-padded NIDs like nid007, nid042 accepted per AC-006."""
+        project_dir = _create_project_dir(
+            tmp_path,
+            csv_header=list(CANONICAL_HEADERS),
+            csv_rows=[_base_csv_row(hostname)],
+            dns_enabled=True,
+        )
+        config_data = {
+            "pxe_mapping_file_path": "",
+            "admin_network_subnet": "172.16.107.0",
+            "admin_network_netmask_bits": "24",
+        }
+        errors = validate(config_data, project_dir)
+        hostname_errors = [e for e in errors if "hostname" in e.lower()]
+        assert hostname_errors == [], (
+            f"NID hostname '{hostname}' should be accepted, but got: {hostname_errors}"
+        )
+
 
 # ===================================================================
 # TC-UT-HN-003: Edge cases - nid-prefixed custom names
@@ -488,6 +508,7 @@ class TestInvalidHostnames:
         assert len(hostname_errors) > 0, (
             "nid0 should be rejected when dns_enabled=True per AC-004"
         )
+        assert any("nid format" in e.lower() for e in hostname_errors)
 
     def test_nid00_rejected(self, tmp_path):
         """ORCH_UT_HN_045: nid00 rejected (zero-number NID rejected when dns_enabled=True per AC-004)."""
@@ -507,6 +528,7 @@ class TestInvalidHostnames:
         assert len(hostname_errors) > 0, (
             "nid00 should be rejected when dns_enabled=True per AC-004"
         )
+        assert any("nid format" in e.lower() for e in hostname_errors)
 
     def test_nid000_rejected(self, tmp_path):
         """ORCH_UT_HN_046: nid000 rejected (zero-number NID rejected when dns_enabled=True per AC-004)."""
@@ -526,6 +548,27 @@ class TestInvalidHostnames:
         assert len(hostname_errors) > 0, (
             "nid000 should be rejected when dns_enabled=True per AC-004"
         )
+        assert any("nid format" in e.lower() for e in hostname_errors)
+
+    def test_nid0000_rejected(self, tmp_path):
+        """ORCH_UT_HN_046b: nid0000 rejected (4-digit zero-number NID rejected per AC-004)."""
+        project_dir = _create_project_dir(
+            tmp_path,
+            csv_header=list(CANONICAL_HEADERS),
+            csv_rows=[_base_csv_row("nid0000")],
+            dns_enabled=True,
+        )
+        config_data = {
+            "pxe_mapping_file_path": "",
+            "admin_network_subnet": "172.16.107.0",
+            "admin_network_netmask_bits": "24",
+        }
+        errors = validate(config_data, project_dir)
+        hostname_errors = [e for e in errors if "hostname" in e.lower()]
+        assert len(hostname_errors) > 0, (
+            "nid0000 should be rejected when dns_enabled=True per AC-004"
+        )
+        assert any("nid format" in e.lower() for e in hostname_errors)
 
     def test_hostname_whitespace_rejected(self, tmp_path):
         """ORCH_UT_HN_047: gpu worker rejected (contains whitespace per AC-002)."""
