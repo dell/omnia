@@ -111,7 +111,7 @@
 - name: Validate TTL is non-zero (VRT-68125)
   ansible.builtin.assert:
     that:
-      - _tr_token_ttl | trim not in ['0', '0s', '0m', '0h']
+      - _tr_token_ttl | trim | regex_search('^0+[hms]?$|^(0+[hms])+$') is none
     fail_msg: >-
       k8s_bootstrap_token_ttl cannot be zero. VRT-68125 prohibits non-expiring
       bootstrap tokens. Current value: {{ _tr_token_ttl }}
@@ -450,6 +450,7 @@
   delegate_to: k8s_active_cp
   register: _tr_upload_certs_result
   changed_when: true
+  no_log: true
   when: _tr_target_cps | length > 0
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
@@ -457,6 +458,7 @@
 - name: Extract certificate key
   ansible.builtin.set_fact:
     _tr_cert_key: "{{ _tr_upload_certs_result.stdout_lines | last | trim }}"
+  no_log: true
   when: _tr_target_cps | length > 0
 
 # -------------------------------------------------------------------------
