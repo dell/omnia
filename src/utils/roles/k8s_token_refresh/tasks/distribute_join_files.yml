@@ -25,7 +25,7 @@
   register: _tr_dist_probe
   ignore_errors: true
 
-- name: "Warn if {{ _tr_dist_cp_ip }} is unreachable"
+- name: "Warn when CP is unreachable: {{ _tr_dist_cp_ip }}"
   ansible.builtin.debug:
     msg: >-
       WARNING: CP {{ _tr_dist_cp_ip }} is not reachable on port 22.
@@ -33,7 +33,7 @@
   when: _tr_dist_probe.failed | default(false)
 
 # Register target CP as dynamic host for Ansible native delegation
-- name: "Register {{ _tr_dist_cp_ip }} as dynamic host for distribution"
+- name: "Register dynamic host for distribution: {{ _tr_dist_cp_ip }}"
   ansible.builtin.add_host:
     name: "k8s_dist_cp_{{ _tr_dist_cp_ip | replace('.', '_') }}"
     ansible_host: "{{ _tr_dist_cp_ip }}"

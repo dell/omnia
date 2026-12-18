@@ -102,6 +102,6 @@
   delegate_to: k8s_active_cp
   when: _tr_current_node_role == 'control_plane'
 
-- name: "Join config written for {{ _tr_node_ip }} ({{ _tr_current_node_role }})"
+- name: "Display join config path for node: {{ _tr_node_ip }}"
   ansible.builtin.debug:
     msg: "{{ k8s_join_base }}/{{ _tr_node_ip }}/join.yaml"
