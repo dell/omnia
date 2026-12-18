@@ -56,7 +56,7 @@ class Reply:
 
 def make_client(mechanism="ome", page_size=2):
     client = inventory.OMEClient(
-        "10.0.0.5", "admin", "secret", False, page_size, None, mechanism
+        "10.0.0.5", "admin", "secret", None, page_size, None, mechanism
     )
     client.session = mock.MagicMock()
     return client
@@ -74,10 +74,12 @@ class TestAuthentication:
         assert inventory.OMEClient("10.0.0.5", "u", "p", page_size=0).page_size == 1
         assert inventory.OMEClient("10.0.0.5", "u", "p", page_size=99999).page_size == 1000
 
-    def test_insecure_connection_warns_through_the_module(self):
+    def test_tls_verification_is_on_by_default(self):
         module = StubModule({})
-        inventory.OMEClient("10.0.0.5", "u", "p", False, 10, module)
-        assert any("SSL verification disabled" in w for w in module.warnings)
+        client = inventory.OMEClient("10.0.0.5", "u", "p", None, 10, module)
+        assert client.session.verify is True
+        assert client.base_url.startswith("https://")
+        assert not module.warnings
 
     @pytest.mark.parametrize("status", [200, 201])
     def test_successful_login_keeps_the_token_and_clears_the_password(self, status):
@@ -590,7 +592,7 @@ PARAMS = {
     "console_username": "admin",
     "console_password": "secret",
     "device_type": 1000,
-    "verify_ssl": False,
+    "ca_path": None,
     "page_size": 200,
 }
 
@@ -728,14 +730,11 @@ class TestMain:
         assert "secret detail" not in exited.result["msg"]
         assert MainClient.logged_out is True
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="DEFECT: SSLError is a ConnectionError, so the SSL branch of main() is unreachable "
-        "and a certificate failure is reported as a connection failure",
-    )
     def test_a_certificate_failure_is_reported_as_one(self, run_main):
         exited, _ = run_main(error=inventory.SSLError())
-        assert "SSL certificate validation failed" in exited.result["msg"]
+        assert exited.failed
+        assert "TLS certificate verification failed for OMRS" in exited.result["msg"]
+        assert "Failed to connect" not in exited.result["msg"]
 
     def test_an_http_error_names_the_status(self, run_main):
         response = mock.Mock(status_code=503)

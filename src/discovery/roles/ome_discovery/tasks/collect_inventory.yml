@@ -13,6 +13,21 @@
 # limitations under the License.
 ---
 
+- name: Check the OME CA or pinned certificate file
+  ansible.builtin.stat:
+    path: "{{ discovery_ome_trust_cert }}"
+  register: discovery_ome_trust_cert_stat
+  when: discovery_mechanism == 'ome'
+
+- name: Require the OME CA or pinned certificate file
+  ansible.builtin.assert:
+    that:
+      - discovery_ome_trust_cert_stat.stat.exists
+      - discovery_ome_trust_cert_stat.stat.isreg | default(false)
+    fail_msg: "{{ discovery_ome_trust_cert_missing_msg }}"
+    quiet: true
+  when: discovery_mechanism == 'ome'
+
 - name: Collect server inventory from the discovery console
   ome_server_inventory:
     discovery_mechanism: "{{ discovery_mechanism }}"
@@ -21,6 +36,7 @@
     console_password: "{{ vars[discovery_console_password_var] }}"
     device_type: "{{ ome_server_device_type }}"
     page_size: "{{ ome_page_size }}"
+    ca_path: "{{ discovery_ome_trust_cert if discovery_mechanism == 'ome' else omit }}"
   register: ome_inventory_result
   no_log: true
 

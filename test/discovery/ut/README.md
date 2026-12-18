@@ -50,6 +50,8 @@ and unchanged.
 | `DISC_UT_326`--`344` | `test_module_entry_points.py` | Validation engine helpers, credential rules and module, BMC configuration module (TC-UT-002, 003, 005) |
 | `DISC_UT_267`--`270` | `test_console_helpers.py` | Mechanism-aware console helpers: profile per mechanism (REST root, credential keys), unsupported mechanism, device lookup without a match (TC-FVT-011) |
 | `DISC_UT_345`--`395` | `test_ome_server_inventory.py` | OME/OMRS inventory client, group and location maps, server extraction, entry point (TC-UT-005, 006, 007) |
+| `DISC_UT_396`--`411` | `test_ome_https_verification.py` | Verified HTTPS to OME: CA or pinned leaf as trust anchor, no bypass option for OME, OMRS unchanged, TLS failures not retried or swallowed, role wiring, real TLS handshake (GH-5753) |
+| (unnumbered) | `test_tls_trust.py` | Common TLS trust design with real handshakes: CA or pinned leaf detection, wrong CA, wrong or replaced leaf, expired, not yet valid, IP/hostname mismatch, bad or mixed certificate files, handshake failure, no authentication before verification |
 
 ## Traceability to the ER-DISC-002 test plan
 
@@ -95,7 +97,6 @@ export PATH=/opt/omnia/venv/bin:$PATH   # ansible-vault and ansible-playbook are
 python -m pytest ut -q --cov=../../src/discovery/plugins --cov-report=term-missing
 ```
 
-`ansible_stub.py` is the shared stub of `AnsibleModule` used by the module entry point tests. Two tests are marked `xfail(strict=True)` because they document defects of the source; they fail the run once the source is fixed, which is the signal to remove the marker:
+`ansible_stub.py` is the shared stub of `AnsibleModule` used by the module entry point tests. One test is marked `xfail(strict=True)` because it documents a defect of the source; it fails the run once the source is fixed, which is the signal to remove the marker:
 
 - `test_an_idrac_nic_is_never_the_first_nic`: the iDRAC exclusion of `ome_server_inventory.py` compares `"iDRAC"` with an upper-cased `NicId`, so an iDRAC NIC is never skipped.
-- `test_a_certificate_failure_is_reported_as_one`: `SSLError` is a `ConnectionError`, so the SSL branch of `ome_server_inventory.py` is unreachable and a certificate failure is reported as a connection failure.

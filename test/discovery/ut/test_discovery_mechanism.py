@@ -261,7 +261,7 @@ class TestInventoryClientMechanism:
         client.session.delete = mock.MagicMock()
         client.logout()
         client.session.delete.assert_called_once_with(
-            expected_url, timeout=client.HTTP_TIMEOUT)
+            expected_url, timeout=client.HTTP_TIMEOUT, allow_redirects=False)
 
 
 # ─── Cross-component contract ────────────────────────────────────────────────
