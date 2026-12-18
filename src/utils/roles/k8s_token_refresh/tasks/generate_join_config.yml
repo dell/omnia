@@ -1,0 +1,111 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+---
+# Generate a JoinConfiguration for a single node.
+# Called in a loop from main.yml with _tr_node_ip as the loop variable.
+
+- name: "Create fresh bootstrap token for {{ _tr_node_ip }}"
+  ansible.builtin.command:
+    cmd: "kubeadm token create --ttl {{ _tr_token_ttl | trim }}"
+  delegate_to: k8s_active_cp
+  register: _tr_token_result
+  changed_when: true
+  no_log: true
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: "Validate token creation for {{ _tr_node_ip }}"
+  ansible.builtin.assert:
+    that:
+      - _tr_token_result.stdout | trim | length > 0
+    fail_msg: "Token creation failed for {{ _tr_node_ip }}"
+    quiet: true
+  no_log: true
+
+- name: "Create join config directory for {{ _tr_node_ip }}"
+  ansible.builtin.file:
+    path: "{{ k8s_join_base }}/{{ _tr_node_ip }}"
+    state: directory
+    mode: "0700"
+    owner: root
+    group: root
+  delegate_to: k8s_active_cp
+
+- name: "Determine node role for {{ _tr_node_ip }}"
+  ansible.builtin.set_fact:
+    _tr_current_node_role: "{{ _tr_ip_role_map[_tr_node_ip] | default('worker') }}"
+
+- name: "Write worker JoinConfiguration for {{ _tr_node_ip }}"
+  ansible.builtin.copy:
+    dest: "{{ k8s_join_base }}/{{ _tr_node_ip }}/join.yaml"
+    mode: "0600"
+    owner: root
+    group: root
+    content: |
+      apiVersion: kubeadm.k8s.io/v1beta3
+      kind: JoinConfiguration
+      discovery:
+        bootstrapToken:
+          apiServerEndpoint: "{{ _tr_api_endpoint | trim }}"
+          token: "{{ _tr_token_result.stdout | trim }}"
+          caCertHashes:
+            - "sha256:{{ _tr_ca_hash }}"
+      nodeRegistration:
+        criSocket: unix:///var/run/crio/crio.sock
+        name: "{{ _tr_node_ip }}"
+      {% if _tr_haproxy_mode %}
+        ignorePreflightErrors:
+          - Port-10250
+      {% endif %}
+  delegate_to: k8s_active_cp
+  no_log: true
+  when: _tr_current_node_role == 'worker'
+
+- name: "Write control-plane JoinConfiguration for {{ _tr_node_ip }}"
+  ansible.builtin.copy:
+    dest: "{{ k8s_join_base }}/{{ _tr_node_ip }}/join.yaml"
+    mode: "0600"
+    owner: root
+    group: root
+    content: |
+      apiVersion: kubeadm.k8s.io/v1beta3
+      kind: JoinConfiguration
+      discovery:
+        bootstrapToken:
+          apiServerEndpoint: "{{ _tr_api_endpoint | trim }}"
+          token: "{{ _tr_token_result.stdout | trim }}"
+          caCertHashes:
+            - "sha256:{{ _tr_ca_hash }}"
+      controlPlane:
+        certificateKey: "{{ _tr_cert_key }}"
+        localAPIEndpoint:
+          advertiseAddress: "{{ _tr_node_ip }}"
+          bindPort: 6443
+      nodeRegistration:
+        criSocket: unix:///var/run/crio/crio.sock
+        name: "{{ _tr_node_ip }}"
+      {% if _tr_haproxy_mode %}
+        ignorePreflightErrors:
+          - Port-10250
+      {% endif %}
+      patches:
+        directory: "{{ kubeadm_patch_dir }}"
+  delegate_to: k8s_active_cp
+  no_log: true
+  when: _tr_current_node_role == 'control_plane'
+
+- name: "Display join config path for node: {{ _tr_node_ip }}"
+  ansible.builtin.debug:
+    msg: "{{ k8s_join_base }}/{{ _tr_node_ip }}/join.yaml"
