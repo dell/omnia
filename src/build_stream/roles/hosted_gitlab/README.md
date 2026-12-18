@@ -44,6 +44,15 @@ socket is owned by root. The socket cannot be mounted read-only because runner
 jobs must create, start, and remove containers. Running this container as a
 non-root UID would therefore prevent the executor from accessing the socket.
 
+On SELinux-enforcing hosts, a confined `container_t` process is denied
+`connectto` on the Podman API socket (`container_runtime_t`), and relabeling
+the socket file cannot grant it. The runner container therefore sets
+`SecurityLabelDisable=true`, and the socket is mounted without a relabel
+suffix so the host runtime socket keeps its own label. Socket access already
+makes the runner root-equivalent on the host, so SELinux confinement adds
+little protection here. Job and helper containers created through the API
+remain confined.
+
 The runner daemon and the executor's job and helper containers (`network_mode`
 in `config.toml`) are isolated on `gitlab_runner_net`. Managed executor settings
 (`image`, `helper_image`, `pull_policy`, `network_mode`) are reconciled in an

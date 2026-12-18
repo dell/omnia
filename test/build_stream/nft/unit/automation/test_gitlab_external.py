@@ -173,12 +173,21 @@ class TestProjectAndRunner:
         assert not _run(ext.check_external_runner, {**routes, RUNNERS: []},
                         journal=journal)["success"]
 
-    def test_runner_registered_by_omnia_fails(self):
-        """GIVEN a journal runner entry that is not user_provided THEN the check fails."""
+    def test_runner_registered_by_omnia_fails_in_external_runner_mode(self):
+        """GIVEN compatibility mode THEN an Omnia-created runner fails ownership checks."""
         journal = {"path": "j", "text": "", "rc": 0,
                    "data": {"resources": [{"type": "runner", "action": "created"}]}}
         assert not _run(ext.check_external_runner, {PROJECT: {"id": 7}, RUNNERS: [{"id": 1}]},
                         journal=journal)["success"]
+
+    def test_runner_registered_by_omnia_passes_in_oim_runner_mode(self):
+        """GIVEN OIM mode THEN an online journal-owned runner passes."""
+        journal = {"path": "j", "text": "", "rc": 0,
+                   "data": {"resources": [{"type": "runner", "action": "created",
+                                            "placement": "oim", "runner_id": 1}]}}
+        connection = _connection(config={**CONFIG, "gitlab_runner_mode": "oim"})
+        assert _run(ext.check_external_runner, {PROJECT: {"id": 7}, RUNNERS: [{"id": 1}]},
+                    journal=journal, connection=connection)["success"]
 
     def test_ci_token_check(self):
         """GIVEN one valid omnia-ci token recorded in the journal THEN the check passes."""

@@ -31,10 +31,15 @@
       {{ ((gitlab_external_url | default('')) ~ (gitlab_project_namespace | default('')) ~ (gitlab_project_name | default('')))
          is search('\\{\\{|\\{%|\\{#') }}
 
+- name: Resolve the external GitLab runner mode
+  ansible.builtin.set_fact:
+    _egl_runner_mode: "{{ gitlab_runner_mode | default('external', true) | trim | lower }}"
+
 - name: Validate external mode prerequisites
   ansible.builtin.assert:
     that:
       - gitlab_mode | default('') == 'external'
+      - _egl_runner_mode in ['external', 'oim']
       - enable_build_stream | default(false) | bool
       - gitlab_external_url | default('') is match('^https://')
       - gitlab_project_namespace | default('') | length > 0

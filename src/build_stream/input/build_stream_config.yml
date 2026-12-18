@@ -56,6 +56,18 @@ build_stream_port: 8010
 # Upgrade note: existing deployments must add gitlab_mode: "hosted".
 gitlab_mode: ""
 
+# Optional: GitLab Runner lifecycle and placement
+# Accepted values:
+#   gitlab_host - Omnia deploys the runner on the hosted GitLab server
+#   external    - A GitLab administrator provides and manages the runner
+#   oim         - Omnia deploys and manages the runner on the OIM
+# Compatibility defaults when omitted:
+#   hosted GitLab -> gitlab_host
+#   external GitLab -> external
+# POC support: hosted/gitlab_host, external/external, external/oim
+# Default: derived from gitlab_mode
+# gitlab_runner_mode: ""
+
 # Target host for GitLab deployment / cleanup
 # Required when gitlab_mode is hosted; ignored (with a warning) when external
 # Accepted values: IP address of the server where GitLab will be installed

@@ -27,6 +27,16 @@
   until: _egl_project_lookup is succeeded
   no_log: true
 
+- name: Fail closed when the resolved project path is not exact
+  ansible.builtin.fail:
+    msg: >-
+      GitLab resolved '{{ _egl_project_path }}' to
+      '{{ _egl_project_lookup.json.path_with_namespace | default('unknown') }}'.
+      Refusing to adopt a renamed or deletion-scheduled project.
+  when:
+    - _egl_project_lookup.status == 200
+    - _egl_project_lookup.json.path_with_namespace | default('') != _egl_project_path
+
 - name: Fail closed when a same-named project is not owned by Omnia
   ansible.builtin.fail:
     msg: "{{ external_gitlab_collision_msg }}"

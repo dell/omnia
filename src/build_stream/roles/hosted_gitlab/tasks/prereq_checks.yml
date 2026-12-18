@@ -29,6 +29,13 @@
     file: "{{ input_project_dir }}/build_stream_config.yml"
   run_once: true
 
+- name: Validate the hosted GitLab runner mode
+  ansible.builtin.assert:
+    that:
+      - gitlab_runner_mode | default('gitlab_host', true) == 'gitlab_host'
+    fail_msg: "Hosted GitLab currently supports gitlab_runner_mode: gitlab_host only."
+    quiet: true
+
 - name: Check gitlab_host for Jinja template injection patterns
   ansible.builtin.set_fact:
     _gitlab_host_has_jinja: "{{ (gitlab_host | default('')) is search('\\{\\{|\\{%|\\{#') }}"

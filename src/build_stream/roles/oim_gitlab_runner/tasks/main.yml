@@ -1,0 +1,155 @@
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-SECRETS-001.5, CG-SECRETS-001.4, CG-CERT-001.1,
+# CG-CERT-001.5, CG-CICD-001.2, CG-CICD-001.6, CG-PATH-001.1,
+# CG-PATH-001.2, CG-PATH-001.4
+# ****
+
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+- name: Validate the OIM Runner role interface
+  ansible.builtin.assert:
+    that:
+      - oim_runner_gitlab_url is match('^https://')
+      - oim_runner_project_id | string is match('^[0-9]+$')
+      - oim_runner_api_token | default('') | length > 0
+      - oim_runner_journal_path | length > 0
+      - oim_runner_run_id | length > 0
+    fail_msg: "The OIM Runner role requires a verified HTTPS GitLab URL, project ID, API token and journal context."
+    quiet: true
+  no_log: true
+
+- name: Reuse the hosted Runner host prerequisites on the OIM
+  ansible.builtin.include_role:
+    name: hosted_gitlab
+    tasks_from: install_packages.yml
+
+- name: List project runners before OIM Runner reconciliation
+  ansible.builtin.uri:
+    url: "{{ oim_runner_gitlab_url }}/api/v4/projects/{{ oim_runner_project_id }}/runners?per_page=100"
+    method: GET
+    headers:
+      PRIVATE-TOKEN: "{{ oim_runner_api_token }}"
+    ca_path: "{{ oim_runner_ca_path | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    status_code: [200]
+  register: _ogr_project_runners
+  no_log: true
+
+- name: Select the OIM-managed project runner
+  ansible.builtin.set_fact:
+    _ogr_matching_runners: >-
+      {{ _ogr_project_runners.json
+         | selectattr('description', 'equalto', oim_runner_description)
+         | list }}
+
+- name: Reject duplicate OIM-managed project runners
+  ansible.builtin.assert:
+    that:
+      - _ogr_matching_runners | length <= 1
+    fail_msg: >-
+      Multiple runners named '{{ oim_runner_description }}' are assigned to this project.
+      The GitLab administrator must remove the duplicates before Omnia is rerun.
+    quiet: true
+
+- name: Check the local OIM Runner configuration
+  ansible.builtin.stat:
+    path: "{{ oim_runner_config_file }}"
+  register: _ogr_local_config
+
+- name: Fail closed when remote and local Runner state disagree
+  ansible.builtin.assert:
+    that:
+      - >-
+        (_ogr_matching_runners | length == 1 and _ogr_local_config.stat.exists)
+        or (_ogr_matching_runners | length == 0 and not _ogr_local_config.stat.exists)
+    fail_msg: >-
+      The external GitLab Runner record and OIM Runner configuration disagree. A Runner
+      authentication token cannot be recovered after creation. Use the owned-resource
+      cleanup procedure before rerunning Omnia; no Runner was created or deleted.
+    quiet: true
+
+- name: Create the project-scoped OIM Runner
+  ansible.builtin.uri:
+    url: "{{ oim_runner_gitlab_url }}/api/v4/user/runners"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ oim_runner_api_token }}"
+    ca_path: "{{ oim_runner_ca_path | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    body_format: json
+    body:
+      runner_type: project_type
+      project_id: "{{ oim_runner_project_id | int }}"
+      description: "{{ oim_runner_description }}"
+      run_untagged: true
+      locked: true
+      tag_list:
+        - omnia
+    status_code: [201]
+  register: _ogr_create
+  when: _ogr_matching_runners | length == 0
+  no_log: true
+
+- name: Keep the one-time Runner credentials in memory
+  ansible.builtin.set_fact:
+    _egl_oim_runner_id: >-
+      {{ (_ogr_create.json.id if _ogr_create is not skipped else _ogr_matching_runners[0].id) | string }}
+    _ogr_auth_token: "{{ _ogr_create.json.token if _ogr_create is not skipped else '' }}"
+  no_log: true
+
+- name: Record the OIM Runner before local deployment
+  ansible.builtin.include_role:
+    name: external_gitlab
+    tasks_from: record_oim_runner.yml
+
+- name: Gather OIM facts required by the Runner deployment
+  ansible.builtin.setup:
+
+- name: Ensure the Runner certificate directory exists
+  ansible.builtin.file:
+    path: "{{ oim_runner_cert_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install the external GitLab CA for the Runner
+  ansible.builtin.copy:
+    src: "{{ oim_runner_ca_path }}"
+    dest: "{{ oim_runner_cert_dir }}/{{ oim_runner_gitlab_url | urlsplit('hostname') }}.crt"
+    owner: root
+    group: root
+    mode: "0644"
+    remote_src: true
+  register: _gitlab_runner_ca_copy
+  when: oim_runner_ca_path | length > 0
+
+- name: Reuse the hardened hosted Runner deployment
+  ansible.builtin.include_role:
+    name: hosted_gitlab
+    tasks_from: deploy_runner.yml
+  vars:
+    gitlab_external_url_computed: "{{ oim_runner_gitlab_url }}"
+    gitlab_runner_auth_token: "{{ _ogr_auth_token }}"
+    gitlab_project_id: "{{ oim_runner_project_id }}"
+    gitlab_root_token: "{{ oim_runner_api_token }}"
+    gitlab_runner_tls_ca_file: >-
+      {{ ('/etc/gitlab-runner/certs/' ~ (oim_runner_gitlab_url | urlsplit('hostname')) ~ '.crt')
+         if oim_runner_ca_path | length > 0 else '' }}
+    gitlab_runner_description: "{{ oim_runner_description }}"
+  no_log: true

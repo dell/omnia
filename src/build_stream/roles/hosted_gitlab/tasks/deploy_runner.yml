@@ -57,15 +57,6 @@
     name: gitlab_runner-network.service
     state: "{{ 'started' if gitlab_runner_network_exists.rc == 0 else 'restarted' }}"
 
-- name: Remove ALL existing GitLab runner images (any version) before deployment
-  ansible.builtin.shell: |
-    set -o pipefail
-    podman images --format '{{ '{{.Repository}}:{{.Tag}}' }}' | \
-      grep -E 'gitlab-runner|gitlab-runner-helper' | \
-      xargs -r podman rmi -f 2>/dev/null || true
-  changed_when: false
-  failed_when: false
-
 - name: Check if runner container is currently running
   containers.podman.podman_container_info:
     name: "{{ gitlab_runner_container_name }}"
@@ -130,7 +121,9 @@
   ansible.builtin.file:
     path: "{{ gitlab_runner_config_path }}"
     state: directory
-    mode: '0755'
+    owner: root
+    group: root
+    mode: '0700'
 
 - name: Check if runner already registered
   ansible.builtin.stat:
@@ -143,38 +136,59 @@
     state: absent
   when: not gitlab_runner_config_stat.stat.exists
 
-- name: Register GitLab runner with authentication token
-  containers.podman.podman_container:
-    name: gitlab-runner-register
-    image: "{{ gitlab_runner_image }}"
-    state: started
-    detach: false
-    rm: true
-    command:
-      - register
-      - --non-interactive
-      - --url
-      - "{{ gitlab_external_url_computed }}/"
-      - --token
-      - "{{ gitlab_runner_auth_token }}"
-      - --executor
-      - "{{ gitlab_runner_executor }}"
-      - --docker-image
-      - "{{ gitlab_runner_default_image }}"
-      - --docker-pull-policy
-      - "{{ gitlab_runner_pull_policy }}"
-      - --docker-helper-image
-      - "{{ gitlab_runner_helper_image_resolved }}"
-      - --docker-network-mode
-      - "{{ gitlab_runner_network_name }}"
-      - --docker-disable-cache
-      - --description
-      - "{{ gitlab_runner_description }}"
-    volume:
-      - "{{ gitlab_runner_config_path }}:/etc/gitlab-runner{{ gitlab_runner_volume_suffix | default('') }}"
-    network:
-      - "{{ gitlab_runner_network_name }}"
+- name: Register GitLab Runner using a transient tmpfs token file
   when: not gitlab_runner_config_stat.stat.exists
+  no_log: true
+  block:
+    - name: Stage the one-time Runner token in root-only tmpfs
+      ansible.builtin.copy:
+        content: "{{ gitlab_runner_auth_token }}"
+        dest: "{{ gitlab_runner_token_tmpfs_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Register GitLab Runner with authentication token
+      containers.podman.podman_container:
+        name: gitlab-runner-register
+        image: "{{ gitlab_runner_image }}"
+        state: started
+        detach: false
+        rm: true
+        entrypoint: /bin/sh
+        command:
+          - -c
+          - >-
+            export CI_SERVER_URL={{ (gitlab_external_url_computed ~ '/') | quote }};
+            export CI_SERVER_TOKEN="$(cat /run/secrets/runner-token)";
+            exec gitlab-runner register --non-interactive
+            --executor {{ gitlab_runner_executor | quote }}
+            --docker-image {{ gitlab_runner_default_image | quote }}
+            --docker-pull-policy {{ gitlab_runner_pull_policy | quote }}
+            --docker-helper-image {{ gitlab_runner_helper_image_resolved | quote }}
+            --docker-network-mode {{ gitlab_runner_network_name | quote }}
+            --docker-disable-cache
+            --description {{ gitlab_runner_description | quote }}
+            {% if gitlab_runner_tls_ca_file | default('') | length > 0 %}
+            --tls-ca-file {{ gitlab_runner_tls_ca_file | quote }}
+            {% endif %}
+        volume:
+          - "{{ gitlab_runner_config_path }}:/etc/gitlab-runner{{ gitlab_runner_volume_suffix | default('') }}"
+          - "{{ gitlab_runner_token_tmpfs_path }}:/run/secrets/runner-token:ro{{ gitlab_runner_volume_suffix | default('') | replace(':', ',') }}"
+        network:
+          - "{{ gitlab_runner_network_name }}"
+  always:
+    - name: Remove the transient Runner token file
+      ansible.builtin.file:
+        path: "{{ gitlab_runner_token_tmpfs_path }}"
+        state: absent
+
+- name: Protect the Runner configuration containing its authentication token
+  ansible.builtin.file:
+    path: "{{ gitlab_runner_config_file }}"
+    owner: root
+    group: root
+    mode: "0600"
 
 - name: Reconcile managed executor settings in the runner configuration
   ansible.builtin.lineinfile:

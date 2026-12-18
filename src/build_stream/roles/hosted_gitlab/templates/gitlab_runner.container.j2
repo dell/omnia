@@ -27,10 +27,11 @@ ContainerName={{ gitlab_runner_container_name }}
 Image={{ gitlab_runner_image }}
 Network={{ gitlab_runner_network_quadlet }}
 NoNewPrivileges=true
+SecurityLabelDisable=true
 
 # Volume mounts
 Volume={{ gitlab_runner_config_path }}:/etc/gitlab-runner{{ gitlab_runner_volume_suffix | default('') }}
-Volume={{ podman_socket_path }}:{{ docker_socket_path }}{{ gitlab_runner_volume_suffix | default('') }}
+Volume={{ podman_socket_path }}:{{ docker_socket_path }}
 
 # Pull policy
 Pull=missing
