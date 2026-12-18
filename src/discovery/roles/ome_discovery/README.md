@@ -8,7 +8,7 @@ In order:
 
 1. Verifies HTTPS connectivity to the selected console (`discovery_common` / `check_ome_connectivity.yml`).
 2. Loads the credentials of the selected mechanism (`get_ome_credentials.yml`): `ome_username`/`ome_password` or `omrs_username`/`omrs_password`.
-3. Collects server inventory from the console (`collect_inventory.yml`) through the `ome_server_inventory` module, passing `discovery_mechanism` so it uses the right REST API prefix.
+3. Collects server inventory from the console (`collect_inventory.yml`) through the `ome_server_inventory` module, passing `discovery_mechanism` so it uses the right REST API prefix. The call is HTTPS with TLS verification always on: for `ome` the role first requires the file set in `ome_ca_cert_path` (`discovery_config.yml`, mandatory, exposed as `discovery_ome_trust_cert`; a trusted CA certificate or the pinned OME leaf certificate) and passes it as `ca_path`; the module verifies OME before sending credentials. OMRS is unchanged.
 4. Generates the PXE mapping (`generate_pxe_mapping.yml`).
 5. Generates the BMC discovery report (`generate_discovery_report.yml`).
 6. Advances the canonical `bmc_pxe_mapping_file.csv` link to this run's mapping (`publish_pxe_mapping.yml`), only after the mapping and the report exist.
