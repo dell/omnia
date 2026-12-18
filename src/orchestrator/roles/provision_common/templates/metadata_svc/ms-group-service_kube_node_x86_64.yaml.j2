@@ -373,6 +373,7 @@
 
             NODE_IP="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
             # All known control planes for round-robin SCP failover (L2 HA)
+            # | unique deduplicates in case cp_first_ip_list[0] also appears in cp_ip_list
             ALL_CPS=({% for ip in (cp_first_ip_list + cp_ip_list) | unique %}"{{ ip }}" {% endfor %})
             SSH_KEY="/root/.ssh/oim_rsa"
             # Strict IPv4 validation — prevent path traversal
