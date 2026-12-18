@@ -20,6 +20,18 @@ ome_session_url: "https://{{ discovery_console_ip }}{{ discovery_api_prefix }}/S
 ome_devices_url: "https://{{ discovery_console_ip }}{{ discovery_api_prefix }}/DeviceService/Devices"
 ome_device_inventory_url: "https://{{ discovery_console_ip }}{{ discovery_api_prefix }}/DeviceService/Devices({{ device_id }})/InventoryDetails"
 
+# HTTPS trust: the console is always reached over HTTPS with TLS verification
+# enabled. Its certificate is verified against the CA given by the mandatory
+# ome_ca_cert_path input of discovery_config.yml (validated by the input
+# validation, and re-checked here before the inventory call).
+discovery_cluster_ca_cert: "{{ ome_ca_cert_path | default('') | trim }}"
+discovery_cluster_ca_missing_msg: |-
+  The CA certificate for {{ discovery_console_label }} was not found at '{{ discovery_cluster_ca_cert }}'.
+  Discovery reaches {{ discovery_console_label }} only over HTTPS and verifies its certificate
+  against the CA set in ome_ca_cert_path (discovery_config.yml).
+  Action: set ome_ca_cert_path to the absolute path of the CA certificate that issued the
+  {{ discovery_console_label }} certificate for {{ discovery_console_ip }}, then rerun the playbook.
+
 # Discovery credential file (populated by discovery_credentials role)
 discovery_credentials_file: "{{ input_project_dir }}/discovery_credentials.yml"
 discovery_credentials_vault_key: "{{ input_project_dir }}/.discovery_credentials_key"

@@ -13,6 +13,21 @@
 # limitations under the License.
 ---
 
+- name: Check the Omnia cluster root CA certificate
+  ansible.builtin.stat:
+    path: "{{ discovery_cluster_ca_cert }}"
+  register: discovery_cluster_ca_stat
+  when: discovery_mechanism == 'ome'
+
+- name: Require the Omnia cluster root CA certificate
+  ansible.builtin.assert:
+    that:
+      - discovery_cluster_ca_stat.stat.exists
+      - discovery_cluster_ca_stat.stat.isreg | default(false)
+    fail_msg: "{{ discovery_cluster_ca_missing_msg }}"
+    quiet: true
+  when: discovery_mechanism == 'ome'
+
 - name: Collect server inventory from the discovery console
   ome_server_inventory:
     discovery_mechanism: "{{ discovery_mechanism }}"
@@ -21,6 +36,7 @@
     console_password: "{{ vars[discovery_console_password_var] }}"
     device_type: "{{ ome_server_device_type }}"
     page_size: "{{ ome_page_size }}"
+    ca_path: "{{ discovery_cluster_ca_cert if discovery_mechanism == 'ome' else omit }}"
   register: ome_inventory_result
   no_log: true
 

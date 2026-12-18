@@ -21,11 +21,29 @@ OME is Dell OpenManage Enterprise and OMRS is Dell OpenManage Rack Scale.
 import json
 import logging
 import math
+import os
 import re
 import time
 import urllib3
 from urllib.parse import urlparse, urljoin
 from ansible.module_utils.basic import AnsibleModule
+
+try:
+    from ansible.module_utils.tls_trust import TlsTrustError, load_trust_material, make_adapter, verify_server
+except ImportError:
+    # Fallback for direct imports outside Ansible (e.g. unit tests).
+    import importlib.util as _ilu
+    import pathlib as _pl
+    import sys as _sys
+    _tls_path = _pl.Path(__file__).resolve().parent.parent / "module_utils" / "tls_trust.py"
+    _tls_spec = _ilu.spec_from_file_location("tls_trust", str(_tls_path))
+    _tls_mod = _ilu.module_from_spec(_tls_spec)
+    _sys.modules.setdefault("tls_trust", _tls_mod)
+    _tls_spec.loader.exec_module(_tls_mod)
+    TlsTrustError = _tls_mod.TlsTrustError
+    load_trust_material = _tls_mod.load_trust_material
+    make_adapter = _tls_mod.make_adapter
+    verify_server = _tls_mod.verify_server
 
 logger = logging.getLogger("ome_server_inventory")
 
@@ -94,13 +112,24 @@ options:
         required: false
         type: int
         default: 1000
+    ca_path:
+        description:
+            - Path of the PEM certificate (the `ome_ca_cert_path` input) used to verify the
+              OME server certificate. It is either a trusted CA certificate or the pinned
+              OME server (leaf) certificate; the kind is detected from the file.
+            - Applies to OME only. OME is always reached over HTTPS and TLS verification is
+              always enabled; there is no option to disable it.
+            - The console must present a leaf certificate issued by this CA, with its
+              IP address in the subjectAltName.
+            - When omitted, the system trust store of the OIM is used.
+        required: false
+        type: path
     verify_ssl:
         description:
-            - Whether to verify SSL certificates for OME/OMRS connections.
+            - Whether to verify SSL certificates for OMRS connections. Not used for OME,
+              which is always verified (see ca_path).
             - "SECURITY WARNING: The default is false for backward compatibility"
-            - "with self-signed certificates common in enterprise OME/OMRS."
-            - "This default will change to true in a future release."
-            - "Set verify_ssl: true in production environments."
+            - "with self-signed certificates common in enterprise OMRS."
         required: false
         type: bool
         default: false
@@ -121,6 +150,7 @@ EXAMPLES = r'''
     console_ip: "192.168.1.100"
     console_username: "admin"
     console_password: "password"
+    ca_path: "/root/pscerts/lab-ca.crt"
   register: inventory_result
 
 - name: Collect server inventory from OMRS
@@ -194,8 +224,8 @@ class OMEClient:
     # (connect, read) timeout in seconds for every HTTP call to the console
     HTTP_TIMEOUT = (30, 120)
 
-    def __init__(self, ip, username, password, verify_ssl=False, page_size=200, module=None,
-                 discovery_mechanism=DEFAULT_DISCOVERY_MECHANISM):
+    def __init__(self, ip, username, password, ca_path=None, page_size=200, module=None,
+                 discovery_mechanism=DEFAULT_DISCOVERY_MECHANISM, verify_ssl=False):
         if discovery_mechanism not in DISCOVERY_MECHANISMS:
             raise ValueError(f"Unsupported discovery_mechanism '{discovery_mechanism}'")
         profile = DISCOVERY_MECHANISMS[discovery_mechanism]
@@ -206,24 +236,34 @@ class OMEClient:
         self.api_url = f"{self.base_url}{profile['api_prefix']}"
         self.username = username
         self.password = password
-        self.verify_ssl = verify_ssl
+        self.ca_path = ca_path or None
         # Clamp page_size to [1, 1000] to prevent OME overload
         self.page_size = max(1, min(int(page_size), 1000))
         self.session = requests.Session()
-        self.session.verify = verify_ssl
+        if discovery_mechanism == "ome":
+            # OME TLS verification is always on: the configured CA when given,
+            # otherwise the system trust store. It is never disabled.
+            self.session.verify = self.ca_path or True
+        else:
+            self.session.verify = verify_ssl
+            if not verify_ssl:
+                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+                if module:
+                    module.warn(
+                        "SSL verification disabled — connections are not secure. "
+                        "Set verify_ssl: true in production. The default will "
+                        "change to true in a future release."
+                    )
+                else:
+                    logger.warning("SSL verification disabled — connections are not secure")
         self.auth_token = None
         self.auth_status = None
         self.module = module
-        if not verify_ssl:
-            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-            if module:
-                module.warn(
-                    "SSL verification disabled — connections are not secure. "
-                    "Set verify_ssl: true in production. The default will "
-                    "change to true in a future release."
-                )
-            else:
-                logger.warning("SSL verification disabled — connections are not secure")
+
+    def apply_trust(self, material):
+        """Use one verified trust anchor (CA or pinned leaf) for every request of the session."""
+        self.session.verify = material.path
+        self.session.mount("https://", make_adapter(material))
 
     def authenticate(self):
         """Authenticate with the console and obtain the session token."""
@@ -270,6 +310,9 @@ class OMEClient:
                     return response
                 logger.warning("%s returned %s for %s (attempt %d/%d)",
                                self.label, response.status_code, url, attempt, self.MAX_RETRIES)
+            except SSLError:
+                # A certificate failure is not transient: never retry it.
+                raise
             except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
                 logger.warning("Transient error fetching %s (attempt %d/%d): %s",
                                url, attempt, self.MAX_RETRIES, type(exc).__name__)
@@ -397,6 +440,8 @@ class OMEClient:
                 if isinstance(data, list):
                     return {"InventoryInfo": data}
                 return data
+        except SSLError:
+            raise
         except Exception as exc:
             logger.warning("Failed to fetch inventory type '%s' for device %s: %s",
                            inventory_type, device_id, type(exc).__name__)
@@ -426,6 +471,8 @@ class OMEClient:
             if response.status_code == 200:
                 data = response.json()
                 return data.get("value", data) if isinstance(data, dict) else data
+        except SSLError:
+            raise
         except Exception as exc:
             logger.warning("Failed to fetch group %s InventoryDetails: %s",
                            group_id, type(exc).__name__)
@@ -770,6 +817,7 @@ def main():
             "aliases": ["ome_password"],
         },
         "device_type": {"type": "int", "required": False, "default": 1000},
+        "ca_path": {"type": "path", "required": False},
         "verify_ssl": {"type": "bool", "required": False, "default": False},
         "page_size": {"type": "int", "required": False, "default": 200}
     }
@@ -785,19 +833,30 @@ def main():
     console_ip = module.params['console_ip']
     discovery_mechanism = module.params['discovery_mechanism']
     device_type = module.params['device_type']
-    verify_ssl = module.params['verify_ssl']
+    ca_path = module.params.get('ca_path') or None
+    verify_ssl = bool(module.params.get('verify_ssl', False))
     page_size = module.params['page_size']
+    label = DISCOVERY_MECHANISMS.get(discovery_mechanism, {}).get("label", "OME")
 
     client = OMEClient(
         console_ip,
         module.params['console_username'],
         module.params['console_password'],
-        verify_ssl,
+        ca_path,
         page_size,
         module,
-        discovery_mechanism
+        discovery_mechanism,
+        verify_ssl
     )
-    label = client.label
+    trust_source = f"the certificate in ome_ca_cert_path ({ca_path})" if ca_path else "the OIM system trust store"
+
+    if discovery_mechanism == "ome" and ca_path:
+        try:
+            trust = load_trust_material(ca_path, label)
+            verify_server(console_ip, trust, label)
+        except TlsTrustError as exc:
+            module.fail_json(msg=f"Error collecting {label} inventory: {exc}")
+        client.apply_trust(trust)
 
     try:
         if not client.authenticate():
@@ -860,12 +919,19 @@ def main():
             pagination=pagination_stats
         )
 
+    # SSLError is a subclass of ConnectionError, so it must be handled first.
+    except SSLError:
+        module.fail_json(msg=(
+            f"Error collecting {label} inventory: TLS certificate verification failed for "
+            f"{label} at https://{console_ip}, checked against {trust_source}. "
+            f"ome_ca_cert_path must be the CA that issued the {label} certificate or the "
+            f"{label} server certificate itself, and the certificate must list {console_ip} in "
+            "its subjectAltName. TLS verification cannot be disabled."
+        ))
     except ConnectionError:
         module.fail_json(msg=f"Error collecting {label} inventory: Failed to connect to {label}. Check network connectivity and {label} server status.")
     except Timeout:
         module.fail_json(msg=f"Error collecting {label} inventory: Connection to {label} timed out. Check network latency and {label} server responsiveness.")
-    except SSLError:
-        module.fail_json(msg=f"Error collecting {label} inventory: SSL certificate validation failed. Check {label} certificate configuration.")
     except HTTPError as e:
         module.fail_json(msg=f"Error collecting {label} inventory: {label} returned HTTP error {e.response.status_code}. Check {label} server logs.")
     except TooManyRedirects:

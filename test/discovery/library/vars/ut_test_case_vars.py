@@ -827,7 +827,7 @@ UT_TEST_CASE_IDS = {
         {
             345: "test_unsupported_mechanism_is_rejected",
             346: "test_page_size_is_clamped",
-            347: "test_insecure_connection_warns_through_the_module",
+            347: "test_tls_verification_is_on_by_default",
             348: "test_successful_login_keeps_the_token_and_clears_the_password",
             349: "test_failed_login_records_the_status_and_still_clears_the_password",
             350: "test_logout_deletes_the_session_and_ignores_errors",
@@ -918,6 +918,46 @@ UT_TEST_CASE_IDS = {
             393: "test_a_certificate_failure_is_reported_as_one",
             394: "test_an_http_error_names_the_status",
             395: "test_missing_requests_library_fails_before_any_connection",
+        },
+    ),
+    **_class_cases(
+        "test_ome_https_verification.py",
+        "TestClientVerification",
+        {
+            396: "test_the_console_is_always_reached_over_https",
+            397: "test_the_cluster_root_ca_is_the_session_trust_anchor",
+            398: "test_without_a_ca_path_verification_stays_on",
+            399: "test_a_certificate_failure_is_not_retried",
+            400: "test_device_inventory_does_not_swallow_a_certificate_failure",
+            401: "test_group_inventory_does_not_swallow_a_certificate_failure",
+        },
+    ),
+    **_class_cases(
+        "test_ome_https_verification.py",
+        "TestModuleEntryPoint",
+        {
+            402: "test_there_is_no_option_to_disable_verification",
+            403: "test_the_module_source_has_no_verification_bypass",
+            404: "test_a_missing_cluster_root_ca_fails_before_any_connection",
+            405: "test_a_certificate_failure_names_the_cluster_root_ca",
+        },
+    ),
+    **_class_cases(
+        "test_ome_https_verification.py",
+        "TestRoleWiring",
+        {
+            406: "test_the_role_points_at_the_cluster_root_ca",
+            407: "test_the_ca_is_required_before_the_inventory_call",
+            408: "test_console_urls_are_https",
+        },
+    ),
+    **_class_cases(
+        "test_ome_https_verification.py",
+        "TestRealHandshake",
+        {
+            409: "test_a_leaf_issued_by_the_cluster_root_ca_is_accepted",
+            410: "test_an_unrelated_ca_is_rejected",
+            411: "test_the_private_leaf_is_rejected_without_the_cluster_root_ca",
         },
     ),
 }

@@ -232,6 +232,32 @@ under different REST API prefixes. It invokes the shared endpoint check before
 making the inventory call, so the execute flow remains protected even when the
 user does not run precheck separately. The role name is kept for compatibility.
 
+All OME calls use HTTPS with TLS verification always on (OMRS is unchanged for
+now). The trust input is `ome_ca_cert_path`, one PEM file on the OIM holding
+either a trusted CA certificate or the pinned OME server (leaf) certificate.
+
+**TLS trust design** (`plugins/module_utils/tls_trust.py`, reusable by other
+external entities):
+
+1. `validate_discovery_input` checks that `ome_ca_cert_path` is an absolute,
+   existing, readable PEM file (required for `ome` only).
+2. `ome_server_inventory` loads the file and detects its kind: a certificate
+   with `CA:TRUE` (or a bundle of CAs) is a CA; a single server certificate is
+   a leaf to pin. A bundle mixing CA and server certificates, or holding
+   several server certificates, is rejected. Expired or not-yet-valid
+   certificates and leaves without serverAuth are rejected.
+3. Before any credential or API request, a handshake verifies the OME
+   certificate. CA mode verifies chain, dates and IP SAN against the CA. Leaf
+   mode verifies the exact certificate (OpenSSL partial-chain trust plus a
+   byte-for-byte comparison), dates, IP SAN and serverAuth, with no need for
+   the issuing CA.
+4. The same trust context is applied to every later request of the session.
+   Failures never fall back to an insecure connection and are never retried.
+   Messages name OME and the reason (wrong CA, wrong or replaced pinned leaf,
+   expired, not yet valid, SAN mismatch, handshake failure).
+
+The helper uses only the standard library and the `openssl` CLI.
+
 #### Discovery mechanism resolution
 
 `discovery_setup` resolves the mechanism once, after loading
