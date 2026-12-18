@@ -1,0 +1,90 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+
+"""Unit tests for bounded, transient-only Docker Hub login retry behavior."""
+
+import unittest
+from unittest.mock import Mock, patch
+
+import requests
+
+import source_loader  # noqa: F401  # pylint: disable=unused-import
+
+from ansible.module_utils.repo_manager import process_parallel
+
+
+def _response(status_code):
+    return Mock(status_code=status_code)
+
+
+class DockerHubLoginRetryTests(unittest.TestCase):
+    """A slow or throttled Docker Hub login is retried; a wrong password is not."""
+
+    def _load(self, side_effect):
+        with patch.object(
+            process_parallel, "load_repository_credentials",
+            return_value={"docker_username": "user", "docker_password": "pw"},
+        ), patch.object(
+            process_parallel.requests, "post", side_effect=side_effect
+        ) as post, patch.object(process_parallel.time, "sleep") as sleep:
+            return post, sleep, process_parallel.load_docker_credentials("f.yml", "key")
+
+    def test_success_logs_in_once_without_sleep(self):
+        """A successful login returns the user and an encrypted secret."""
+        post, sleep, result = self._load([_response(200)])
+        self.assertEqual(result[0], "user")
+        self.assertNotEqual(result[1], "pw")
+        post.assert_called_once()
+        sleep.assert_not_called()
+
+    def test_timeout_is_retried_then_succeeds(self):
+        """A login timeout is retried after the first delay."""
+        post, sleep, result = self._load([requests.Timeout(), _response(200)])
+        self.assertEqual(result[0], "user")
+        self.assertEqual(post.call_count, 2)
+        sleep.assert_called_once_with(process_parallel.DOCKER_HUB_LOGIN_RETRY_DELAYS[0])
+
+    def test_rate_limit_and_server_error_are_retried(self):
+        """HTTP 429 and 5xx are transient."""
+        post, sleep, result = self._load([_response(429), _response(503), _response(200)])
+        self.assertEqual(result[0], "user")
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(
+            [call.args[0] for call in sleep.call_args_list],
+            list(process_parallel.DOCKER_HUB_LOGIN_RETRY_DELAYS))
+
+    def test_persistent_failure_stops_after_configured_attempts(self):
+        """The retry is bounded and the original message is kept."""
+        attempts = len(process_parallel.DOCKER_HUB_LOGIN_RETRY_DELAYS) + 1
+        with self.assertRaises(RuntimeError) as raised:
+            self._load([requests.ConnectionError()] * attempts)
+        self.assertIn("Unable to reach Docker Hub", str(raised.exception))
+
+    def test_invalid_credentials_are_not_retried(self):
+        """HTTP 401 and 400 fail at once."""
+        for status in (401, 400, 418):
+            with self.subTest(status=status):
+                with patch.object(
+                    process_parallel, "load_repository_credentials",
+                    return_value={"docker_username": "user", "docker_password": "pw"},
+                ), patch.object(
+                    process_parallel.requests, "post", return_value=_response(status)
+                ) as post, patch.object(process_parallel.time, "sleep") as sleep:
+                    with self.assertRaises(RuntimeError):
+                        process_parallel.load_docker_credentials("f.yml", "key")
+                post.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_anonymous_access_does_not_contact_docker_hub(self):
+        """No username means no login and no retry."""
+        with patch.object(
+            process_parallel, "load_repository_credentials", return_value={}
+        ), patch.object(process_parallel.requests, "post") as post:
+            self.assertEqual(process_parallel.load_docker_credentials("f.yml", "key"), ("", ""))
+        post.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
