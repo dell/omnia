@@ -123,6 +123,18 @@ def run_svt_test(theme: str, name: str) -> None:
             "id": tc["id"], "name": tc["title"], "status": "Skipped", "details": reason,
             "command": label, "fvt": _info(tc)}))
         pytest.skip(reason)
+    # "skip_unless": a config key that must be true for this test to run.
+    skip_unless = tc.get("skip_unless")
+    if skip_unless:
+        try:
+            if not load_svt_config(theme).get(skip_unless):
+                reason = TEST_LOG_MSGS["skip_unless"].format(key=skip_unless)
+                _report(theme, svt_report_func.make_item({
+                    "id": tc["id"], "name": tc["title"], "status": "Skipped",
+                    "details": reason, "command": label, "fvt": _info(tc)}))
+                pytest.skip(reason)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
     logger = TestLogger(tc["title"], tc["id"])
     result = _run_step(theme, tc)
     if result.get("skipped"):

@@ -21,7 +21,7 @@ from typing import Any, Dict
 
 from api.logging_utils import log_secure_info
 
-from .entities import AuditEvent
+from .entities import AuditEvent, Job
 from .repositories import JobRepository, AuditEventRepository, UUIDGenerator
 from .value_objects import JobId, JobState, RequestFingerprint
 
@@ -66,6 +66,27 @@ class JobStateHelper:
     Provides methods to update job state when stages fail or complete,
     leveraging existing repository dependencies without requiring new services.
     """
+
+    @staticmethod
+    def retire_cleaned_job(job_repo: JobRepository, job: Job) -> None:
+        """Cancel an active job and tombstone it once its images are cleaned.
+
+        COMPLETED, FAILED and CANCELLED jobs keep their state. Each transition
+        is saved on its own because the repository accepts one version step per
+        save. The job session is committed when the repository has one.
+
+        Raises:
+            Exception: Any repository failure, so the caller can keep the
+                cleanup retryable.
+        """
+        if not job.job_state.is_terminal():
+            job.cancel()
+            job_repo.save(job)
+        if not job.tombstoned:
+            job.tombstone()
+            job_repo.save(job)
+        if getattr(job_repo, "session", None):
+            job_repo.session.commit()
 
     @staticmethod
     def handle_stage_failure(  # pylint: disable=too-many-arguments,too-many-positional-arguments

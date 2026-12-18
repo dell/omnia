@@ -13,3 +13,37 @@
 # limitations under the License.
 
 """Functions of the pipeline library, run on the OIM."""
+
+from .release_qualification_func import (
+    CADENCE_STAGES,
+    MINIMUM_RELEASE_SUITE_MEMBERS,
+    REQUIRED_FG_TESTS,
+    TRACE_REQUIRED_PHASES,
+    GitLabModeRunEvidence,
+    ImmutableCadenceEvidenceArtifact,
+    SingleBuildQualificationReport,
+    SuiteMemberResult,
+    canonical_instance,
+    evaluate_cadence_evidence_artifact,
+    evaluate_dual_gitlab_cadence_evidence,
+    evaluate_single_build_release_qualification,
+    is_git_sha,
+    verify_airgap_network_trace,
+)
+
+__all__ = [
+    "CADENCE_STAGES",
+    "MINIMUM_RELEASE_SUITE_MEMBERS",
+    "REQUIRED_FG_TESTS",
+    "TRACE_REQUIRED_PHASES",
+    "GitLabModeRunEvidence",
+    "ImmutableCadenceEvidenceArtifact",
+    "SingleBuildQualificationReport",
+    "SuiteMemberResult",
+    "canonical_instance",
+    "evaluate_cadence_evidence_artifact",
+    "evaluate_dual_gitlab_cadence_evidence",
+    "evaluate_single_build_release_qualification",
+    "is_git_sha",
+    "verify_airgap_network_trace",
+]

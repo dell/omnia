@@ -115,10 +115,69 @@ OME_LOG_MSGS: Dict[str, str] = {
 
     # Kafka topics
     "ome_topics_found": "All {count} OME Kafka topics found",
+    "ome_topics_found_partial": (
+        "{count} OME Kafka topics found; {excused} not expected yet"
+    ),
     "ome_topics_missing": "OME Kafka topics missing: {missing}",
     "ome_topics_checking": (
         "Waiting up to {timeout}s for OME Kafka topics via REST proxy"
     ),
+
+    # Feed prerequisites (data OME only sends when its own source has data)
+    "ome_feed_none_sent": (
+        "OME has sent no {category} data: it logged no {category} transfer "
+        "and '{topic}' has no records"
+    ),
+    "ome_feed_no_power_service": (
+        "OME {version} has no PowerService (Power Manager) API, so it cannot "
+        "send telemetry"
+    ),
+    "ome_feed_no_monitored_devices": (
+        "OME has no devices in power monitoring (PowerService/MonitoredDevices "
+        "is empty), so it has no telemetry to forward. Add the devices with "
+        "POST /api/PowerService/Actions/PowerService.AddDevices or set "
+        "ome_auto_add_monitored_devices: true in test_config.yml"
+    ),
+    "ome_feed_monitored_waiting": (
+        "OME has {count} device(s) in power monitoring but sent no telemetry in "
+        "{minutes} minutes (an on-demand transfer was requested and Kafka was "
+        "checked every minute); it forwards about every 15 minutes"
+    ),
+    "ome_feed_devices_added": (
+        "OME power monitoring: {added} device(s) added, {already} already "
+        "monitored, {unlicensed} not attempted (no verified proper license), "
+        "{rejected} rejected by OME"
+    ),
+    "ome_telemetry_wait_start": (
+        "Waiting up to {total} min for OME telemetry in '{topic}': OME sends "
+        "about every 15 minutes, so Kafka is checked every {recheck}s"
+    ),
+    "ome_telemetry_requested": (
+        "Asked OME for its telemetry now (on-demand transfer)"
+    ),
+    "ome_telemetry_request_failed": (
+        "OME did not accept the on-demand transfer request ({error}); waiting "
+        "for its next scheduled transfer"
+    ),
+    "ome_telemetry_waiting": (
+        "Waiting for OME telemetry in '{topic}': not there yet (check {checks}, "
+        "{elapsed} of {total} min). {last}. Next check in {seconds}s"
+    ),
+    "ome_telemetry_last": (
+        "OME's last Telemetry transfer was at {time} UTC ({status})"
+    ),
+    "ome_telemetry_no_transfer": "OME logged no Telemetry transfer yet",
+    "ome_telemetry_arrived": (
+        "OME telemetry reached '{topic}' after {elapsed} min"
+    ),
+    "ome_feed_add_failed": (
+        "Could not add devices to OME power monitoring: {error}"
+    ),
+    "ome_feed_no_alert": (
+        "The newest OME alert is {newest}; OME forwards an alert only when it "
+        "raises one"
+    ),
+    "ome_feed_not_expected": "'{topic}' is not expected yet: {reason}",
 
     # Kafka data verification
     "ome_data_verifying": (
