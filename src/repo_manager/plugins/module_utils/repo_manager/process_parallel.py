@@ -42,6 +42,8 @@ from ansible.module_utils.repo_manager.registry_utils import resolve_registry_co
 log_lock = multiprocessing.Lock()
 docker_password_cipher = Fernet(Fernet.generate_key())
 PROGRESS_LOG_INTERVAL_SECONDS = 60
+DOCKER_HUB_LOGIN_TIMEOUT_SECONDS = 30
+DOCKER_HUB_LOGIN_RETRY_DELAYS = (5, 15)
 
 
 def load_repository_credentials(vault_yml_path, vault_password_file):
@@ -91,6 +93,61 @@ def normalize_docker_credentials(credential_data):
     return username, docker_secret
 
 
+class TransientDockerHubError(RuntimeError):
+    """A Docker Hub login failure that may succeed again (timeout, network, 429, 5xx)."""
+
+
+def validate_docker_hub_login(docker_username, docker_secret_token):
+    """Log in to Docker Hub once. Return on HTTP 200, else raise RuntimeError.
+
+    A timeout, a network error, a rate limit (429) or a server error (5xx) raises
+    TransientDockerHubError; every other failure is final.
+    """
+    try:
+        validation_secret = docker_password_cipher.decrypt(
+            docker_secret_token.encode("utf-8")
+        ).decode("utf-8")
+        payload = json.dumps({"username": docker_username, "password": validation_secret})
+        response = requests.post(
+            "https://hub.docker.com/v2/users/login/",
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": "curl/8.0"
+            },
+            timeout=DOCKER_HUB_LOGIN_TIMEOUT_SECONDS
+        )
+    except requests.RequestException as error:
+        raise TransientDockerHubError(
+            "Unable to reach Docker Hub (network DNS/timeout/SSL issue)."
+        ) from error
+
+    if response.status_code == 200:
+        return
+
+    if response.status_code == 429:
+        raise TransientDockerHubError("Docker Hub rate limit exceeded. Please try again later.")
+
+    # Handle authentication failures
+    if response.status_code == 401:
+        raise RuntimeError("Invalid Docker Hub username or password.")
+
+    # Handle malformed client request
+    if response.status_code == 400:
+        raise RuntimeError("Bad request sent to Docker Hub. Check username/password format.")
+
+    # Handle server-side errors (5xx)
+    if 500 <= response.status_code < 600:
+        raise TransientDockerHubError(
+            f"Docker Hub server error (status {response.status_code}). Try again later."
+        )
+
+    # Catch-all for other unexpected statuses
+    raise RuntimeError(
+        f"Docker Hub authentication failed with unexpected status {response.status_code}."
+    )
+
+
 def load_docker_credentials(vault_yml_path, vault_password_file):
     """
     Loads docker_username and docker_password from a credentials YAML file,
@@ -128,51 +185,17 @@ def load_docker_credentials(vault_yml_path, vault_password_file):
             docker_secret.encode("utf-8")
         ).decode("utf-8")
 
-        # Validate credentials using Docker Hub API
-        try:
-            validation_secret = docker_password_cipher.decrypt(
-                docker_secret_token.encode("utf-8")
-            ).decode("utf-8")
-            payload = json.dumps({"username": docker_username, "password": validation_secret})
-            response = requests.post(
-                "https://hub.docker.com/v2/users/login/",
-                data=payload,
-                headers={
-                    "Content-Type": "application/json",
-                    "User-Agent": "curl/8.0"
-                },
-                timeout=30
-            )
-
-            if response.status_code == 200:
+        # Validate credentials using Docker Hub API. Every docker.io image task logs in on
+        # its own, so a slow or throttled login must not fail the whole Repo Manager run:
+        # only transient failures are retried, and only a bounded number of times.
+        for delay in DOCKER_HUB_LOGIN_RETRY_DELAYS:
+            try:
+                validate_docker_hub_login(docker_username, docker_secret_token)
                 return docker_username, docker_secret_token
-
-            if response.status_code == 429:
-                raise RuntimeError("Docker Hub rate limit exceeded. Please try again later.")
-
-            # Handle authentication failures
-            if response.status_code == 401:
-                raise RuntimeError("Invalid Docker Hub username or password.")
-
-            # Handle malformed client request
-            if response.status_code == 400:
-                raise RuntimeError("Bad request sent to Docker Hub. Check username/password format.")
-
-            # Handle server-side errors (5xx)
-            if 500 <= response.status_code < 600:
-                raise RuntimeError(
-                    f"Docker Hub server error (status {response.status_code}). Try again later."
-                )
-
-            # Catch-all for other unexpected statuses
-            raise RuntimeError(
-                f"Docker Hub authentication failed with unexpected status {response.status_code}."
-            )
-
-        except requests.RequestException as error:
-            raise RuntimeError(
-                "Unable to reach Docker Hub (network DNS/timeout/SSL issue)."
-            ) from error
+            except TransientDockerHubError:
+                time.sleep(delay)
+        validate_docker_hub_login(docker_username, docker_secret_token)
+        return docker_username, docker_secret_token
 
     except subprocess.CalledProcessError as error:
         raise RuntimeError("Vault decryption failed.") from error

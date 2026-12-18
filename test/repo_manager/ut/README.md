@@ -120,6 +120,19 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_049 | `test_transient_failure_stops_after_configured_attempts` | A persistent transient error cannot retry indefinitely. |
 | RM_UT_050 | `test_warning_reports_next_attempt_numbers` | Retry logs expose bounded progress without raw command data. |
 
+### Docker Hub login retry (`test_docker_hub_login_retry.py`) -- 6 tests
+
+#### DockerHubLoginRetryTests
+
+| TC ID | Test | Description |
+|-------|------|-------------|
+| RM_UT_432 | `test_anonymous_access_does_not_contact_docker_hub` | No username means no login and no retry. |
+| RM_UT_433 | `test_invalid_credentials_are_not_retried` | A wrong password or a malformed request fails at once. |
+| RM_UT_434 | `test_persistent_failure_stops_after_configured_attempts` | A persistent transient error cannot retry indefinitely. |
+| RM_UT_435 | `test_rate_limit_and_server_error_are_retried` | HTTP 429 and 5xx logins are retried with the configured delays. |
+| RM_UT_436 | `test_success_logs_in_once_without_sleep` | A successful login returns immediately. |
+| RM_UT_437 | `test_timeout_is_retried_then_succeeds` | A slow Docker Hub login is retried instead of failing the image task. |
+
 ### Framework contract (`test_framework_contract.py`) -- 31 tests
 
 #### FrameworkContractTests
@@ -624,6 +637,7 @@ explicitly excluded from aggregate FVT execution.
 | `test_dataset_generator.py` | 6 | Contained output, explicit inputs, and secret-free overrides |
 | `test_dataset_contract.py` | 17 | Consumer, generator, publication, and sync contracts |
 | `test_dnf_retry.py` | 7 | Transient-only bounded retries and integrity failures |
+| `test_docker_hub_login_retry.py` | 6 | Transient-only bounded Docker Hub login retries |
 | `test_error_message_redaction.py` | 9 | Schema/vault/CSV error messages do not echo sensitive content |
 | `test_exact_mirror_reconciliation.py` | 13 | Exact mirror sync, safety checks, repomd validation |
 | `test_framework_contract.py` | 31 | Commands, public tags, suites, entrypoint imports, filtering and dispatch |
@@ -642,4 +656,4 @@ explicitly excluded from aggregate FVT execution.
 | `test_status_contract.py` | 11 | Multi-version aggregation, version-first endpoints and fail-closed publication |
 | `test_vault_in_memory_read.py` | 16 | In-memory vault decryption, error redaction and subprocess safety |
 | `test_wget_argument_contract.py` | 5 | wget end-of-options marker and option-like URL rejection (CWE-88) |
-| **Total** | **380** | |
+| **Total** | **386** | |

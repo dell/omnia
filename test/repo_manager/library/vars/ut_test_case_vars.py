@@ -905,6 +905,19 @@ UT_TEST_CASE_IDS = {
         "ContainerReconciliationTests",
         {431: "test_digest_only_image_is_rejected_before_pulp_mutation"},
     ),
+    # ── Docker Hub login retry ──────────────────────────────────────────────
+    **_class_cases(
+        "test_docker_hub_login_retry.py",
+        "DockerHubLoginRetryTests",
+        {
+            432: "test_anonymous_access_does_not_contact_docker_hub",
+            433: "test_invalid_credentials_are_not_retried",
+            434: "test_persistent_failure_stops_after_configured_attempts",
+            435: "test_rate_limit_and_server_error_are_retried",
+            436: "test_success_logs_in_once_without_sleep",
+            437: "test_timeout_is_retried_then_succeeds",
+        },
+    ),
     # ── HTML report escaping ────────────────────────────────────────────────
     **_class_cases(
         "test_catalog_html_report_escaping.py",
