@@ -89,6 +89,8 @@ def _load_validation_module():
         return errors, ({} if errors else mod.normalize(config))
 
     return types.SimpleNamespace(
+        module=mod,
+        deprecation_warnings=mod.deprecation_warnings,
         validate_config=mod.validate_config,
         normalize=mod.normalize,
         run_validation=run_validation,
@@ -135,6 +137,7 @@ _CLASS_TC_KEY = {
     "TestBuildStatusGenerator": "ut_build_status_generator",
     "TestS3PathConstructor": "ut_s3_path_constructor",
     "TestCleanupHandler": "ut_cleanup_handler",
+    "TestRegistryHostAlias": "ut_registry_host_alias",
     "TestOrchestratorBuildTypeAllowList": "ut_orchestrator_build_type_allow_list",
 }
 
@@ -599,6 +602,105 @@ class TestCleanupHandler:
         if playbook.exists():
             content = playbook.read_text(encoding="utf-8")
             assert "always" in content, "Cleanup must be in always block"
+
+
+# =========================================================================
+# TC-UT-003/005: registry_host alias (FR-3.1, AC-005)
+# =========================================================================
+
+
+class _FakeModule:
+    """Minimal AnsibleModule double that records warnings and ends the run."""
+
+    class Done(Exception):
+        """Raised by exit_json / fail_json."""
+
+    def __init__(self, params):
+        self.params = params
+        self.check_mode = False
+        self.warnings = []
+        self.result = {}
+
+    def warn(self, message):
+        self.warnings.append(message)
+
+    def exit_json(self, **kwargs):
+        self.result = kwargs
+        raise self.Done()
+
+    def fail_json(self, **kwargs):
+        self.result = dict(kwargs, failed=True)
+        raise self.Done()
+
+
+def _registry(config, **fields):
+    reg = config["registries"][0]
+    reg.pop("registry_hostname", None)
+    reg.update(fields)
+    return config
+
+
+class TestRegistryHostAlias:
+    """registry_host is canonical; registry_hostname is a deprecated alias."""
+
+    def test_registry_host_is_accepted_without_a_warning(self, val_mod, schema):
+        cfg = _registry(_valid_config(), registry_host="registry.example.com")
+        errors, norm = val_mod.run_validation(cfg, schema)
+        assert not errors
+        assert norm["registries"][0]["registry_host"] == "registry.example.com"
+        assert val_mod.deprecation_warnings(cfg) == []
+
+    def test_registry_hostname_is_accepted_with_a_warning_naming_registry_host(
+        self, val_mod, schema
+    ):
+        cfg = _valid_config()
+        errors, _ = val_mod.run_validation(cfg, schema)
+        assert not errors
+        warnings = val_mod.deprecation_warnings(cfg)
+        assert len(warnings) == 1
+        assert "lab-harbor" in warnings[0]
+        assert "registry_hostname" in warnings[0] and "registry_host" in warnings[0]
+
+    def test_both_names_with_different_values_fail_naming_both(self, val_mod, schema):
+        cfg = _registry(
+            _valid_config(),
+            registry_host="new.example.com", registry_hostname="old.example.com",
+        )
+        errors, _ = val_mod.run_validation(cfg, schema)
+        assert len(errors) == 1
+        assert "registry_hostname" in errors[0] and "registry_host" in errors[0]
+        assert "lab-harbor" in errors[0]
+
+    def test_both_names_with_the_same_value_are_accepted_without_a_warning(
+        self, val_mod, schema
+    ):
+        cfg = _registry(
+            _valid_config(),
+            registry_host="registry.example.com", registry_hostname="registry.example.com",
+        )
+        errors, _ = val_mod.run_validation(cfg, schema)
+        assert not errors
+        assert val_mod.deprecation_warnings(cfg) == []
+
+    def test_the_warning_is_raised_as_an_ansible_warning(self, val_mod, tmp_path):
+        config_path = tmp_path / "oci_image_ingest_config.yml"
+        config_path.write_text(yaml.safe_dump(_valid_config()), encoding="utf-8")
+        fake = _FakeModule({
+            "config_path": str(config_path),
+            "schema_path": str(SCHEMA_DIR / "oci_image_ingest_config.json"),
+            "log_dir": "",
+        })
+        mod = val_mod.module
+        original = mod.AnsibleModule
+        mod.AnsibleModule = lambda **_kwargs: fake
+        try:
+            with pytest.raises(_FakeModule.Done):
+                mod.main()
+        finally:
+            mod.AnsibleModule = original
+        assert fake.result.get("msg") == "oci_image_ingest_config.yml is valid"
+        assert len(fake.warnings) == 1
+        assert "registry_host" in fake.warnings[0]
 
 
 # =========================================================================

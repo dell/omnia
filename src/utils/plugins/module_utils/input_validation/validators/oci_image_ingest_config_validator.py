@@ -60,7 +60,7 @@ def format_schema_error(err):
         return msg.oci_unsupported_value_msg(path, err.instance, ", ".join(SUPPORTED[field]))
     if err.validator == "required":
         return f"{path}: {err.message}"
-    if field == "registry_hostname":
+    if field in ("registry_hostname", "registry_host"):
         return f"{path}: {msg.OCI_HOSTNAME_FORMAT_MSG}"
     if field == "functional_group":
         return f"{path}: {msg.OCI_FUNCTIONAL_GROUP_ARCH_MSG}"
@@ -94,10 +94,42 @@ def _validate_registry_references(config_data, errors, logger=None):
                 mapping["mapping_name"], mapping["registry_name"]), logger)
 
 
-def _validate_hostnames(config_data, errors, logger=None):
+def deprecation_warnings(config_data):
+    """Return the deprecation warnings for oci_image_ingest_config.yml (FR-3.1).
+
+    A registry that sets only the deprecated ``registry_hostname`` gets a
+    warning that names ``registry_host``.  The caller decides how to surface
+    them (the module raises them as Ansible warnings).
+    """
+    warnings = []
+    for registry in config_data.get("registries") or []:
+        if registry.get("registry_hostname") and not registry.get("registry_host"):
+            warnings.append(
+                msg.OCI_REGISTRY_HOST_DEPRECATED_MSG.format(name=registry["registry_name"])
+            )
+    return warnings
+
+
+def _validate_registry_host_alias(config_data, errors, logger=None):
+    """Validate registry_host / registry_hostname alias (FR-3.1, ER-UTIL-002).
+
+    - Both names with different values: fail (conflict).
+    - Hostname with embedded port: fail.
+    """
     for registry in config_data["registries"]:
-        if ":" in registry["registry_hostname"]:
-            _add(errors, msg.OCI_HOSTNAME_PORT_MSG.format(name=registry["registry_name"]), logger)
+        new_val = registry.get("registry_host", "")
+        old_val = registry.get("registry_hostname", "")
+        name = registry["registry_name"]
+
+        # Conflict: both set with different values
+        if new_val and old_val and new_val != old_val:
+            _add(errors, msg.OCI_REGISTRY_HOST_CONFLICT_MSG.format(name=name), logger)
+            continue
+
+        # Port-in-hostname check
+        hostname = new_val or old_val
+        if hostname and ":" in hostname:
+            _add(errors, msg.OCI_HOSTNAME_PORT_MSG.format(name=name), logger)
 
 
 def _add(errors, error, logger=None):
@@ -122,5 +154,8 @@ def validate(config_data, logger=None):
     errors = []
     _validate_unique_names(config_data, errors, logger)
     _validate_registry_references(config_data, errors, logger)
-    _validate_hostnames(config_data, errors, logger)
+    _validate_registry_host_alias(config_data, errors, logger)
+    if logger:
+        for warning in deprecation_warnings(config_data):
+            logger.warning(warning)
     return errors

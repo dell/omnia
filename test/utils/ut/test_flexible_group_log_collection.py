@@ -145,19 +145,40 @@ class TestFlexibleGroupLogCollectionValidation:
         assert invalid_group in errors[0]
 
     @pytest.mark.parametrize(
-        "invalid_ip",
+        "invalid_address",
         [
             "127.0.0.1",
             "255.255.255.255",
-            "not-an-ip",
-            "999.999.999.999",
-            "10.0.0",
+            "999.999.999.999",   # Malformed IPv4 (digits-and-dots only) — rejected
+            "10.0.0",            # Malformed IPv4 (digits-and-dots only) — rejected
+            "0.0.0.0",           # Malformed IPv4 (digits-and-dots only) — rejected
+            "999.1.1.1",         # Out-of-range IPv4 (digits-and-dots only) — rejected
+            "fe80::1",           # Link-local IPv6 — rejected
+            "::1",               # Loopback IPv6 — rejected
+            "ff02::1",           # Multicast IPv6 — rejected
+            "fd00::43%eth0",     # Zone identifier — rejected
+            "-invalid-host",     # Leading hyphen — rejected
         ],
     )
-    def test_validator_rejects_unsafe_ip_addresses(self, validator, invalid_ip):
-        """FR-6.1: Reserved and malformed IP addresses are rejected."""
-        errors = validator.validate({"fg_webserver_rhel_10_2_x86_64": [invalid_ip]})
+    def test_validator_rejects_unsafe_addresses(self, validator, invalid_address):
+        """FR-2.1 / FR-6.1: Reserved, malformed, and disallowed addresses are rejected."""
+        errors = validator.validate({"fg_webserver_rhel_10_2_x86_64": [invalid_address]})
         assert len(errors) >= 1
+
+    @pytest.mark.parametrize(
+        "valid_address",
+        [
+            "10.0.0.10",                    # IPv4
+            "2001:db8::1",                  # Global unicast IPv6
+            "fd00:10:43:1::42",             # Unique-local IPv6
+            "compute-node-01.site.net",     # DNS hostname
+            "node42",                       # Short hostname
+        ],
+    )
+    def test_validator_accepts_valid_addresses(self, validator, valid_address):
+        """FR-2.1: Hostnames, IPv4, and allowed IPv6 are accepted."""
+        errors = validator.validate({"fg_webserver_rhel_10_2_x86_64": [valid_address]})
+        assert errors == []
 
     def test_schema_validates_flexible_groups(self, schema):
         """FR-6.1: collect_pxe_config.json schema accepts fg_ group keys and valid IPs."""

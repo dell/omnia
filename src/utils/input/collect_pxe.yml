@@ -15,7 +15,9 @@
 # =============================================================================
 # collect_pxe.yml - Node Inventory for Log Collection
 # =============================================================================
-# Add admin IP addresses under each functional group.
+# Add node addresses under each functional group.
+# Each entry accepts a DNS hostname (RFC 1123), an IPv4 address or an IPv6
+# address (global unicast or unique-local only).
 #
 # Functional groups must match Omnia inventory naming: <role>_<arch>, e.g.
 #   - service_kube_control_plane_x86_64
@@ -40,9 +42,10 @@
 # Example:
 #   service_kube_control_plane_x86_64:
 #     - 192.168.1.10
-#     - 192.168.1.11
+#     - compute-node-01.site.net
 #   slurm_node_rhel_10_0_aarch64:
 #     - 192.168.1.42
+#     - fd00:10:43:1::42
 # =============================================================================
 
 # Kubernetes control plane nodes (x86_64)
