@@ -84,6 +84,8 @@ MARKERS: list[str] = [
     "node_add",
     "token_renew",
     "topolvm",
+    "scale",
+    "airgap",
 ]
 
 # =====================================================================

@@ -992,6 +992,91 @@ PXEBOOT_COMMANDS: dict[str, str] = {
         "KUBECONFIG=/etc/kubernetes/admin.conf "
         "kubectl get nodes -o json"
     ),
+    # ── MetalLB BGP verification commands (ER-ORCH-012) ──────────────────────
+    "metallb_bgp_peers": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get bgppeers.metallb.io -n metallb-system -o json"
+    ),
+    "metallb_bgp_advertisements": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get bgpadvertisements.metallb.io -o json"
+    ),
+    "metallb_ip_address_pools": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get ipaddresspools.metallb.io -o json"
+    ),
+    "metallb_pods": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get pods -n metallb-system -o wide --output=json"
+    ),
+    "metallb_svc_lb": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get svc -A -o json"
+    ),
+    "metallb_frr_bgp_summary": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl exec -n metallb-system %s -c frr -- "
+        "vtysh -c 'show bgp summary json'"
+    ),
+    "metallb_curl_svc": "curl -sS --max-time 10 http://%s:%s/",
+    "metallb_node_label_get": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get node %s -o jsonpath='{.metadata.labels}'"
+    ),
+    "metallb_label_node": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl label node %s %s=%s --overwrite"
+    ),
+    "metallb_remove_label": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl label node %s %s-"
+    ),
+    "metallb_node_identity_label": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl --as=system:node:%s label node %s %s=%s"
+    ),
+    "metallb_kubectl_apply_dry_run": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl apply -f %s --dry-run=server -o json"
+    ),
+    "metallb_kubectl_apply_dry_run_text": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl apply -f %s --dry-run=server 2>&1"
+    ),
+    "metallb_kubectl_diff": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl diff -f %s"
+    ),
+    "node_tcp_listeners": "ss -tlnp sport = %s",
+    "kubernetes_node_label_remove": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl label node %s %s-"
+    ),
+    "kubernetes_node_cordon": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl cordon %s"
+    ),
+    "kubernetes_node_uncordon": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl uncordon %s"
+    ),
+    "kubernetes_delete_pods_all": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl delete pod "
+        "-n %s --all --wait=true --timeout=60s"
+    ),
+    "kubernetes_create_deployment": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl create deployment "
+        "%s -n %s --image=%s --port=8080 -- sh -c "
+        "'echo ok > /tmp/index.html && httpd -f -p 8080 -h /tmp'"
+    ),
+    "kubernetes_expose_deployment": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl expose deployment "
+        "%s -n %s --type=LoadBalancer --port=8080 --target-port=8080"
+    ),
+    "iptables_outbound_check": (
+        "iptables -L OUTPUT -n -v 2>/dev/null | grep -c DROP || echo 0"
+    ),
+    "conntrack_external_check": (
+        "conntrack -L -d 0.0.0.0/0 2>/dev/null | "
+        "grep -v -E '(%s)' | grep -c ESTABLISHED || echo 0"
+    ),
 }
 
 # ── TopoLVM / Kafka StorageClass contract — ER-ORCH-011 Story 4 ──────────────
