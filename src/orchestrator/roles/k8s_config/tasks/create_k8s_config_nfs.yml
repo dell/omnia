@@ -190,8 +190,16 @@
       {{ hostvars['localhost']['service_k8s_deployed_cluster']
          .enable_k8s_ha | default(false) }}
     kube_vip: >-
+      {{ (hostvars['localhost']['service_k8s_deployed_cluster']
+         .virtual_ip_address | default('')).split(',')[0] | trim }}
+    k8s_vip_ipv6: >-
+      {{ (hostvars['localhost']['service_k8s_deployed_cluster']
+         .virtual_ip_address | default('')).split(',')[1] | trim
+         if (',' in (hostvars['localhost']['service_k8s_deployed_cluster'].virtual_ip_address | default('')))
+         else '' }}
+    k8s_vip_hostname: >-
       {{ hostvars['localhost']['service_k8s_deployed_cluster']
-         .virtual_ip_address | default('') }}
+         .k8s_vip_hostname | default('') }}
 
 - name: Set fact for pulp mirror
   ansible.builtin.set_fact:

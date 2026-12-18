@@ -26,8 +26,10 @@ control-plane subnet.
 from __future__ import annotations
 
 import ipaddress
+import re
+import socket
 from logging import Logger
-from typing import Any
+from typing import Any, Callable
 
 from ..messages import orchestrator_messages as msg
 from .network_spec_validator import record_error
@@ -39,6 +41,58 @@ from .omnia_config_validator import (
     parse_ipv4_range_or_cidr,
     selected_workloads,
 )
+
+HOSTNAME_PATTERN = re.compile(
+    r"^([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])"
+    r"(\.([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\-]{0,61}[a-zA-Z0-9]))*\.?$"
+)
+
+
+def check_endpoint_reachability(
+    endpoint: str,
+    reachability_checker: Callable[[str], bool] | None = None,
+) -> tuple[bool, list[ipaddress.IPv4Address | ipaddress.IPv6Address]]:
+    """Validate form and reachability of an endpoint (hostname, IPv4 or IPv6).
+
+    For hostnames, resolves DNS and returns all unique resolved addresses in
+    system resolver order without forcing an address family preference.
+    When reachability_checker is supplied, runs it on the endpoint.
+    """
+    if reachability_checker is not None:
+        if not reachability_checker(endpoint):
+            return False, []
+
+    # Check if endpoint is direct IP
+    try:
+        ip = ipaddress.ip_address(endpoint)
+        return True, [ip]
+    except (TypeError, ValueError):
+        pass
+
+    # Must be a valid hostname
+    if not HOSTNAME_PATTERN.match(endpoint) or len(endpoint) > 253:
+        return False, []
+
+    try:
+        addr_info = socket.getaddrinfo(
+            endpoint, None, socket.AF_UNSPEC, socket.SOCK_STREAM
+        )
+    except (socket.gaierror, socket.herror, OSError):
+        return False, []
+
+    resolved: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    for _, _, _, _, sockaddr in addr_info:
+        ip_str = sockaddr[0]
+        try:
+            addr = ipaddress.ip_address(ip_str)
+            if addr not in resolved:
+                resolved.append(addr)
+        except (TypeError, ValueError):
+            continue
+
+    if not resolved:
+        return False, []
+    return True, resolved
 
 
 def _normalized_network_spec(input_project_dir: str) -> Any:
@@ -130,6 +184,8 @@ def _mapped_addresses(
         "ADMIN_IPV4": set(),
         "BMC_IPV4": set(),
         "IB_IPV4": set(),
+        "ADMIN_IPV6": set(),
+        "BMC_IPV6": set(),
     }
     for row in rows:
         for field in mapped:
@@ -137,8 +193,7 @@ def _mapped_addresses(
                 address = ipaddress.ip_address(row.get(field, ""))
             except (TypeError, ValueError):
                 continue
-            if isinstance(address, ipaddress.IPv4Address):
-                mapped[field].add(str(address))
+            mapped[field].add(str(address))
     return mapped
 
 
@@ -196,7 +251,7 @@ def _control_plane_network(
 
 
 def _validate_vip_conflicts(
-    vip: ipaddress.IPv4Address,
+    vip: ipaddress.IPv4Address | ipaddress.IPv6Address,
     external_pool: Any,
     mapping_rows: list[dict[str, str]],
     dhcp_ranges: list[AddressRange],
@@ -221,27 +276,28 @@ def _validate_vip_conflicts(
                 msg.ha_vip_address_conflict_msg(vip_text, field),
             )
 
-    matching_dhcp = [
-        f"{address_range[0]}-{address_range[1]}"
-        for address_range in dhcp_ranges
-        if address_range[0] <= vip <= address_range[1]
-    ]
-    if matching_dhcp:
-        record_error(
-            errors,
-            logger,
-            msg.ha_vip_dhcp_conflict_msg(vip_text, matching_dhcp),
-        )
+    if isinstance(vip, ipaddress.IPv4Address):
+        matching_dhcp = [
+            f"{address_range[0]}-{address_range[1]}"
+            for address_range in dhcp_ranges
+            if address_range[0] <= vip <= address_range[1]
+        ]
+        if matching_dhcp:
+            record_error(
+                errors,
+                logger,
+                msg.ha_vip_dhcp_conflict_msg(vip_text, matching_dhcp),
+            )
 
-    parsed_external = parse_ipv4_range_or_cidr(external_pool)
-    if parsed_external and parsed_external[0] <= vip <= parsed_external[1]:
-        record_error(
-            errors,
-            logger,
-            msg.ha_vip_external_pool_conflict_msg(
-                vip_text, str(external_pool)
-            ),
-        )
+        parsed_external = parse_ipv4_range_or_cidr(external_pool)
+        if parsed_external and parsed_external[0] <= vip <= parsed_external[1]:
+            record_error(
+                errors,
+                logger,
+                msg.ha_vip_external_pool_conflict_msg(
+                    vip_text, str(external_pool)
+                ),
+            )
 
 
 def _validate_subnet_compatibility(
@@ -282,24 +338,14 @@ def validate_deployed_cluster_ha(
     deployed_cluster: Any,
     input_project_dir: str,
     logger: Logger | None = None,
+    reachability_checker: Callable[[str], bool] | None = None,
 ) -> list[str]:
     """Validate Kubernetes HA settings on the deployed ``service_k8s_cluster``.
 
-    The HA parameters now live on the cluster entry they qualify, so there is
-    no cluster_name join to reconcile and no mismatch error class. What remains
-    is the genuine network validation: the virtual IP must not collide with a
-    mapped node, a DHCP range, an OIM address, or the external pool, and it
-    must sit in the control-plane subnet.
-
-    Args:
-        deployed_cluster: The ``service_k8s_cluster`` entry whose ``deployment``
-            is true.
-        input_project_dir: Current project input directory.
-        logger: Optional validation logger.
-
-    Returns:
-        Validation error messages, or an empty list when the PXE mapping
-        selects no Kubernetes workload.
+    Supports a single API endpoint field (virtual_ip_address or cluster_api_endpoint)
+    accepting an IPv4 address, a dual-stack pair (<ipv4_vip>,<ipv6_vip> with IPv4 first),
+    or a hostname resolving to at least an IPv4 address. Rejects IPv6-only VIPs
+    and invalid VIP pairs.
     """
     errors: list[str] = []
     if not isinstance(deployed_cluster, dict):
@@ -317,47 +363,172 @@ def validate_deployed_cluster_ha(
         record_error(
             errors, logger, msg.ha_field_required_msg("enable_k8s_ha", "a boolean")
         )
+
     raw_vip = deployed_cluster.get("virtual_ip_address")
+    if raw_vip is None:
+        raw_vip = deployed_cluster.get("cluster_api_endpoint")
     if raw_vip is None or not str(raw_vip).strip():
         record_error(
             errors,
             logger,
-            msg.ha_field_required_msg("virtual_ip_address", "an IPv4 address"),
+            msg.ha_field_required_msg(
+                "virtual_ip_address", "an IPv4 address, dual-stack pair, or hostname"
+            ),
         )
         return errors
-    try:
-        vip = ipaddress.ip_address(raw_vip)
-    except (TypeError, ValueError):
-        record_error(errors, logger, msg.ha_vip_invalid_msg(str(raw_vip or "")))
-        return errors
-    if not isinstance(vip, ipaddress.IPv4Address):
-        record_error(errors, logger, msg.ha_vip_invalid_msg(str(raw_vip or "")))
-        return errors
+
+    raw_vip_str = str(raw_vip).strip()
+    custom_hostname = deployed_cluster.get("k8s_vip_hostname")
+    c_host = str(custom_hostname).strip() if custom_hostname is not None else ""
+
+    vip_ipv4: ipaddress.IPv4Address | None = None
+    vip_ipv6: ipaddress.IPv6Address | None = None
+
+    if "," in raw_vip_str:
+        parts = [p.strip() for p in raw_vip_str.split(",") if p.strip()]
+        if len(parts) != 2:
+            record_error(
+                errors,
+                logger,
+                msg.ha_vip_pair_invalid_msg(
+                    raw_vip_str, "must contain exactly two addresses (IPv4 first, then IPv6)"
+                ),
+            )
+            return errors
+        try:
+            ip1 = ipaddress.ip_address(parts[0])
+            ip2 = ipaddress.ip_address(parts[1])
+        except (TypeError, ValueError):
+            record_error(
+                errors,
+                logger,
+                msg.ha_vip_pair_invalid_msg(
+                    raw_vip_str, "contains an invalid IP address"
+                ),
+            )
+            return errors
+
+        if isinstance(ip1, ipaddress.IPv6Address):
+            record_error(
+                errors,
+                logger,
+                msg.ha_vip_pair_invalid_msg(
+                    raw_vip_str, "IPv4 address must be first; IPv6-first VIP is rejected"
+                ),
+            )
+            return errors
+        if isinstance(ip2, ipaddress.IPv4Address):
+            record_error(
+                errors,
+                logger,
+                msg.ha_vip_pair_invalid_msg(
+                    raw_vip_str,
+                    "duplicate address family; pair must contain one IPv4 and one IPv6 address",
+                ),
+            )
+            return errors
+
+        vip_ipv4 = ip1
+        vip_ipv6 = ip2
+    else:
+        try:
+            parsed_ip = ipaddress.ip_address(raw_vip_str)
+            if isinstance(parsed_ip, ipaddress.IPv6Address):
+                record_error(
+                    errors,
+                    logger,
+                    msg.ha_ipv6_only_vip_rejected_msg(raw_vip_str),
+                )
+                return errors
+            vip_ipv4 = parsed_ip
+        except (TypeError, ValueError):
+            # Not an IP literal; must be a hostname
+            if not HOSTNAME_PATTERN.match(raw_vip_str) or len(raw_vip_str) > 253:
+                record_error(errors, logger, msg.ha_vip_invalid_msg(raw_vip_str))
+                return errors
+
+            if c_host and c_host != raw_vip_str:
+                record_error(
+                    errors,
+                    logger,
+                    msg.ha_vip_hostname_conflict_msg(raw_vip_str, c_host),
+                )
+                return errors
+
+            is_reachable, resolved_ips = check_endpoint_reachability(
+                raw_vip_str, reachability_checker=reachability_checker
+            )
+            if not is_reachable:
+                record_error(
+                    errors,
+                    logger,
+                    msg.ha_endpoint_unreachable_msg(raw_vip_str),
+                )
+                return errors
+
+            resolved_v4 = [
+                ip for ip in resolved_ips if isinstance(ip, ipaddress.IPv4Address)
+            ]
+            resolved_v6 = [
+                ip for ip in resolved_ips if isinstance(ip, ipaddress.IPv6Address)
+            ]
+
+            if not resolved_v4:
+                record_error(
+                    errors,
+                    logger,
+                    msg.ha_ipv6_only_vip_rejected_msg(raw_vip_str),
+                )
+                return errors
+
+            vip_ipv4 = resolved_v4[0]
+            if resolved_v6:
+                vip_ipv6 = resolved_v6[0]
+
+    # Validate k8s_vip_hostname if provided
+    if c_host:
+        if not HOSTNAME_PATTERN.match(c_host) or len(c_host) > 253:
+            record_error(errors, logger, msg.ha_endpoint_invalid_msg(c_host))
+            return errors
 
     admin_networks, dhcp_ranges, oim_addresses = _network_context(
         input_project_dir
     )
     external_pool = deployed_cluster.get("pod_external_ip_range")
-    _validate_vip_conflicts(
-        vip,
-        external_pool,
-        mapping_rows,
-        dhcp_ranges,
-        oim_addresses,
-        errors,
-        logger,
-    )
-    control_plane_network = _control_plane_network(
-        mapping_rows, admin_networks, errors, logger
-    )
-    if control_plane_network:
-        _validate_subnet_compatibility(
-            vip,
+
+    if vip_ipv4:
+        _validate_vip_conflicts(
+            vip_ipv4,
             external_pool,
-            control_plane_network,
+            mapping_rows,
+            dhcp_ranges,
+            oim_addresses,
             errors,
             logger,
         )
+        control_plane_network = _control_plane_network(
+            mapping_rows, admin_networks, errors, logger
+        )
+        if control_plane_network:
+            _validate_subnet_compatibility(
+                vip_ipv4,
+                external_pool,
+                control_plane_network,
+                errors,
+                logger,
+            )
+
+    if vip_ipv6:
+        _validate_vip_conflicts(
+            vip_ipv6,
+            external_pool,
+            mapping_rows,
+            dhcp_ranges,
+            oim_addresses,
+            errors,
+            logger,
+        )
+
     return errors
 
 
