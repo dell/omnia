@@ -21,7 +21,6 @@ OME is Dell OpenManage Enterprise and OMRS is Dell OpenManage Rack Scale.
 import json
 import logging
 import math
-import os
 import re
 import time
 import urllib3
@@ -858,6 +857,8 @@ def main():
             verify_server(console_ip, trust, label)
         except TlsTrustError as exc:
             module.fail_json(msg=f"Error collecting {label} inventory: {exc}")
+        for reason in trust.skipped:
+            module.warn(f"{label}: ignoring a CA certificate in {ca_path} that is {reason}.")
         client.apply_trust(trust)
 
     try:

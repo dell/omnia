@@ -24,11 +24,11 @@ ome_device_inventory_url: "https://{{ discovery_console_ip }}{{ discovery_api_pr
 # enabled. Its certificate is verified against the CA given by the mandatory
 # ome_ca_cert_path input of discovery_config.yml (validated by the input
 # validation, and re-checked here before the inventory call).
-discovery_cluster_ca_cert: "{{ ome_ca_cert_path | default('') | trim }}"
-discovery_cluster_ca_missing_msg: |-
-  The CA certificate for {{ discovery_console_label }} was not found at '{{ discovery_cluster_ca_cert }}'.
+discovery_ome_trust_cert: "{{ ome_ca_cert_path | default('') | trim }}"
+discovery_ome_trust_cert_missing_msg: |-
+  {{ 'ome_ca_cert_path is not set in discovery_config.yml. ' if not discovery_ome_trust_cert else '' }}The certificate file for {{ discovery_console_label }} was not found at '{{ discovery_ome_trust_cert }}'.
   Discovery reaches {{ discovery_console_label }} only over HTTPS and verifies its certificate
-  against the CA set in ome_ca_cert_path (discovery_config.yml).
+  against the CA certificate or the pinned certificate set in ome_ca_cert_path (discovery_config.yml).
   Action: set ome_ca_cert_path to the absolute path of the CA certificate that issued the
   {{ discovery_console_label }} certificate for {{ discovery_console_ip }}, then rerun the playbook.
 

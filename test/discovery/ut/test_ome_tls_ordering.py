@@ -79,3 +79,18 @@ class TestModuleOrdering:
         with pytest.raises(ModuleExit):
             inventory.main()
         assert calls == ["trust", "auth"]
+
+
+def test_skipped_expired_ca_members_are_reported_as_warnings(monkeypatch):
+    module = StubModule(dict(PARAMS, ca_path="/x/bundle.pem"))
+    monkeypatch.setattr(inventory, "AnsibleModule", lambda **_k: module)
+    trust = mock.Mock(skipped=["expired 2016-01-01 00:00:00 UTC"])
+    monkeypatch.setattr(inventory, "load_trust_material", lambda *_a: trust)
+    monkeypatch.setattr(inventory, "verify_server", lambda *_a: None)
+    client = mock.Mock()
+    client.authenticate.return_value = False
+    monkeypatch.setattr(inventory, "OMEClient", lambda *a, **k: client)
+    with pytest.raises(ModuleExit):
+        inventory.main()
+    assert any("expired 2016-01-01" in w for w in module.warnings)
+    client.apply_trust.assert_called_once_with(trust)

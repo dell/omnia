@@ -245,7 +245,12 @@ external entities):
    with `CA:TRUE` (or a bundle of CAs) is a CA; a single server certificate is
    a leaf to pin. A bundle mixing CA and server certificates, or holding
    several server certificates, is rejected. Expired or not-yet-valid
-   certificates and leaves without serverAuth are rejected.
+   certificates and leaves without serverAuth are rejected. In a CA bundle,
+   expired or not-yet-valid members are skipped (and reported as warnings); the
+   run fails only when no valid CA remains. Limits: the CA file must hold a root
+   (a self-contained trust anchor), because an intermediate-only file is not
+   accepted (pin the leaf instead), and a certificate without basicConstraints
+   is treated as a leaf.
 3. Before any credential or API request, a handshake verifies the OME
    certificate. CA mode verifies chain, dates and IP SAN against the CA. Leaf
    mode verifies the exact certificate (OpenSSL partial-chain trust plus a

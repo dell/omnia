@@ -162,7 +162,7 @@ class TestModuleEntryPoint:
         ca_file = tmp_path / "cluster-root-ca.crt"
         ca_file.write_text("pem", encoding="utf-8")
         module = StubModule(dict(PARAMS, ca_path=str(ca_file)))
-        monkeypatch.setattr(inventory, "load_trust_material", lambda *_a: object())
+        monkeypatch.setattr(inventory, "load_trust_material", lambda *_a: mock.Mock(skipped=[]))
         monkeypatch.setattr(inventory, "verify_server", lambda *_a: None)
         monkeypatch.setattr(inventory, "AnsibleModule", lambda **_kwargs: module)
         client = mock.Mock()
@@ -186,8 +186,8 @@ class TestRoleWiring:
     def test_the_role_points_at_the_configured_ca(self):
         role_vars = yaml.safe_load(
             (SRC / "roles" / "ome_discovery" / "vars" / "main.yml").read_text(encoding="utf-8"))
-        assert "ome_ca_cert_path" in role_vars["discovery_cluster_ca_cert"]
-        assert "cluster-root-ca" not in role_vars["discovery_cluster_ca_cert"]
+        assert "ome_ca_cert_path" in role_vars["discovery_ome_trust_cert"]
+        assert "cluster-root-ca" not in role_vars["discovery_ome_trust_cert"]
 
     def test_the_ca_is_required_before_the_inventory_call(self):
         tasks = yaml.safe_load(
@@ -195,10 +195,10 @@ class TestRoleWiring:
             .read_text(encoding="utf-8"))
         names = [task["name"] for task in tasks]
         collect = names.index("Collect server inventory from the discovery console")
-        require = names.index("Require the Omnia cluster root CA certificate")
+        require = names.index("Require the OME CA or pinned certificate file")
         assert require < collect
         assert tasks[collect]["ome_server_inventory"]["ca_path"] == (
-            "{{ discovery_cluster_ca_cert if discovery_mechanism == 'ome' else omit }}")
+            "{{ discovery_ome_trust_cert if discovery_mechanism == 'ome' else omit }}")
 
     def test_console_urls_are_https(self):
         role_vars = (SRC / "roles" / "ome_discovery" / "vars" / "main.yml").read_text(
