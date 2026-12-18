@@ -22,6 +22,7 @@
   delegate_to: k8s_active_cp
   register: _tr_token_result
   changed_when: true
+  no_log: true
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
 
@@ -31,6 +32,7 @@
       - _tr_token_result.stdout | trim | length > 0
     fail_msg: "Token creation failed for {{ _tr_node_ip }}"
     quiet: true
+  no_log: true
 
 - name: "Create join config directory for {{ _tr_node_ip }}"
   ansible.builtin.file:
@@ -68,6 +70,7 @@
           - Port-10250
       {% endif %}
   delegate_to: k8s_active_cp
+  no_log: true
   when: _tr_current_node_role == 'worker'
 
 - name: "Write control-plane JoinConfiguration for {{ _tr_node_ip }}"
@@ -100,6 +103,7 @@
       patches:
         directory: "{{ kubeadm_patch_dir }}"
   delegate_to: k8s_active_cp
+  no_log: true
   when: _tr_current_node_role == 'control_plane'
 
 - name: "Display join config path for node: {{ _tr_node_ip }}"

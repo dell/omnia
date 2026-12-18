@@ -75,6 +75,7 @@
       loop_control:
         label: "{{ item }}"
       register: _tr_join_file_contents
+      no_log: true
 
     - name: "Write join files to {{ _tr_dist_cp_ip }}"
       ansible.builtin.copy:
@@ -87,6 +88,7 @@
       loop: "{{ _tr_join_file_contents.results }}"
       loop_control:
         label: "{{ item.item }}"
+      no_log: true
 
     - name: "Join files distributed to {{ _tr_dist_cp_ip }}"
       ansible.builtin.debug:
