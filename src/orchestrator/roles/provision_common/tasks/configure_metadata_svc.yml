@@ -143,6 +143,11 @@
       {{ (hostvars['localhost']['domain_name'] | default('')).split('.')
       | select | map('regex_replace', '^', 'dc=') | join(',') }}
     ldap_server_ip: "{{ hostvars['localhost']['admin_nic_ip'] | default('') }}"
+    ldap_endpoint: >-
+      {%- set _e = ((oim_canonical_name | default(''))
+                    if (admin_dual_stack | default(false) | bool) and (oim_canonical_name | default('') | length > 0)
+                    else (hostvars['localhost']['admin_nic_ip'] | default(''))) -%}
+      {{ '[' ~ _e ~ ']' if ':' in _e and not _e.startswith('[') else _e }}
     password: "{{ hostvars['localhost']['openldap_db_password'] | default('') }}"
     ldap_default_bind_dn: >-
       cn={{ hostvars['localhost']['openldap_db_username'] | default('admin') }},{{
@@ -250,8 +255,10 @@
     k8s_crio_storage_size: "{{ metadata_service_k8s_cluster.k8s_crio_storage_size }}"
     k8s_bootstrap_token_ttl: "{{ metadata_service_k8s_cluster.k8s_bootstrap_token_ttl | default('2h') }}"
     admin_netmask_bits: "{{ hostvars['localhost']['admin_netmask_bits'] }}"
-    pulp_mirror: "{{ hostvars['localhost']['admin_nic_ip'] }}:{{ hostvars['localhost']['pulp_port'] | default(2225) }}"
-    pulp_server_ip: "{{ hostvars['localhost']['admin_nic_ip'] }}"
+    pulp_mirror: >-
+      {{ (hostvars['localhost']['pulp_server_host'] | default(hostvars['localhost']['admin_nic_ip']))
+         ~ ':' ~ (hostvars['localhost']['pulp_port'] | default(2225)) }}
+    pulp_server_host: "{{ hostvars['localhost']['pulp_server_host'] | default(hostvars['localhost']['admin_nic_ip']) }}"
     dns: "{{ hostvars['localhost']['dns'] | default([]) }}"
     offline_pip_module_path: >-
       {{ metadata_k8s_repo_base_urls['pip_module'] }}
@@ -498,6 +505,11 @@
           {{ (hostvars['localhost']['domain_name'] | default('')).split('.')
           | select | map('regex_replace', '^', 'dc=') | join(',') }}
         ldap_server_ip: "{{ hostvars['localhost']['admin_nic_ip'] | default('') }}"
+        ldap_endpoint: >-
+          {%- set _e = ((oim_canonical_name | default(''))
+                        if (admin_dual_stack | default(false) | bool) and (oim_canonical_name | default('') | length > 0)
+                        else (hostvars['localhost']['admin_nic_ip'] | default(''))) -%}
+          {{ '[' ~ _e ~ ']' if ':' in _e and not _e.startswith('[') else _e }}
         password: "{{ hostvars['localhost']['openldap_db_password'] | default('') }}"
         cuda_toolkit_version: "{{ cuda_toolkit_version | default('13.3.1') }}"
         ldap_default_bind_dn: >-

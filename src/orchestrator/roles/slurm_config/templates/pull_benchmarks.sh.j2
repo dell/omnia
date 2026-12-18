@@ -16,7 +16,7 @@ PLATFORM_HELPER="${HPC_TOOLS_DIR}/scripts/omnia_platform.sh"
 . "$PLATFORM_HELPER" || exit 1
 omnia_detect_platform || exit 1
 ARCH="$OMNIA_ARCH"
-PULP_SERVER="{{ hostvars['localhost']['admin_nic_ip'] }}:{{ hostvars['localhost']['pulp_port'] | default(2225) }}"
+PULP_SERVER="{{ hostvars['localhost']['pulp_server_host'] | default(hostvars['localhost']['admin_nic_ip']) }}:{{ hostvars['localhost']['pulp_port'] | default(2225) }}"
 PULP_CONTENT_BASE="https://${PULP_SERVER}/pulp/content/offline_repo/cluster"
 
 echo "===== Starting Benchmark Tarball Pull Script (Pulp Only) ====="

@@ -436,7 +436,7 @@
               echo "Installing $pkg from offline repo..."
               pip3 install "$pkg" \
                     --find-links="{{ offline_pip_module_path }}/${pkg}/" \
-                    --trusted-host "{{ pulp_server_ip }}" \
+                    --trusted-host "{{ pulp_server_host }}" \
                     --no-index
           done
           MARKER="/etc/kubernetes/.cluster_initialized"

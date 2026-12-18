@@ -24,7 +24,8 @@
 # This task file:
 #   1. Installs the chrony package.
 #   2. Assembles allow directives for the primary admin subnet and every
-#      additional subnet defined in network_spec.yml.
+#      additional subnet defined in network_spec.yml, plus their IPv6 prefixes
+#      when admin_addr_mode is dual-stack.
 #   3. Writes the allow block into /etc/chrony.conf using blockinfile with
 #      marker ANSIBLE MANAGED CHRONY ALLOW SUBNETS.
 #   4. Restarts chronyd and verifies sources.
@@ -34,6 +35,8 @@
 #      are reachable.
 #
 # UDP 123 (NTP) is opened by firewall.yml via the udp_ports list in vars/main.yml.
+# firewalld port rules apply to both IPv4 and IPv6, and chronyd serves both
+# families once an allow directive is present.
 
 - name: Install chrony
   ansible.builtin.package:
@@ -45,11 +48,24 @@
     _ntp_additional_cidrs: "{{ _ntp_additional_cidrs | default([]) + [item.ipv4_subnet + '/' + item.ipv4_netmask_bits] }}"
   loop: "{{ network_data.admin_network.additional_subnets | default([]) }}"
 
+- name: Build list of IPv6 prefixes allowed by chrony in dual-stack
+  ansible.builtin.set_fact:
+    _ntp_ipv6_cidrs: >-
+      {{ _ntp_ipv6_cidrs | default([])
+         + [item.ipv6_subnet ~ '/' ~ (item.ipv6_netmask_bits | default('64', true))] }}
+  loop: "{{ [network_data.admin_network] + (network_data.admin_network.additional_subnets | default([])) }}"
+  loop_control:
+    label: "{{ item.ipv6_subnet | default('') }}"
+  when:
+    - (network_data.admin_network.admin_addr_mode | default('ipv4-only')) == 'dual-stack'
+    - item.ipv6_subnet | default('', true) | length > 0
+
 - name: Build complete list of subnets allowed by chrony
   ansible.builtin.set_fact:
     _ntp_allow_cidrs:
       - "{{ network_data.admin_network.ipv4_subnet }}/{{ network_data.admin_network.ipv4_netmask_bits }}"
       - "{{ _ntp_additional_cidrs | default([]) }}"
+      - "{{ _ntp_ipv6_cidrs | default([]) }}"
 
 - name: Flatten chrony allowed subnets
   ansible.builtin.set_fact:
@@ -89,16 +105,33 @@
     - _ntp_servers is defined
     - _ntp_servers | length > 0
   block:
-    - name: Check reachability of configured NTP servers
-      ansible.builtin.command: "ping -c 1 {{ item.address }}"
+    - name: Check reachability of configured NTP servers over the address family of each server
+      ansible.builtin.command:
+        argv: >-
+          {{ ['ping']
+             + (['-6'] if ':' in (item.address | string)
+                else (['-4'] if (item.address | string) is match('^[0-9.]+$') else []))
+             + ['-c', '1', item.address | string] }}
       register: ntp_ping_results
       changed_when: false
       failed_when: false
       loop: "{{ _ntp_servers }}"
+      loop_control:
+        label: "{{ item.address }}"
 
     - name: Build list of reachable NTP servers
       ansible.builtin.set_fact:
         _reachable_ntp_servers: "{{ ntp_ping_results.results | selectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
+
+    - name: Report NTP servers skipped as unreachable
+      ansible.builtin.debug:
+        msg: >-
+          Skipping NTP server {{ item.address }}
+          ({{ 'IPv6' if ':' in (item.address | string) else 'IPv4 or hostname' }}):
+          unreachable.
+      loop: "{{ ntp_ping_results.results | rejectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
+      loop_control:
+        label: "{{ item.address }}"
 
     - name: Remove existing NTP server and pool entries from chrony.conf
       ansible.builtin.lineinfile:

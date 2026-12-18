@@ -13,7 +13,7 @@ exec > >(tee -a "$LOGFILE") 2>&1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTAINER_IMAGE_LIST="${SCRIPT_DIR}/container_image.list"
 DOWNLOAD_DIR="/hpc_tools/container_images"
-PULP_SERVER="{{ hostvars['localhost']['admin_nic_ip'] }}:2225"
+PULP_SERVER="{{ hostvars['localhost']['pulp_server_host'] | default(hostvars['localhost']['admin_nic_ip']) }}:{{ hostvars['localhost']['pulp_port'] | default(2225) }}"
 
 # Temporary/work directory for Apptainer pull
 # By default, use the same location as DOWNLOAD_DIR
