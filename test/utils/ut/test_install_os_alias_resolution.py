@@ -240,7 +240,6 @@ def _run_role(tmp_path, config, tags="deploy"):
 def test_role_fails_on_conflicting_bmc_names(tmp_path):
     code, output = _run_role(tmp_path, {
         "target_bmc_ipv4": "10.0.0.1", "target_bmc_ip": "10.0.0.2",
-        "custom_iso_path": "nfs.example:/export/custom.iso",
     })
     assert code != 0
     assert "has both 'target_bmc_ip' and 'target_bmc_ipv4' with different values" in output
@@ -248,9 +247,10 @@ def test_role_fails_on_conflicting_bmc_names(tmp_path):
 
 @needs_ansible
 def test_role_warns_when_only_the_deprecated_bmc_name_is_used(tmp_path):
+    # No custom_iso_path on purpose: the role stops at its custom_iso_path check,
+    # after the alias step and before it would try to mount an NFS share.
     _, output = _run_role(tmp_path, {
         "target_bmc_ipv4": "", "target_bmc_ip": "10.0.0.1",
-        "custom_iso_path": "nfs.example:/export/custom.iso",
     })
     assert "DEPRECATION WARNING: 'target_bmc_ip' is deprecated" in output
     assert "with different values" not in output
