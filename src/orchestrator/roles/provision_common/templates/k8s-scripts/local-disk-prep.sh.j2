@@ -11,7 +11,7 @@ NFS_MOUNT="{{ k8s_client_mount_path }}"
 # Usage: local-disk-prep.sh --purpose etcd|kafka --entry NAME --node NODE \
 #          --map-file PATH --status-dir DIR --disk-type TYPE --disk-identity serial|wwn \
 #          [--model MODEL] [--fs-type ext4|xfs --mount-point PATH --mount-options OPTS] \
-#          [--volume-group NAME] [--marker PATH]
+#          [--volume-group NAME] [--marker PATH] [--nfs-dir PATH (deprecated)]
 #
 # Label step (kafka workers, run after the node has joined or the kubelet is up):
 #        local-disk-prep.sh --label-only --purpose kafka --entry NAME --node NODE --status-dir DIR \
@@ -71,6 +71,7 @@ while [ $# -gt 0 ]; do
         --mount-point)   MOUNT_POINT="$2" ;;
         --mount-options) MOUNT_OPTIONS="$2" ;;
         --volume-group)  VOLUME_GROUP="$2" ;;
+        --nfs-dir)       : ;;   # deprecated: NFS gate now uses NFS_MOUNT from template
         --kubeconfig)    KUBECONFIG_FILE="$2" ;;
         --label-retries) LABEL_RETRIES="$2" ;;
         --label-interval) LABEL_INTERVAL="$2" ;;
