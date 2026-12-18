@@ -338,8 +338,13 @@ class TestSanTemplate:
         assert "IP Address:fd00::60" not in ext  # printed expanded: a text search would miss it
         check = run(["openssl", "x509", "-noout", "-in", str(tmp_path / "c"), "-checkip", GITLAB_V6]).stdout
         assert "does match" in check
-        other = run(["openssl", "x509", "-noout", "-in", str(tmp_path / "c"), "-checkip", "fd00::61"]).stdout
-        assert "NOT match" in other
+        # Newer OpenSSL exits non-zero when the address does not match, older
+        # versions exit 0; the "NOT match" text is the portable signal.
+        other = subprocess.run(
+            ["openssl", "x509", "-noout", "-in", str(tmp_path / "c"), "-checkip", "fd00::61"],
+            check=False, capture_output=True, text=True, timeout=60)
+        assert "NOT match" in f"{other.stdout}{other.stderr}"
+        assert "does match" not in other.stdout
 
 
 class TestGitlabRb:
