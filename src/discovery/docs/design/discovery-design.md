@@ -251,8 +251,17 @@ external entities):
    mode verifies the exact certificate (OpenSSL partial-chain trust plus a
    byte-for-byte comparison), dates, IP SAN and serverAuth, with no need for
    the issuing CA.
-4. The same trust context is applied to every later request of the session.
-   Failures never fall back to an insecure connection and are never retried.
+4. The trust file is read once and the inspected PEM is the only trust material:
+   the preflight and every later request of the session use a context built
+   from it, so replacing or deleting the file afterwards changes nothing, and
+   requests/urllib3 defaults and `REQUESTS_CA_BUNDLE` cannot widen it. The file
+   must not be writable by group or others (rejected otherwise); keep it owned
+   by root.
+5. Credentials stay bound to the configured OME origin: redirects are never
+   followed for login, logout or any token-bearing request, so a 307/308 cannot
+   resend the credentials or `X-Auth-Token` to another host. A redirected login
+   fails with a message to check `ome_ip`.
+6. Failures never fall back to an insecure connection and are never retried.
    Messages name OME and the reason (wrong CA, wrong or replaced pinned leaf,
    expired, not yet valid, SAN mismatch, handshake failure).
 

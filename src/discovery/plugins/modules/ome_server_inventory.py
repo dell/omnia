@@ -262,7 +262,7 @@ class OMEClient:
 
     def apply_trust(self, material):
         """Use one verified trust anchor (CA or pinned leaf) for every request of the session."""
-        self.session.verify = material.path
+        self.session.verify = True
         self.session.mount("https://", make_adapter(material))
 
     def authenticate(self):
@@ -276,8 +276,10 @@ class OMEClient:
         headers = {"Content-Type": "application/json"}
 
         try:
+            # Never follow a redirect: a 307/308 would resend the credentials to
+            # whatever origin the console names, and TLS only authenticates that host.
             response = self.session.post(auth_url, json=auth_payload, headers=headers,
-                                         timeout=self.HTTP_TIMEOUT)
+                                         timeout=self.HTTP_TIMEOUT, allow_redirects=False)
         finally:
             # Clear password from memory after authentication attempt
             self.password = None
@@ -294,7 +296,7 @@ class OMEClient:
         if self.auth_token:
             try:
                 logout_url = f"{self.api_url}/SessionService/Sessions('current')"
-                self.session.delete(logout_url, timeout=self.HTTP_TIMEOUT)
+                self.session.delete(logout_url, timeout=self.HTTP_TIMEOUT, allow_redirects=False)
             except Exception:
                 pass
             self.session.cookies.clear()
@@ -433,7 +435,7 @@ class OMEClient:
             )
         url = f"{self.api_url}/DeviceService/Devices({device_id})/InventoryDetails('{inventory_type}')"
         try:
-            response = self.session.get(url, timeout=self.HTTP_TIMEOUT)
+            response = self.session.get(url, timeout=self.HTTP_TIMEOUT, allow_redirects=False)
             if response.status_code == 200:
                 data = response.json()
                 # OME may return a list instead of a dict for some inventory types
@@ -450,7 +452,7 @@ class OMEClient:
     def get_device_management_info(self, device_id):
         """Get device management info including iDRAC details."""
         url = f"{self.api_url}/DeviceService/Devices({device_id})/DeviceManagement"
-        response = self.session.get(url, timeout=self.HTTP_TIMEOUT)
+        response = self.session.get(url, timeout=self.HTTP_TIMEOUT, allow_redirects=False)
         if response.status_code == 200:
             return response.json().get("value", [])
         return []
@@ -860,6 +862,14 @@ def main():
 
     try:
         if not client.authenticate():
+            if client.auth_status is not None and 300 <= client.auth_status < 400:
+                module.fail_json(msg=(
+                    f"{label} at {console_ip} answered the login with an HTTP {client.auth_status} "
+                    "redirect. Redirects are not followed so that credentials are never sent to "
+                    f"another host. Check that {discovery_mechanism}_ip in discovery_config.yml is the "
+                    f"address of the {label} console itself (not an alias or load balancer that "
+                    "redirects), then rerun the playbook."
+                ))
             module.fail_json(msg=(
                 f"Failed to authenticate with {label} at {console_ip} "
                 f"(HTTP {client.auth_status}, REST API {client.api_url}). "
