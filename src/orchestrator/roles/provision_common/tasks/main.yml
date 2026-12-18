@@ -286,7 +286,9 @@
         that: oim_canonical_name == cluster_name ~ '.' ~ cluster_domain
         fail_msg: "{{ oim_canonical_name_dns_mismatch_msg }}"
         quiet: true
-      when: dns_enabled | default(false) | bool
+      when:
+        - dns_enabled | default(false) | bool
+        - admin_dual_stack | bool
 
     - name: Configure metadata-service common group
       ansible.builtin.include_tasks: configure_metadata_svc_common.yml

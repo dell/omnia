@@ -27,13 +27,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-ROLE = (
-    Path(__file__).resolve().parents[3]
-    / "src"
-    / "orchestrator"
-    / "roles"
-    / "validate_preamble"
-)
+ROLE = Path(__file__).resolve().parents[3] / "src" / "orchestrator" / "roles" / "validate_preamble"
 TASKS_FILE = ROLE / "tasks" / "check_ipv6_forwarding.yml"
 OIM_TASKS_FILE = ROLE / "tasks" / "oim.yml"
 VARS_FILE = ROLE / "vars" / "main.yml"
@@ -46,14 +40,11 @@ def _role_vars():
 
 def test_check_is_read_only():
     text = TASKS_FILE.read_text(encoding="utf-8")
-    modules = {
-        key
-        for block in yaml.safe_load(text)
-        for key in _walk_modules(block)
-    }
+    modules = {key for block in yaml.safe_load(text) for key in _walk_modules(block)}
     assert modules <= {
         "ansible.builtin.slurp",
         "ansible.builtin.assert",
+        "ansible.builtin.set_fact",
     }
 
 
@@ -70,8 +61,7 @@ def _walk_modules(task):
 def test_oim_preamble_runs_the_check():
     tasks = yaml.safe_load(OIM_TASKS_FILE.read_text(encoding="utf-8"))
     assert any(
-        task.get("ansible.builtin.include_tasks") == "check_ipv6_forwarding.yml"
-        for task in tasks
+        task.get("ansible.builtin.include_tasks") == "check_ipv6_forwarding.yml" for task in tasks
     )
 
 
@@ -87,21 +77,32 @@ def test_message_names_the_effect_and_the_fix():
         assert text in message
 
 
-def _run(tmp_path, mode, forwarding):
-    """Run the check with a temporary file standing in for the sysctl."""
+def _run(tmp_path, mode, forwarding, spec=None):
+    """Run the check with a temporary file standing in for the sysctl.
+
+    ``mode`` None leaves the admin_addr_mode fact unset; ``spec`` is the content of a
+    network_spec.yml written under input_project_dir (None writes no file).
+    """
     sysctl = tmp_path / "forwarding"
     if forwarding is not None:
         sysctl.write_text(f"{forwarding}\n", encoding="utf-8")
+    inputs = tmp_path / "input"
+    inputs.mkdir()
+    if spec is not None:
+        (inputs / "network_spec.yml").write_text(yaml.safe_dump(spec), encoding="utf-8")
     role_vars = _role_vars()
+    variables = {
+        "ipv6_forwarding_sysctl_path": str(sysctl),
+        "ipv6_forwarding_off_msg": role_vars["ipv6_forwarding_off_msg"],
+        "input_project_dir": str(inputs),
+    }
+    if mode is not None:
+        variables["admin_addr_mode"] = mode
     play = [
         {
             "hosts": "localhost",
             "gather_facts": False,
-            "vars": {
-                "admin_addr_mode": mode,
-                "ipv6_forwarding_sysctl_path": str(sysctl),
-                "ipv6_forwarding_off_msg": role_vars["ipv6_forwarding_off_msg"],
-            },
+            "vars": variables,
             "tasks": yaml.safe_load(TASKS_FILE.read_text(encoding="utf-8")),
         }
     ]
@@ -116,7 +117,14 @@ def _run(tmp_path, mode, forwarding):
     )
 
 
-@pytest.mark.skipif(shutil.which("ansible-playbook") is None, reason="ansible-playbook not installed")
+def _spec(mode):
+    admin = {} if mode is None else {"admin_addr_mode": mode}
+    return {"Networks": [{"admin_network": admin}, {"ib_network": {}}]}
+
+
+@pytest.mark.skipif(
+    shutil.which("ansible-playbook") is None, reason="ansible-playbook not installed"
+)
 @pytest.mark.parametrize(
     "mode, forwarding, passes",
     [
@@ -135,3 +143,33 @@ def test_forwarding_check_outcomes(tmp_path, mode, forwarding, passes):
     else:
         assert result.returncode != 0, result.stdout
         assert MESSAGE_START in result.stdout
+
+
+@pytest.mark.skipif(
+    shutil.which("ansible-playbook") is None, reason="ansible-playbook not installed"
+)
+class TestModeNotSetByAnEarlierPhase:
+    """The check reads network_spec when no phase set admin_addr_mode, and never skips silently."""
+
+    def test_dual_stack_spec_with_forwarding_off_fails(self, tmp_path):
+        result = _run(tmp_path, None, 0, _spec("dual-stack"))
+        assert result.returncode != 0, result.stdout
+        assert MESSAGE_START in result.stdout
+
+    def test_dual_stack_spec_with_forwarding_on_passes(self, tmp_path):
+        result = _run(tmp_path, None, 1, _spec("dual-stack"))
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    @pytest.mark.parametrize("mode", ["ipv4-only", None])
+    def test_ipv4_only_or_unset_mode_in_the_spec_is_not_checked(self, tmp_path, mode):
+        result = _run(tmp_path, None, 0, _spec(mode))
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    def test_a_fact_that_is_set_wins_over_the_spec(self, tmp_path):
+        result = _run(tmp_path, "dual-stack", 0, _spec("ipv4-only"))
+        assert result.returncode != 0 and MESSAGE_START in result.stdout
+
+    def test_no_fact_and_no_spec_fails_loudly(self, tmp_path):
+        result = _run(tmp_path, None, 0, None)
+        assert result.returncode != 0, "the check must not pass when the mode cannot be read"
+        assert "network_spec.yml" in result.stdout

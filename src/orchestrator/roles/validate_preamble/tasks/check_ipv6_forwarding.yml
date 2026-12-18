@@ -21,9 +21,27 @@
 # working, so dual-stack nodes fall back to IPv4 without any error. This check
 # changes nothing on the OIM; it only reads the sysctl.
 
+- name: Resolve admin_addr_mode for the IPv6 forwarding check
+  ansible.builtin.set_fact:
+    _ipv6_forwarding_addr_mode: "{{ hostvars['localhost']['admin_addr_mode'] | default(admin_addr_mode | default('')) }}"
+
+- name: Read admin_addr_mode from network_spec when no earlier phase set it
+  when: _ipv6_forwarding_addr_mode | length == 0
+  block:
+    - name: Read network_spec.yml
+      ansible.builtin.slurp:
+        src: "{{ hostvars['localhost']['input_project_dir'] | default(input_project_dir | default('')) }}/network_spec.yml"
+      register: _ipv6_forwarding_spec_raw
+
+    - name: Take admin_addr_mode from network_spec
+      ansible.builtin.set_fact:
+        _ipv6_forwarding_addr_mode: >-
+          {{ ((_ipv6_forwarding_spec_raw.content | b64decode | from_yaml).Networks | default([])
+              | selectattr('admin_network', 'defined') | map(attribute='admin_network') | first | default({})
+             ).admin_addr_mode | default('ipv4-only', true) }}
+
 - name: Check IPv6 forwarding on the OIM when the admin network is dual-stack
-  when: >-
-    (hostvars['localhost']['admin_addr_mode'] | default(admin_addr_mode | default('ipv4-only'))) == 'dual-stack'
+  when: _ipv6_forwarding_addr_mode == 'dual-stack'
   block:
     - name: Read net.ipv6.conf.all.forwarding
       ansible.builtin.slurp:

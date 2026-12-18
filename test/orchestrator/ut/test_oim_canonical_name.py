@@ -91,16 +91,17 @@ class TestEveryConsumerUsesTheSameFact:
 
 @needs_ansible
 class TestNameMatchesCoreDns:
-    """CoreDNS serves cluster_name.cluster_domain; nodes must be given that name."""
+    """CoreDNS serves cluster_name.cluster_domain; dual-stack nodes must be given that name."""
 
     @staticmethod
-    def _check(tmp_path, name, dns_enabled):
+    def _check(tmp_path, name, dns_enabled, dual_stack=True, cluster=("omniacp", "omnia.test")):
         task = support.find_task(PROVISION_TASKS, DNS_STEP)
         variables = {
             "oim_canonical_name": name,
-            "cluster_name": "omniacp",
-            "cluster_domain": "omnia.test",
+            "cluster_name": cluster[0],
+            "cluster_domain": cluster[1],
             "dns_enabled": dns_enabled,
+            "admin_dual_stack": dual_stack,
         }
         return support.run_tasks(tmp_path, [task], variables, role_vars=PROVISION_VARS)[0]
 
@@ -115,6 +116,28 @@ class TestNameMatchesCoreDns:
 
     def test_without_dns_the_node_hosts_entry_makes_any_name_work(self, tmp_path):
         assert self._check(tmp_path, "oim.site.example", False).returncode == 0
+
+    def test_ipv4_only_is_never_stopped_by_the_name(self, tmp_path):
+        result = self._check(tmp_path, "oim.site.example", True, dual_stack=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    HOST_PREFIXED = ("oim", "omnia.cluster")  # host oim, SYSTEM_DOMAIN_NAME oim.omnia.cluster
+
+    def test_domain_that_starts_with_the_host_name_does_not_stop_ipv4_only(self, tmp_path):
+        """omnia.sh derives oim.oim.omnia.cluster while CoreDNS serves oim.omnia.cluster."""
+        result = self._check(
+            tmp_path, "oim.oim.omnia.cluster", True, dual_stack=False, cluster=self.HOST_PREFIXED
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    def test_domain_that_starts_with_the_host_name_stops_dual_stack_where_the_name_is_used(
+        self, tmp_path
+    ):
+        result = self._check(
+            tmp_path, "oim.oim.omnia.cluster", True, dual_stack=True, cluster=self.HOST_PREFIXED
+        )
+        assert result.returncode != 0
+        assert "oim.oim.omnia.cluster" in result.stdout and "oim.omnia.cluster" in result.stdout
 
     def test_the_check_runs_before_any_template_is_rendered(self):
         names = [
