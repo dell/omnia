@@ -22,3 +22,19 @@ validate_preamble_promote_csv_rescue_msg: |
   PXE mapping data could not be loaded during validate.
   What to fix: correct the PXE mapping CSV (see the read error above, if any).
   Then re-run the validate stage.
+
+ipv6_forwarding_sysctl_path: /proc/sys/net/ipv6/conf/all/forwarding
+ipv6_forwarding_off_msg: |
+  The admin network is dual-stack but IPv6 forwarding is not enabled on the OIM
+  (net.ipv6.conf.all.forwarding is not 1).
+  Effect: IPv6 connections from the nodes to the OIM container services (Pulp, OpenLDAP,
+  registry, MinIO) are dropped while IPv4 keeps working, so nodes silently use IPv4.
+  What to fix: netavark enables forwarding when it creates a Podman bridge, not when an
+  IPv6 subnet is added to an existing one, so a bridge that predates the subnet keeps
+  forwarding off. Either let netavark recreate the bridge (stop the containers on the
+  default Podman network and start them again; confirm the value afterwards), or set it
+  yourself: sysctl -w net.ipv6.conf.all.forwarding=1 and persist it in a file under
+  /etc/sysctl.d/. Forwarding stops the kernel accepting Router Advertisements on interfaces
+  with accept_ra=1; if the OIM learns its IPv6 default route from a Router Advertisement,
+  set accept_ra=2 on that interface first.
+  Then re-run the validate stage.

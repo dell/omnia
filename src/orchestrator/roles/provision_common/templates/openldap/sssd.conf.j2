@@ -16,7 +16,7 @@
       autofs_provider = ldap
       auth_provider = ldap
       chpass_provider = ldap
-      ldap_uri =  ldap://{{ ldap_server_ip }}
+      ldap_uri =  ldap://{{ ldap_endpoint }}
       ldap_search_base = {{ ldap_search_base }}
       ldap_default_bind_dn = {{ ldap_default_bind_dn }}
       ldap_default_authtok = {{ password }}
@@ -25,6 +25,9 @@
       ldap_tls_cacertdir = /etc/openldap/certs
       cache_credentials = True
       ldap_tls_reqcert = demand
+{% if admin_dual_stack | default(false) | bool %}
+      lookup_family_order = ipv6_first
+{% endif %}
 
 {% else %}
 
@@ -33,8 +36,8 @@
       autofs_provider = ldap
       auth_provider = ldap
       chpass_provider = ldap
-      ldap_uri = ldaps://{{ ldap_server_ip }}:636
-      ldap_chpass_uri = ldaps://{{ ldap_server_ip }}:636
+      ldap_uri = ldaps://{{ ldap_endpoint }}:636
+      ldap_chpass_uri = ldaps://{{ ldap_endpoint }}:636
       ldap_search_base = {{ ldap_search_base }}
       ldap_id_use_start_tls = False
       ldap_tls_cacertdir = /etc/openldap/certs
@@ -43,4 +46,7 @@
       entry_cache_timeout = 600
       ldap_network_timeout = 3
       ldap_connection_expire_timeout = 60
+{% if admin_dual_stack | default(false) | bool %}
+      lookup_family_order = ipv6_first
+{% endif %}
 {% endif %}

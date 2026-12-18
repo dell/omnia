@@ -50,6 +50,34 @@
         ldap_connection_type: "{{ hostvars['localhost']['ldap_connection_type'] | default('TLS') }}"
         domain_name: "{{ hostvars['localhost']['domain_name'] }}"
 
+    - name: Read network_spec for the OIM admin IPv6 address
+      ansible.builtin.include_vars:
+        file: "{{ hostvars['localhost']['input_project_dir'] }}/network_spec.yml"
+        name: _ldap_net_spec
+
+    - name: Set OpenLDAP certificate identity facts
+      ansible.builtin.set_fact:
+        ldap_server_name: "{{ hostvars['localhost']['oim_canonical_name'] }}"
+        ldap_server_ipv6: >-
+          {%- set _admin = (_ldap_net_spec.Networks | default([])
+                            | selectattr('admin_network', 'defined')
+                            | map(attribute='admin_network') | first | default({})) -%}
+          {{ (_admin.primary_oim_admin_ipv6 | default('', true))
+             if (_admin.admin_addr_mode | default('ipv4-only')) == 'dual-stack' else '' }}
+
+    - name: Set the OpenLDAP certificate identity lists
+      ansible.builtin.set_fact:
+        ldap_cert_required_identities: >-
+          {{ ['IP:' ~ ldap_server_ip]
+             + (['DNS:' ~ ldap_server_name, 'IP:' ~ ldap_server_ipv6] if ldap_server_ipv6 | length > 0 else []) }}
+        ldap_cert_san: >-
+          {{ (['IP:' ~ ldap_server_ip, 'DNS:' ~ domain_name, 'DNS:' ~ ldap_server_name]
+              + (['IP:' ~ ldap_server_ipv6] if ldap_server_ipv6 | length > 0 else []))
+             | unique | join(',') }}
+
+    - name: Verify the identities of an existing OpenLDAP TLS certificate before any change
+      ansible.builtin.include_tasks: verify_tls_identities.yml
+
     - name: Create the group that grants slapd read access to its configuration and key
       ansible.builtin.group:
         name: "{{ auth_ldap_group }}"
@@ -265,6 +293,32 @@
     - name: Verify TLS certificate when container is already running the desired image
       ansible.builtin.include_tasks: generate_tls_certs.yml
       when: not (omnia_auth_needs_deploy | bool)
+
+    - name: Restart omnia_auth so slapd serves the newly generated TLS certificate
+      when:
+        - not (omnia_auth_needs_deploy | bool)
+        - omnia_auth_tls_cert_generated | default(false) | bool
+      block:
+        - name: Restart omnia_auth service
+          ansible.builtin.systemd:
+            name: omnia_auth
+            state: restarted
+
+        - name: Wait for OpenLDAP to answer after the certificate restart
+          ansible.builtin.command:
+            argv:
+              - podman
+              - exec
+              - "{{ omnia_auth_container_name }}"
+              - ldapwhoami
+              - -x
+              - -H
+              - ldap://127.0.0.1:389
+          register: _tls_restart_ready
+          retries: "{{ healthcheck_retries }}"
+          delay: "{{ healthcheck_delay }}"
+          until: _tls_restart_ready.rc == 0
+          changed_when: false
 
     - name: Reconcile slapd.conf when container is already running the desired image
       ansible.builtin.include_tasks: reconcile_slapd_conf.yml
