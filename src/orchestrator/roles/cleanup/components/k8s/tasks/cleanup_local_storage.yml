@@ -191,20 +191,32 @@
 # down and every kubectl/helm call would fail or hang. Recording the result
 # lets later tasks skip API-dependent work gracefully while still executing
 # the SSH-based disk wipe.
-- name: Local Storage | Check whether the K8s API server is reachable
-  ansible.builtin.command:
-    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf cluster-info
-  delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
-  register: _k8s_api_reachable
-  changed_when: false
-  failed_when: false
-  timeout: 15
+#
+# The block/rescue wrapper is needed because Ansible's `timeout:` directive
+# raises a TimedOutException that `failed_when: false` does NOT catch. Without
+# rescue, a timeout here is fatal and aborts the entire cleanup.
+- name: Local Storage | Probe K8s API server availability
   when:
     - not (_local_storage_preserve | bool)
     - not dry_run | default(false) | bool
     - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
       (_cleanup_etcd_disk_entries | default([]) | length) > 0
     - cleanup_kube_vip | default('') | length > 0
+  block:
+    - name: Local Storage | Check whether the K8s API server is reachable
+      ansible.builtin.command:
+        cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf cluster-info
+      delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+      register: _k8s_api_reachable
+      changed_when: false
+      failed_when: false
+      timeout: 15
+  rescue:
+    - name: Local Storage | Handle API server probe timeout
+      ansible.builtin.set_fact:
+        _k8s_api_reachable:
+          rc: 1
+          msg: "API server probe timed out or SSH to delegate host failed"
 
 - name: Local Storage | Record API server availability
   ansible.builtin.set_fact:
