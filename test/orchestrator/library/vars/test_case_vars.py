@@ -701,6 +701,30 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         ),
         "component": "Multi-rack resilience",
     },
+    "kubernetes_dual_stack_dns": {
+        "id": "ORCH_FVT_PXEBOOT_V923",
+        "title": (
+            "Verify OpenCHAMI CoreDNS resolves cluster API hostname to "
+            "A and AAAA records (TC-FVT-002, TC-FVT-004)"
+        ),
+        "component": "Kubernetes dual-stack CoreDNS resolution",
+    },
+    "kubernetes_dual_stack_endpoint": {
+        "id": "ORCH_FVT_PXEBOOT_V924",
+        "title": (
+            "Verify cluster API endpoint is reachable over TLS on "
+            "cluster API hostname (TC-FVT-001)"
+        ),
+        "component": "Kubernetes cluster API endpoint reachability",
+    },
+    "kubernetes_kube_vip_admin_conf": {
+        "id": "ORCH_FVT_PXEBOOT_V925",
+        "title": (
+            "Verify kube-vip static pod mounts admin.conf and not "
+            "super-admin.conf post-init (TC-FVT-014)"
+        ),
+        "component": "Kubernetes kube-vip admin.conf configuration",
+    },
     "kubernetes_workload": {
         "id": "ORCH_FVT_PXEBOOT_V011",
         "title": "Verify Kubernetes workload scheduling",

@@ -150,6 +150,65 @@ def _strict_ipv4_network(value: Any) -> ipaddress.IPv4Network | None:
     return network if isinstance(network, ipaddress.IPv4Network) else None
 
 
+def parse_k8s_cidrs(
+    value: Any, field: str = "",
+) -> tuple[ipaddress.IPv4Network | None, ipaddress.IPv6Network | None] | None:
+    """Parse single or dual-stack Kubernetes CIDRs (IPv4 primary). Returns (ipv4, ipv6) or None."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    parts = [p.strip() for p in value.split(",") if p.strip()]
+    if not parts or len(parts) > 2:
+        return None
+    try:
+        if len(parts) == 1:
+            net = ipaddress.ip_network(parts[0], strict=True)
+            if not isinstance(net, ipaddress.IPv4Network):
+                return None
+            return net, None
+        net1 = ipaddress.ip_network(parts[0], strict=True)
+        net2 = ipaddress.ip_network(parts[1], strict=True)
+        if not (isinstance(net1, ipaddress.IPv4Network) and isinstance(net2, ipaddress.IPv6Network)):
+            return None
+        v6_limits = {"k8s_service_addresses": (108, 112), "k8s_pod_network_cidr": (64, 120)}
+        if field in v6_limits and not (v6_limits[field][0] <= net2.prefixlen <= v6_limits[field][1]):
+            return None
+        return net1, net2
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_k8s_external_pool(
+    value: Any,
+) -> tuple[AddressRange | None, tuple[ipaddress.IPv6Address, ipaddress.IPv6Address] | None] | None:
+    """Parse comma-separated IPv4 and/or IPv6 external IP ranges or CIDRs."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    parts = [p.strip() for p in value.split(",") if p.strip()]
+    if not parts or len(parts) > 2:
+        return None
+    v4_range: AddressRange | None = None
+    v6_range: tuple[ipaddress.IPv6Address, ipaddress.IPv6Address] | None = None
+    for part in parts:
+        parsed_v4 = parse_ipv4_range_or_cidr(part)
+        if parsed_v4 is not None:
+            if v4_range is not None:
+                return None
+            v4_range = parsed_v4
+            continue
+        try:
+            if "-" in part:
+                s, e = (ipaddress.IPv6Address(x.strip()) for x in part.split("-", 1))
+                v6_range = (s, e) if s <= e else None
+                if v6_range is None:
+                    return None
+            else:
+                net = ipaddress.IPv6Network(part, strict=True)
+                v6_range = (net.network_address, net[-1])
+        except (TypeError, ValueError):
+            return None
+    return (v4_range, v6_range) if v4_range is not None or v6_range is not None else None
+
+
 def _ranges_overlap(first: AddressRange, second: AddressRange) -> bool:
     """Return whether two inclusive address ranges overlap."""
     return first[0] <= second[1] and second[0] <= first[1]
@@ -290,112 +349,104 @@ def _validate_k8s_networks(
     )
     mapped_addresses = _mapping_addresses(mapping_rows)
     for cluster in clusters:
-        cluster_name = str(cluster.get("cluster_name", ""))
-        service_network = _strict_ipv4_network(
-            cluster.get("k8s_service_addresses")
-        )
-        pod_network = _strict_ipv4_network(
-            cluster.get("k8s_pod_network_cidr")
-        )
-        external_range = parse_ipv4_range_or_cidr(
-            cluster.get("pod_external_ip_range")
-        )
-        parsed_ranges: dict[str, AddressRange] = {}
-        for field, parsed in (
-            ("k8s_service_addresses", service_network),
-            ("k8s_pod_network_cidr", pod_network),
-            ("pod_external_ip_range", external_range),
-        ):
-            if parsed is None:
-                record_error(
-                    errors,
-                    logger,
-                    msg.omnia_k8s_network_invalid_msg(cluster_name, field),
-                )
-            elif isinstance(parsed, ipaddress.IPv4Network):
-                parsed_ranges[field] = _network_range(parsed)
+        cn = str(cluster.get("cluster_name", ""))
+        svc_cidrs = parse_k8s_cidrs(cluster.get("k8s_service_addresses"), "k8s_service_addresses")
+        pod_cidrs = parse_k8s_cidrs(cluster.get("k8s_pod_network_cidr"), "k8s_pod_network_cidr")
+        svc_v4, svc_v6 = svc_cidrs if svc_cidrs else (None, None)
+        pod_v4, pod_v6 = pod_cidrs if pod_cidrs else (None, None)
+        if svc_cidrs is None:
+            record_error(errors, logger, msg.omnia_k8s_network_invalid_msg(cn, "k8s_service_addresses"))
+        if pod_cidrs is None:
+            record_error(errors, logger, msg.omnia_k8s_network_invalid_msg(cn, "k8s_pod_network_cidr"))
+        if svc_v6 or pod_v6:
+            cni = str(cluster.get("k8s_cni", "calico")).strip().lower()
+            if cni in ("flannel", "roce"):
+                record_error(errors, logger, msg.omnia_k8s_dual_stack_cni_unsupported_msg(cn, cni))
+
+        ext_v4: list[AddressRange] = []
+        ext_v6: list[tuple[ipaddress.IPv6Address, ipaddress.IPv6Address]] = []
+        raw_pools = cluster.get("pod_external_ip_ranges")
+        if raw_pools is not None:
+            if cluster.get("pod_external_ip_range") and logger:
+                logger.warning("omnia_config.yml service_k8s_cluster: pod_external_ip_ranges takes precedence; legacy pod_external_ip_range is ignored.")
+            if not isinstance(raw_pools, list):
+                record_error(errors, logger, msg.omnia_k8s_network_invalid_msg(cn, "pod_external_ip_ranges"))
             else:
-                parsed_ranges[field] = parsed
+                seen: set[str] = set()
+                auto_v4: list[str] = []
+                auto_v6: list[str] = []
+                for pe in raw_pools:
+                    if not isinstance(pe, dict):
+                        continue
+                    pn = str(pe.get("name", "")).strip()
+                    if not pn or pn in seen:
+                        record_error(errors, logger, msg.omnia_k8s_duplicate_pool_name_msg(pn or "<empty>"))
+                    seen.add(pn)
+                    pa, hv4, hv6 = bool(pe.get("auto_assign", False)), False, False
+                    for addr in (pe.get("addresses") or []) if isinstance(pe.get("addresses"), list) else []:
+                        parsed = parse_k8s_external_pool(str(addr))
+                        if parsed is None:
+                            record_error(errors, logger, msg.omnia_k8s_network_invalid_msg(cn, f"pod_external_ip_ranges[{pn}]"))
+                            continue
+                        if parsed[0]:
+                            ext_v4.append(parsed[0]); hv4 = True
+                        if parsed[1]:
+                            ext_v6.append(parsed[1]); hv6 = True
+                    if pa and hv4:
+                        auto_v4.append(pn)
+                    if pa and hv6:
+                        auto_v6.append(pn)
+                for fam, lst in (("IPv4", auto_v4), ("IPv6", auto_v6)):
+                    if len(lst) > 1:
+                        record_error(errors, logger, msg.omnia_k8s_multiple_auto_assign_pools_msg(fam, lst))
+        else:
+            parsed_ext = parse_k8s_external_pool(cluster.get("pod_external_ip_range"))
+            if parsed_ext is None:
+                record_error(errors, logger, msg.omnia_k8s_network_invalid_msg(cn, "pod_external_ip_range"))
+            else:
+                if parsed_ext[0]:
+                    ext_v4.append(parsed_ext[0])
+                if parsed_ext[1]:
+                    ext_v6.append(parsed_ext[1])
 
-        fields = list(parsed_ranges)
-        for index, first_field in enumerate(fields):
-            for second_field in fields[index + 1 :]:
-                if _ranges_overlap(
-                    parsed_ranges[first_field], parsed_ranges[second_field]
-                ):
-                    record_error(
-                        errors,
-                        logger,
-                        msg.omnia_k8s_network_overlap_msg(
-                            cluster_name, first_field, second_field
-                        ),
-                    )
+        # IPv4 overlap checks
+        pr: dict[str, AddressRange] = {}
+        if svc_v4:
+            pr["k8s_service_addresses"] = _network_range(svc_v4)
+        if pod_v4:
+            pr["k8s_pod_network_cidr"] = _network_range(pod_v4)
+        for idx, r in enumerate(ext_v4):
+            pr[f"pod_external_ip_range_{idx}"] = r
+        flds = list(pr)
+        for i, f1 in enumerate(flds):
+            for f2 in flds[i + 1:]:
+                if _ranges_overlap(pr[f1], pr[f2]):
+                    record_error(errors, logger, msg.omnia_k8s_network_overlap_msg(cn, f1.split("_0")[0], f2.split("_0")[0]))
 
-        for field, network in (
-            ("k8s_service_addresses", service_network),
-            ("k8s_pod_network_cidr", pod_network),
-        ):
-            overlapping = sorted(
-                str(physical)
-                for physical in physical_networks
-                if network and network.overlaps(physical)
-            )
-            if overlapping:
-                record_error(
-                    errors,
-                    logger,
-                    msg.omnia_k8s_physical_network_overlap_msg(
-                        cluster_name, field, overlapping
-                    ),
-                )
+        # IPv6 overlap checks
+        if svc_v6 and pod_v6 and svc_v6.overlaps(pod_v6):
+            record_error(errors, logger, msg.omnia_k8s_network_overlap_msg(cn, "k8s_service_addresses", "k8s_pod_network_cidr"))
+        for v6s, v6e in ext_v6:
+            for nn, nv6 in (("k8s_service_addresses", svc_v6), ("k8s_pod_network_cidr", pod_v6)):
+                if nv6 and nv6.network_address <= v6e and v6s <= nv6[-1]:
+                    record_error(errors, logger, msg.omnia_k8s_network_overlap_msg(cn, "pod_external_ip_range", nn))
 
-        if not external_range:
-            continue
-        for field, addresses in fixed_addresses.items():
-            conflicts = sorted(
-                address
-                for address in addresses
-                if external_range[0]
-                <= ipaddress.ip_address(address)
-                <= external_range[1]
-            )
-            if conflicts:
-                record_error(
-                    errors,
-                    logger,
-                    msg.omnia_external_pool_address_conflict_msg(
-                        cluster_name, field, conflicts
-                    ),
-                )
-        for field, addresses in mapped_addresses.items():
-            conflicts = sorted(
-                address
-                for address in addresses
-                if external_range[0]
-                <= ipaddress.ip_address(address)
-                <= external_range[1]
-            )
-            if conflicts:
-                record_error(
-                    errors,
-                    logger,
-                    msg.omnia_external_pool_address_conflict_msg(
-                        cluster_name, field, conflicts
-                    ),
-                )
-        overlapping_dhcp = [
-            f"{address_range[0]}-{address_range[1]}"
-            for address_range in dhcp_ranges
-            if _ranges_overlap(external_range, address_range)
-        ]
-        if overlapping_dhcp:
-            record_error(
-                errors,
-                logger,
-                msg.omnia_external_pool_dhcp_overlap_msg(
-                    cluster_name, overlapping_dhcp
-                ),
-            )
+        for fld, net in (("k8s_service_addresses", svc_v4), ("k8s_pod_network_cidr", pod_v4)):
+            if not net:
+                continue
+            ovl = sorted(str(p) for p in physical_networks if net.overlaps(p))
+            if ovl:
+                record_error(errors, logger, msg.omnia_k8s_physical_network_overlap_msg(cn, fld, ovl))
+
+        for er in ext_v4:
+            for src in (fixed_addresses, mapped_addresses):
+                for fld, addrs in src.items():
+                    conflicts = sorted(a for a in addrs if er[0] <= ipaddress.ip_address(a) <= er[1])
+                    if conflicts:
+                        record_error(errors, logger, msg.omnia_external_pool_address_conflict_msg(cn, fld, conflicts))
+            dhcp_ovl = [f"{r[0]}-{r[1]}" for r in dhcp_ranges if _ranges_overlap(er, r)]
+            if dhcp_ovl:
+                record_error(errors, logger, msg.omnia_external_pool_dhcp_overlap_msg(cn, dhcp_ovl))
 
 
 def _storage_references(

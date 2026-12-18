@@ -236,13 +236,20 @@
   when: k8s_nfs_server_ip == "localhost"
 
 - name: Set HA-related facts
+  vars:
+    _ep_info: >-
+      {{ (hostvars['localhost']['service_k8s_deployed_cluster'].virtual_ip_address | default(''))
+         | resolve_k8s_endpoint(
+             hostvars['localhost']['service_k8s_deployed_cluster'].k8s_vip_hostname | default(''),
+             hostvars['localhost']['cluster_domain'] | default('omnia.test')
+           ) }}
   ansible.builtin.set_fact:
     enable_k8s_ha: >-
       {{ hostvars['localhost']['service_k8s_deployed_cluster']
          .enable_k8s_ha | default(false) }}
-    kube_vip: >-
-      {{ hostvars['localhost']['service_k8s_deployed_cluster']
-         .virtual_ip_address | default('') }}
+    kube_vip: "{{ _ep_info.kube_vip | default('') }}"
+    k8s_vip_ipv6: "{{ _ep_info.k8s_vip_ipv6 | default('') }}"
+    k8s_vip_hostname: "{{ _ep_info.k8s_vip_hostname | default('') }}"
 
 - name: Set fact for pulp mirror
   ansible.builtin.set_fact:

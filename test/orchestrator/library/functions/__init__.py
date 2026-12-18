@@ -329,6 +329,9 @@ from .kubernetes_haproxy_recovery_pxeboot_func import (
 )
 from .kubernetes_pxeboot_func import (
     check_kubernetes_control_plane,
+    check_kubernetes_dual_stack_dns_resolution,
+    check_kubernetes_dual_stack_endpoint_reachability,
+    check_kubernetes_kube_vip_admin_conf_switch,
     check_kubernetes_local_etcd,
     check_kubernetes_node_services,
     check_kubernetes_nodes,

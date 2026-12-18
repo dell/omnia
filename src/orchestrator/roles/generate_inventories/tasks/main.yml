@@ -111,12 +111,25 @@
 # orchestrator_setup, not by list index.
 - name: Set kube_vip fact from the deployed cluster entry
   ansible.builtin.set_fact:
-    kube_vip: >-
-      {{ hostvars['localhost']['service_k8s_deployed_cluster']
-         .virtual_ip_address | default('') }}
+    _k8s_endpoint_info: >-
+      {{ (hostvars['localhost']['service_k8s_deployed_cluster'].virtual_ip_address | default(''))
+         | resolve_k8s_endpoint(
+             hostvars['localhost']['service_k8s_deployed_cluster'].k8s_vip_hostname | default(''),
+             hostvars['localhost']['cluster_domain'] | default('omnia.test')
+           ) }}
   when:
     - k8s_groups_in_mapping | default(false)
     # No floating VIP exists when the API endpoint is the node-local HAProxy.
+    - k8s_api_endpoint_mode | default('vip') != 'haproxy'
+
+- name: Set resolved VIP facts
+  ansible.builtin.set_fact:
+    kube_vip: "{{ _k8s_endpoint_info.kube_vip | default('') }}"
+    k8s_vip_ipv6: "{{ _k8s_endpoint_info.k8s_vip_ipv6 | default('') }}"
+    k8s_vip_hostname: "{{ _k8s_endpoint_info.k8s_vip_hostname | default('') }}"
+    cluster_api_hostname: "{{ _k8s_endpoint_info.cluster_api_hostname | default('') }}"
+  when:
+    - k8s_groups_in_mapping | default(false)
     - k8s_api_endpoint_mode | default('vip') != 'haproxy'
 
 # Ensure kube_vip is always defined so the template task vars block

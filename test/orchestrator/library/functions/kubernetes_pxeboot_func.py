@@ -424,9 +424,8 @@ def check_kubernetes_virtual_ip(host) -> Dict[str, Any]:
             )
         if not bool(config.get("enable_k8s_ha", False)):
             return _skip(summary, "Kubernetes HA is disabled")
-        vip = str(
-            ipaddress.ip_address(str(config.get("virtual_ip_address", "")))
-        )
+        raw_vip = str(config.get("virtual_ip_address", "")).split(",")[0].strip()
+        vip = str(ipaddress.ip_address(raw_vip))
         owners = []
         fields = [("Virtual IP", vip)]
         for row in rows:
@@ -566,5 +565,111 @@ def check_kubernetes_local_etcd(host) -> Dict[str, Any]:
             group_fields(control_rows, outcomes),
             "Invalid etcd mounts: " + ", ".join(failed) if failed else "",
         )
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def _cluster_api_hostname(workload, config):
+    """Derive the cluster API hostname from config."""
+    ch = config.get("k8s_vip_hostname")
+    return str(ch).strip() if ch else f"k8s-api.{workload.get('cluster_domain', 'omnia.test')}"
+
+
+def _oim_dns_ip(workload):
+    """Find the OIM admin IP for CoreDNS queries."""
+    for n in (workload.get("network_spec") or {}).get("Networks", []):
+        if isinstance(n, dict) and "admin_network" in n:
+            ip = str(n["admin_network"].get("primary_oim_admin_ip", "")).strip()
+            if ip:
+                return ip
+    return "127.0.0.1"
+
+
+def check_kubernetes_dual_stack_dns_resolution(host) -> Dict[str, Any]:
+    """Verify OpenCHAMI CoreDNS resolves cluster API hostname to A and AAAA records."""
+    summary = "Kubernetes cluster API DNS resolution"
+    try:
+        workload, rows, _control, config = _context(host)
+        if not rows:
+            return _skip(summary, "No Kubernetes nodes are mapped")
+        raw_vip = str(config.get("virtual_ip_address", "")).strip()
+        if not raw_vip:
+            return _skip(summary, "No virtual_ip_address configured")
+        hostname = _cluster_api_hostname(workload, config)
+        parts = [p.strip() for p in raw_vip.split(",") if p.strip()]
+        exp_v4, exp_v6 = parts[0] if parts else "", parts[1] if len(parts) > 1 else ""
+        oim_ip = _oim_dns_ip(workload)
+        res_v4 = host.run(f"dig @{oim_ip} {hostname} A +short").stdout.strip()
+        res_v6 = host.run(f"dig @{oim_ip} {hostname} AAAA +short").stdout.strip()
+        fields = [("Cluster API hostname", hostname), ("CoreDNS server", oim_ip), ("Resolved IPv4 (A)", res_v4 or "none")]
+        ok = bool(res_v4) and (not exp_v4 or res_v4 == exp_v4)
+        if exp_v6:
+            fields.append(("Resolved IPv6 (AAAA)", res_v6 or "none"))
+            ok = ok and res_v6 == exp_v6
+        return runtime_result(ok, summary, fields, f"DNS resolution mismatch for {hostname}" if not ok else "")
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def check_kubernetes_dual_stack_endpoint_reachability(host) -> Dict[str, Any]:
+    """Verify cluster API endpoint is reachable over TLS using cluster API hostname."""
+    summary = "Kubernetes cluster API endpoint reachability"
+    try:
+        workload, rows, _control, config = _context(host)
+        if not rows:
+            return _skip(summary, "No Kubernetes nodes are mapped")
+        hostname = _cluster_api_hostname(workload, config)
+        url = f"https://{hostname}:6443/livez"
+        ca_cert = "/opt/omnia/k8s_mount/ca.crt" if host.file("/opt/omnia/k8s_mount/ca.crt").exists else "/etc/kubernetes/pki/ca.crt"
+        if not host.file(ca_cert).exists:
+            return _skip(summary, f"Root CA certificate not found at {ca_cert} on test host")
+        cert_flag = f"--cacert {ca_cert}"
+
+        sc_v4 = host.run(f"curl -4 -s -w '%{{http_code}}' -o /dev/null {cert_flag} {url}").stdout.strip()
+        ok = sc_v4 == "200"
+        fields = [("Endpoint URL", url), ("IPv4 HTTP status", sc_v4), ("CA cert", ca_cert)]
+
+        raw_vip = str(config.get("virtual_ip_address", "")).strip()
+        has_v6 = "," in raw_vip or any(":" in str(config.get(k, "")) for k in ("k8s_service_addresses", "k8s_pod_network_cidr"))
+        if has_v6:
+            sc_v6 = host.run(f"curl -6 -s -w '%{{http_code}}' -o /dev/null {cert_flag} {url}").stdout.strip()
+            fields.append(("IPv6 HTTP status", sc_v6))
+            ok = ok and sc_v6 == "200"
+
+        cp_rows = [r for r in rows if "control_plane" in r.get("EXPECTED_FUNCTIONAL_GROUP", "")]
+        if cp_rows:
+            sans = str(remote_command(host, cp_rows[0], "test -f /etc/kubernetes/pki/apiserver.crt && openssl x509 -in /etc/kubernetes/pki/apiserver.crt -text -noout || echo 'NO_CERT'") or "")
+            if sans and "NO_CERT" not in sans:
+                has_san = hostname in sans
+                fields.append(("Cert SAN matches hostname", str(has_san)))
+                ok = ok and has_san
+            else:
+                fields.append(("Cert SAN matches hostname", "certificate not found on CP"))
+                ok = False
+
+        err = f"API endpoint probe failed (IPv4: {sc_v4}" + (f", IPv6: {sc_v6}" if has_v6 else "") + ")"
+        return runtime_result(ok, summary, fields, err if not ok else "")
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def check_kubernetes_kube_vip_admin_conf_switch(host) -> Dict[str, Any]:
+    """Verify kube-vip static pod mounts admin.conf post-init (not super-admin.conf)."""
+    summary = "Kube-vip admin.conf configuration"
+    try:
+        _runtime, rows, _control, _config = _context(host)
+        if not rows:
+            return _skip(summary, "No Kubernetes nodes are mapped")
+        cp_rows = [r for r in rows if "control_plane" in r["EXPECTED_FUNCTIONAL_GROUP"]]
+        outcomes = {}
+        for row in cp_rows:
+            raw = str(remote_command(host, row, "test -f /etc/kubernetes/manifests/kube-vip.yaml && cat /etc/kubernetes/manifests/kube-vip.yaml || echo 'NOT_DEPLOYED'") or "").strip()
+            if not raw or "NOT_DEPLOYED" in raw:
+                outcomes[row["HOSTNAME"]] = (False, "kube-vip manifest missing")
+                continue
+            ok = "admin.conf" in raw and "super-admin.conf" not in raw
+            outcomes[row["HOSTNAME"]] = (ok, "admin.conf mounted" if ok else ("super-admin.conf still present" if "super-admin.conf" in raw else "missing admin.conf"))
+        failed = [n for n, o in outcomes.items() if not o[0]]
+        return runtime_result(not failed, summary, group_fields(cp_rows, outcomes), ("kube-vip still mounts super-admin.conf on: " + ", ".join(failed)) if failed else "")
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)
