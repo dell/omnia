@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for /etc/kubernetes local disk mounting and persistence (Ticket #2109).
+"""Unit tests for /etc/kubernetes local disk mounting and persistence.
 
 Verifies that CP cloud-init templates skip NFS fstab entries for paths
 managed by local disk (etcd_disk_entry.extra_mounts), preventing NFS

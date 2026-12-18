@@ -201,8 +201,8 @@ echo ""
 echo "$(ts) [INFO] ===== START local-disk-prep node=$NODE entry=$ENTRY purpose=$PURPOSE ====="
 
 # ── NFS gate: shared NFS mount must be confirmed before any disk changes ─────
-# Note: /etc/kubernetes may be on local LVM when extra_mounts is configured
-# (#2109), so only the shared k8s_client_mount_path is validated here.
+# Note: /etc/kubernetes may be on local LVM when extra_mounts is configured,
+# so only the shared k8s_client_mount_path is validated here.
 
 # ── Per-node marker on shared NFS (always readable before local LV mounts) ──
 mountpoint -q "$NFS_MOUNT" \
