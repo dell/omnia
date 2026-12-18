@@ -25,7 +25,7 @@ read; the IPv6-literal certificate and the host-key mismatch use throw-away
 stand-ins that are removed afterwards. A missing prerequisite is a skip with
 its reason, never a product failure.
 
-Markers: dual_stack; hosted_only on the hosted GitLab cases.
+Markers: dual_stack and sanity on every test; hosted_only on the hosted GitLab cases.
 """
 
 import pytest
@@ -61,6 +61,8 @@ def _verify(case_key, result):
 
 # --------------------------------------------------------------------------- TC-FVT-006
 @pytest.mark.hosted_only
+@pytest.mark.dual_stack
+@pytest.mark.sanity
 @pytest.mark.order(41401)
 def test_gitlab_https_families(host):
     """GitLab answers at the gitlab_host URL over IPv4, and over IPv6 when declared."""
@@ -68,6 +70,8 @@ def test_gitlab_https_families(host):
 
 
 @pytest.mark.hosted_only
+@pytest.mark.dual_stack
+@pytest.mark.sanity
 @pytest.mark.order(41402)
 def test_gitlab_certificate_names_host(host):
     """The certificate names gitlab_host with the right entry type and passes openssl checks."""
@@ -75,12 +79,16 @@ def test_gitlab_certificate_names_host(host):
 
 
 @pytest.mark.hosted_only
+@pytest.mark.dual_stack
+@pytest.mark.sanity
 @pytest.mark.order(41403)
 def test_gitlab_nginx_listen(host):
     """external_url is bracketed for an IPv6 literal; nginx listens on [::] when the host has IPv6."""
     _verify("gitlab_nginx_listen", check_gitlab_nginx_listen(host))
 
 
+@pytest.mark.dual_stack
+@pytest.mark.sanity
 @pytest.mark.order(41404)
 def test_ipv6_literal_not_reissued(host):
     """A stand-in certificate naming an IPv6 literal passes the openssl -checkip reissue check."""
@@ -89,6 +97,8 @@ def test_ipv6_literal_not_reissued(host):
 
 # --------------------------------------------------------------------------- TC-FVT-007
 @pytest.mark.hosted_only
+@pytest.mark.dual_stack
+@pytest.mark.sanity
 @pytest.mark.order(41405)
 def test_oim_identities_only_on_oim(host):
     """The OIM name and IPv6 are certificate identities only when GitLab runs on the OIM."""
@@ -96,6 +106,8 @@ def test_oim_identities_only_on_oim(host):
 
 
 @pytest.mark.hosted_only
+@pytest.mark.dual_stack
+@pytest.mark.sanity
 @pytest.mark.order(41406)
 def test_literal_not_on_host_fails(host):
     """An unassigned IPv6 gitlab_host fails the precheck naming the host and the address."""
@@ -103,6 +115,8 @@ def test_literal_not_on_host_fails(host):
 
 
 @pytest.mark.hosted_only
+@pytest.mark.dual_stack
+@pytest.mark.sanity
 @pytest.mark.order(41407)
 def test_gitlab_urls_bracketed(host):
     """The status file, the runner and every GitLab URL template bracket an IPv6 literal."""
@@ -111,6 +125,8 @@ def test_gitlab_urls_bracketed(host):
 
 # --------------------------------------------------------------------------- TC-FVT-008
 @pytest.mark.hosted_only
+@pytest.mark.dual_stack
+@pytest.mark.sanity
 @pytest.mark.order(41408)
 def test_gitlab_ssh_pinned(host):
     """The host key is pinned for gitlab_host and strict SSH succeeds per declared family."""
@@ -118,6 +134,8 @@ def test_gitlab_ssh_pinned(host):
 
 
 @pytest.mark.hosted_only
+@pytest.mark.dual_stack
+@pytest.mark.sanity
 @pytest.mark.order(41409)
 def test_host_key_mismatch_stops(host):
     """A stand-in known_hosts with a different key makes strict SSH refuse the GitLab host."""
@@ -125,6 +143,8 @@ def test_host_key_mismatch_stops(host):
 
 
 # --------------------------------------------------------------------------- TC-FVT-012
+@pytest.mark.dual_stack
+@pytest.mark.sanity
 @pytest.mark.order(41410)
 def test_external_url_forms(host):
     """gitlab_external_url accepts https://[fd00::70] and rejects https://fd00::70."""

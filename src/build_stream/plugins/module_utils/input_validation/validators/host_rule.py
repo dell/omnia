@@ -430,11 +430,11 @@ def plan_hosted_gitlab(  # pylint: disable=too-many-arguments,too-many-locals,to
         plan["address"] = address
         plan["resolved_addresses"] = [address]
         if address not in local:
-            errors.append(
+            _error(errors, (
                 f"gitlab_host '{host}' is not assigned to an interface of {host_label} "
                 f"(its addresses: {', '.join(local) or 'none'}). Set gitlab_host to an "
                 f"address of {host_label}, or to its hostname."
-            )
+            ))
             return plan
         plan["probe_addresses"] = [address]
         ips.append(address)
@@ -442,7 +442,9 @@ def plan_hosted_gitlab(  # pylint: disable=too-many-arguments,too-many-locals,to
         resolved = usable_addresses(resolve_host(host, kind, resolver))
         plan["resolved_addresses"] = resolved
         if not resolved:
-            errors.append(f"gitlab_host '{host}' does not resolve to a usable address from the OIM.")
+            _error(errors, (
+                f"gitlab_host '{host}' does not resolve to a usable address from the OIM."
+            ))
             return plan
         plan["probe_addresses"] = [address for address in resolved if address in local]
         foreign = [address for address in resolved if address not in local]
@@ -470,7 +472,7 @@ def plan_hosted_gitlab(  # pylint: disable=too-many-arguments,too-many-locals,to
             continue
         normalized = _safe_normalize(value)
         if not normalized:
-            errors.append(f"gitlab_additional_ip_sans entry '{value}' is not an IP address.")
+            _error(errors, f"gitlab_additional_ip_sans entry '{value}' is not an IP address.")
             continue
         ips.append(normalized)
     plan["san_dns"] = _unique(dns)

@@ -38,47 +38,68 @@ pytestmark = pytest.mark.unit
 
 BS = Path(__file__).resolve().parents[5] / "src" / "build_stream"
 PLUGINS = BS / "plugins"
-HOST_RULE_PATH = PLUGINS / "module_utils" / "input_validation" / "validators" / "host_rule.py"
+VALIDATORS = PLUGINS / "module_utils" / "input_validation" / "validators"
+HOST_RULE_PATH = VALIDATORS / "host_rule.py"
+CADENCE_PATH = BS / "app" / "playbook-watcher" / "cadence_manager.py"
 HOSTED = BS / "roles" / "hosted_gitlab"
 SSH_ROLE = BS / "roles" / "gitlab_passwordless_ssh"
+TLS_TASKS = HOSTED / "tasks" / "generate_tls_certs.yml"
+PIN_TASKS = SSH_ROLE / "tasks" / "pin_host_key.yml"
 
 GITLAB_V4 = "172.16.107.60"
 GITLAB_V6 = "fd00::60"
+GITLAB_NAME = "gitlab.omnia.test"
 OIM_NAME = "omniacp.omnia.test"
 OIM_V4 = "172.16.107.254"
 OIM_V6 = "fd00::150"
+BRACKETED_URL = "https://[fd00::60]:443"
 GITLAB_HOST_ADDRESSES = [GITLAB_V4, f"{GITLAB_V6}/64", "fe80::1/64"]
 OIM_HOST_ADDRESSES = [OIM_V4, OIM_V6, "fe80::2"]
 
-needs_openssl = pytest.mark.skipif(shutil.which("openssl") is None, reason="openssl not installed")
+needs_openssl = pytest.mark.skipif(
+    shutil.which("openssl") is None, reason="openssl not installed")
 
 
 def _load(path, name):
+    """Load a module from a file path."""
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
+def _read(path):
+    """Return the text of a file."""
+    return Path(path).read_text(encoding="utf-8")
+
+
 @pytest.fixture(name="rule", scope="module")
 def fixture_rule():
+    """Load the shared host rule once per module."""
     return _load(HOST_RULE_PATH, "bsm_host_rule_hosted_gitlab_test")
 
 
 def _resolver(table):
+    """Return a getaddrinfo stand-in answering from a name -> addresses table."""
     def resolve(name, *_args, **_kwargs):
+        """Resolve a name from the table or raise gaierror."""
         if name not in table:
             raise socket.gaierror(name)
-        return [(socket.AF_INET6 if ":" in a else socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, 0))
-                for a in table[name]]
+        return [
+            (socket.AF_INET6 if ":" in addr else socket.AF_INET,
+             socket.SOCK_STREAM, 6, "", (addr, 0))
+            for addr in table[name]
+        ]
     return resolve
 
 
 def _yaml(path):
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    """Parse a YAML file."""
+    return yaml.safe_load(_read(path))
 
 
 def _walk(tasks):
+    """Yield every task including those nested in block, rescue and always."""
     for task in tasks or []:
         if isinstance(task, dict):
             yield task
@@ -87,15 +108,21 @@ def _walk(tasks):
 
 
 def _task(path, name):
+    """Return the task called name from a task file or playbook."""
     data = _yaml(path)
-    tasks = [t for play in data for t in play.get("tasks", [])] if "hosts" in data[0] else data
+    if "hosts" in data[0]:
+        tasks = [t for play in data for t in play.get("tasks", [])]
+    else:
+        tasks = data
     found = [t for t in _walk(tasks) if t.get("name") == name]
     assert found, f"task {name!r} not found in {path}"
     return found[0]
 
 
 def _env(trim=False):
-    env = jinja2.Environment(undefined=jinja2.StrictUndefined, trim_blocks=trim, lstrip_blocks=False)
+    """Return a Jinja2 environment with the Ansible filters the templates use."""
+    env = jinja2.Environment(
+        undefined=jinja2.StrictUndefined, trim_blocks=trim, lstrip_blocks=False)
     env.filters["to_json"] = json.dumps
     env.filters["bool"] = bool
     env.filters["quote"] = lambda value: shlex.quote(str(value))
@@ -103,6 +130,7 @@ def _env(trim=False):
 
 
 def _render(template, trim=False, **context):
+    """Render a Jinja2 template string."""
     return _env(trim).from_string(template).render(**context)
 
 
@@ -121,47 +149,51 @@ class TestHostedGitlabPlan:
         assert plan["probe_addresses"] == [GITLAB_V6]
 
     def test_ipv4_literal_is_an_ip_entry_only(self, rule):
-        """GIVEN an IPv4 literal THEN IP entry only (no DNS entry) and IPv4-only stays IPv4-only."""
+        """GIVEN an IPv4 literal THEN IP entry only; IPv4-only stays IPv4-only."""
         plan = rule.plan_hosted_gitlab(GITLAB_V4, [GITLAB_V4], "gitlab01")
         assert (plan["san_dns"], plan["san_ips"]) == ([], [GITLAB_V4])
         assert plan["host_ipv6"] is False
 
     def test_hostname_is_a_dns_entry_and_probes_both_families(self, rule):
-        """GIVEN gitlab.omnia.test resolving to both addresses THEN DNS entry, both probed, [::] needed."""
-        resolver = _resolver({"gitlab.omnia.test": [GITLAB_V4, GITLAB_V6]})
-        plan = rule.plan_hosted_gitlab("gitlab.omnia.test", GITLAB_HOST_ADDRESSES, "gitlab01",
-                                       resolver=resolver)
+        """GIVEN a hostname resolving to both addresses THEN DNS entry, both probed."""
+        resolver = _resolver({GITLAB_NAME: [GITLAB_V4, GITLAB_V6]})
+        plan = rule.plan_hosted_gitlab(
+            GITLAB_NAME, GITLAB_HOST_ADDRESSES, "gitlab01", resolver=resolver)
         assert not plan["errors"] and not plan["warnings"]
-        assert plan["san_dns"] == ["gitlab.omnia.test"]
+        assert plan["san_dns"] == [GITLAB_NAME]
         assert plan["san_ips"] == []
         assert plan["probe_addresses"] == [GITLAB_V4, GITLAB_V6]
         assert plan["host_ipv6"] is True
 
     def test_link_local_only_host_has_no_ipv6(self, rule):
         """GIVEN only a link-local IPv6 THEN nginx keeps the IPv4-only default."""
-        plan = rule.plan_hosted_gitlab(GITLAB_V4, [GITLAB_V4, "fe80::1/64", "::1"], "gitlab01")
+        plan = rule.plan_hosted_gitlab(
+            GITLAB_V4, [GITLAB_V4, "fe80::1/64", "::1"], "gitlab01")
         assert plan["host_ipv6"] is False
 
     def test_oim_identities_not_added_for_a_separate_host(self, rule):
         """GIVEN GitLab on a server other than the OIM THEN no OIM name and no OIM IPv6."""
-        resolver = _resolver({"gitlab.omnia.test": [GITLAB_V4, GITLAB_V6]})
-        plan = rule.plan_hosted_gitlab("gitlab.omnia.test", GITLAB_HOST_ADDRESSES, "gitlab01",
-                                       oim_hostname=OIM_NAME, oim_ipv4=OIM_V4, oim_ipv6=OIM_V6,
-                                       resolver=resolver)
+        resolver = _resolver({GITLAB_NAME: [GITLAB_V4, GITLAB_V6]})
+        plan = rule.plan_hosted_gitlab(
+            GITLAB_NAME, GITLAB_HOST_ADDRESSES, "gitlab01",
+            oim_hostname=OIM_NAME, oim_ipv4=OIM_V4, oim_ipv6=OIM_V6, resolver=resolver)
         assert plan["on_oim"] is False
-        assert OIM_NAME not in plan["san_dns"] and OIM_V6 not in plan["san_ips"]
+        assert OIM_NAME not in plan["san_dns"]
+        assert OIM_V6 not in plan["san_ips"]
 
     def test_oim_identities_added_when_gitlab_runs_on_the_oim(self, rule):
         """GIVEN gitlab_host is the OIM IPv4 THEN the OIM name and OIM IPv6 are added."""
-        plan = rule.plan_hosted_gitlab(OIM_V4, OIM_HOST_ADDRESSES, "oim",
-                                       oim_hostname=OIM_NAME, oim_ipv4=OIM_V4, oim_ipv6=OIM_V6)
+        plan = rule.plan_hosted_gitlab(
+            OIM_V4, OIM_HOST_ADDRESSES, "oim",
+            oim_hostname=OIM_NAME, oim_ipv4=OIM_V4, oim_ipv6=OIM_V6)
         assert plan["on_oim"] is True
         assert plan["san_dns"] == [OIM_NAME]
         assert plan["san_ips"] == [OIM_V4, OIM_V6]
 
     def test_ipv4_only_oim_adds_no_ipv6(self, rule):
         """GIVEN an IPv4-only OIM running GitLab THEN no IPv6 entry is added."""
-        plan = rule.plan_hosted_gitlab(OIM_V4, [OIM_V4], "oim", oim_hostname=OIM_NAME, oim_ipv4=OIM_V4)
+        plan = rule.plan_hosted_gitlab(
+            OIM_V4, [OIM_V4], "oim", oim_hostname=OIM_NAME, oim_ipv4=OIM_V4)
         assert plan["san_ips"] == [OIM_V4]
 
     def test_literal_not_on_the_host_fails_naming_host_and_address(self, rule):
@@ -178,34 +210,42 @@ class TestHostedGitlabPlan:
 
     def test_hostname_without_aaaa_on_an_ipv6_host_is_reported(self, rule):
         """AC-003: a missing IPv6 is reported (warning, IPv4 still served)."""
-        resolver = _resolver({"gitlab.omnia.test": [GITLAB_V4]})
-        plan = rule.plan_hosted_gitlab("gitlab.omnia.test", GITLAB_HOST_ADDRESSES, "gitlab01",
-                                       resolver=resolver)
+        resolver = _resolver({GITLAB_NAME: [GITLAB_V4]})
+        plan = rule.plan_hosted_gitlab(
+            GITLAB_NAME, GITLAB_HOST_ADDRESSES, "gitlab01", resolver=resolver)
         assert not plan["errors"]
         assert any("no AAAA record" in w for w in plan["warnings"])
 
     def test_hostname_resolving_elsewhere_is_reported(self, rule):
-        resolver = _resolver({"gitlab.omnia.test": [GITLAB_V4, "fd00::99"]})
-        plan = rule.plan_hosted_gitlab("gitlab.omnia.test", GITLAB_HOST_ADDRESSES, "gitlab01",
-                                       resolver=resolver)
+        """GIVEN an address that is not on the host THEN it is not probed and is reported."""
+        resolver = _resolver({GITLAB_NAME: [GITLAB_V4, "fd00::99"]})
+        plan = rule.plan_hosted_gitlab(
+            GITLAB_NAME, GITLAB_HOST_ADDRESSES, "gitlab01", resolver=resolver)
         assert plan["probe_addresses"] == [GITLAB_V4]
         assert any("fd00::99" in w for w in plan["warnings"])
 
     def test_additional_sans_are_kept_and_deduplicated(self, rule):
-        plan = rule.plan_hosted_gitlab(GITLAB_V6, GITLAB_HOST_ADDRESSES, "gitlab01",
-                                       additional_dns=["Alias.Omnia.Test"], additional_ips=["fd00:0::60", GITLAB_V4])
+        """Additional DNS and IP entries are normalised and deduplicated."""
+        plan = rule.plan_hosted_gitlab(
+            GITLAB_V6, GITLAB_HOST_ADDRESSES, "gitlab01",
+            additional_dns=["Alias.Omnia.Test"],
+            additional_ips=["fd00:0::60", GITLAB_V4])
         assert plan["san_dns"] == ["alias.omnia.test"]
         assert plan["san_ips"] == [GITLAB_V6, GITLAB_V4]
 
     def test_invalid_additional_ip_is_an_error(self, rule):
-        plan = rule.plan_hosted_gitlab(GITLAB_V6, GITLAB_HOST_ADDRESSES, "gitlab01", additional_ips=["nope"])
+        """An additional IP that is not an address is rejected by name."""
+        plan = rule.plan_hosted_gitlab(
+            GITLAB_V6, GITLAB_HOST_ADDRESSES, "gitlab01", additional_ips=["nope"])
         assert any("gitlab_additional_ip_sans entry 'nope'" in e for e in plan["errors"])
 
-    @pytest.mark.parametrize("value", ["[fd00::60]", "fd00::60%eth0", "fe80::1", "{{ x }}", ""])
+    @pytest.mark.parametrize(
+        "value", ["[fd00::60]", "fd00::60%eth0", "fe80::1", "{{ x }}", ""])
     def test_invalid_gitlab_host_uses_the_shared_message(self, rule, value):
         """Rejected values return the one gitlab_host message and change nothing."""
         plan = rule.plan_hosted_gitlab(value, GITLAB_HOST_ADDRESSES, "gitlab01")
-        assert plan["errors"] and plan["errors"][0].startswith(f"gitlab_host '{value}' is invalid")
+        assert plan["errors"]
+        assert plan["errors"][0].startswith(f"gitlab_host '{value}' is invalid")
         assert plan["san_dns"] == plan["san_ips"] == []
 
 
@@ -213,34 +253,40 @@ class TestGitlabBaseUrl:
     """FR-3.1: every GitLab URL built from gitlab_host brackets an IPv6 literal."""
 
     @pytest.mark.parametrize("host,port,expected", [
-        (GITLAB_V6, 443, "https://[fd00::60]:443"),
+        (GITLAB_V6, 443, BRACKETED_URL),
         (GITLAB_V4, 443, "https://172.16.107.60:443"),
-        ("gitlab.omnia.test", 8443, "https://gitlab.omnia.test:8443"),
+        (GITLAB_NAME, 8443, "https://gitlab.omnia.test:8443"),
     ])
     def test_shared_base_url(self, rule, host, port, expected):
+        """The shared helper brackets IPv6 literals only."""
         assert rule.gitlab_base_url(host, port) == expected
 
     @pytest.mark.parametrize("path,name", [
         (BS / "playbooks" / "build" / "sync_gitlab_files.yml", "Set GitLab external URL"),
-        (BS / "roles" / "pxe_buildstream_manager" / "tasks" / "upload_to_gitlab.yml", "Set external URL"),
+        (BS / "roles" / "pxe_buildstream_manager" / "tasks" / "upload_to_gitlab.yml",
+         "Set external URL"),
     ], ids=["playbook", "upload_role"])
     def test_playbook_and_upload_role_urls(self, path, name):
-        """GIVEN fd00::60 WHEN the playbook and the upload role build the URL THEN https://[fd00::60]:443."""
-        template = _task(path, name)["ansible.builtin.set_fact"]["gitlab_external_url_computed"]
-        assert _render(template, gitlab_host=GITLAB_V6, gitlab_https_port=443).strip() == "https://[fd00::60]:443"
+        """GIVEN fd00::60 WHEN the playbook and upload role build the URL THEN it is bracketed."""
+        facts = _task(path, name)["ansible.builtin.set_fact"]
+        template = facts["gitlab_external_url_computed"]
+        rendered = _render(template, gitlab_host=GITLAB_V6, gitlab_https_port=443)
+        assert rendered.strip() == BRACKETED_URL
 
     def test_scheduling_service_url(self):
-        """GIVEN fd00::60 WHEN the scheduling service builds the URL THEN https://[fd00::60]:443."""
+        """GIVEN fd00::60 WHEN the scheduling service builds the URL THEN it is bracketed."""
         sys.path.insert(0, str(BS))
-        cadence = _load(BS / "app" / "playbook-watcher" / "cadence_manager.py", "bsm_cadence_dual_stack_test")
-        assert cadence._gitlab_url_from(  # pylint: disable=protected-access
-            {"gitlab_mode": "hosted", "gitlab_host": GITLAB_V6, "gitlab_https_port": 443}) == "https://[fd00::60]:443"
+        cadence = _load(CADENCE_PATH, "bsm_cadence_dual_stack_test")
+        config = {"gitlab_mode": "hosted", "gitlab_host": GITLAB_V6, "gitlab_https_port": 443}
+        url = cadence._gitlab_url_from(config)  # pylint: disable=protected-access
+        assert url == BRACKETED_URL
 
     def test_external_url_of_gitlab_rb_brackets_without_default_port(self):
         """external_url is https://[fd00::60] (no :443)."""
-        template = _task(HOSTED / "tasks" / "configure_gitlab.yml", "Set external URL")[
-            "ansible.builtin.set_fact"]["gitlab_external_url_computed"]
-        assert _render(template, gitlab_host=GITLAB_V6, gitlab_https_port=443).strip() == "https://[fd00::60]"
+        task = _task(HOSTED / "tasks" / "configure_gitlab.yml", "Set external URL")
+        template = task["ansible.builtin.set_fact"]["gitlab_external_url_computed"]
+        rendered = _render(template, gitlab_host=GITLAB_V6, gitlab_https_port=443)
+        assert rendered.strip() == "https://[fd00::60]"
 
 
 # --------------------------------------------------------------------------- module
@@ -252,32 +298,45 @@ class ModuleFail(Exception):
     """fail_json was called."""
 
 
+class FakeModule:  # pylint: disable=too-few-public-methods
+    """AnsibleModule stand-in that turns exit_json and fail_json into exceptions."""
+
+    overrides = {}
+
+    def __init__(self, argument_spec, supports_check_mode):
+        """Fill params from the argument defaults and the overrides."""
+        assert supports_check_mode
+        self.params = {k: v.get("default") for k, v in argument_spec.items()}
+        self.params.update(self.overrides)
+
+    def exit_json(self, **result):
+        """Raise ModuleExit carrying the result."""
+        raise ModuleExit(result)
+
+    def fail_json(self, **result):
+        """Raise ModuleFail carrying the result."""
+        raise ModuleFail(result)
+
+
 @pytest.fixture(name="run_plan")
 def fixture_run_plan(monkeypatch, rule):
+    """Return a runner that executes the hosted_gitlab_plan module with given params."""
     def run(**params):
-        class FakeModule:  # pylint: disable=too-few-public-methods
-            def __init__(self, argument_spec, supports_check_mode):
-                assert supports_check_mode
-                self.params = {k: v.get("default") for k, v in argument_spec.items()}
-                self.params.update(params)
-
-            def exit_json(self, **result):
-                raise ModuleExit(result)
-
-            def fail_json(self, **result):
-                raise ModuleFail(result)
-
+        """Run the module and return ("exit" | "fail", result)."""
+        fake = type("PlanFakeModule", (FakeModule,), {"overrides": params})
         basic = types.ModuleType("ansible.module_utils.basic")
-        basic.AnsibleModule = FakeModule
+        basic.AnsibleModule = fake
         validators = types.ModuleType("ansible.module_utils.input_validation.validators")
         validators.host_rule = rule
-        for name, module in {
+        iv_name = "ansible.module_utils.input_validation"
+        fakes = {
             "ansible": types.ModuleType("ansible"),
             "ansible.module_utils": types.ModuleType("ansible.module_utils"),
             "ansible.module_utils.basic": basic,
-            "ansible.module_utils.input_validation": types.ModuleType("ansible.module_utils.input_validation"),
-            "ansible.module_utils.input_validation.validators": validators,
-        }.items():
+            iv_name: types.ModuleType(iv_name),
+            f"{iv_name}.validators": validators,
+        }
+        for name, module in fakes.items():
             monkeypatch.setitem(sys.modules, name, module)
         module = _load(PLUGINS / "modules" / "hosted_gitlab_plan.py", "bsm_hosted_gitlab_plan_test")
         try:
@@ -291,116 +350,155 @@ def fixture_run_plan(monkeypatch, rule):
 
 
 class TestHostedGitlabPlanModule:
+    """The hosted_gitlab_plan module wraps the shared plan."""
+
     def test_ipv6_literal_plan(self, run_plan):
+        """An assigned IPv6 literal returns an unchanged, IPv6 aware plan."""
         outcome, result = run_plan(gitlab_host=GITLAB_V6, host_addresses=GITLAB_HOST_ADDRESSES)
         assert outcome == "exit" and result["changed"] is False
         assert result["san_ips"] == [GITLAB_V6] and result["host_ipv6"] is True
 
     def test_unassigned_literal_fails_before_any_change(self, run_plan):
-        outcome, result = run_plan(gitlab_host="fd00::61", host_addresses=GITLAB_HOST_ADDRESSES,
-                                   host_label="gitlab01")
+        """A literal not on the host fails naming the address and the host."""
+        outcome, result = run_plan(
+            gitlab_host="fd00::61", host_addresses=GITLAB_HOST_ADDRESSES,
+            host_label="gitlab01")
         assert outcome == "fail"
         assert "fd00::61" in result["msg"] and "gitlab01" in result["msg"]
 
 
 # --------------------------------------------------------------------------- templates
 def _san_context(dns, ips, subject):
-    return {"gitlab_server_key_bits": 2048, "_gitlab_san_dns": dns, "_gitlab_san_ips": ips,
-            "_gitlab_cert_subject": subject}
+    """Return the variables san.cnf.j2 needs."""
+    return {
+        "gitlab_server_key_bits": 2048,
+        "_gitlab_san_dns": dns,
+        "_gitlab_san_ips": ips,
+        "_gitlab_cert_subject": subject,
+    }
+
+
+def _run(argv):
+    """Run a fixed argv and return the completed process (non-zero exit raises)."""
+    return subprocess.run(  # nosec B603
+        argv, check=True, capture_output=True, text=True, timeout=60)
 
 
 class TestSanTemplate:
+    """The server certificate SAN template follows the plan."""
+
     @pytest.mark.parametrize("trim", [False, True], ids=["plain", "ansible_trim_blocks"])
     @pytest.mark.parametrize("dns,ips,expected", [
         ([], [GITLAB_V6], "subjectAltName = IP:fd00::60"),
-        (["gitlab.omnia.test"], [], "subjectAltName = DNS:gitlab.omnia.test"),
-        ([OIM_NAME], [OIM_V4, OIM_V6], f"subjectAltName = DNS:{OIM_NAME},IP:{OIM_V4},IP:{OIM_V6}"),
+        ([GITLAB_NAME], [], "subjectAltName = DNS:gitlab.omnia.test"),
+        ([OIM_NAME], [OIM_V4, OIM_V6],
+         f"subjectAltName = DNS:{OIM_NAME},IP:{OIM_V4},IP:{OIM_V6}"),
     ])
     def test_entry_types(self, trim, dns, ips, expected):
-        text = _render((HOSTED / "templates" / "san.cnf.j2").read_text(encoding="utf-8"), trim=trim,
-                       **_san_context(dns, ips, "x"))
+        """DNS and IP entries are typed correctly in both sections of the file."""
+        text = _render(
+            _read(HOSTED / "templates" / "san.cnf.j2"), trim=trim,
+            **_san_context(dns, ips, "x"))
         lines = [line for line in text.splitlines() if line.startswith("subjectAltName")]
         assert lines == [expected, expected]
 
     @needs_openssl
     def test_generated_ipv6_certificate_passes_checkip_and_has_no_dns(self, tmp_path):
-        """GIVEN gitlab_host fd00::60 THEN the generated certificate has IP fd00::60, no DNS entry,
-        and openssl -checkip matches (a rerun keeps it)."""
-        san = _render((HOSTED / "templates" / "san.cnf.j2").read_text(encoding="utf-8"),
-                      **_san_context([], [GITLAB_V6], GITLAB_V6))
+        """GIVEN gitlab_host fd00::60 THEN the certificate has IP fd00::60 and no DNS entry."""
+        san = _render(
+            _read(HOSTED / "templates" / "san.cnf.j2"),
+            **_san_context([], [GITLAB_V6], GITLAB_V6))
+        cert = str(tmp_path / "c")
         (tmp_path / "san.cnf").write_text(san, encoding="utf-8")
-        run = lambda argv: subprocess.run(argv, check=True, capture_output=True, text=True, timeout=60)  # noqa: E731
-        run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-             "-keyout", str(tmp_path / "k"), "-out", str(tmp_path / "c"),
-             "-config", str(tmp_path / "san.cnf"), "-extensions", "server_ext"])
-        ext = run(["openssl", "x509", "-noout", "-ext", "subjectAltName", "-in", str(tmp_path / "c")]).stdout
+        _run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+              "-keyout", str(tmp_path / "k"), "-out", cert,
+              "-config", str(tmp_path / "san.cnf"), "-extensions", "server_ext"])
+        ext = _run(["openssl", "x509", "-noout", "-ext", "subjectAltName", "-in", cert]).stdout
         assert "DNS:" not in ext and "IP Address:" in ext
-        assert "IP Address:fd00::60" not in ext  # printed expanded: a text search would miss it
-        check = run(["openssl", "x509", "-noout", "-in", str(tmp_path / "c"), "-checkip", GITLAB_V6]).stdout
+        # OpenSSL prints the address expanded: a plain text search would miss it.
+        assert "IP Address:fd00::60" not in ext
+        check = _run(["openssl", "x509", "-noout", "-in", cert, "-checkip", GITLAB_V6]).stdout
         assert "does match" in check
         # Newer OpenSSL exits non-zero when the address does not match, older
         # versions exit 0; the "NOT match" text is the portable signal.
-        other = subprocess.run(
-            ["openssl", "x509", "-noout", "-in", str(tmp_path / "c"), "-checkip", "fd00::61"],
+        other = subprocess.run(  # nosec B603
+            ["openssl", "x509", "-noout", "-in", cert, "-checkip", "fd00::61"],
             check=False, capture_output=True, text=True, timeout=60)
         assert "NOT match" in f"{other.stdout}{other.stderr}"
         assert "does match" not in other.stdout
 
 
 class TestGitlabRb:
-    def _render_rb(self, ipv6):
+    """gitlab.rb listens on IPv6 only when the GitLab host has IPv6."""
+
+    @staticmethod
+    def _render_rb(ipv6):
+        """Render gitlab.rb.j2 with the IPv6 listen flag set to ipv6."""
         role_vars = _yaml(HOSTED / "vars" / "main.yml")
         context = {
-            "ansible_managed": "managed", "gitlab_external_url_computed": "https://[fd00::60]",
-            "gitlab_https_port": 443, "gitlab_ssl_dir": "/etc/gitlab/ssl", "gitlab_host": GITLAB_V6,
-            "gitlab_nginx_ssl_protocols": "TLSv1.2", "gitlab_nginx_ssl_ciphers": ["A"],
-            "gitlab_nginx_hsts_max_age": 1, "gitlab_ssh_port": 22, "gitlab_disable_prometheus": True,
-            "gitlab_puma_workers": 2, "gitlab_sidekiq_concurrency": 5,
+            "ansible_managed": "managed",
+            "gitlab_external_url_computed": "https://[fd00::60]",
+            "gitlab_https_port": 443,
+            "gitlab_ssl_dir": "/etc/gitlab/ssl",
+            "gitlab_host": GITLAB_V6,
+            "gitlab_nginx_ssl_protocols": "TLSv1.2",
+            "gitlab_nginx_ssl_ciphers": ["A"],
+            "gitlab_nginx_hsts_max_age": 1,
+            "gitlab_ssh_port": 22,
+            "gitlab_disable_prometheus": True,
+            "gitlab_puma_workers": 2,
+            "gitlab_sidekiq_concurrency": 5,
             "gitlab_package_name": role_vars["gitlab_package_name"],
-            "gitlab_nginx_listen_addresses_ipv6": role_vars["gitlab_nginx_listen_addresses_ipv6"],
+            "gitlab_nginx_listen_addresses_ipv6": role_vars[
+                "gitlab_nginx_listen_addresses_ipv6"],
             "gitlab_nginx_listen_ipv6": ipv6,
         }
-        return _render((HOSTED / "templates" / "gitlab.rb.j2").read_text(encoding="utf-8"), trim=True, **context)
+        return _render(_read(HOSTED / "templates" / "gitlab.rb.j2"), trim=True, **context)
 
     def test_listen_addresses_include_ipv6_when_the_host_has_ipv6(self):
+        """GIVEN a host with IPv6 THEN nginx listens on * and [::]."""
         text = self._render_rb(True)
         assert "nginx['listen_addresses'] = [\"*\", \"[::]\"]" in text
         assert "external_url 'https://[fd00::60]'" in text
 
     def test_ipv4_only_host_keeps_the_default(self):
+        """GIVEN an IPv4-only host THEN the nginx default is untouched."""
         assert "listen_addresses" not in self._render_rb(False)
 
 
 # --------------------------------------------------------------------------- tasks wiring
 class TestHostedGitlabTasks:
+    """The hosted_gitlab tasks use the plan and the openssl identity checks."""
+
     def test_plan_runs_before_any_change(self):
-        """The plan (and its literal-on-host precheck) runs before packages, firewall and certificates."""
+        """The plan (and its literal-on-host precheck) runs before any change is made."""
         names = [t["ansible.builtin.include_tasks"] for t in _yaml(HOSTED / "tasks" / "main.yml")]
         plan = names.index("plan_gitlab_identity.yml")
-        assert names.index("validate_prerequisites.yml") < plan < names.index("install_packages.yml")
+        assert names.index("validate_prerequisites.yml") < plan
+        assert plan < names.index("install_packages.yml")
         assert plan < names.index("generate_tls_certs.yml") < names.index("configure_gitlab.yml")
 
     def test_plan_task_uses_the_module_and_feeds_the_facts(self):
+        """The plan task runs the module on localhost and sets the derived facts."""
         tasks = _yaml(HOSTED / "tasks" / "plan_gitlab_identity.yml")
         plan = next(t for t in tasks if "hosted_gitlab_plan" in t)
         assert plan["delegate_to"] == "localhost"
-        facts = next(t for t in tasks if "ansible.builtin.set_fact" in t)["ansible.builtin.set_fact"]
+        fact_task = next(t for t in tasks if "ansible.builtin.set_fact" in t)
+        facts = fact_task["ansible.builtin.set_fact"]
         assert facts["gitlab_nginx_listen_ipv6"] == "{{ _gitlab_plan.host_ipv6 | bool }}"
         assert facts["_gitlab_identity_checks"] == "{{ _gitlab_plan.identity_checks }}"
 
     def test_reissue_check_uses_openssl_not_a_san_text_search(self):
         """FR-3.1: the reissue decision uses openssl -checkhost/-checkip results."""
-        text = (HOSTED / "tasks" / "generate_tls_certs.yml").read_text(encoding="utf-8")
-        assert "gitlab_cert_san_pattern" not in text
+        assert "gitlab_cert_san_pattern" not in _read(TLS_TASKS)
         assert "gitlab_cert_san_pattern" not in _yaml(HOSTED / "vars" / "main.yml")
-        check = _task(HOSTED / "tasks" / "generate_tls_certs.yml",
-                      "Check the server certificate names every planned identity")
+        check = _task(TLS_TASKS, "Check the server certificate names every planned identity")
         assert check["loop"] == "{{ _gitlab_identity_checks }}"
-        assert check["ansible.builtin.command"]["argv"][-2:] == ["{{ item.flag }}", "{{ item.value }}"]
-        decision = _task(HOSTED / "tasks" / "generate_tls_certs.yml",
-                         "Determine if the server certificate must be re-issued")
-        assert "_server_cert_missing_identities | length > 0" in decision["ansible.builtin.set_fact"][
-            "_server_cert_needs_reissue"]
+        argv = check["ansible.builtin.command"]["argv"]
+        assert argv[-2:] == ["{{ item.flag }}", "{{ item.value }}"]
+        decision = _task(TLS_TASKS, "Determine if the server certificate must be re-issued")
+        expression = decision["ansible.builtin.set_fact"]["_server_cert_needs_reissue"]
+        assert "_server_cert_missing_identities | length > 0" in expression
 
     @pytest.mark.parametrize("stdout,missing", [
         ("IP fd00::60 does match certificate", []),
@@ -409,12 +507,12 @@ class TestHostedGitlabTasks:
     ])
     def test_missing_identity_expression(self, stdout, missing):
         """An IPv6 literal that openssl matches is not missing, so a rerun does not reissue."""
-        task = _task(HOSTED / "tasks" / "generate_tls_certs.yml",
-                     "Collect the identities the server certificate does not name")
+        task = _task(TLS_TASKS, "Collect the identities the server certificate does not name")
         template = task["ansible.builtin.set_fact"]["_server_cert_missing_identities"]
         env = _env()
         env.tests["search"] = lambda value, pattern: pattern in str(value)
-        results = {"results": [{"item": {"flag": "-checkip", "value": GITLAB_V6}, "stdout": stdout, "rc": 0}]}
+        item = {"flag": "-checkip", "value": GITLAB_V6}
+        results = {"results": [{"item": item, "stdout": stdout, "rc": 0}]}
         rendered = env.from_string(template).render(_server_cert_identity_checks=results)
         assert yaml.safe_load(rendered.strip()) == missing
 
@@ -424,91 +522,107 @@ class TestHostedGitlabTasks:
         (GITLAB_V4, "", True),
     ])
     def test_family_probe_argv(self, item, address, expect_resolve):
-        """Each address is probed with certificate verification; a hostname is pinned with --resolve."""
-        task = _task(HOSTED / "tasks" / "configure_gitlab.yml", "Probe GitLab HTTPS on each address of gitlab_host")
+        """Each address is probed with verification; a hostname is pinned with --resolve."""
+        task = _task(
+            HOSTED / "tasks" / "configure_gitlab.yml",
+            "Probe GitLab HTTPS on each address of gitlab_host")
         block = task.get("block") or [task]
         argv_template = block[0]["ansible.builtin.command"]["argv"]
-        host = GITLAB_V6 if address else "gitlab.omnia.test"
-        url = "https://[fd00::60]" if address else "https://gitlab.omnia.test"
-        rendered = _render(argv_template, item=item, _gitlab_plan={"address": address}, gitlab_host=host,
-                           gitlab_https_port=443, gitlab_ca_cert_file="/root/gitlab-certs/ca.crt",
-                           gitlab_external_url_computed=url)
+        host = GITLAB_V6 if address else GITLAB_NAME
+        url = "https://[fd00::60]" if address else f"https://{GITLAB_NAME}"
+        rendered = _render(
+            argv_template, item=item, _gitlab_plan={"address": address}, gitlab_host=host,
+            gitlab_https_port=443, gitlab_ca_cert_file="/root/gitlab-certs/ca.crt",
+            gitlab_external_url_computed=url)
         argv = yaml.safe_load(rendered)
         assert argv[0] == "curl" and "-g" in argv and "--cacert" in argv
         assert argv[-1] == f"{url}/api/v4/version"
         if expect_resolve:
             bracketed = f"[{item}]" if ":" in item else item
-            assert argv[argv.index("--resolve") + 1] == f"gitlab.omnia.test:443:{bracketed}"
+            assert argv[argv.index("--resolve") + 1] == f"{GITLAB_NAME}:443:{bracketed}"
         else:
             assert "--resolve" not in argv
 
     @pytest.mark.parametrize("ipv6", [True, False])
     def test_runner_network_ipv6(self, ipv6):
         """The runner network gets IPv6 only when the GitLab host has IPv6."""
-        task = _task(HOSTED / "tasks" / "deploy_runner.yml", "Create dedicated GitLab runner network quadlet")
-        text = _render(task["ansible.builtin.copy"]["content"], trim=True,
-                       gitlab_runner_network_name="gitlab_runner_net", gitlab_runner_network_ipv6=ipv6)
+        runner_tasks = HOSTED / "tasks" / "deploy_runner.yml"
+        task = _task(runner_tasks, "Create dedicated GitLab runner network quadlet")
+        text = _render(
+            task["ansible.builtin.copy"]["content"], trim=True,
+            gitlab_runner_network_name="gitlab_runner_net",
+            gitlab_runner_network_ipv6=ipv6)
         assert ("IPv6=true" in text) is ipv6
-        recreate = _task(HOSTED / "tasks" / "deploy_runner.yml",
-                         "Recreate the GitLab runner network when its IPv6 setting changed")
+        recreate = _task(
+            runner_tasks, "Recreate the GitLab runner network when its IPv6 setting changed")
         assert any("ipv6_enabled" in cond for cond in recreate["when"])
 
 
 # --------------------------------------------------------------------------- FR-3.2
 class TestSshPinning:
+    """FR-3.2: SSH host key pinning works for an IPv6 gitlab_host."""
+
     def test_known_key_is_verified_against_the_pinned_fingerprint(self):
-        """A pinned key mismatch stops deployment also when known_hosts already holds a key."""
-        path = SSH_ROLE / "tasks" / "pin_host_key.yml"
-        block = _task(path, "Verify the known GitLab host key against the pinned fingerprint")
+        """A pinned key mismatch stops deployment also when known_hosts holds a key."""
+        block = _task(PIN_TASKS, "Verify the known GitLab host key against the pinned fingerprint")
         assert "_gitlab_known_host.rc == 0" in block["when"]
-        compute = _task(path, "Compute fingerprints of the known GitLab host keys")
+        compute = _task(PIN_TASKS, "Compute fingerprints of the known GitLab host keys")
         assert compute["ansible.builtin.command"]["argv"][:3] == ["ssh-keygen", "-l", "-F"]
-        stop = _task(path, "Stop when the known GitLab host key does not match the pinned fingerprint")
+        stop = _task(
+            PIN_TASKS, "Stop when the known GitLab host key does not match the pinned fingerprint")
         assert stop["ansible.builtin.assert"]["fail_msg"] == "{{ gitlab_host_key_mismatch_msg }}"
 
     def test_ssh_commands_take_an_unbracketed_ipv6_host(self):
-        """ssh, ssh-keyscan and ssh-keygen take gitlab_host as given; an IPv6 literal is never bracketed."""
-        text = (SSH_ROLE / "tasks" / "pin_host_key.yml").read_text(encoding="utf-8")
-        assert "[{{ gitlab_host }}]" not in text
-        scan = _task(SSH_ROLE / "tasks" / "pin_host_key.yml", "Scan the GitLab host key")
+        """ssh tools take gitlab_host as given; an IPv6 literal is never bracketed."""
+        assert "[{{ gitlab_host }}]" not in _read(PIN_TASKS)
+        scan = _task(PIN_TASKS, "Scan the GitLab host key")
         assert scan["ansible.builtin.command"]["argv"][-1] == "{{ gitlab_host }}"
 
     @needs_openssl
     def test_ssh_keygen_finds_an_ipv6_known_hosts_entry(self, tmp_path):
-        """ssh-keygen -F/-l -F find a known_hosts line keyed by an IPv6 literal (pin and verify path)."""
+        """ssh-keygen -F and -l -F find a known_hosts line keyed by an IPv6 literal."""
         if shutil.which("ssh-keygen") is None:
             pytest.skip("ssh-keygen not installed")
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp_path / "k")], check=True)
-        pub = (tmp_path / "k.pub").read_text(encoding="utf-8").split()
-        (tmp_path / "known_hosts").write_text(f"{GITLAB_V6} {pub[0]} {pub[1]}\n", encoding="utf-8")
-        fp = subprocess.run(["ssh-keygen", "-l", "-f", str(tmp_path / "k.pub")], check=True,
-                            capture_output=True, text=True).stdout.split()[1]
-        found = subprocess.run(["ssh-keygen", "-l", "-F", GITLAB_V6, "-f", str(tmp_path / "known_hosts")],
-                               capture_output=True, text=True, check=False)
-        assert found.returncode == 0 and fp in found.stdout
-        other = subprocess.run(["ssh-keygen", "-F", "fd00::61", "-f", str(tmp_path / "known_hosts")],
-                               capture_output=True, text=True, check=False)
+        key = str(tmp_path / "k")
+        known = str(tmp_path / "known_hosts")
+        _run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key])
+        pub = _read(f"{key}.pub").split()
+        (tmp_path / "known_hosts").write_text(
+            f"{GITLAB_V6} {pub[0]} {pub[1]}\n", encoding="utf-8")
+        fingerprint = _run(["ssh-keygen", "-l", "-f", f"{key}.pub"]).stdout.split()[1]
+        found = subprocess.run(  # nosec B603
+            ["ssh-keygen", "-l", "-F", GITLAB_V6, "-f", known],
+            capture_output=True, text=True, check=False)
+        assert found.returncode == 0 and fingerprint in found.stdout
+        other = subprocess.run(  # nosec B603
+            ["ssh-keygen", "-F", "fd00::61", "-f", known],
+            capture_output=True, text=True, check=False)
         assert other.returncode != 0
 
 
 # --------------------------------------------------------------------------- FR-5.1
 class TestExternalUrl:
+    """FR-5.1: the external GitLab URL accepts hostname, IPv4 and bracketed IPv6."""
+
     @pytest.mark.parametrize("url", [
         "https://[fd00::70]", "https://[fd00::70]:8443", "https://[fd00::70]/gitlab",
-        "https://gitlab.example.com", "https://gitlab.example.test:8443/", "https://192.0.2.70",
+        "https://gitlab.example.com", "https://gitlab.example.test:8443/",
+        "https://192.0.2.70",
     ])
     def test_accepted(self, rule, url):
         """Hostname, IPv4 and bracketed IPv6 are accepted (AC-005)."""
         assert rule.external_url_error(url) == ""
 
-    @pytest.mark.parametrize("url", ["https://fd00::70", "https://fd00::70:8443/x", "https://2001:db8::1"])
+    @pytest.mark.parametrize(
+        "url", ["https://fd00::70", "https://fd00::70:8443/x", "https://2001:db8::1"])
     def test_unbracketed_ipv6_rejected(self, rule, url):
-        """An unbracketed IPv6 literal fails stating that IPv6 literals must be bracketed (AC-005)."""
+        """An unbracketed IPv6 literal fails stating it must be bracketed (AC-005)."""
         message = rule.external_url_error(url)
         assert message.startswith("gitlab_external_url: IPv6 literals must be bracketed")
         assert url in message
 
     def test_rejection_suggests_the_bracketed_form(self, rule):
+        """The rejection shows the bracketed form to use."""
         assert "https://[fd00::70]" in rule.external_url_error("https://fd00::70")
 
     @pytest.mark.parametrize("url,reason", [
@@ -521,34 +635,40 @@ class TestExternalUrl:
         ("", "is empty"),
     ])
     def test_other_rejections_name_field_value_and_rule(self, rule, url, reason):
+        """Other invalid values name the field and the rule that failed."""
         message = rule.external_url_error(url)
         assert "gitlab_external_url" in message and reason in message
 
     def test_all_components_use_the_shared_rule(self):
-        """Validator, playbook module, scheduler and the url_checks helper apply host_rule.external_url_error."""
-        assert "host_rule.external_url_error" in (
-            PLUGINS / "module_utils" / "external_gitlab" / "url_checks.py").read_text(encoding="utf-8")
-        assert "external_url_error(url)" in (
-            PLUGINS / "module_utils" / "input_validation" / "validators" / "build_stream_config_validator.py"
-        ).read_text(encoding="utf-8")
-        module = (PLUGINS / "modules" / "validate_external_gitlab.py").read_text(encoding="utf-8")
-        assert module.index("external_url_error(params[\"url\"])") < module.index("GitLabClient(params")
-        assert "host_rule.external_url_error(url)" in (
-            BS / "app" / "playbook-watcher" / "cadence_manager.py").read_text(encoding="utf-8")
+        """Validator, playbook module, scheduler and url_checks use the shared rule."""
+        url_checks = PLUGINS / "module_utils" / "external_gitlab" / "url_checks.py"
+        assert "host_rule.external_url_error" in _read(url_checks)
+        validator = VALIDATORS / "build_stream_config_validator.py"
+        assert "external_url_error(url)" in _read(validator)
+        module = _read(PLUGINS / "modules" / "validate_external_gitlab.py")
+        check_at = module.index("external_url_error(params[\"url\"])")
+        assert check_at < module.index("GitLabClient(params")
+        assert "host_rule.external_url_error(url)" in _read(CADENCE_PATH)
 
     def test_schema_leaves_the_host_form_to_the_shared_rule(self):
-        schema = json.loads((PLUGINS / "module_utils" / "input_validation" / "schema"
-                             / "build_stream_config.json").read_text(encoding="utf-8"))
-        external = next(rule["then"] for rule in schema["allOf"]
-                        if rule.get("if", {}).get("properties", {}).get("gitlab_mode", {}).get("const") == "external")
+        """The JSON schema only requires https://; the host form is checked by the rule."""
+        schema_path = (PLUGINS / "module_utils" / "input_validation" / "schema"
+                       / "build_stream_config.json")
+        schema = json.loads(_read(schema_path))
+        external = next(
+            rule["then"] for rule in schema["allOf"]
+            if rule.get("if", {}).get("properties", {}).get(
+                "gitlab_mode", {}).get("const") == "external")
         assert external["properties"]["gitlab_external_url"]["pattern"] == "^https://"
 
-    def test_scheduler_accepts_bracketed_and_rejects_unbracketed(self, tmp_path):
+    def test_scheduler_accepts_bracketed_and_rejects_unbracketed(self):
+        """The scheduling service keeps a bracketed URL and rejects an unbracketed IPv6."""
         sys.path.insert(0, str(BS))
-        cadence = _load(BS / "app" / "playbook-watcher" / "cadence_manager.py", "bsm_cadence_external_test")
+        cadence = _load(CADENCE_PATH, "bsm_cadence_external_test")
+        load = cadence._load_gitlab_config_fields  # pylint: disable=protected-access
         base = {"enable_build_stream": True, "gitlab_mode": "external"}
         config = {}
-        cadence._load_gitlab_config_fields({**base, "gitlab_external_url": "https://[fd00::70]/"}, config)  # pylint: disable=protected-access
+        load({**base, "gitlab_external_url": "https://[fd00::70]/"}, config)
         assert config["gitlab_external_url"] == "https://[fd00::70]"
         with pytest.raises(ValueError, match="IPv6 literals must be bracketed"):
-            cadence._load_gitlab_config_fields({**base, "gitlab_external_url": "https://fd00::70"}, {})  # pylint: disable=protected-access
+            load({**base, "gitlab_external_url": "https://fd00::70"}, {})
