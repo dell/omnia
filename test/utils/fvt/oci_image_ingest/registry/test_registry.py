@@ -74,7 +74,7 @@ def test_oci_harbor_auth_success(host):
         tl.skipped("No registries configured in OCI config")
         pytest.skip("No registries configured")
 
-    endpoint = f"{registries[0].get('registry_hostname', '')}:{registries[0].get('registry_port', 443)}"
+    endpoint = f"{registries[0].get('registry_host') or registries[0].get('registry_hostname', '')}:{registries[0].get('registry_port', 443)}"
 
     status_result = validate_build_status(host)
     if not status_result["success"]:
@@ -212,7 +212,7 @@ def test_oci_unreachable_endpoint(host):
         tl.skipped("No registries configured")
         pytest.skip("No registries configured")
 
-    hostname = config["registries"][0].get("registry_hostname", "")
+    hostname = config["registries"][0].get("registry_host") or config["registries"][0].get("registry_hostname", "")
     protocol = config["registries"][0].get("registry_protocol", "https")
     port = config["registries"][0].get("registry_port", 443)
 

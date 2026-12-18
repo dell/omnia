@@ -9,7 +9,7 @@ playbook mode, and publishes facts consumed by ISO creation and delivery.
 |------|-----------------|
 | `credentials` only | Config validation is skipped |
 | `build_iso` | `source_iso_path`, `custom_iso_path`, SSH public key |
-| `deploy` | `custom_iso_path`, `target_bmc_ip`, `target_admin_ip` |
+| `deploy` | `custom_iso_path`, `target_bmc_ipv4` (or `target_bmc_ip`), `target_admin_ipv4` (or `target_admin_ip`) |
 | `generate_ks` | `source_iso_path`, SSH public key |
 | No direct tag, `all`, or `install_os` | Build and deploy requirements |
 | Any other tag | Fails: no validation mode selected |

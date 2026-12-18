@@ -35,6 +35,9 @@ try:
         logic_oci_image_ingest_config,
         schema as validate_against_schema,
     )
+    from ansible.module_utils.input_validation.validators.oci_image_ingest_config_validator import (
+        deprecation_warnings,
+    )
     HAS_ENGINE = True
 except ImportError:  # jsonschema or the validation package is unavailable
     HAS_ENGINE = False
@@ -140,6 +143,8 @@ def main() -> None:
     errors = validate_config(config, schema_def, logger)
     if errors:
         module.fail_json(msg="oci_image_ingest_config.yml validation failed", errors=errors)
+    for warning in deprecation_warnings(config):
+        module.warn(warning)
     logger.info("oci_image_ingest_config.yml validated")
     module.exit_json(changed=False, msg="oci_image_ingest_config.yml is valid",
                      config=normalize(config))

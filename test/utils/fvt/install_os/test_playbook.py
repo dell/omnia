@@ -70,8 +70,11 @@ def test_deploy_install_os(host):
     tag = _get_deploy_tag()
     if not tag:
         # Full stack requires all parameters
-        required_params = ["custom_iso_path", "source_iso_path", "target_bmc_ip"]
+        # target_bmc_ipv4 is the canonical name; target_bmc_ip is accepted as deprecated alias
+        required_params = ["custom_iso_path", "source_iso_path"]
         missing_params = [p for p in required_params if not config.get(p)]
+        if not (config.get("target_bmc_ipv4") or config.get("target_bmc_ip")):
+            missing_params.append("target_bmc_ipv4")
         if missing_params:
             pytest.fail(f"Input file configuration missing required parameters: {', '.join(missing_params)}. Please configure install_os_config.yml with valid values before running install_os deployment.")
 
@@ -221,21 +224,22 @@ def test_deploy_install_os_deploy(host):
     config = config_result.get("config", {})
 
     # Check required parameters for deploy
+    # target_bmc_ipv4/target_admin_ipv4 are canonical; old names accepted as aliases
     custom_iso = config.get("custom_iso_path", "")
-    bmc_ip = config.get("target_bmc_ip", "")
-    admin_ip = config.get("target_admin_ip", "")
+    bmc_ip = config.get("target_bmc_ipv4") or config.get("target_bmc_ip", "")
+    admin_ip = config.get("target_admin_ipv4") or config.get("target_admin_ip", "")
 
     if not custom_iso:
         tl.skipped("custom_iso_path not configured in install_os_config.yml")
         pytest.skip("custom_iso_path not configured")
 
     if not bmc_ip:
-        tl.skipped("target_bmc_ip not configured in install_os_config.yml")
-        pytest.skip("target_bmc_ip not configured")
+        tl.skipped("target_bmc_ipv4 not configured in install_os_config.yml")
+        pytest.skip("target_bmc_ipv4 not configured")
 
     if not admin_ip:
-        tl.skipped("target_admin_ip not configured in install_os_config.yml")
-        pytest.skip("target_admin_ip not configured")
+        tl.skipped("target_admin_ipv4 not configured in install_os_config.yml")
+        pytest.skip("target_admin_ipv4 not configured")
 
     result = run_playbook(playbook=PLAYBOOK_INSTALL_OS, tag="deploy")
 
@@ -366,7 +370,7 @@ def test_negative_invalid_source_iso_path(host):
 @pytest.mark.regression
 @pytest.mark.order(62)
 def test_negative_empty_bmc_ip_validation(host):
-    """Test that config validation detects empty target_bmc_ip.
+    """Test that config validation detects empty target_bmc_ipv4.
 
     Note: install_os.yml doesn't have a standalone 'validate' tag.
     Validation happens as part of build_iso/deploy tags.
@@ -394,12 +398,17 @@ def test_negative_empty_bmc_ip_validation(host):
         # Backup original config
         run_on_host(host, f"cp {config_path} {backup_path}")
 
-        # Modify config to have empty BMC IP
+        # Modify config to have empty BMC IP (handle both old and new field names)
         import re
+        modified_config = re.sub(
+            r'target_bmc_ipv4:\s*"[^"]*"',
+            'target_bmc_ipv4: ""',
+            original_config
+        )
         modified_config = re.sub(
             r'target_bmc_ip:\s*"[^"]*"',
             'target_bmc_ip: ""',
-            original_config
+            modified_config
         )
 
         # Write modified config
@@ -412,18 +421,18 @@ def test_negative_empty_bmc_ip_validation(host):
 
         if not result["success"]:
             # Expected: validation fails due to empty BMC IP
-            tl.passed("Config validation correctly detected empty target_bmc_ip")
+            tl.passed("Config validation correctly detected empty target_bmc_ipv4")
         else:
-            # Check if target_bmc_ip is in the config
+            # Check if target_bmc_ipv4 (or target_bmc_ip) is in the config
             config_data = result.get("config", {})
-            bmc_ip = config_data.get("target_bmc_ip", "")
+            bmc_ip = config_data.get("target_bmc_ipv4") or config_data.get("target_bmc_ip", "")
             if not bmc_ip:
                 # Validation passed but BMC IP is empty - this is acceptable
                 # as the playbook will fail at runtime
-                tl.passed("Config loaded with empty target_bmc_ip (runtime validation)")
+                tl.passed("Config loaded with empty target_bmc_ipv4 (runtime validation)")
             else:
-                tl.failed("Config should have empty target_bmc_ip")
-                pytest.fail("Config should have empty target_bmc_ip")
+                tl.failed("Config should have empty target_bmc_ipv4")
+                pytest.fail("Config should have empty target_bmc_ipv4")
 
     finally:
         # Restore original config

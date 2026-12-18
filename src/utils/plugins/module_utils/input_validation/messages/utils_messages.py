@@ -37,11 +37,12 @@ CUSTOM_ISO_REQUIRED_MSG = (
 )
 
 TARGET_BMC_IP_REQUIRED_MSG = (
-    "install_os_config: target_bmc_ip is required for deploy and end-to-end modes."
+    "install_os_config: target_bmc_ipv4 (or target_bmc_ip) is required for "
+    "deploy and end-to-end modes."
 )
 
 TARGET_BMC_IP_INVALID_MSG = (
-    "install_os_config: target_bmc_ip must be a valid IPv4 address."
+    "install_os_config: target_bmc_ipv4 must be a valid IPv4 address."
 )
 
 TARGET_HOSTNAME_REQUIRED_MSG = (
@@ -49,7 +50,7 @@ TARGET_HOSTNAME_REQUIRED_MSG = (
 )
 
 TARGET_ADMIN_IP_INVALID_MSG = (
-    "install_os_config: target_admin_ip must be a valid IPv4 address."
+    "install_os_config: target_admin_ipv4 must be a valid IPv4 address."
 )
 
 KICKSTART_DELIVERY_INVALID_MSG = (
@@ -129,10 +130,19 @@ OCI_MAPPINGS_EMPTY_MSG = (
     "(see the commented example in oci_image_ingest_config.yml)"
 )
 OCI_HOSTNAME_PORT_MSG = (
-    "registries[{name}]: registry_hostname must not include a port; use registry_port"
+    "registries[{name}]: registry_host (or registry_hostname) must not include a port; use registry_port"
 )
 OCI_HOSTNAME_FORMAT_MSG = (
-    "registry_hostname must be a host name or IPv4 address without a port; use registry_port"
+    "registry_host (or registry_hostname) must be a host name or IPv4 address without a port; use registry_port"
+)
+OCI_REGISTRY_HOST_CONFLICT_MSG = (
+    "registries[{name}]: 'registry_hostname' and 'registry_host' are both set "
+    "with different values. Remove 'registry_hostname' (deprecated) and keep "
+    "'registry_host'."
+)
+OCI_REGISTRY_HOST_DEPRECATED_MSG = (
+    "registries[{name}]: 'registry_hostname' is deprecated; rename it to "
+    "'registry_host'. 'registry_hostname' will be removed in a future release."
 )
 OCI_FUNCTIONAL_GROUP_ARCH_MSG = (
     "functional_group must end in _x86_64 or _aarch64 (for example slurm_node_rhel_10_2_x86_64)"
