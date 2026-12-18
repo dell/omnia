@@ -188,6 +188,55 @@ class TestPositive:
 # ─── Negative: certificate input ─────────────────────────────────────────────
 
 
+class TestCaBundleValidity:
+    def _bundle(self, tmp, *certs):
+        path = tmp / "bundle.pem"
+        path.write_text("".join(c.read_text() for c in certs), encoding="utf-8")
+        return str(path)
+
+    def _old_ca(self, tmp, name):
+        key, crt = tmp / f"{name}.key", tmp / f"{name}.crt"
+        _run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key),
+             "-out", str(crt), "-subj", f"/CN={name}", "-not_before", "20150101000000Z",
+             "-not_after", "20160101000000Z", "-addext", "basicConstraints=critical,CA:TRUE")
+        return key, crt
+
+    def test_an_expired_member_is_skipped_when_a_valid_ca_remains(self, pki):
+        tmp, ca, leaf, serve = pki
+        old = self._old_ca(tmp, "legacy-root")
+        material = tls.load_trust_material(self._bundle(tmp, old[1], ca[1]), "OME")
+        assert material.kind == tls.KIND_CA
+        assert len(material.certs_pem) == 1 and len(material.skipped) == 1
+        assert "expired" in material.skipped[0]
+        assert tls.verify_server(HOST, material, "OME", port=serve(leaf).port) == tls.KIND_CA
+
+    def test_a_bundle_with_no_valid_ca_is_rejected(self, pki):
+        tmp, _, _, _ = pki
+        old = self._old_ca(tmp, "legacy-root2")
+        with pytest.raises(tls.TlsTrustError, match="no usable CA certificate.*has expired"):
+            tls.load_trust_material(self._bundle(tmp, old[1]), "OME")
+
+    def test_an_expired_pinned_leaf_stays_strict(self, pki):
+        tmp, ca, _, _ = pki
+        old = _make_leaf(tmp, "oldleaf", ca, window=("20200101000000Z", "20200102000000Z"))
+        with pytest.raises(tls.TlsTrustError, match="has expired"):
+            tls.load_trust_material(str(old[1]), "OME")
+
+    def test_an_intermediate_only_file_is_not_accepted_as_a_root(self, pki):
+        tmp, ca, _, serve = pki
+        inter_key, inter_crt = tmp / "inter.key", tmp / "inter.crt"
+        csr, ext = tmp / "inter.csr", tmp / "inter.ext"
+        ext.write_text("basicConstraints=critical,CA:TRUE\nkeyUsage=keyCertSign\n", encoding="utf-8")
+        _run("openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", str(inter_key),
+             "-out", str(csr), "-subj", "/CN=Intermediate")
+        _run("openssl", "x509", "-req", "-in", str(csr), "-CA", str(ca[1]), "-CAkey", str(ca[0]),
+             "-CAcreateserial", "-out", str(inter_crt), "-extfile", str(ext), "-days", "30")
+        leaf = _make_leaf(tmp, "viainter", (inter_key, inter_crt))
+        server = serve(leaf)
+        with pytest.raises(tls.TlsTrustError, match="incorrect Root CA certificate"):
+            _verify(server, inter_crt)
+
+
 class TestInputErrors:
     @pytest.mark.parametrize("value", ["", "  ", None])
     def test_missing_path(self, value):

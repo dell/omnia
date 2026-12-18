@@ -17,7 +17,11 @@
 The operator gives the absolute path of one PEM file on the OIM. It holds either
 
 * a trusted CA certificate (or a bundle of CA certificates): the server
-  certificate chain, validity dates and IP/hostname SAN are verified against it, or
+  certificate chain, validity dates and IP/hostname SAN are verified against it.
+  Expired or not-yet-valid CA members of a bundle are skipped (the load fails only
+  when no valid CA remains); the CA file must hold a root or a self-contained
+  trust anchor, because intermediate-only files are not accepted (pin the leaf
+  instead), and a certificate without basicConstraints is treated as a leaf; or
 * the pinned leaf (server) certificate: the server must present exactly this
   certificate, and its validity dates, IP/hostname SAN and server-auth usage are
   verified too. The issuing CA is not needed.
@@ -65,6 +69,7 @@ class TrustMaterial:
         self.kind = kind
         self.certs_der = certs_der
         self.certs_pem = certs_pem
+        self.skipped = []
 
     @property
     def cadata(self):
@@ -143,31 +148,17 @@ def load_trust_material(path, entity, now=None):
             "(BEGIN CERTIFICATE block) found.")
 
     now = time.time() if now is None else now
-    certs, ca_count, leaf_count = [], 0, 0
+    entries = []
     for pem in blocks:
         try:
             der = ssl.PEM_cert_to_DER_cert(pem)
         except ValueError as exc:
             raise TlsTrustError(f"{entity}: invalid certificate format in {path}.") from exc
         is_ca, server_auth, not_before, not_after = _openssl_inspect(pem + "\n", entity, path)
-        if now < not_before:
-            raise TlsTrustError(
-                f"{entity}: the certificate in {path} is not yet valid (valid from "
-                f"{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(not_before))} UTC).")
-        if now > not_after:
-            raise TlsTrustError(
-                f"{entity}: the certificate in {path} has expired (expired "
-                f"{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(not_after))} UTC).")
-        if is_ca:
-            ca_count += 1
-        else:
-            leaf_count += 1
-            if not server_auth:
-                raise TlsTrustError(
-                    f"{entity}: the leaf certificate in {path} is not valid for TLS server "
-                    "authentication (extendedKeyUsage lacks serverAuth).")
-        certs.append((der, pem))
+        entries.append((der, pem, is_ca, server_auth, not_before, not_after))
 
+    ca_count = sum(1 for e in entries if e[2])
+    leaf_count = len(entries) - ca_count
     if leaf_count == 0:
         kind = KIND_CA
     elif ca_count == 0 and leaf_count == 1:
@@ -180,7 +171,40 @@ def load_trust_material(path, entity, now=None):
         raise TlsTrustError(
             f"{entity}: ambiguous certificate bundle in {path}: it mixes CA and server "
             "certificates. Provide either the CA certificate(s) or only the server certificate to pin.")
-    return TrustMaterial(path, kind, [c[0] for c in certs], [c[1] for c in certs])
+
+    def _stamp(value):
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(value)) + " UTC"
+
+    if kind == KIND_LEAF:
+        der, pem, _, server_auth, not_before, not_after = entries[0]
+        if now < not_before:
+            raise TlsTrustError(
+                f"{entity}: the certificate in {path} is not yet valid (valid from {_stamp(not_before)}).")
+        if now > not_after:
+            raise TlsTrustError(
+                f"{entity}: the certificate in {path} has expired (expired {_stamp(not_after)}).")
+        if not server_auth:
+            raise TlsTrustError(
+                f"{entity}: the leaf certificate in {path} is not valid for TLS server "
+                "authentication (extendedKeyUsage lacks serverAuth).")
+        return TrustMaterial(path, kind, [der], [pem])
+
+    usable, skipped = [], []
+    for der, pem, _, _, not_before, not_after in entries:
+        if now < not_before:
+            skipped.append(f"not yet valid (valid from {_stamp(not_before)})")
+        elif now > not_after:
+            skipped.append(f"expired {_stamp(not_after)}")
+        else:
+            usable.append((der, pem))
+    if not usable:
+        problem = "has expired" if all(r.startswith("expired") for r in skipped) else "is not yet valid"
+        raise TlsTrustError(
+            f"{entity}: no usable CA certificate in {path}: every CA certificate in the file "
+            f"{problem} ({'; '.join(skipped)}).")
+    material = TrustMaterial(path, kind, [c[0] for c in usable], [c[1] for c in usable])
+    material.skipped = skipped
+    return material
 
 
 def build_ssl_context(material, check_hostname=True):
