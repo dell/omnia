@@ -174,6 +174,10 @@ replaced certificate, handshake failure). Implementation:
 
 ### Validation Rules
 
+- The file must be owned by root and must not be writable by group or others;
+  a group- or world-writable trust file is rejected at run time. It is read once,
+  so changing it during a run has no effect on that run.
+
 - Required (non-empty string) for `ome`; ignored for `omrs` and `magellan`.
 - Must be an absolute path to an existing, readable regular file containing a
   PEM `BEGIN CERTIFICATE` block. Input validation fails otherwise.
