@@ -282,8 +282,8 @@ class TestServerVerification:
         tmp, _, _, serve = pki
         old = _make_leaf(tmp, "oldsrv", window=("20200101000000Z", "20200102000000Z"))
         server = serve(old)
-        material = tls.TrustMaterial(str(old[1]), tls.KIND_LEAF,
-                                     [ssl.PEM_cert_to_DER_cert(old[1].read_text())], [])
+        pem = old[1].read_text()
+        material = tls.TrustMaterial(str(old[1]), tls.KIND_LEAF, [ssl.PEM_cert_to_DER_cert(pem)], [pem])
         with pytest.raises(tls.TlsTrustError, match="has expired"):
             tls.verify_server(HOST, material, "OME", port=server.port)
 
@@ -336,3 +336,70 @@ class TestServerVerification:
         with pytest.raises(requests.exceptions.SSLError):
             session.get(f"https://{HOST}:{server.port}/x", timeout=5)
         assert server.requests == 0
+
+
+# ─── Immutability: the inspected trust material is what every request uses ───
+
+
+class TestTrustMaterialIsImmutable:
+    @pytest.mark.parametrize("which", ["ca", "leaf"])
+    @pytest.mark.parametrize("swap", ["other_cert", "garbage", "deleted"])
+    def test_replacing_the_file_after_loading_does_not_change_the_trust(self, pki, which, swap):
+        tmp, ca, leaf, serve = pki
+        server = serve(leaf)
+        path = (ca if which == "ca" else leaf)[1]
+        material = tls.load_trust_material(str(path), "OME")
+        if swap == "other_cert":
+            other = _make_ca(tmp, "attacker-ca", "Attacker CA")
+            path.write_text(other[1].read_text(), encoding="utf-8")
+        elif swap == "garbage":
+            path.write_text("not a certificate", encoding="utf-8")
+        else:
+            path.unlink()
+        assert tls.verify_server(HOST, material, "OME", port=server.port) == material.kind
+        session = requests.Session()
+        session.verify = True
+        session.mount("https://", tls.make_adapter(material))
+        assert session.get(f"https://{HOST}:{server.port}/x", timeout=5).text == "ok"
+
+    def test_a_replaced_file_does_not_make_an_attacker_certificate_trusted(self, pki):
+        tmp, ca, leaf, serve = pki
+        attacker = _make_leaf(tmp, "attacker", _make_ca(tmp, "atk-ca", "Atk CA"))
+        server = serve(attacker)
+        material = tls.load_trust_material(str(leaf[1]), "OME")
+        leaf[1].write_text(attacker[1].read_text(), encoding="utf-8")
+        with pytest.raises(tls.TlsTrustError, match="incorrect pinned leaf certificate"):
+            tls.verify_server(HOST, material, "OME", port=server.port)
+        session = requests.Session()
+        session.mount("https://", tls.make_adapter(material))
+        with pytest.raises(requests.exceptions.SSLError):
+            session.get(f"https://{HOST}:{server.port}/x", timeout=5)
+        assert server.requests == 0
+
+    def test_requests_defaults_and_environment_cannot_widen_the_trust(self, pki, monkeypatch):
+        tmp, ca, leaf, serve = pki
+        other_ca = _make_ca(tmp, "env-ca", "Env CA")
+        monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(other_ca[1]))
+        monkeypatch.setenv("SSL_CERT_FILE", str(ca[1]))
+        server = serve(leaf)
+        material = tls.load_trust_material(str(other_ca[1]), "OME")
+        session = requests.Session()
+        session.mount("https://", tls.make_adapter(material))
+        with pytest.raises(requests.exceptions.SSLError):
+            session.get(f"https://{HOST}:{server.port}/x", timeout=5)
+        assert server.requests == 0
+
+
+class TestTrustFilePermissions:
+    @pytest.mark.parametrize("mode", [0o664, 0o666, 0o646])
+    def test_a_file_writable_by_group_or_others_is_rejected(self, pki, mode):
+        _, ca, _, _ = pki
+        ca[1].chmod(mode)
+        with pytest.raises(tls.TlsTrustError, match="writable by group or others"):
+            tls.load_trust_material(str(ca[1]), "OME")
+
+    @pytest.mark.parametrize("mode", [0o644, 0o600, 0o640])
+    def test_a_file_not_writable_by_unprivileged_users_is_accepted(self, pki, mode):
+        _, ca, _, _ = pki
+        ca[1].chmod(mode)
+        assert tls.load_trust_material(str(ca[1]), "OME").kind == tls.KIND_CA

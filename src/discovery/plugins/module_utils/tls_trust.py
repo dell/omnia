@@ -31,9 +31,11 @@ with any Python the playbook runs on.
 """
 
 import hashlib
+import os
 import re
 import socket
 import ssl
+import stat
 import subprocess
 import time
 
@@ -63,6 +65,11 @@ class TrustMaterial:
         self.kind = kind
         self.certs_der = certs_der
         self.certs_pem = certs_pem
+
+    @property
+    def cadata(self):
+        """The inspected PEM text; every context is built from it, never from the path again."""
+        return "\n".join(self.certs_pem) + "\n"
 
     @property
     def leaf_der(self):
@@ -114,6 +121,12 @@ def load_trust_material(path, entity, now=None):
     path = path.strip()
     try:
         with open(path, "r", encoding="utf-8") as handle:
+            mode = os.fstat(handle.fileno()).st_mode
+            if mode & (stat.S_IWGRP | stat.S_IWOTH):
+                raise TlsTrustError(
+                    f"{entity}: the certificate file {path} is writable by group or others "
+                    "(mode {:04o}). A trust file must not be writable by unprivileged users; "
+                    "run chmod go-w on it.".format(stat.S_IMODE(mode)))
             text = handle.read()
     except FileNotFoundError as exc:
         raise TlsTrustError(f"{entity}: certificate file not found at {path}.") from exc
@@ -180,7 +193,7 @@ def build_ssl_context(material, check_hostname=True):
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.verify_mode = ssl.CERT_REQUIRED
     context.check_hostname = check_hostname
-    context.load_verify_locations(cafile=material.path)
+    context.load_verify_locations(cadata=material.cadata)
     if material.kind == KIND_LEAF:
         partial = getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", None)
         if partial is None:
@@ -248,6 +261,15 @@ def make_adapter(material):
     context = build_ssl_context(material, check_hostname=False)
 
     class _PinnedAdapter(HTTPAdapter):
+        def cert_verify(self, conn, url, verify, cert):
+            # Trust comes only from the in-memory context: never from a file path
+            # (re-read, so replaceable) nor from the requests/certifi defaults.
+            conn.cert_reqs = "CERT_REQUIRED"
+            conn.ca_certs = None
+            conn.ca_cert_dir = None
+            conn.cert_file = None
+            conn.key_file = None
+
         def init_poolmanager(self, *args, **kwargs):
             kwargs["ssl_context"] = context
             super().init_poolmanager(*args, **kwargs)
