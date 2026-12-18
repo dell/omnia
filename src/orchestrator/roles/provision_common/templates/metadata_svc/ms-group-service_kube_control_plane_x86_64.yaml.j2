@@ -102,6 +102,8 @@
             net.bridge.bridge-nf-call-iptables=1
             net.bridge.bridge-nf-call-ip6tables=1
             net.ipv4.ip_forward=1
+            net.ipv6.conf.all.forwarding=1
+            net.ipv6.conf.default.forwarding=1
             vm.overcommit_memory=1
             kernel.panic=10
           permissions: '0644'
@@ -225,9 +227,11 @@
                     - name: vip_retryperiod
                       value: "1"
                     - name: address
-                      value: {{ kube_vip }}
+                      value: "{{ kube_vip }}{% if k8s_vip_ipv6 | default('') %},{{ k8s_vip_ipv6 }}{% endif %}"
+                    - name: vip_arp
+                      value: "true"
                     - name: vip_subnet
-                      value: "{{ admin_netmask_bits }}"
+                      value: "{{ admin_netmask_bits }}{% if ipv6_netmask_bits | default('') %},{{ ipv6_netmask_bits }}{% endif %}"
                     - name: prometheus_server
                       value: :2112
                     - name: kubernetes_addr
@@ -342,8 +346,12 @@
         - firewall-cmd --permanent --zone=trusted --add-service=https
 
         # Add pod/service networks
-        - firewall-cmd --permanent --zone=trusted --add-source={{ k8s_service_addresses }}
-        - firewall-cmd --permanent --zone=trusted --add-source={{ k8s_pod_network_cidr }}
+{% for cidr in k8s_service_addresses.split(',') %}
+        - firewall-cmd --permanent --zone=trusted --add-source={{ cidr | trim }}
+{% endfor %}
+{% for cidr in k8s_pod_network_cidr.split(',') %}
+        - firewall-cmd --permanent --zone=trusted --add-source={{ cidr | trim }}
+{% endfor %}
         
         # Set default zone to trusted
         - firewall-cmd --set-default-zone=trusted
@@ -356,6 +364,8 @@
         - sudo modprobe nf_conntrack || true
         - sudo modprobe vxlan || true
         - sysctl --system
+        - sysctl -w net.ipv6.conf.all.forwarding=1 || true
+        - sysctl -w net.ipv6.conf.default.forwarding=1 || true
         - |
           tmpfile=$(mktemp)
           resolv_target=$(readlink -f /etc/resolv.conf 2>/dev/null || true)
@@ -480,25 +490,53 @@
             KUBE_VIP="{{ kube_vip }}"
             KUBE_PORT="6443"
             JOIN_CMD_FILE="${K8S_CLIENT_MOUNT_PATH}/control-plane-join-command.sh"
+            CA_CERT_FILE="${K8S_CLIENT_MOUNT_PATH}/ca.crt"
+
+            # Inject /etc/hosts fallback for cluster API hostname
+            sed -i '/{{ cluster_api_hostname }}/d' /etc/hosts
+            echo "{{ kube_vip }} {{ cluster_api_hostname }}" >> /etc/hosts
+{% if k8s_vip_ipv6 | default('') %}
+            echo "{{ k8s_vip_ipv6 }} {{ cluster_api_hostname }}" >> /etc/hosts
+{% endif %}
 
             echo "----------------------------------------------------------------------"
             echo "Waiting for the service_kube_control_plane_first_x86_64 to be initialized."
             echo "This node will automatically join the cluster once it is ready."
             echo "Looking for cluster join command at: $JOIN_CMD_FILE"
             echo "----------------------------------------------------------------------"
-            while [ ! -f "$JOIN_CMD_FILE" ]; do
-              echo "service_kube_control_plane_first_x86_64 is not ready yet. Waiting for $JOIN_CMD_FILE to be created. Retrying in 10 seconds..."
+            while [ ! -f "$JOIN_CMD_FILE" ] || [ ! -f "$CA_CERT_FILE" ]; do
+              echo "service_kube_control_plane_first_x86_64 is not ready yet. Waiting for join files. Retrying in 10 seconds..."
               sleep 10
             done
-            echo "Join command file detected: $JOIN_CMD_FILE"
+            echo "Join command file and CA cert detected."
 
-            echo "Checking if kube-vip (${KUBE_VIP}) is reachable..."
-            # Keep pinging kube-vip until it is reachable
-            while ! ping -c 1 -W 2 "$KUBE_VIP" >/dev/null 2>&1; do
-              echo "kube-vip (${KUBE_VIP}) not reachable. Retrying in 10 seconds..."
-              sleep 10
+            echo "Checking cluster API reachability over TLS via https://{{ cluster_api_hostname }}:6443/livez..."
+            api_reachable=false
+            for attempt in $(seq 1 30); do
+              status_v4=$(curl -4 -s -o /dev/null -w "%{http_code}" --cacert "$CA_CERT_FILE" "https://{{ cluster_api_hostname }}:6443/livez" || true)
+              if [ "$status_v4" = "200" ]; then
+{% if k8s_vip_ipv6 | default('') %}
+                status_v6=$(curl -6 -s -o /dev/null -w "%{http_code}" --cacert "$CA_CERT_FILE" "https://{{ cluster_api_hostname }}:6443/livez" || true)
+                if [ "$status_v6" = "200" ]; then
+                  api_reachable=true
+                  break
+                else
+                  echo "IPv6 TLS probe returned HTTP $status_v6 (attempt ${attempt}/30)"
+                fi
+{% else %}
+                api_reachable=true
+                break
+{% endif %}
+              else
+                echo "IPv4 TLS probe returned HTTP $status_v4 (attempt ${attempt}/30)"
+              fi
+              sleep 2
             done
-            echo "kube-vip (${KUBE_VIP}) is reachable. Joining this service_kube_control_plane_x86_64 to the cluster now."
+            if [ "$api_reachable" != "true" ]; then
+              echo "ERROR: Cluster API endpoint https://{{ cluster_api_hostname }}:6443/livez is not reachable with trusted CA."
+              exit 1
+            fi
+            echo "Cluster API endpoint is reachable over TLS. Joining this service_kube_control_plane_x86_64 now."
 
             # Validate file exists and is non-empty
             if [ ! -s "$JOIN_CMD_FILE" ]; then
@@ -512,16 +550,44 @@
               exit 1
             fi
 
-            # Validate content matches expected kubeadm join format
+            # Validate content matches expected kubeadm join format (FQDN or IP)
             JOIN_CMD_CONTENT=$(cat "$JOIN_CMD_FILE")
-            if ! echo "$JOIN_CMD_CONTENT" | grep -qE '^kubeadm join ([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5} --token [a-z0-9]{6}\.[a-z0-9]{16} --discovery-token-ca-cert-hash sha256:[a-f0-9]{64} --control-plane --certificate-key [a-f0-9]{64}$'; then
+            JOIN_REGEX='^kubeadm join [a-zA-Z0-9.-]+:[0-9]{1,5} --token [a-z0-9]{6}\.[a-z0-9]{16} --discovery-token-ca-cert-hash sha256:[a-f0-9]{64} --control-plane --certificate-key [a-f0-9]{64}$'
+            if ! echo "$JOIN_CMD_CONTENT" | grep -qE "$JOIN_REGEX"; then
               echo "ERROR: Join command file does not match expected kubeadm join format."
               echo "Content: $JOIN_CMD_CONTENT"
               exit 1
             fi
 
-            echo "Executing join command from: $JOIN_CMD_FILE"
-            bash -c "$JOIN_CMD_CONTENT --node-name ${NODE_NAME} --apiserver-advertise-address ${NODE_NAME} --patches {{ kubeadm_patch_dir }}"
+            # Extract join parameters and write v1beta4 JoinConfiguration
+            TOKEN=$(echo "$JOIN_CMD_CONTENT" | grep -oE -- '--token [^ ]+' | cut -d' ' -f2)
+            CA_HASH=$(echo "$JOIN_CMD_CONTENT" | grep -oE -- '--discovery-token-ca-cert-hash [^ ]+' | cut -d' ' -f2)
+            CERT_KEY=$(echo "$JOIN_CMD_CONTENT" | grep -oE -- '--certificate-key [^ ]+' | cut -d' ' -f2)
+
+            cat << EOF > /etc/kubernetes/kubeadm-join-config.yaml
+            apiVersion: kubeadm.k8s.io/v1beta4
+            kind: JoinConfiguration
+            discovery:
+              bootstrapToken:
+                token: "${TOKEN}"
+                caCertHashes:
+                  - "${CA_HASH}"
+                apiServerEndpoint: "{{ cluster_api_hostname }}:6443"
+            nodeRegistration:
+              name: "${NODE_NAME}"
+              criSocket: "unix:///var/run/crio/crio.sock"
+              kubeletExtraArgs:
+                - name: "node-ip"
+                  value: "${NODE_NAME}"
+            controlPlane:
+              certificateKey: "${CERT_KEY}"
+              localAPIEndpoint:
+                advertiseAddress: "${NODE_NAME}"
+                bindPort: 6443
+            EOF
+
+            echo "Executing file-based join via /etc/kubernetes/kubeadm-join-config.yaml"
+            kubeadm join --config /etc/kubernetes/kubeadm-join-config.yaml --patches {{ kubeadm_patch_dir }}
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
             chown root:root /root/.kube/config
@@ -533,7 +599,7 @@
         
             if [ -f /etc/kubernetes/kubelet.conf ]; then
               cp /etc/kubernetes/kubelet.conf /etc/kubernetes/kubelet.conf.bak
-              sed -i "s#server: https://[^:]*:6443#server: https://{{ kube_vip }}:6443#" /etc/kubernetes/kubelet.conf
+              sed -i "s#server: https://[^:]*:6443#server: https://{{ cluster_api_hostname }}:6443#" /etc/kubernetes/kubelet.conf
               systemctl restart kubelet
             else
               echo "WARNING: /etc/kubernetes/kubelet.conf not found. Kubelet may not be initialized yet."

@@ -71,3 +71,28 @@
 }
 {% endif %}
 {% endfor %}
+{%- set _k8s_cluster = hostvars['localhost']['service_k8s_deployed_cluster'] | default(service_k8s_deployed_cluster | default({})) -%}
+{%- set _k8s_vip = _k8s_cluster.virtual_ip_address | default(kube_vip | default('')) -%}
+{%- if _k8s_vip | length > 0 and (dns_enabled | default(true)) -%}
+{%- set _k8s_vip_hostname = _k8s_cluster.k8s_vip_hostname | default(k8s_vip_hostname | default('')) -%}
+{%- set _cluster_api_hostname = _k8s_vip_hostname if (_k8s_vip_hostname | length > 0) else ('k8s-api.' ~ cluster_domain) -%}
+{%- set _vips = _k8s_vip.split(',') -%}
+{%- set _vip_v4 = _vips[0] | trim -%}
+{%- set _vip_v6 = _vips[1] | trim if (_vips | length > 1) else '' -%}
+{%- if not (_vip_v4 is match('^[a-zA-Z]')) %}
+
+{{ _cluster_api_hostname }}:53 {
+    bind {{ cluster_boot_ip }}{% if admin_ipv6 | default('') | length > 0 %} {{ admin_ipv6 }}{% endif %}
+
+    hosts /dev/null {
+        {{ _vip_v4 }} {{ _cluster_api_hostname }}
+{% if _vip_v6 | length > 0 %}
+        {{ _vip_v6 }} {{ _cluster_api_hostname }}
+{% endif %}
+        ttl 60
+        no_reverse
+        reload 0
+    }
+}
+{% endif -%}
+{%- endif -%}
