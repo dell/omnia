@@ -125,13 +125,13 @@
     kickstart_template: "{{ install_os_config.kickstart_template | default('rhel10') }}"
     target_bmc_ip: >-
       {{ install_os_config.target_bmc_ipv4
-         | default(install_os_config.target_bmc_ip)
-         | default('') }}
+         | default(install_os_config.target_bmc_ip, true)
+         | default('', true) }}
     target_hostname: "{{ install_os_config.target_hostname | default('') }}"
     target_admin_ip: >-
       {{ install_os_config.target_admin_ipv4
-         | default(install_os_config.target_admin_ip)
-         | default('') }}
+         | default(install_os_config.target_admin_ip, true)
+         | default('', true) }}
     target_architecture: "{{ install_os_config.target_architecture | default('') }}"
     network_device: "{{ install_os_config.network_device | default('') }}"
     netmask: "{{ install_os_config.netmask | default('255.255.255.0') }}"

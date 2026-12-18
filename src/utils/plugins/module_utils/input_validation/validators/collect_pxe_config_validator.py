@@ -106,8 +106,16 @@ def is_valid_functional_group(group_name):
 
 
 def _is_valid_hostname(value):
-    """Return True if *value* is a valid RFC 1123 hostname."""
+    """Return True if *value* is a valid RFC 1123 hostname.
+
+    Values composed entirely of digits and dots (e.g. ``999.1.1.1``,
+    ``10.0.0``) are rejected so that malformed IPv4 literals do not
+    silently pass as hostnames.
+    """
     if not value or len(value) > 253:
+        return False
+    # Reject values that look like malformed IPv4 (digits and dots only)
+    if re.fullmatch(r"[0-9.]+", value):
         return False
     # Must contain at least one dot or be a bare label; each label 1-63 chars
     hostname_re = re.compile(
@@ -124,11 +132,18 @@ def _is_allowed_ipv6(value):
     Link-local (fe80::), loopback (::1), multicast, unspecified, and all
     other ranges are rejected (ER-UTIL-002 FR-2.1).
 
+    Zone identifiers (``%eth0``) are rejected — they are host-local scope
+    markers and must not appear in inventory addresses.
+
     Python's ``is_private`` is too broad (includes link-local, loopback), so
     we check the prefix bytes directly.
     """
+    stripped = value.strip()
+    # Reject zone identifiers (e.g. fd00::43%eth0)
+    if "%" in stripped:
+        return False
     try:
-        addr = ipaddress.IPv6Address(value.strip())
+        addr = ipaddress.IPv6Address(stripped)
     except (ipaddress.AddressValueError, ValueError):
         return False
     first_byte = addr.packed[0]
@@ -166,7 +181,7 @@ def _validate_node_addresses(config_data, errors, logger=None):
             try:
                 ipv4 = ipaddress.IPv4Address(stripped)
                 # Check for reserved IPs
-                if ipv4.is_loopback or stripped == "255.255.255.255":
+                if ipv4.is_loopback or ipv4.is_unspecified or stripped == "255.255.255.255":
                     error = (
                         f"collect_pxe_config: {group_name} contains reserved IP address: "
                         f"{address}"

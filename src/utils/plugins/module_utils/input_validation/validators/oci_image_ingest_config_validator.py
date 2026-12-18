@@ -94,11 +94,33 @@ def _validate_registry_references(config_data, errors, logger=None):
                 mapping["mapping_name"], mapping["registry_name"]), logger)
 
 
-def _validate_hostnames(config_data, errors, logger=None):
+def _validate_registry_host_alias(config_data, errors, warnings, logger=None):
+    """Validate registry_host / registry_hostname alias (FR-3.1, ER-UTIL-002).
+
+    - Both names with different values: fail (conflict).
+    - Only registry_hostname set: emit deprecation warning.
+    - Hostname with embedded port: fail.
+    """
     for registry in config_data["registries"]:
-        hostname = registry.get("registry_host") or registry.get("registry_hostname")
+        new_val = registry.get("registry_host", "")
+        old_val = registry.get("registry_hostname", "")
+        name = registry["registry_name"]
+
+        # Conflict: both set with different values
+        if new_val and old_val and new_val != old_val:
+            _add(errors, msg.OCI_REGISTRY_HOST_CONFLICT_MSG.format(name=name), logger)
+            continue
+
+        # Deprecation warning: only old name set
+        if old_val and not new_val:
+            warnings.append(msg.OCI_REGISTRY_HOST_DEPRECATED_MSG.format(name=name))
+            if logger:
+                logger.warning(msg.OCI_REGISTRY_HOST_DEPRECATED_MSG.format(name=name))
+
+        # Port-in-hostname check
+        hostname = new_val or old_val
         if hostname and ":" in hostname:
-            _add(errors, msg.OCI_HOSTNAME_PORT_MSG.format(name=registry["registry_name"]), logger)
+            _add(errors, msg.OCI_HOSTNAME_PORT_MSG.format(name=name), logger)
 
 
 def _add(errors, error, logger=None):
@@ -121,7 +143,8 @@ def validate(config_data, logger=None):
         list: List of error message strings (empty if valid).
     """
     errors = []
+    warnings = []
     _validate_unique_names(config_data, errors, logger)
     _validate_registry_references(config_data, errors, logger)
-    _validate_hostnames(config_data, errors, logger)
+    _validate_registry_host_alias(config_data, errors, warnings, logger)
     return errors

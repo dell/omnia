@@ -149,9 +149,14 @@ class TestFlexibleGroupLogCollectionValidation:
         [
             "127.0.0.1",
             "255.255.255.255",
+            "999.999.999.999",   # Malformed IPv4 (digits-and-dots only) — rejected
+            "10.0.0",            # Malformed IPv4 (digits-and-dots only) — rejected
+            "0.0.0.0",           # Malformed IPv4 (digits-and-dots only) — rejected
+            "999.1.1.1",         # Out-of-range IPv4 (digits-and-dots only) — rejected
             "fe80::1",           # Link-local IPv6 — rejected
             "::1",               # Loopback IPv6 — rejected
             "ff02::1",           # Multicast IPv6 — rejected
+            "fd00::43%eth0",     # Zone identifier — rejected
             "-invalid-host",     # Leading hyphen — rejected
         ],
     )
