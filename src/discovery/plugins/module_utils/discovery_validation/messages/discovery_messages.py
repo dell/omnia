@@ -25,6 +25,10 @@ DISCOVERY_MECHANISM_INVALID_MSG = (
     "discovery_config: discovery_mechanism '{}' is not supported. "
     "Allowed values: {}."
 )
+DISCOVERY_MECHANISM_ALIAS_WARNING_MSG = (
+    "discovery_config: discovery_mechanism '{old_name}' is deprecated; "
+    "use '{new_name}' instead. '{old_name}' is accepted for one release."
+)
 CONSOLE_IP_REQUIRED_MSG = (
     "discovery_config: {key} is required when discovery_mechanism is "
     "'{mechanism}'."
@@ -51,6 +55,19 @@ NETWORK_SPEC_IPV6_FIELD_REQUIRED_DUAL_STACK_MSG = (
 NETWORK_SPEC_OIM_IPV6_OUTSIDE_PREFIX_MSG = (
     "network_spec: primary_oim_admin_ipv6 '{oim_ipv6}' is not within "
     "the admin IPv6 prefix {prefix}."
+)
+
+NETWORK_SPEC_DUAL_STACK_UNSUPPORTED_MECHANISM_MSG = (
+    "network_spec: admin_addr_mode 'dual-stack' is not supported when "
+    "discovery_mechanism is '{mechanism}'. {label} supports only "
+    "admin_addr_mode 'ipv4-only'; use discovery_mechanism 'idrac' for "
+    "dual-stack discovery."
+)
+NETWORK_SPEC_IB_MODE_NEEDS_DUAL_STACK_MSG = (
+    "network_spec: ib_addr_mode '{ib_mode}' requires admin_addr_mode "
+    "'dual-stack' because IB_IPV6 is derived from BMC_IPV6; admin_addr_mode "
+    "is 'ipv4-only', so IB_IPV6 will be empty and IB addresses are derived "
+    "as 'ipv4-only'."
 )
 
 # ── Deprecated alias messages (FR-5.1) ───────────────────────────────────────

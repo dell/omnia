@@ -21,6 +21,17 @@
 # (or legacy ib_network.subnet), and ib_network.ipv6_subnet for
 # IP address derivation in the PXE mapping file.
 
+# Addressing modes
+#   admin_addr_mode (admin_network): "ipv4-only" (default) or "dual-stack".
+#     "dual-stack" requires discovery_mechanism "idrac"; "ome" and "omrs"
+#     support only "ipv4-only".
+#   ib_addr_mode (ib_network): "ipv4-only" (default), "dual-stack" or
+#     "ipv6-only". IB_IPV6 is derived from BMC_IPV6, so an IB mode other than
+#     "ipv4-only" takes effect only when admin_addr_mode is "dual-stack";
+#     otherwise a warning is shown and IB_IPV6 stays empty.
+#   Derivation: ADMIN_IPV4 and IB_IPV4 come from BMC_IPV4 (octets 3-4);
+#   ADMIN_IPV6 and IB_IPV6 come from BMC_IPV6 (last 16 bits).
+
 Networks:
   - admin_network:
       oim_nic_name: "eno1"
@@ -39,5 +50,5 @@ Networks:
       ipv4_netmask_bits: "24"
       ipv6_subnet: "fd00:1b::"
       ipv6_netmask_bits: "64"
-      ib_addr_mode: "dual-stack"
+      ib_addr_mode: "ipv4-only"
       dns: []

@@ -13,7 +13,7 @@
 # limitations under the License.
 ---
 
-- name: Run Magellan discovery pipeline
+- name: Run iDRAC discovery pipeline
   block:
     - name: Include iDRAC credential handling
       ansible.builtin.include_tasks: get_idrac_credentials.yml
@@ -44,7 +44,7 @@
       ansible.builtin.copy:
         content: |
           overall_status: "success"
-          discovery_mechanism: "magellan"
+          discovery_mechanism: "idrac"
           bmc_pxe_mapping_file: "{{ pxe_mapping_output_file | default('') }}"
           servers_discovered: {{ discovered_servers | default([]) | length }}
           timestamp: "{{ ansible_date_time.iso8601 | default('unknown') }}"
@@ -58,7 +58,7 @@
       ansible.builtin.copy:
         content: |
           overall_status: "failed"
-          discovery_mechanism: "magellan"
+          discovery_mechanism: "idrac"
           bmc_pxe_mapping_file: "{{ pxe_mapping_output_file | default('') }}"
           servers_discovered: {{ discovered_servers | default([]) | length }}
           failed_task: "{{ ansible_failed_task.name | default('unknown') }}"
@@ -71,4 +71,4 @@
 
     - name: Re-raise the original failure
       ansible.builtin.fail:
-        msg: "{{ ansible_failed_result.msg | default('Magellan discovery failed — see discovery_status.yml for details') }}"
+        msg: "{{ ansible_failed_result.msg | default('iDRAC discovery failed — see discovery_status.yml for details') }}"

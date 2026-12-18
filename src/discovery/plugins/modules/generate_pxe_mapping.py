@@ -80,10 +80,28 @@ options:
         type: str
         default: ""
     ipv6_subnet:
-        description: InfiniBand IPv6 subnet (e.g. fd00:1b::) used to derive IB_IPV6 from BMC IP last two octets
+        description: >
+            InfiniBand IPv6 subnet (e.g. fd00:1b::) used to derive IB_IPV6
+            from the last 16 bits of BMC_IPV6.
         required: false
         type: str
         default: ""
+    ib_ipv6_netmask_bits:
+        description: >
+            IB IPv6 prefix length. When set, a derived IB_IPV6 outside the
+            prefix is left empty.
+        required: false
+        type: str
+        default: ""
+    ib_addr_mode:
+        description: >
+            IB address mode (ipv4-only, dual-stack or ipv6-only). IB_IPV6 is
+            derived from BMC_IPV6, so any mode other than ipv4-only takes
+            effect only when admin_addr_mode is dual-stack; otherwise IB
+            addresses are derived as ipv4-only.
+        required: false
+        type: str
+        default: "ipv4-only"
     admin_subnet:
         description: Admin network subnet (e.g. 172.16.0.0) - first two octets combined with last two octets of iDRAC IP to derive ADMIN_IP
         required: false
@@ -99,8 +117,15 @@ options:
     admin_ipv6_subnet:
         description: >
             Admin IPv6 subnet (e.g. fd00::) used to derive ADMIN_IPV6 from
-            BMC IP last two octets.  Only used when admin_addr_mode is
+            the last 16 bits of BMC_IPV6.  Only used when admin_addr_mode is
             "dual-stack".
+        required: false
+        type: str
+        default: ""
+    admin_ipv6_netmask_bits:
+        description: >
+            Admin IPv6 prefix length. When set, a derived ADMIN_IPV6 outside
+            the prefix is left empty.
         required: false
         type: str
         default: ""
@@ -127,7 +152,7 @@ options:
         type: bool
         default: false
     discovery_mechanism:
-        description: Discovery mechanism (ome or magellan). Controls how FUNCTIONAL_GROUP_NAME and GROUP_NAME are resolved.
+        description: Discovery mechanism (ome, omrs or idrac; magellan is a deprecated alias of idrac). Controls how FUNCTIONAL_GROUP_NAME and GROUP_NAME are resolved.
         required: false
         type: str
         default: "ome"
@@ -170,6 +195,9 @@ omitted_servers:
 
 
 DEFAULT_FUNCTIONAL_GROUP = "slurm_node_rhel_10_0_aarch64"
+
+# "magellan" is the deprecated former name of the "idrac" mechanism.
+IDRAC_MECHANISMS = ("idrac", "magellan")
 PARENT_TAG_SOURCE_PREFIX = "service_kube_node_"
 
 # Supported architectures in functional group names
@@ -421,36 +449,29 @@ def calculate_ib_ip(ib_subnet: str, bmc_ip: str) -> str:
     return candidate
 
 
-def calculate_ib_ipv6(ipv6_subnet: str, bmc_ip: str) -> str:
+def derive_ipv6_from_bmc_ipv6(ipv6_subnet: str, bmc_ipv6: str, netmask_bits: str = "") -> str:
     """
-    Derive IB IPv6 from ipv6_subnet and the last two octets of bmc_ip.
-    Example: ipv6_subnet=fd00:1b::, bmc_ip=10.5.3.45 -> fd00:1b::3:2d
+    Derive an IPv6 address from a prefix and the last 16 bits of BMC_IPV6.
 
-    The host portion is formed by combining the third BMC octet as the
-    penultimate 16-bit group and the fourth octet as the last group,
-    then adding to the prefix address.
+    Example: ipv6_subnet=fd00:10:43:2::, bmc_ipv6=fd00:10:43:1::12
+    -> fd00:10:43:2::12
 
-    Returns an empty string when the inputs are missing or when the
-    derived address is not a valid IPv6 address.
+    Returns an empty string when an input is missing or invalid, or when
+    netmask_bits is given and the result falls outside the prefix.
     """
-    if not ipv6_subnet or not bmc_ip:
+    if not ipv6_subnet or not bmc_ipv6:
         return ""
-
-    bmc_octets = bmc_ip.split('.')
-    if len(bmc_octets) != 4:
-        return ""
-
     try:
         prefix_addr = ipaddress.IPv6Address(ipv6_subnet)
-    except (ipaddress.AddressValueError, ValueError):
-        return ""
-
-    try:
-        host_part = int(bmc_octets[2]) * 256 + int(bmc_octets[3])
+        host_part = int(ipaddress.IPv6Address(bmc_ipv6)) & 0xFFFF
         candidate = prefix_addr + host_part
-        return str(candidate)
-    except (ValueError, ipaddress.AddressValueError):
+        if netmask_bits:
+            network = ipaddress.IPv6Network(f"{ipv6_subnet}/{netmask_bits}", strict=False)
+            if candidate not in network:
+                return ""
+    except (ipaddress.AddressValueError, ipaddress.NetmaskValueError, ValueError):
         return ""
+    return str(candidate)
 
 
 def construct_xname(row_val, rack_val, uslot_val):
@@ -518,6 +539,8 @@ def _validate_bmc_ipv6(raw_addr: str) -> str:
     documentation-range (2001:db8::/32) as non-global, so we check the
     2000::/3 and fc00::/7 ranges explicitly.
     """
+    if "%" in raw_addr:
+        return ""
     try:
         addr = ipaddress.IPv6Address(raw_addr)
     except (ipaddress.AddressValueError, ValueError):
@@ -533,16 +556,41 @@ def _validate_bmc_ipv6(raw_addr: str) -> str:
     return ""
 
 
+def _derive_ipv6_fields(rows, is_dual_stack, ib_mode, admin_ipv6_subnet,
+                        admin_netmask_bits, ib_ipv6_subnet, ib_netmask_bits):
+    """Derive ADMIN_IPV6 and IB_IPV6 from BMC_IPV6 (FR-3.1, FR-3.1a).
+
+    Both fields use the last 16 bits of BMC_IPV6 and are derived only in
+    dual-stack admin mode, for rows that have both BMC_IPV4 and BMC_IPV6.
+    IB_IPV6 additionally needs an IB NIC and an IB mode of dual-stack or
+    ipv6-only.
+    """
+    if not is_dual_stack:
+        return
+    for row in rows:
+        if not row["BMC_IPV4"] or not row["BMC_IPV6"]:
+            continue
+        row["ADMIN_IPV6"] = derive_ipv6_from_bmc_ipv6(
+            admin_ipv6_subnet, row["BMC_IPV6"], admin_netmask_bits,
+        )
+        if row["IB_NIC_NAME"] and ib_mode in ("dual-stack", "ipv6-only"):
+            row["IB_IPV6"] = derive_ipv6_from_bmc_ipv6(
+                ib_ipv6_subnet, row["BMC_IPV6"], ib_netmask_bits,
+            )
+
+
 def _resolve_admin_ipv6_collisions(rows, primary_oim_admin_ipv6,
                                    is_dual_stack, module):
     """Detect and clear ADMIN_IPV6 collisions; return derivation status dict.
 
-    Collision rules (FR-3.1):
-    1. Two rows with the same ADMIN_IPV6 → both cleared ("skipped: collision")
-    2. ADMIN_IPV6 equals primary_oim_admin_ipv6 → cleared ("skipped: collision with OIM")
-    3. ADMIN_IPV6 equals any row's IB_IPV6 → cleared ("skipped: collision with IB_IPV6")
-    4. Missing BMC_IP → empty ("skipped: no BMC IP")
-    5. ipv4-only mode → empty ("not requested")
+    Status values per node (keyed by SERVICE_TAG):
+    - "not requested": admin_addr_mode is ipv4-only
+    - "skipped: missing BMC address": BMC_IPV4 or BMC_IPV6 is missing
+    - "skipped: outside admin prefix": the derived address could not be placed
+    - "skipped: collision": two rows derived the same ADMIN_IPV6
+    - "skipped: collision with OIM": equals primary_oim_admin_ipv6
+    - "skipped: collision with IB_IPV6": equals some row's IB_IPV6
+    - "derived"
     """
     status = {}
 
@@ -557,11 +605,12 @@ def _resolve_admin_ipv6_collisions(rows, primary_oim_admin_ipv6,
     # First pass: assign initial status.
     for row in rows:
         svc = row["SERVICE_TAG"]
-        if not row["BMC_IPV4"]:
+        if not row["BMC_IPV4"] or not row["BMC_IPV6"]:
             row["ADMIN_IPV6"] = ""
-            status[svc] = "skipped: no BMC IP"
+            row["IB_IPV6"] = ""
+            status[svc] = "skipped: missing BMC address"
         elif not row["ADMIN_IPV6"]:
-            status[svc] = "skipped: derivation failed"
+            status[svc] = "skipped: outside admin prefix"
         else:
             status[svc] = "derived"
 
@@ -640,9 +689,12 @@ def main() -> None:
         "hostname_padding": {"type": "int", "required": False, "default": 3},
         "ib_subnet": {"type": "str", "required": False, "default": ""},
         "ipv6_subnet": {"type": "str", "required": False, "default": ""},
+        "ib_ipv6_netmask_bits": {"type": "str", "required": False, "default": ""},
+        "ib_addr_mode": {"type": "str", "required": False, "default": "ipv4-only"},
         "admin_subnet": {"type": "str", "required": False, "default": ""},
         "admin_addr_mode": {"type": "str", "required": False, "default": "ipv4-only"},
         "admin_ipv6_subnet": {"type": "str", "required": False, "default": ""},
+        "admin_ipv6_netmask_bits": {"type": "str", "required": False, "default": ""},
         "primary_oim_admin_ipv6": {"type": "str", "required": False, "default": ""},
         "os_type": {"type": "str", "required": False, "default": "rhel"},
         "os_version": {"type": "str", "required": False, "default": "10_0"},
@@ -672,13 +724,27 @@ def main() -> None:
     admin_addr_mode = module.params['admin_addr_mode'] or "ipv4-only"
     admin_ipv6_subnet = module.params['admin_ipv6_subnet'] or ""
     primary_oim_admin_ipv6 = module.params['primary_oim_admin_ipv6'] or ""
+    admin_ipv6_netmask_bits = module.params['admin_ipv6_netmask_bits'] or ""
+    ib_ipv6_netmask_bits = module.params['ib_ipv6_netmask_bits'] or ""
+    configured_ib_mode = module.params['ib_addr_mode'] or "ipv4-only"
     is_dual_stack = admin_addr_mode == "dual-stack"
+    is_idrac = discovery_mechanism in IDRAC_MECHANISMS
+    # IB_IPV6 is derived from BMC_IPV6, so an IB mode other than ipv4-only only
+    # takes effect when the admin mode is dual-stack; otherwise IB addresses
+    # are derived as ipv4-only.
+    ib_mode = configured_ib_mode if is_dual_stack else "ipv4-only"
+    if ib_mode != configured_ib_mode:
+        module.warn(
+            f"ib_addr_mode '{configured_ib_mode}' requires admin_addr_mode "
+            f"'dual-stack'; IB_IPV6 is left empty and IB addresses are "
+            f"derived as 'ipv4-only'."
+        )
 
     # CSV headers matching the orchestrator's CANONICAL_HEADERS + trailing XNAME.
     # ADMIN_IPV6 and BMC_IPV6 are present in the canonical layout per FR-3.1
-    # and FR-3.3 of ER-DISC-001.  BMC_IPV6 stays empty for Magellan (FR-1.3,
-    # Pod Lead decision 2026-12-11); OME/OMRS populate it via FR-3.3.
-    # ADMIN_IPV6 is derived in dual-stack mode (FR-3.1, Story #4).
+    # and FR-3.3 of ER-DISC-001.  ADMIN_IPV6 and IB_IPV6 are derived from
+    # BMC_IPV6 in dual-stack mode (FR-3.1); the iDRAC mechanism collects
+    # BMC_IPV6 from Redfish in dual-stack mode (FR-1.3).
     headers = [
         "FUNCTIONAL_GROUP_NAME",
         "GROUP_NAME",
@@ -725,13 +791,15 @@ def main() -> None:
             bmc_hostname = server.get('idrac_hostname', '')
             ib_nic_name = server.get('ib_nic_name', '')
             admin_ip = calculate_admin_ip(admin_subnet, bmc_ip)
-            ib_ipv4 = calculate_ib_ip(ib_subnet, bmc_ip) if ib_nic_name else ""
-            ib_ipv6 = calculate_ib_ipv6(ipv6_subnet, bmc_ip) if ib_nic_name else ""
+            ib_ipv4 = (
+                calculate_ib_ip(ib_subnet, bmc_ip)
+                if ib_nic_name and ib_mode != "ipv6-only" else ""
+            )
 
             # Select the functional-group SOURCE field based on discovery mechanism.
             # Magellan reads a dedicated FUNCTIONAL_GROUP column from admin_inventory.csv;
             # OME uses the device's static group name.
-            if discovery_mechanism == "magellan":
+            if is_idrac:
                 server_group = server.get('functional_group', '').strip()
             else:
                 server_group = server.get('group_name', '').strip()
@@ -769,7 +837,7 @@ def main() -> None:
                 resolved_functional_group = fallback_fg
 
             # Derive GROUP_NAME (Scalable Unit).
-            if discovery_mechanism == "magellan":
+            if is_idrac:
                 # Magellan provides GROUP_NAME directly from admin_inventory.csv.
                 resolved_group_name = server.get('group_name', '').strip() or group_name
             else:
@@ -790,18 +858,13 @@ def main() -> None:
             if row_num is not None and rack_num is not None and uslot_num is not None:
                 xname = construct_xname(row_num, rack_num, uslot_num)
 
-            # FR-3.1: Derive ADMIN_IPV6 in dual-stack mode using the same
-            # formula as IB_IPV6: admin_ipv6_subnet + (octet3 * 256 + octet4).
-            # In ipv4-only mode the column stays empty.
-            admin_ipv6 = ""
-            if is_dual_stack and bmc_ip:
-                admin_ipv6 = calculate_ib_ipv6(admin_ipv6_subnet, bmc_ip)
-
-            # FR-3.3: BMC_IPV6 from OME/OMRS console inventory.
-            # Magellan leaves it empty (FR-1.3, Story #3).
+            # FR-3.3: BMC_IPV6 is the address the selected source reports (OME or
+            # OMRS console inventory, or the iDRAC Redfish EthernetInterfaces).
+            # The iDRAC mechanism records it only in dual-stack mode; in
+            # ipv4-only mode the column is present and empty.
             bmc_ipv6 = ""
-            if discovery_mechanism != "magellan":
-                raw_bmc_ipv6 = server.get('bmc_ipv6', '').strip()
+            if not is_idrac or is_dual_stack:
+                raw_bmc_ipv6 = (server.get('bmc_ipv6') or '').strip()
                 if raw_bmc_ipv6:
                     bmc_ipv6 = _validate_bmc_ipv6(raw_bmc_ipv6)
 
@@ -817,21 +880,27 @@ def main() -> None:
                 "BMC_IPV4": _sanitize_csv_value(bmc_ip),
                 "IB_NIC_NAME": _sanitize_csv_value(ib_nic_name),
                 "IB_IPV4": _sanitize_csv_value(ib_ipv4),
-                "IB_IPV6": _sanitize_csv_value(ib_ipv6),
-                "ADMIN_IPV6": _sanitize_csv_value(admin_ipv6),
+                "IB_IPV6": "",
+                "ADMIN_IPV6": "",
                 "BMC_IPV6": _sanitize_csv_value(bmc_ipv6),
                 "XNAME": _sanitize_csv_value(xname)
             }
             rows.append(row)
+
+        # FR-3.3 post-pass: detect BMC_IPV6 duplicates across the file.
+        _resolve_bmc_ipv6_duplicates(rows, module)
+
+        # FR-3.1 / FR-3.1a: derive ADMIN_IPV6 and IB_IPV6 from BMC_IPV6.
+        _derive_ipv6_fields(
+            rows, is_dual_stack, ib_mode, admin_ipv6_subnet,
+            admin_ipv6_netmask_bits, ipv6_subnet, ib_ipv6_netmask_bits,
+        )
 
         # FR-3.1 post-pass: detect ADMIN_IPV6 collisions and record
         # derivation status per service tag.
         admin_ipv6_status = _resolve_admin_ipv6_collisions(
             rows, primary_oim_admin_ipv6, is_dual_stack, module,
         )
-
-        # FR-3.3 post-pass: detect BMC_IPV6 duplicates across the file.
-        _resolve_bmc_ipv6_duplicates(rows, module)
 
         # Build SU -> service_kube_node service tag map
         su_kube_node_map = {}

@@ -43,6 +43,7 @@ from ansible.module_utils.discovery_validation.discovery_validation_flow import 
 )
 from ansible.module_utils.discovery_validation.validators.network_spec_validator import (
     validate as _validate_network_spec,
+    validate_mechanism_modes as _validate_mechanism_modes,
 )
 
 
@@ -482,6 +483,13 @@ def run_module() -> None:
         ns_errors = []
         ns_warnings = []
         _validate_network_spec(network_spec_data, ns_errors, logger, warnings=ns_warnings)
+        if isinstance(config_data, dict):
+            mechanism = str(config_data.get("discovery_mechanism") or "ome")
+            _validate_mechanism_modes(
+                network_spec_data,
+                {"magellan": "idrac"}.get(mechanism, mechanism),
+                ns_errors, logger, warnings=ns_warnings,
+            )
         if ns_errors:
             all_errors.extend(ns_errors)
             logger.error(f"L2 network_spec errors: {ns_errors}")

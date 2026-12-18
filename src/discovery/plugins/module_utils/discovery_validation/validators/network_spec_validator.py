@@ -24,6 +24,8 @@ network_spec.yml validates in both domains.
 import ipaddress
 
 from ..messages.discovery_messages import (
+    NETWORK_SPEC_DUAL_STACK_UNSUPPORTED_MECHANISM_MSG,
+    NETWORK_SPEC_IB_MODE_NEEDS_DUAL_STACK_MSG,
     NETWORK_SPEC_DEPRECATED_ALIAS_CONFLICT_MSG,
     NETWORK_SPEC_DEPRECATED_ALIAS_WARNING_MSG,
     NETWORK_SPEC_IPV6_FIELD_REQUIRED_DUAL_STACK_MSG,
@@ -183,3 +185,53 @@ def validate(config_data, errors, logger=None, warnings=None):
     if logger:
         for w in warnings:
             logger.warning(w)
+
+
+# Mechanisms that reach a console returning a single BMC address family; they
+# support only the ipv4-only admin mode (the idrac mechanism supports both).
+_IPV4_ONLY_MECHANISMS = {"ome": "OME", "omrs": "OMRS"}
+
+
+def _find_network(config_data, key):
+    """Return the first dict stored under *key* in Networks, or {}."""
+    for entry in (config_data or {}).get("Networks") or []:
+        if isinstance(entry, dict) and isinstance(entry.get(key), dict):
+            return entry[key]
+    return {}
+
+
+def validate_mechanism_modes(config_data, mechanism, errors, logger=None,
+                             warnings=None):
+    """Cross-file rules between discovery_mechanism and the addressing modes.
+
+    - ``ome`` / ``omrs``: admin_addr_mode 'dual-stack' is an error.
+    - Any mechanism: when admin_addr_mode is not 'dual-stack', an
+      ib_addr_mode of 'dual-stack' or 'ipv6-only' is a warning (IB_IPV6 is
+      derived from BMC_IPV6, so it stays empty).
+    """
+    if warnings is None:
+        warnings = []
+    if not isinstance(config_data, dict):
+        return
+    admin_mode = str(
+        _find_network(config_data, "admin_network").get("admin_addr_mode", "")
+        or "ipv4-only"
+    ).strip()
+    ib_mode = str(
+        _find_network(config_data, "ib_network").get("ib_addr_mode", "")
+        or "ipv4-only"
+    ).strip()
+
+    if admin_mode == "dual-stack" and mechanism in _IPV4_ONLY_MECHANISMS:
+        _report(
+            errors,
+            NETWORK_SPEC_DUAL_STACK_UNSUPPORTED_MECHANISM_MSG.format(
+                mechanism=mechanism, label=_IPV4_ONLY_MECHANISMS[mechanism],
+            ),
+            logger,
+        )
+    if admin_mode != "dual-stack" and ib_mode in ("dual-stack", "ipv6-only"):
+        msg = NETWORK_SPEC_IB_MODE_NEEDS_DUAL_STACK_MSG.format(ib_mode=ib_mode)
+        warnings.append(msg)
+        if logger:
+            logger.warning(msg)

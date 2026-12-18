@@ -23,6 +23,7 @@ import re
 
 from ..messages.discovery_messages import (
     CONSOLE_HOST_UNUSABLE_MSG,
+    DISCOVERY_MECHANISM_ALIAS_WARNING_MSG,
     CONSOLE_IP_INVALID_MSG,
     CONSOLE_IP_REQUIRED_MSG,
     DEPRECATED_ALIAS_CONFLICT_MSG,
@@ -41,8 +42,12 @@ DEFAULT_DISCOVERY_MECHANISM = "ome"
 DISCOVERY_MECHANISMS = {
     "ome": {"host_key": "ome_host", "alias_key": "ome_ip", "label": "OME"},
     "omrs": {"host_key": "omrs_host", "alias_key": "omrs_ip", "label": "OMRS"},
-    "magellan": {"host_key": None, "alias_key": None, "label": "Magellan"},
+    "idrac": {"host_key": None, "alias_key": None, "label": "iDRAC"},
 }
+
+# Deprecated mechanism names accepted for one release, mapped to the canonical
+# name (the former "magellan" mode is now "idrac").
+DISCOVERY_MECHANISM_ALIASES = {"magellan": "idrac"}
 
 # RFC 1123 hostname: labels of 1-63 chars (alnum + hyphen, no leading/trailing
 # hyphen), dot-separated, total <= 253 chars.
@@ -61,6 +66,14 @@ _UNUSABLE_ADDRESS_CLASSES = (
     ("is_unspecified", "an unspecified"),
 )
 
+# Only global unicast (2000::/3) and unique-local (fc00::/7) IPv6 addresses
+# are accepted; every other class (site-local, IPv4-mapped, ...) is rejected.
+_ALLOWED_IPV6_NETWORKS = (
+    ipaddress.IPv6Network("2000::/3"),
+    ipaddress.IPv6Network("fc00::/7"),
+)
+_NUMERIC_DOTTED_RE = re.compile(r"^[0-9.]+$")
+
 
 def _report(errors, msg, logger=None):
     """Append an error message and mirror it to the logger when present."""
@@ -74,18 +87,28 @@ def _is_valid_hostname(value):
     return bool(_HOSTNAME_RE.match(value))
 
 
-def _validate_discovery_mechanism(config_data, errors, logger=None):
+def _validate_discovery_mechanism(config_data, errors, logger=None, warnings=None):
     """
     Validate discovery_mechanism and return the effective mechanism.
 
     Rules:
     - discovery_mechanism is optional and defaults to "ome".
     - When present it must be one of the supported mechanisms.
+    - The deprecated name "magellan" is accepted as "idrac" with a warning.
 
     Returns:
-        str or None: The effective mechanism, or None when the value is invalid.
+        str or None: The canonical mechanism, or None when the value is invalid.
     """
     mechanism = config_data.get("discovery_mechanism", DEFAULT_DISCOVERY_MECHANISM)
+    if isinstance(mechanism, str) and mechanism in DISCOVERY_MECHANISM_ALIASES:
+        canonical = DISCOVERY_MECHANISM_ALIASES[mechanism]
+        if warnings is not None:
+            warnings.append(
+                DISCOVERY_MECHANISM_ALIAS_WARNING_MSG.format(
+                    old_name=mechanism, new_name=canonical,
+                )
+            )
+        mechanism = canonical
     if not isinstance(mechanism, str) or mechanism not in DISCOVERY_MECHANISMS:
         _report(
             errors,
@@ -164,7 +187,7 @@ def _validate_console_address(config_data, mechanism, errors, warnings,
     Validate the console address of the selected discovery mechanism.
 
     Rules:
-    - Mechanisms with no console address (e.g. magellan) are skipped.
+    - Mechanisms with no console address (e.g. idrac) are skipped.
     - Otherwise the new name or the deprecated alias is required.
     - Accepted forms: RFC 1123 hostname, IPv4 address, or global/ULA IPv6.
     - Rejected: link-local, loopback, reserved, multicast, unspecified.
@@ -190,16 +213,19 @@ def _validate_console_address(config_data, mechanism, errors, warnings,
             )
         return
 
+    invalid_msg = CONSOLE_IP_INVALID_MSG.format(key=key, value=value)
+    if "%" in value:
+        # A zone index (fd00::1%eth0) is host-local and never a console address.
+        _report(errors, invalid_msg, logger)
+        return
     try:
         addr = ipaddress.ip_address(value)
     except ValueError:
-        if _is_valid_hostname(value):
+        # All-numeric dotted values (999.1.1.1, 10.0.0) are malformed IPv4
+        # literals, not hostnames (RFC 1123: the last label is not all digits).
+        if not _NUMERIC_DOTTED_RE.match(value) and _is_valid_hostname(value):
             return
-        _report(
-            errors,
-            CONSOLE_IP_INVALID_MSG.format(key=key, value=value),
-            logger,
-        )
+        _report(errors, invalid_msg, logger)
         return
 
     label = profile["label"]
@@ -213,6 +239,16 @@ def _validate_console_address(config_data, mechanism, errors, warnings,
                 logger,
             )
             return
+    if addr.version == 6 and not any(addr in net for net in _ALLOWED_IPV6_NETWORKS):
+        _report(
+            errors,
+            CONSOLE_HOST_UNUSABLE_MSG.format(
+                key=key, value=value,
+                description="an IPv6 (neither global unicast 2000::/3 nor unique-local fc00::/7)",
+                label=label,
+            ),
+            logger,
+        )
 
 
 def validate(config_data, errors, logger=None, warnings=None):
@@ -229,7 +265,7 @@ def validate(config_data, errors, logger=None, warnings=None):
     """
     if warnings is None:
         warnings = []
-    mechanism = _validate_discovery_mechanism(config_data, errors, logger)
+    mechanism = _validate_discovery_mechanism(config_data, errors, logger, warnings)
     if mechanism:
         _validate_console_address(
             config_data, mechanism, errors, warnings, logger,

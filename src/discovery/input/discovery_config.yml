@@ -20,15 +20,20 @@
 
 #### BMC Discovery
 # Console/method used for server discovery and inventory collection.
-#   ome      - Dell OpenManage Enterprise (OME). Uses ome_ip.
-#   omrs     - Dell OpenManage Rack Scale (OMRS). Uses omrs_ip.
-#   magellan - Direct iDRAC Redfish. Uses no console IP; reads the admin
-#              inventory and bmc_redfish_config instead.
+#   ome      - Dell OpenManage Enterprise (OME). Uses ome_host.
+#              Supports admin_addr_mode "ipv4-only" only.
+#   omrs     - Dell OpenManage Rack Scale (OMRS). Uses omrs_host.
+#              Supports admin_addr_mode "ipv4-only" only.
+#   idrac    - Direct iDRAC Redfish. Uses no console address; reads the admin
+#              inventory and bmc_redfish_config instead. Supports
+#              admin_addr_mode "ipv4-only" and "dual-stack".
+#              ("magellan" is the deprecated former name, accepted for one
+#              release with a warning.)
 # Default: "ome"
 # Only the credentials of the selected mechanism are requested. They are
 # collected and encrypted by the Discovery credentials flow
 # (ome_username/ome_password, omrs_username/omrs_password or
-# bmc_username/bmc_password for magellan).
+# bmc_username/bmc_password for idrac).
 discovery_mechanism: "ome"
 
 # Address of the Dell OpenManage Enterprise (OME) instance.

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for the discovery_mechanism (ome | omrs | magellan) parameter.
+"""Unit tests for the discovery_mechanism (ome | omrs | idrac) parameter.
 
 Covers the live L2 validation flow, the per-mechanism behavior of the
 inventory client (REST API prefix, labels, session handling), and the
@@ -94,18 +94,34 @@ class TestLiveValidationFlow:
         errors, _warnings = flow.validate_discovery_config(config, LOGGER)
         assert not errors
 
-    def test_magellan_mechanism_needs_no_console_ip(self):
-        # magellan discovers iDRACs directly over Redfish; it has no console IP,
+    def test_idrac_mechanism_needs_no_console_ip(self):
+        # idrac discovers iDRACs directly over Redfish; it has no console IP,
         # so a config with only the mechanism set is valid (ER FR-1.2).
-        errors, _warnings = flow.validate_discovery_config(
+        errors, warnings = flow.validate_discovery_config(
+            {"discovery_mechanism": "idrac"}, LOGGER
+        )
+        assert not errors
+        assert not warnings
+
+    def test_magellan_is_a_deprecated_alias_of_idrac(self):
+        errors, warnings = flow.validate_discovery_config(
             {"discovery_mechanism": "magellan"}, LOGGER
         )
         assert not errors
+        assert len(warnings) == 1
+        assert "'magellan' is deprecated" in warnings[0]
+        assert "use 'idrac' instead" in warnings[0]
+
+    def test_the_alias_is_not_listed_as_an_allowed_value(self):
+        errors, _warnings = flow.validate_discovery_config(
+            {"discovery_mechanism": "bogus"}, LOGGER
+        )
+        assert "magellan" not in errors[0]
 
     def test_magellan_mechanism_ignores_console_ips(self):
         # A stray, empty ome_host/omrs_host must not make magellan require anything.
         config = {
-            "discovery_mechanism": "magellan",
+            "discovery_mechanism": "idrac",
             "ome_host": "",
             "omrs_host": "",
         }
@@ -118,7 +134,7 @@ class TestLiveValidationFlow:
         )
         assert len(errors) == 1
         assert "'bogus' is not supported" in errors[0]
-        assert "ome, omrs, magellan" in errors[0]
+        assert "ome, omrs, idrac" in errors[0]
 
     @pytest.mark.parametrize(
         "target",
@@ -375,11 +391,11 @@ class TestMechanismContract:
         properties = schema["properties"]
         # The selector enum lists every selectable mechanism (the full registry),
         # not just the console subset handled by ome_server_inventory.
-        assert set(properties["discovery_mechanism"]["enum"]) == set(
-            flow.DISCOVERY_MECHANISMS
+        assert set(properties["discovery_mechanism"]["enum"]) == (
+            set(flow.DISCOVERY_MECHANISMS) | set(flow.DISCOVERY_MECHANISM_ALIASES)
         )
         for profile in _common_vars()["discovery_mechanism_profiles"].values():
-            # Non-console mechanisms (magellan) have no console address var.
+            # Non-console mechanisms (idrac) have no console address var.
             if profile["host_var"]:
                 assert profile["host_var"] in properties
 
@@ -389,7 +405,7 @@ class TestMechanismContract:
         )
         assert data["discovery_mechanism"] == "ome"
         for profile in _common_vars()["discovery_mechanism_profiles"].values():
-            # Non-console mechanisms (magellan) have no console address var.
+            # Non-console mechanisms (idrac) have no console address var.
             if profile["host_var"]:
                 assert profile["host_var"] in data
 

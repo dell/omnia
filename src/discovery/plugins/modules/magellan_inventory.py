@@ -158,6 +158,32 @@ def _extract_number(value):
     return m.group(1) if m else ""
 
 
+_BMC_IPV6_NETWORKS = (
+    ipaddress.IPv6Network("2000::/3"),   # global unicast
+    ipaddress.IPv6Network("fc00::/7"),   # unique-local
+)
+
+
+def pick_bmc_ipv6(ipv6_addresses):
+    """Return the first global-unicast or unique-local address of a Redfish
+    ``IPv6Addresses`` list, or an empty string.
+
+    Link-local, loopback, multicast, unspecified, IPv4-mapped, site-local and
+    zone-indexed values are never returned (ER-DISC-001 FR-3.3).
+    """
+    for entry in ipv6_addresses or []:
+        raw = entry.get("Address", "") if isinstance(entry, dict) else ""
+        if not raw or "%" in raw:
+            continue
+        try:
+            parsed = ipaddress.IPv6Address(raw)
+        except ValueError:
+            continue
+        if any(parsed in network for network in _BMC_IPV6_NETWORKS):
+            return str(parsed)
+    return ""
+
+
 def redfish_get(session, base_url, path, auth, verify_ssl, timeout, max_retries):
     """Perform a Redfish GET with retries."""
     url = f"{base_url}{path}"
@@ -271,7 +297,7 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
         "idrac_hostname": "",
         "model": "",
         "idrac_ip": bmc_ip,
-        "idrac_ipv6": "",
+        "bmc_ipv6": "",
         "idrac_mac": "",
         "idrac_link_status": "",
         "first_nic_name": "",
@@ -359,18 +385,7 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
                 if mac:
                     info["idrac_mac"] = normalize_mac(mac)
                     info["idrac_link_status"] = eth_data.get("LinkStatus", "Unknown")
-                    for addr_entry in eth_data.get("IPv6Addresses", []):
-                        addr = addr_entry.get("Address", "")
-                        if not addr:
-                            continue
-                        try:
-                            parsed = ipaddress.IPv6Address(addr)
-                        except ValueError:
-                            continue
-                        if not parsed.is_link_local and not parsed.is_loopback \
-                                and not parsed.is_multicast and not parsed.is_unspecified:
-                            info["idrac_ipv6"] = str(parsed)
-                            break
+                    info["bmc_ipv6"] = pick_bmc_ipv6(eth_data.get("IPv6Addresses"))
                     break
 
     # --- Network adapters on the host system ---

@@ -43,11 +43,11 @@
            )
          | regex_replace('/+$', '') }}
 
-- name: Display Magellan discovery completion message
+- name: Display iDRAC discovery completion message
   ansible.builtin.debug:
     msg:
       - "============================================================"
-      - "Magellan Discovery Complete"
+      - "iDRAC Discovery Complete"
       - "============================================================"
       - "BMC PXE mapping file generated: {{ pxe_mapping_output_file }}"
       - "BMC discovery report generated: {{ discovery_report_output_file }}"

@@ -79,6 +79,7 @@ _bootstrap_validation_package()
 
 from discovery_validation.validators.network_spec_validator import (  # noqa: E402
     validate,
+    validate_mechanism_modes,
 )
 
 
@@ -305,3 +306,61 @@ def test_missing_networks_key_no_crash():
     errors = []
     validate({"other_key": "value"}, errors, LOGGER)
     assert not errors
+
+
+# ─── Mechanism vs addressing-mode rules ──────────────────────────────────────
+
+
+def _spec_with_modes(admin_mode=None, ib_mode=None):
+    admin = {"admin_addr_mode": admin_mode} if admin_mode else {}
+    ib = {"ib_addr_mode": ib_mode} if ib_mode else {}
+    return {"Networks": [{"admin_network": admin}, {"ib_network": ib}]}
+
+
+def _modes(spec, mechanism):
+    errors, warnings = [], []
+    validate_mechanism_modes(spec, mechanism, errors, LOGGER, warnings=warnings)
+    return errors, warnings
+
+
+@pytest.mark.parametrize("mechanism", ["ome", "omrs"])
+def test_console_mechanisms_reject_admin_dual_stack(mechanism):
+    errors, _ = _modes(_spec_with_modes("dual-stack"), mechanism)
+    assert len(errors) == 1
+    assert f"discovery_mechanism is '{mechanism}'" in errors[0]
+    assert "use discovery_mechanism 'idrac'" in errors[0]
+
+
+@pytest.mark.parametrize("admin_mode", [None, "ipv4-only"])
+@pytest.mark.parametrize("mechanism", ["ome", "omrs", "idrac"])
+def test_ipv4_only_admin_mode_is_valid_for_every_mechanism(mechanism, admin_mode):
+    errors, warnings = _modes(_spec_with_modes(admin_mode), mechanism)
+    assert not errors
+    assert not warnings
+
+
+def test_idrac_accepts_admin_dual_stack_with_any_ib_mode():
+    for ib_mode in ("ipv4-only", "dual-stack", "ipv6-only"):
+        errors, warnings = _modes(_spec_with_modes("dual-stack", ib_mode), "idrac")
+        assert not errors
+        assert not warnings
+
+
+@pytest.mark.parametrize("ib_mode", ["dual-stack", "ipv6-only"])
+@pytest.mark.parametrize("mechanism", ["ome", "omrs", "idrac"])
+def test_ib_ipv6_without_admin_dual_stack_warns(mechanism, ib_mode):
+    errors, warnings = _modes(_spec_with_modes("ipv4-only", ib_mode), mechanism)
+    assert not errors
+    assert len(warnings) == 1
+    assert f"ib_addr_mode '{ib_mode}' requires admin_addr_mode 'dual-stack'" in warnings[0]
+    assert "IB_IPV6 will be empty" in warnings[0]
+
+
+def test_absent_admin_mode_counts_as_ipv4_only_for_the_ib_rule():
+    _, warnings = _modes(_spec_with_modes(None, "dual-stack"), "idrac")
+    assert len(warnings) == 1
+
+
+def test_mode_rules_ignore_a_non_dict_spec():
+    errors, warnings = _modes(None, "ome")
+    assert not errors and not warnings
