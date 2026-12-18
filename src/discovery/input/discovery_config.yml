@@ -40,3 +40,21 @@ ome_ip: ""
 # Required when discovery_mechanism is "omrs"; ignored otherwise.
 # Example: "192.168.1.101"
 omrs_ip: ""
+
+# Absolute path, on the OIM, of the PEM certificate used to verify the HTTPS
+# certificate of the OME console. Discovery always uses HTTPS and verifies the
+# console before any credential is sent; verification cannot be disabled.
+# Required when discovery_mechanism is "ome"; ignored for "omrs" and "magellan".
+# The file holds EITHER, and the kind is detected automatically:
+#   - a trusted CA certificate (CA:TRUE), for example the lab/enterprise root CA
+#     "/root/pscerts/lab-ca.crt": the console chain, validity and IP SAN are
+#     verified against it; OR
+#   - the OME server (leaf) certificate itself, for example
+#     "/root/pscerts/ome2-signed.crt": the console must present exactly this
+#     certificate (pinning); validity, IP SAN and serverAuth usage are verified
+#     and the issuing CA is not needed.
+# A file mixing CA and server certificates, or several server certificates, is
+# rejected. The certificate must already exist on the OIM and list ome_ip in its
+# subjectAltName.
+# Example: "/root/pscerts/lab-ca.crt"
+ome_ca_cert_path: ""

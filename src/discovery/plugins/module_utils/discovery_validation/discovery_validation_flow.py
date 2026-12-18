@@ -20,6 +20,7 @@ They verify business-logic constraints specific to the discovery domain.
 """
 
 import ipaddress
+import os
 
 # Mechanism used when discovery_mechanism is absent from discovery_config.yml.
 DEFAULT_DISCOVERY_MECHANISM = "ome"
@@ -125,6 +126,53 @@ def validate_console_ip_reachability(config_data, mechanism, errors, logger=None
             return
 
 
+def validate_ca_cert_path(config_data, mechanism, errors, logger=None):
+    """
+    Validate ome_ca_cert_path, the CA used to verify the console HTTPS certificate.
+
+    Rules:
+    - Only applies to the "ome" mechanism; skipped for omrs and magellan.
+    - Required for "ome".
+    - Must be an absolute path to an existing, readable file on the OIM that
+      contains a PEM certificate.
+    """
+    profile = DISCOVERY_MECHANISMS[mechanism]
+    if mechanism != "ome":
+        return
+    value = config_data.get("ome_ca_cert_path", "")
+    if not isinstance(value, str) or not value.strip():
+        _report(
+            errors,
+            (
+                f"discovery_config: ome_ca_cert_path is required when discovery_mechanism is "
+                f"'{mechanism}'. Provide the absolute path of the CA certificate that issued "
+                f"the {profile['label']} HTTPS certificate."
+            ),
+            logger,
+        )
+        return
+    value = value.strip()
+    if not os.path.isabs(value):
+        _report(errors, f"discovery_config: ome_ca_cert_path '{value}' must be an absolute path.", logger)
+        return
+    if not (os.path.isfile(value) and os.access(value, os.R_OK)):
+        _report(errors, (
+                f"discovery_config: ome_ca_cert_path '{value}' does not exist or is not a "
+                "readable file on the OIM."
+            ), logger)
+        return
+    try:
+        with open(value, "r", encoding="utf-8") as handle:
+            has_cert = "-----BEGIN CERTIFICATE-----" in handle.read()
+    except (OSError, UnicodeDecodeError):
+        has_cert = False
+    if not has_cert:
+        _report(errors, (
+                f"discovery_config: ome_ca_cert_path '{value}' is not a PEM certificate "
+                "(no BEGIN CERTIFICATE block found)."
+            ), logger)
+
+
 def validate_discovery_config(config_data, logger=None):
     """
     Run all L2 validation rules on discovery_config.yml data.
@@ -140,4 +188,5 @@ def validate_discovery_config(config_data, logger=None):
     mechanism = validate_discovery_mechanism(config_data, errors, logger)
     if mechanism:
         validate_console_ip_reachability(config_data, mechanism, errors, logger)
+        validate_ca_cert_path(config_data, mechanism, errors, logger)
     return errors

@@ -79,6 +79,7 @@ Modules are invoked as `omnia.discovery.<module>`.
 | Ansible | ansible-core 2.20+ | Pinned in `requirements.txt` |
 | Ansible collections | Installed from `requirements.yml` | Versions are pinned there |
 | OME or OMRS | Reachable from the OIM (the console selected by `discovery_mechanism`) | HTTPS port 443 |
+| OME certificate for TLS verification | PEM file on the OIM, set in `ome_ca_cert_path` of `discovery_config.yml`: either a trusted CA certificate (for example `/root/pscerts/lab-ca.crt`) or the OME server (leaf) certificate to pin (for example `/root/pscerts/ome2-signed.crt`) | The kind is detected automatically. The OME certificate must list `ome_ip` in its subjectAltName and be within its validity dates |
 
 ## Installation
 
@@ -350,6 +351,7 @@ automation can add `--skip-approval`.
 
 ## Security
 
+- Discovery reaches OME only over HTTPS, with TLS verification always on. Before any credential is sent, the OME certificate is verified against the certificate named by the mandatory `ome_ca_cert_path` input, which is either a trusted CA certificate (chain, dates and IP SAN verified) or the pinned OME leaf certificate (exact match, dates, IP SAN and serverAuth verified). There is no option to disable verification. See the TLS trust design in [docs/design/discovery-design.md](docs/design/discovery-design.md). OMRS TLS verification is not part of this change.
 - OME or OMRS credentials (those of the selected mechanism) are collected by the `credentials` tag and stored Vault-encrypted with a separate vault key; `cleanup` removes both unless `-e cleanup_credentials=false` is passed.
 - Cleanup is limited to the project selected by `OMNIA_PROJECT_NAME`.
 

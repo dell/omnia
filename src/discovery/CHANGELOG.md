@@ -15,6 +15,30 @@ All notable changes to the `omnia.discovery` collection will be documented in th
 - `-e discovery_mechanism=<value>` overrides the file for one run and is
   validated the same way it is executed.
 
+### Security
+- Discovery reaches OME only over HTTPS with TLS verification always on
+  (GH-5753, ER-ORCH-015). The mandatory `ome_ca_cert_path` input of
+  `discovery_config.yml` is the absolute path of one PEM file on the OIM holding
+  either a trusted CA certificate or the pinned OME server (leaf) certificate;
+  the kind is detected from the file. The OME certificate is verified in a
+  handshake before any credential or API request is sent, through the shared
+  `module_utils/tls_trust.py` helper: CA mode verifies chain, dates and IP SAN;
+  leaf mode verifies the exact certificate, dates, IP SAN and serverAuth usage
+  without needing the issuing CA. Mixed or multi-leaf bundles are rejected.
+- `ome_ca_cert_path` is required for `discovery_mechanism: ome` only. Input
+  validation rejects an empty value, a relative path, a missing file and a file
+  with no PEM certificate. OMRS and Magellan are unchanged.
+- `ome_server_inventory` adds `ca_path` for OME, which is always verified.
+  `verify_ssl` is kept for OMRS only.
+- The `ome_discovery` role fails before connecting when the certificate file is
+  missing, naming the path.
+
+### Fixed
+- A certificate failure is now reported as a TLS verification failure naming
+  the console URL and the CA, instead of "Failed to connect" (`SSLError` is a
+  `ConnectionError`, so the SSL branch was unreachable). It is no longer
+  retried, and inventory lookups no longer swallow it.
+
 ### Changed
 - `ome_server_inventory` takes `discovery_mechanism`, `console_ip`,
   `console_username`, and `console_password`. The previous `ome_ip`,

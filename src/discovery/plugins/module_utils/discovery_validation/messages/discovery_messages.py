@@ -37,6 +37,23 @@ CONSOLE_IP_INVALID_MSG = (
     "discovery_config: {key} '{value}' is not a valid IPv4 address."
 )
 
+CA_CERT_REQUIRED_MSG = (
+    "discovery_config: ome_ca_cert_path is required when discovery_mechanism is "
+    "'{mechanism}'. Provide the absolute path of the CA certificate that issued "
+    "the {label} HTTPS certificate."
+)
+CA_CERT_NOT_ABSOLUTE_MSG = (
+    "discovery_config: ome_ca_cert_path '{value}' must be an absolute path."
+)
+CA_CERT_NOT_FOUND_MSG = (
+    "discovery_config: ome_ca_cert_path '{value}' does not exist or is not a "
+    "readable file on the OIM."
+)
+CA_CERT_NOT_PEM_MSG = (
+    "discovery_config: ome_ca_cert_path '{value}' is not a PEM certificate "
+    "(no BEGIN CERTIFICATE block found)."
+)
+
 # ── Engine messages ──────────────────────────────────────────────────────────
 
 VALIDATOR_EXCEPTION_MSG = "{}: Validator {} raised: {}"
