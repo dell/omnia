@@ -111,7 +111,7 @@ TEST_NAMES: Dict[str, str] = {
         "Verify ADMIN_IPV6/BMC_IPV6 columns in PXE mapping header"
     ),
     "admin_ipv6_derivation": (
-        "Verify ADMIN_IPV6 derived from BMC_IPV4 per addr_mode"
+        "Verify ADMIN_IPV6 derived from BMC_IPV6 per addr_mode"
     ),
     "discovery_report_ipv6_status": (
         "Verify discovery report ADMIN_IPV6_STATUS per node"

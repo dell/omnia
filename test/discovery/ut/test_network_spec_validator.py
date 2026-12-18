@@ -364,3 +364,255 @@ def test_absent_admin_mode_counts_as_ipv4_only_for_the_ib_rule():
 def test_mode_rules_ignore_a_non_dict_spec():
     errors, warnings = _modes(None, "ome")
     assert not errors and not warnings
+
+
+# ─── IB network IPv6 rules (same as Orchestrator) ────────────────────────────
+
+
+def _ib_errors(**ib):
+    errors = []
+    validate({"Networks": [{"ib_network": ib}]}, errors, LOGGER)
+    return errors
+
+
+_IB_V6 = {"ipv6_subnet": "fd00:1b::", "ipv6_netmask_bits": "64"}
+
+
+@pytest.mark.parametrize("mode", ["dual-stack", "ipv6-only"])
+def test_ib_ipv6_fields_valid_for_a_mode_that_needs_them(mode):
+    assert not _ib_errors(ib_addr_mode=mode, **_IB_V6)
+
+
+@pytest.mark.parametrize("mode", ["dual-stack", "ipv6-only"])
+def test_ib_ipv6_fields_required_for_dual_stack_and_ipv6_only(mode):
+    errors = _ib_errors(ib_addr_mode=mode)
+    assert len(errors) == 1
+    assert f"required when ib_addr_mode is '{mode}'" in errors[0]
+
+
+def test_ib_ipv6_subnet_without_netmask_is_an_error():
+    errors = _ib_errors(ipv6_subnet="fd00:1b::")
+    assert len(errors) == 1
+    assert "ipv6_netmask_bits is required when ipv6_subnet is set" in errors[0]
+
+
+def test_ib_ipv6_netmask_without_subnet_is_an_error():
+    errors = _ib_errors(ipv6_netmask_bits="64")
+    assert len(errors) == 1
+    assert "ipv6_subnet is required when ipv6_netmask_bits is set" in errors[0]
+
+
+def test_ib_ipv6_subnet_must_be_an_ipv6_network():
+    errors = _ib_errors(ipv6_subnet="192.168.0.0", ipv6_netmask_bits="24")
+    assert len(errors) == 1
+    assert "not a valid IPv6 network" in errors[0]
+
+
+@pytest.mark.parametrize("ib", [
+    {},
+    {"ib_addr_mode": "ipv4-only"},
+    {"ib_addr_mode": "ipv4-only", **_IB_V6},     # ignored in ipv4-only
+    dict(_IB_V6),                                # no mode: ignored
+    {"ipv6_subnet": None, "ipv6_netmask_bits": None},
+])
+def test_ib_ipv6_fields_are_optional_when_the_mode_is_ipv4_only_or_absent(ib):
+    assert not _ib_errors(**ib)
+
+
+def test_ib_prefix_length_is_not_limited_to_64_to_120():
+    # Orchestrator accepts any IPv6 prefix length for ib_network; Discovery
+    # must not reject a file Orchestrator accepts.
+    assert not _ib_errors(ib_addr_mode="dual-stack", ipv6_subnet="fd00:1b::",
+                          ipv6_netmask_bits="48")
+
+
+# ─── Admin-network names (same as Orchestrator, ER-ORCH-013 FR-10.1) ─────────
+
+import copy  # noqa: E402
+import json  # noqa: E402
+
+import jsonschema  # noqa: E402
+import yaml  # noqa: E402
+
+SRC_DIR = REPO_ROOT / "src"
+DISCOVERY_SCHEMA = json.loads(
+    (VALIDATION_ROOT / "schema" / "network_spec.json").read_text("utf-8")
+)
+
+_NEW_ADMIN = {
+    "oim_nic_name": "eno1",
+    "ipv4_subnet": "172.16.107.0",
+    "ipv4_netmask_bits": "24",
+    "primary_oim_admin_ipv4": "172.16.107.254",
+    "primary_oim_bmc_ipv4": "",
+    "ipv4_router": "172.16.107.254",
+    "ipv4_dynamic_range": "172.16.107.201-172.16.107.250",
+}
+_OLD_ADMIN = {
+    "oim_nic_name": "eno1",
+    "subnet": "172.16.107.0",
+    "netmask_bits": "24",
+    "primary_oim_admin_ip": "172.16.107.254",
+    "primary_oim_bmc_ip": "",
+    "router": "172.16.107.254",
+    "dynamic_range": "172.16.107.201-172.16.107.250",
+}
+_NEW_TO_OLD = {
+    "ipv4_subnet": "subnet",
+    "ipv4_netmask_bits": "netmask_bits",
+    "primary_oim_admin_ipv4": "primary_oim_admin_ip",
+    "primary_oim_bmc_ipv4": "primary_oim_bmc_ip",
+    "ipv4_router": "router",
+    "ipv4_dynamic_range": "dynamic_range",
+}
+
+
+def _l1_error(spec):
+    try:
+        jsonschema.validate(spec, DISCOVERY_SCHEMA)
+    except jsonschema.ValidationError as exc:
+        return exc.message
+    return ""
+
+
+def _l2(spec):
+    errors, warnings = [], []
+    validate(spec, errors, LOGGER, warnings=warnings)
+    return errors, warnings
+
+
+def _spec(admin):
+    return {"Networks": [{"admin_network": copy.deepcopy(admin)}]}
+
+
+def test_the_orchestrator_sample_is_valid_for_discovery():
+    """AC-002: a network_spec.yml valid for Orchestrator is valid for Discovery."""
+    data = yaml.safe_load((SRC_DIR / "orchestrator" / "input" / "network_spec.yml").read_text("utf-8"))
+    assert _l1_error(data) == ""
+    errors, warnings = _l2(data)
+    assert not errors
+    assert not warnings
+
+
+def test_the_discovery_sample_uses_the_canonical_names():
+    data = yaml.safe_load((SRC_DIR / "discovery" / "input" / "network_spec.yml").read_text("utf-8"))
+    admin = data["Networks"][0]["admin_network"]
+    assert _l1_error(data) == ""
+    assert set(_NEW_TO_OLD) <= set(admin)
+    assert not set(_NEW_TO_OLD.values()) & set(admin)
+    assert _l2(data) == ([], [])
+
+
+def test_canonical_admin_names_pass_without_warnings():
+    assert _l1_error(_spec(_NEW_ADMIN)) == ""
+    assert _l2(_spec(_NEW_ADMIN)) == ([], [])
+
+
+def test_old_admin_names_are_accepted_with_a_warning_for_each_field():
+    spec = _spec(_OLD_ADMIN)
+    assert _l1_error(spec) == ""
+    errors, warnings = _l2(spec)
+    assert not errors
+    assert len(warnings) == len(_NEW_TO_OLD)
+    for new, old in _NEW_TO_OLD.items():
+        assert any(f"'{old}' is deprecated; use '{new}'" in w for w in warnings)
+
+
+def test_old_names_are_promoted_to_the_canonical_names():
+    spec = _spec(_OLD_ADMIN)
+    _l2(spec)
+    admin = spec["Networks"][0]["admin_network"]
+    assert admin["ipv4_subnet"] == "172.16.107.0"
+    assert admin["ipv4_router"] == "172.16.107.254"
+
+
+@pytest.mark.parametrize("new", [n for n in _NEW_TO_OLD if n != "primary_oim_bmc_ipv4"])
+def test_old_and_new_name_with_different_values_fail(new):
+    admin = copy.deepcopy(_NEW_ADMIN)
+    old = _NEW_TO_OLD[new]
+    other = {
+        "ipv4_subnet": "10.1.0.0", "ipv4_netmask_bits": "16",
+        "primary_oim_admin_ipv4": "10.1.0.1", "ipv4_router": "10.1.0.2",
+        "ipv4_dynamic_range": "10.1.0.10-10.1.0.20",
+    }[new]
+    admin[old] = other
+    errors, _ = _l2(_spec(admin))
+    assert len(errors) == 1
+    assert f"'{old}' and '{new}' are both set with different values" in errors[0]
+
+
+def test_old_and_new_name_with_the_same_value_only_warn():
+    admin = {**_NEW_ADMIN, "subnet": "172.16.107.0"}
+    errors, warnings = _l2(_spec(admin))
+    assert not errors
+    assert len(warnings) == 1
+
+
+@pytest.mark.parametrize("new", sorted(_NEW_TO_OLD))
+def test_a_missing_admin_field_is_rejected_by_the_schema(new):
+    admin = copy.deepcopy(_NEW_ADMIN)
+    del admin[new]
+    assert _l1_error(_spec(admin)) != ""
+
+
+def test_additional_subnets_accept_the_new_entry_names():
+    entry = {
+        "ipv4_subnet": "172.17.0.0", "ipv4_netmask_bits": "24",
+        "ipv4_router": "172.17.0.1", "ipv4_dynamic_range": "172.17.0.10-172.17.0.20",
+    }
+    spec = _spec({**_NEW_ADMIN, "additional_subnets": [entry]})
+    assert _l1_error(spec) == ""
+    assert _l2(spec) == ([], [])
+
+
+def test_additional_subnets_accept_the_old_entry_names_with_a_warning():
+    entry = {
+        "subnet": "172.17.0.0", "netmask_bits": "24",
+        "router": "172.17.0.1", "dynamic_range": "172.17.0.10-172.17.0.20",
+    }
+    spec = _spec({**_NEW_ADMIN, "additional_subnets": [entry]})
+    assert _l1_error(spec) == ""
+    errors, warnings = _l2(spec)
+    assert not errors
+    assert len(warnings) == 4
+    assert any("additional_subnets[0].subnet" in w and "ipv4_subnet" in w for w in warnings)
+
+
+def test_additional_subnet_entry_conflict_names_the_entry():
+    entry = {
+        "ipv4_subnet": "172.17.0.0", "subnet": "172.18.0.0",
+        "ipv4_netmask_bits": "24", "ipv4_router": "172.17.0.1",
+        "ipv4_dynamic_range": "172.17.0.10-172.17.0.20",
+    }
+    errors, _ = _l2(_spec({**_NEW_ADMIN, "additional_subnets": [entry]}))
+    assert len(errors) == 1
+    assert "additional_subnets[0].subnet" in errors[0]
+
+
+def test_an_additional_subnet_without_a_subnet_name_is_rejected():
+    entry = {"ipv4_netmask_bits": "24", "ipv4_router": "172.17.0.1",
+             "ipv4_dynamic_range": "172.17.0.10-172.17.0.20"}
+    assert _l1_error(_spec({**_NEW_ADMIN, "additional_subnets": [entry]})) != ""
+
+
+# ─── The roles read the canonical name first, then the old one ──────────────
+
+
+def _admin_subnet_expression(role):
+    path = SRC_DIR / "discovery" / "roles" / role / "tasks" / "generate_pxe_mapping.yml"
+    tasks = yaml.safe_load(path.read_text("utf-8"))
+    task = next(t for t in tasks if "admin_subnet" in t.get("ansible.builtin.set_fact", {}))
+    return task["ansible.builtin.set_fact"]["admin_subnet"]
+
+
+@pytest.mark.parametrize("role", ["ome_discovery", "magellan_discovery"])
+@pytest.mark.parametrize(("admin", "expected"), [
+    ({"ipv4_subnet": "172.16.107.0"}, "172.16.107.0"),
+    ({"subnet": "172.16.0.0"}, "172.16.0.0"),
+    ({}, ""),
+])
+def test_roles_read_ipv4_subnet_with_a_legacy_fallback(role, admin, expected):
+    import jinja2
+    expression = _admin_subnet_expression(role)
+    rendered = jinja2.Environment().from_string(expression).render(_admin_cfg=admin)
+    assert rendered.strip() == expected

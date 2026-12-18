@@ -20,7 +20,7 @@ network_spec.yml addr_mode, discovery_status.yml mechanism) and validates
 the IPv6 columns and statuses per the ER test plan.
 
 DISCOVERY_FVT_EXECUTE_V041: TC-FVT-008 — ADMIN_IPV6/BMC_IPV6 columns in header
-DISCOVERY_FVT_EXECUTE_V042: TC-FVT-005 — ADMIN_IPV6 derived from BMC_IPV4
+DISCOVERY_FVT_EXECUTE_V042: TC-FVT-005 — ADMIN_IPV6 derived from BMC_IPV6
 DISCOVERY_FVT_EXECUTE_V043: TC-FVT-007 — Discovery report ADMIN_IPV6_STATUS
 DISCOVERY_FVT_EXECUTE_V044: TC-FVT-012 — BMC_IPV6 column per mechanism
 """

@@ -57,6 +57,22 @@ NETWORK_SPEC_OIM_IPV6_OUTSIDE_PREFIX_MSG = (
     "the admin IPv6 prefix {prefix}."
 )
 
+NETWORK_SPEC_IB_IPV6_REQUIRED_FOR_MODE_MSG = (
+    "network_spec: ib_network.ipv6_subnet and ipv6_netmask_bits are "
+    "required when ib_addr_mode is '{mode}'."
+)
+NETWORK_SPEC_IB_IPV6_NETMASK_REQUIRED_MSG = (
+    "network_spec: ib_network.ipv6_netmask_bits is required when "
+    "ipv6_subnet is set."
+)
+NETWORK_SPEC_IB_IPV6_SUBNET_REQUIRED_MSG = (
+    "network_spec: ib_network.ipv6_subnet is required when "
+    "ipv6_netmask_bits is set."
+)
+NETWORK_SPEC_IB_IPV6_SUBNET_INVALID_MSG = (
+    "network_spec: ib_network.ipv6_subnet is not a valid IPv6 network "
+    "address."
+)
 NETWORK_SPEC_DUAL_STACK_UNSUPPORTED_MECHANISM_MSG = (
     "network_spec: admin_addr_mode 'dual-stack' is not supported when "
     "discovery_mechanism is '{mechanism}'. {label} supports only "

@@ -247,7 +247,7 @@ def check_real_network_spec_prefix(host) -> Dict[str, Any]:
 
     If not dual-stack, skip. If dual-stack, verify:
     - ipv6_subnet is a valid IPv6 network address
-    - ipv6_netmask_bits is in the valid range (48-124)
+    - ipv6_netmask_bits is in the valid range (64-120)
     - primary_oim_admin_ipv6 is within the prefix (if set)
     """
     import ipaddress as _ipa
@@ -282,11 +282,11 @@ def check_real_network_spec_prefix(host) -> Dict[str, Any]:
     if ipv6_bits:
         try:
             bits = int(ipv6_bits)
-            if 48 <= bits <= 124:
+            if 64 <= bits <= 120:
                 details_parts.append(f"ipv6_netmask_bits={bits}")
             else:
                 failures.append(
-                    f"ipv6_netmask_bits={bits} outside valid range 48-124"
+                    f"ipv6_netmask_bits={bits} outside valid range 64-120"
                 )
         except (ValueError, TypeError):
             failures.append(f"ipv6_netmask_bits='{ipv6_bits}' is not a valid integer")

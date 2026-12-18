@@ -18,9 +18,11 @@
     file: "{{ discovery_input_dir }}/network_spec.yml"
     name: network_spec_data
 
-- name: Set admin_subnet from network spec
+- name: Set admin_subnet from network spec (new ipv4_subnet with legacy fallback)
+  vars:
+    _admin_cfg: "{{ (network_spec_data.Networks | selectattr('admin_network', 'defined') | first).admin_network }}"
   ansible.builtin.set_fact:
-    admin_subnet: "{{ (network_spec_data.Networks | selectattr('admin_network', 'defined') | first).admin_network.subnet | default('') }}"
+    admin_subnet: "{{ _admin_cfg.ipv4_subnet | default(_admin_cfg.subnet | default('')) }}"
 
 - name: Extract ib_network from network spec
   ansible.builtin.set_fact:

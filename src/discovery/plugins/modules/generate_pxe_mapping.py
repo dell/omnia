@@ -561,14 +561,16 @@ def _derive_ipv6_fields(rows, is_dual_stack, ib_mode, admin_ipv6_subnet,
     """Derive ADMIN_IPV6 and IB_IPV6 from BMC_IPV6 (FR-3.1, FR-3.1a).
 
     Both fields use the last 16 bits of BMC_IPV6 and are derived only in
-    dual-stack admin mode, for rows that have both BMC_IPV4 and BMC_IPV6.
+    dual-stack admin mode, for rows that have a BMC_IPV6.  The IPv6 fields
+    do not depend on BMC_IPV4, and ADMIN_IPV4 / IB_IPV4 do not depend on
+    BMC_IPV6: each address family derives from its own BMC address.
     IB_IPV6 additionally needs an IB NIC and an IB mode of dual-stack or
     ipv6-only.
     """
     if not is_dual_stack:
         return
     for row in rows:
-        if not row["BMC_IPV4"] or not row["BMC_IPV6"]:
+        if not row["BMC_IPV6"]:
             continue
         row["ADMIN_IPV6"] = derive_ipv6_from_bmc_ipv6(
             admin_ipv6_subnet, row["BMC_IPV6"], admin_netmask_bits,
@@ -585,7 +587,9 @@ def _resolve_admin_ipv6_collisions(rows, primary_oim_admin_ipv6,
 
     Status values per node (keyed by SERVICE_TAG):
     - "not requested": admin_addr_mode is ipv4-only
-    - "skipped: missing BMC address": BMC_IPV4 or BMC_IPV6 is missing
+    - "skipped: missing BMC address": BMC_IPV4 or BMC_IPV6 is missing.  The
+      row needs the operator's attention; every field that can still be
+      derived from the address that is present is kept.
     - "skipped: outside admin prefix": the derived address could not be placed
     - "skipped: collision": two rows derived the same ADMIN_IPV6
     - "skipped: collision with OIM": equals primary_oim_admin_ipv6
@@ -606,8 +610,6 @@ def _resolve_admin_ipv6_collisions(rows, primary_oim_admin_ipv6,
     for row in rows:
         svc = row["SERVICE_TAG"]
         if not row["BMC_IPV4"] or not row["BMC_IPV6"]:
-            row["ADMIN_IPV6"] = ""
-            row["IB_IPV6"] = ""
             status[svc] = "skipped: missing BMC address"
         elif not row["ADMIN_IPV6"]:
             status[svc] = "skipped: outside admin prefix"

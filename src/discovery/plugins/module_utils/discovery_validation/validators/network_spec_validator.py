@@ -25,6 +25,10 @@ import ipaddress
 
 from ..messages.discovery_messages import (
     NETWORK_SPEC_DUAL_STACK_UNSUPPORTED_MECHANISM_MSG,
+    NETWORK_SPEC_IB_IPV6_NETMASK_REQUIRED_MSG,
+    NETWORK_SPEC_IB_IPV6_REQUIRED_FOR_MODE_MSG,
+    NETWORK_SPEC_IB_IPV6_SUBNET_INVALID_MSG,
+    NETWORK_SPEC_IB_IPV6_SUBNET_REQUIRED_MSG,
     NETWORK_SPEC_IB_MODE_NEEDS_DUAL_STACK_MSG,
     NETWORK_SPEC_DEPRECATED_ALIAS_CONFLICT_MSG,
     NETWORK_SPEC_DEPRECATED_ALIAS_WARNING_MSG,
@@ -33,10 +37,25 @@ from ..messages.discovery_messages import (
     NETWORK_SPEC_OIM_IPV6_OUTSIDE_PREFIX_MSG,
 )
 
-# FR-5.1: Deprecated field aliases in network_spec admin_network.
+# FR-5.1: Deprecated field aliases in network_spec admin_network.  The names
+# are the ones Orchestrator uses (ER-ORCH-013 FR-10.1), so a network_spec.yml
+# that is valid for Orchestrator is valid for Discovery.
 _NETWORK_SPEC_ALIASES = [
     # (new_name, old_name)
+    ("ipv4_subnet", "subnet"),
+    ("ipv4_netmask_bits", "netmask_bits"),
     ("primary_oim_admin_ipv4", "primary_oim_admin_ip"),
+    ("primary_oim_bmc_ipv4", "primary_oim_bmc_ip"),
+    ("ipv4_router", "router"),
+    ("ipv4_dynamic_range", "dynamic_range"),
+]
+
+# admin_network.additional_subnets[] entries (the list keeps its name).
+_SUBNET_ENTRY_ALIASES = [
+    ("ipv4_subnet", "subnet"),
+    ("ipv4_netmask_bits", "netmask_bits"),
+    ("ipv4_router", "router"),
+    ("ipv4_dynamic_range", "dynamic_range"),
 ]
 
 
@@ -47,40 +66,95 @@ def _report(errors, msg, logger=None):
         logger.error(msg)
 
 
+def _resolve_aliases(config, aliases, prefix, errors, warnings, logger=None):
+    """Resolve deprecated names of one mapping to their canonical names.
+
+    Same semantics as the Orchestrator resolver: a deprecated name that is
+    present (even with an empty value) is reported with a warning; when the
+    canonical name is absent the value is copied to it; when both are present
+    with different values it is an error.  *prefix* qualifies the names in
+    the messages.
+    """
+    for new_name, old_name in aliases:
+        if old_name not in config:
+            continue
+        old_val = str(config.get(old_name, "") or "").strip()
+        old_label, new_label = f"{prefix}{old_name}", f"{prefix}{new_name}"
+        if new_name in config:
+            new_val = str(config.get(new_name, "") or "").strip()
+            if new_val != old_val:
+                _report(
+                    errors,
+                    NETWORK_SPEC_DEPRECATED_ALIAS_CONFLICT_MSG.format(
+                        old_name=old_label, new_name=new_label,
+                        old_value=old_val, new_value=new_val,
+                    ),
+                    logger,
+                )
+                continue
+        else:
+            # Promote old -> new so downstream code sees the canonical name.
+            config[new_name] = config[old_name]
+        warnings.append(
+            NETWORK_SPEC_DEPRECATED_ALIAS_WARNING_MSG.format(
+                old_name=old_label, new_name=new_label,
+            )
+        )
+
+
 def _resolve_admin_aliases(admin_config, errors, warnings, logger=None):
     """Resolve deprecated field aliases in admin_network (FR-5.1).
 
-    For each alias pair, if only the old name is set, copy it to the new
-    name and emit a deprecation warning.  If both are set with different
-    values, report a validation error.
+    Covers the admin_network fields and every additional_subnets entry.
     """
-    for new_name, old_name in _NETWORK_SPEC_ALIASES:
-        new_val = str(admin_config.get(new_name, "") or "").strip()
-        old_val = str(admin_config.get(old_name, "") or "").strip()
-        if new_val and old_val and new_val != old_val:
+    _resolve_aliases(
+        admin_config, _NETWORK_SPEC_ALIASES, "", errors, warnings, logger,
+    )
+    subnets = admin_config.get("additional_subnets")
+    if isinstance(subnets, list):
+        for index, entry in enumerate(subnets):
+            if isinstance(entry, dict):
+                _resolve_aliases(
+                    entry, _SUBNET_ENTRY_ALIASES,
+                    f"additional_subnets[{index}].", errors, warnings, logger,
+                )
+
+
+def _validate_ib_ipv6_config(ib_config, errors, logger=None):
+    """Validate the IPv6 subnet/netmask pair of ib_network.
+
+    Same rules as the Orchestrator validator, so a file valid for
+    Orchestrator is valid for Discovery:
+    - ipv6_subnet and ipv6_netmask_bits are required when ib_addr_mode is
+      'dual-stack' or 'ipv6-only'; otherwise they are optional (and ignored
+      in 'ipv4-only').
+    - One of the pair without the other is an error.
+    - The pair must form a valid IPv6 network.
+    """
+    ipv6_subnet = str(ib_config.get("ipv6_subnet", "") or "").strip()
+    ipv6_netmask = str(ib_config.get("ipv6_netmask_bits", "") or "").strip()
+    ib_addr_mode = str(ib_config.get("ib_addr_mode", "") or "").strip()
+
+    if not ipv6_subnet and not ipv6_netmask:
+        if ib_addr_mode in ("dual-stack", "ipv6-only"):
             _report(
                 errors,
-                NETWORK_SPEC_DEPRECATED_ALIAS_CONFLICT_MSG.format(
-                    old_name=old_name, new_name=new_name,
-                    old_value=old_val, new_value=new_val,
-                ),
+                NETWORK_SPEC_IB_IPV6_REQUIRED_FOR_MODE_MSG.format(mode=ib_addr_mode),
                 logger,
             )
-        elif old_val and not new_val:
-            # Promote old → new so downstream code sees the canonical name.
-            admin_config[new_name] = old_val
-            warnings.append(
-                NETWORK_SPEC_DEPRECATED_ALIAS_WARNING_MSG.format(
-                    old_name=old_name, new_name=new_name,
-                )
-            )
-        elif new_val and old_val:
-            # Same value — just warn.
-            warnings.append(
-                NETWORK_SPEC_DEPRECATED_ALIAS_WARNING_MSG.format(
-                    old_name=old_name, new_name=new_name,
-                )
-            )
+        return
+    if ipv6_subnet and not ipv6_netmask:
+        _report(errors, NETWORK_SPEC_IB_IPV6_NETMASK_REQUIRED_MSG, logger)
+        return
+    if ipv6_netmask and not ipv6_subnet:
+        _report(errors, NETWORK_SPEC_IB_IPV6_SUBNET_REQUIRED_MSG, logger)
+        return
+    try:
+        network = ipaddress.ip_network(f"{ipv6_subnet}/{ipv6_netmask}", strict=False)
+        if not isinstance(network, ipaddress.IPv6Network):
+            raise ValueError("not IPv6")
+    except (TypeError, ValueError):
+        _report(errors, NETWORK_SPEC_IB_IPV6_SUBNET_INVALID_MSG, logger)
 
 
 def _validate_admin_ipv6_config(admin_config, errors, logger=None):
@@ -182,6 +256,9 @@ def validate(config_data, errors, logger=None, warnings=None):
         if isinstance(admin_config, dict):
             _resolve_admin_aliases(admin_config, errors, warnings, logger)
             _validate_admin_ipv6_config(admin_config, errors, logger)
+        ib_config = entry.get("ib_network")
+        if isinstance(ib_config, dict):
+            _validate_ib_ipv6_config(ib_config, errors, logger)
     if logger:
         for w in warnings:
             logger.warning(w)

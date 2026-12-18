@@ -17,10 +17,15 @@
 # This is an independent copy for the discovery domain.
 # The orchestrator domain maintains its own separate copy.
 #
-# Discovery consumes admin_network.subnet, ib_network.ipv4_subnet
+# Discovery consumes admin_network.ipv4_subnet, ib_network.ipv4_subnet
 # (or legacy ib_network.subnet), and ib_network.ipv6_subnet for
 # IP address derivation in the PXE mapping file.
 
+# Field names match the Orchestrator copy of this file. The former names
+# (subnet, netmask_bits, router, dynamic_range, primary_oim_admin_ip,
+# primary_oim_bmc_ip) are accepted for one release with a deprecation
+# warning; setting an old and a new name to different values is an error.
+#
 # Addressing modes
 #   admin_addr_mode (admin_network): "ipv4-only" (default) or "dual-stack".
 #     "dual-stack" requires discovery_mechanism "idrac"; "ome" and "omrs"
@@ -35,12 +40,12 @@
 Networks:
   - admin_network:
       oim_nic_name: "eno1"
-      subnet: "172.16.107.0"
-      netmask_bits: "24"
+      ipv4_subnet: "172.16.107.0"
+      ipv4_netmask_bits: "24"
       primary_oim_admin_ipv4: "172.16.107.254"
-      primary_oim_bmc_ip: ""
-      router: "172.16.107.254"
-      dynamic_range: "172.16.107.201-172.16.107.250"
+      primary_oim_bmc_ipv4: ""
+      ipv4_router: "172.16.107.254"
+      ipv4_dynamic_range: "172.16.107.201-172.16.107.250"
       dns: []
       ntp_servers: []
       additional_subnets: []

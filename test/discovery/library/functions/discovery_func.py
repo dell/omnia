@@ -713,7 +713,8 @@ def _get_network_spec_subnets(host) -> Dict[str, Any]:
     networks = config.get("Networks", [])
     for net in networks:
         if "admin_network" in net:
-            result["admin_subnet"] = net["admin_network"].get("subnet", "")
+            admin = net["admin_network"]
+            result["admin_subnet"] = admin.get("ipv4_subnet", "") or admin.get("subnet", "")
         if "ib_network" in net:
             ib = net["ib_network"]
             result["ib_subnet"] = ib.get("ipv4_subnet", "") or ib.get("subnet", "")

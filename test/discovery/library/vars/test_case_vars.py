@@ -434,7 +434,7 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     },
     "admin_ipv6_derivation": {
         "id": "DISCOVERY_FVT_EXECUTE_V042",
-        "title": "Verify ADMIN_IPV6 derived from BMC_IPV4 per addr_mode",
+        "title": "Verify ADMIN_IPV6 derived from BMC_IPV6 per addr_mode",
     },
     "discovery_report_ipv6_status": {
         "id": "DISCOVERY_FVT_EXECUTE_V043",

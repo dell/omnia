@@ -436,12 +436,12 @@ class TestAdminIpv6CollisionDetection:
         assert rows[0]["ADMIN_IPV6"] == ""
         assert status["SVC2"] == "derived"
 
-    def test_missing_bmc_ipv4_skipped(self):
+    def test_missing_bmc_ipv4_is_reported_but_ipv6_values_are_kept(self):
         rows = self._make_rows([("SVC1", "", "fd00:10::1", "fd00::1", "fd00:1b::1")])
         status = pxe._resolve_admin_ipv6_collisions(rows, "", True, _FakeModule())
         assert status["SVC1"] == "skipped: missing BMC address"
-        assert rows[0]["ADMIN_IPV6"] == ""
-        assert rows[0]["IB_IPV6"] == ""
+        assert rows[0]["ADMIN_IPV6"] == "fd00::1"
+        assert rows[0]["IB_IPV6"] == "fd00:1b::1"
 
     def test_missing_bmc_ipv6_skipped(self):
         rows = self._make_rows([("SVC1", "10.5.3.1", "", "", "")])
@@ -509,12 +509,17 @@ class TestDeriveIpv6Fields:
         assert rows[0]["ADMIN_IPV6"] == "fd00:10:43:2::12"
         assert rows[0]["IB_IPV6"] == ""
 
-    @pytest.mark.parametrize("missing", ["BMC_IPV4", "BMC_IPV6"])
-    def test_a_missing_bmc_address_leaves_the_row_empty(self, missing):
-        rows = [self._row(**{missing: ""})]
+    def test_a_missing_bmc_ipv6_leaves_the_ipv6_fields_empty(self):
+        rows = [self._row(BMC_IPV6="")]
         self._derive(rows)
         assert rows[0]["ADMIN_IPV6"] == ""
         assert rows[0]["IB_IPV6"] == ""
+
+    def test_a_missing_bmc_ipv4_does_not_block_the_ipv6_fields(self):
+        rows = [self._row(BMC_IPV4="")]
+        self._derive(rows)
+        assert rows[0]["ADMIN_IPV6"] == "fd00:10:43:2::12"
+        assert rows[0]["IB_IPV6"] == "fd00:1b::12"
 
 
 # ─── Story #4: BMC_IPV6 duplicate detection (FR-3.3) ────────────────────────
