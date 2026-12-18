@@ -34,4 +34,4 @@ k8s_cp_ssh_timeout: 5
 
 # Fallback NFS mount path (used only when storage_config.yml is absent or
 # does not contain the nfs_storage_name entry).
-k8s_client_mount_path_fallback: "/opt/omnia/k8s_mount"
+k8s_client_mount_path_fallback: "{{ (lookup('env', 'OMNIA_DATA_PATH') | default('/opt/omnia', true)) ~ '/k8s_mount' }}"
