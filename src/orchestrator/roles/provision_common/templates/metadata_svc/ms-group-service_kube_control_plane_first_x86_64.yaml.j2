@@ -765,6 +765,7 @@
             /usr/local/bin/k8s-cluster-setup.sh
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
+            chmod 600 /root/.kube/config
             chown root:root /root/.kube/config
 
             echo "Waiting for the Kubernetes API to become ready ..."
@@ -1003,7 +1004,9 @@
             fi
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
-            
+            chmod 600 /root/.kube/config
+            chown root:root /root/.kube/config
+
             # Update kube-proxy configmap
             kubectl -n kube-system get configmap kube-proxy -o yaml > /tmp/kube-proxy.yaml
 
@@ -1237,6 +1240,7 @@
             # You can log health status etc if you wish:
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
+            chmod 600 /root/.kube/config
             chown root:root /root/.kube/config
             kubectl get nodes -o wide || echo "Cluster not yet fully up"
             kubectl get pods --all-namespaces -o wide || echo "Pods may not be ready yet"

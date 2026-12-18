@@ -605,6 +605,7 @@
             cleanup
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
+            chmod 600 /root/.kube/config
             chown root:root /root/.kube/config
 
 {% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
@@ -739,6 +740,7 @@
             # You can log health status etc if you wish:
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
+            chmod 600 /root/.kube/config
             chown root:root /root/.kube/config
             kubectl get nodes -o wide || echo "Cluster not yet fully up"
             kubectl get pods --all-namespaces -o wide || echo "Pods may not be ready yet"
