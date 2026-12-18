@@ -26,9 +26,6 @@
     gitlab_host: "{{ gitlab_host }}"
     host_addresses: "{{ (ansible_facts['all_ipv4_addresses'] | default([])) + (ansible_facts['all_ipv6_addresses'] | default([])) }}"
     host_label: "{{ inventory_hostname }}"
-    oim_hostname: "{{ gitlab_oim_hostname }}"
-    oim_ipv4: "{{ gitlab_oim_ipv4 }}"
-    oim_ipv6: "{{ gitlab_oim_ipv6 }}"
     additional_dns_sans: "{{ gitlab_additional_dns_sans }}"
     additional_ip_sans: "{{ gitlab_additional_ip_sans }}"
   delegate_to: localhost

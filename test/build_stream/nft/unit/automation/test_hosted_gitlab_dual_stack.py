@@ -352,14 +352,45 @@ def fixture_run_plan(monkeypatch, rule):
 class TestHostedGitlabPlanModule:
     """The hosted_gitlab_plan module wraps the shared plan."""
 
-    def test_ipv6_literal_plan(self, run_plan):
+    @staticmethod
+    def _clear_oim_env(monkeypatch):
+        """Remove the omnia.env identity of the machine running the tests."""
+        for key in ("SYSTEM_OIM_HOSTNAME", "SYSTEM_HOSTNAME", "SYSTEM_DOMAIN_NAME",
+                    "SYSTEM_ADMIN_NIC_IPV4", "SYSTEM_ADMIN_NIC_IPV6"):
+            monkeypatch.delenv(key, raising=False)
+
+    def test_ipv6_literal_plan(self, run_plan, monkeypatch):
         """An assigned IPv6 literal returns an unchanged, IPv6 aware plan."""
+        self._clear_oim_env(monkeypatch)
         outcome, result = run_plan(gitlab_host=GITLAB_V6, host_addresses=GITLAB_HOST_ADDRESSES)
         assert outcome == "exit" and result["changed"] is False
         assert result["san_ips"] == [GITLAB_V6] and result["host_ipv6"] is True
 
-    def test_unassigned_literal_fails_before_any_change(self, run_plan):
+    def test_oim_identity_is_read_from_the_environment(self, run_plan, monkeypatch):
+        """GIVEN GitLab on the OIM THEN the OIM identity comes from omnia.env values."""
+        self._clear_oim_env(monkeypatch)
+        monkeypatch.setenv("SYSTEM_OIM_HOSTNAME", OIM_NAME)
+        monkeypatch.setenv("SYSTEM_ADMIN_NIC_IPV4", OIM_V4)
+        monkeypatch.setenv("SYSTEM_ADMIN_NIC_IPV6", OIM_V6)
+        outcome, result = run_plan(gitlab_host=OIM_V4, host_addresses=OIM_HOST_ADDRESSES)
+        assert outcome == "exit"
+        assert result["san_dns"] == [OIM_NAME]
+        assert result["san_ips"] == [OIM_V4, OIM_V6]
+
+    def test_oim_name_falls_back_to_hostname_and_domain(self, run_plan, monkeypatch):
+        """Without SYSTEM_OIM_HOSTNAME the name is SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME."""
+        self._clear_oim_env(monkeypatch)
+        monkeypatch.setenv("SYSTEM_HOSTNAME", "omniacp")
+        monkeypatch.setenv("SYSTEM_DOMAIN_NAME", "omnia.test")
+        monkeypatch.setenv("SYSTEM_ADMIN_NIC_IPV4", OIM_V4)
+        outcome, result = run_plan(gitlab_host=OIM_V4, host_addresses=[OIM_V4])
+        assert outcome == "exit"
+        assert result["san_dns"] == [OIM_NAME]
+        assert result["san_ips"] == [OIM_V4]
+
+    def test_unassigned_literal_fails_before_any_change(self, run_plan, monkeypatch):
         """A literal not on the host fails naming the address and the host."""
+        self._clear_oim_env(monkeypatch)
         outcome, result = run_plan(
             gitlab_host="fd00::61", host_addresses=GITLAB_HOST_ADDRESSES,
             host_label="gitlab01")

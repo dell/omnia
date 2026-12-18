@@ -23,6 +23,8 @@ has IPv6 (nginx then listens on [::]) and the addresses to probe after
 GitLab starts.
 """
 
+import os
+
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.input_validation.validators import host_rule
 
@@ -44,18 +46,6 @@ options:
     description: Name of the GitLab host used in messages.
     type: str
     default: the GitLab host
-  oim_hostname:
-    description: OIM canonical name (SYSTEM_OIM_HOSTNAME).
-    type: str
-    default: ""
-  oim_ipv4:
-    description: OIM admin IPv4 (SYSTEM_ADMIN_NIC_IPV4).
-    type: str
-    default: ""
-  oim_ipv6:
-    description: OIM admin IPv6 (SYSTEM_ADMIN_NIC_IPV6, empty on an IPv4-only OIM).
-    type: str
-    default: ""
   additional_dns_sans:
     description: Extra DNS entries for the GitLab certificate.
     type: list
@@ -74,9 +64,6 @@ EXAMPLES = r'''
     gitlab_host: "{{ gitlab_host }}"
     host_addresses: "{{ ansible_all_ipv4_addresses + ansible_all_ipv6_addresses }}"
     host_label: "{{ inventory_hostname }}"
-    oim_hostname: "{{ lookup('env', 'SYSTEM_OIM_HOSTNAME') }}"
-    oim_ipv4: "{{ lookup('env', 'SYSTEM_ADMIN_NIC_IPV4') }}"
-    oim_ipv6: "{{ lookup('env', 'SYSTEM_ADMIN_NIC_IPV6') }}"
   delegate_to: localhost
 '''
 
@@ -128,6 +115,26 @@ warnings_text:
 '''
 
 
+def oim_identity(environ):
+    """Return (hostname, ipv4, ipv6) of the OIM from its installed environment.
+
+    The module runs on the OIM (delegate_to localhost), so the omnia.env values
+    are read from the process environment: SYSTEM_OIM_HOSTNAME, else
+    SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME when both are set. The IPv6 value is
+    empty on an IPv4-only OIM.
+    """
+    hostname = environ.get("SYSTEM_OIM_HOSTNAME", "").strip()
+    short = environ.get("SYSTEM_HOSTNAME", "").strip()
+    domain = environ.get("SYSTEM_DOMAIN_NAME", "").strip()
+    if not hostname and short and domain:
+        hostname = f"{short}.{domain}"
+    return (
+        hostname,
+        environ.get("SYSTEM_ADMIN_NIC_IPV4", "").strip(),
+        environ.get("SYSTEM_ADMIN_NIC_IPV6", "").strip(),
+    )
+
+
 def run_module():
     """Entry point."""
     module = AnsibleModule(
@@ -135,22 +142,20 @@ def run_module():
             "gitlab_host": {"type": "str", "required": True},
             "host_addresses": {"type": "list", "elements": "str", "default": []},
             "host_label": {"type": "str", "default": "the GitLab host"},
-            "oim_hostname": {"type": "str", "default": ""},
-            "oim_ipv4": {"type": "str", "default": ""},
-            "oim_ipv6": {"type": "str", "default": ""},
             "additional_dns_sans": {"type": "list", "elements": "str", "default": []},
             "additional_ip_sans": {"type": "list", "elements": "str", "default": []},
         },
         supports_check_mode=True,
     )
     params = module.params
+    oim_hostname, oim_ipv4, oim_ipv6 = oim_identity(os.environ)
     plan = host_rule.plan_hosted_gitlab(
         params["gitlab_host"],
         params["host_addresses"],
         host_label=params["host_label"],
-        oim_hostname=params["oim_hostname"],
-        oim_ipv4=params["oim_ipv4"],
-        oim_ipv6=params["oim_ipv6"],
+        oim_hostname=oim_hostname,
+        oim_ipv4=oim_ipv4,
+        oim_ipv6=oim_ipv6,
         additional_dns=params["additional_dns_sans"],
         additional_ips=params["additional_ip_sans"],
     )

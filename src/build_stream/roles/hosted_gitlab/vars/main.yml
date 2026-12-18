@@ -188,14 +188,9 @@ gitlab_oim_ca_cert_path: "{{ hostvars['localhost']['oim_shared_path'] }}/build_s
 # check verifies each one with openssl x509 -checkhost/-checkip, because
 # openssl prints an IPv6 SAN in expanded form and a text search of the SAN
 # list would reissue such a certificate on every run.
-# OIM identity from the installed environment (ER-MAIN-002, omnia.env).
-# SYSTEM_OIM_HOSTNAME, else SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME when both are set.
-gitlab_oim_hostname: >-
-  {{ lookup('env', 'SYSTEM_OIM_HOSTNAME')
-     or ((lookup('env', 'SYSTEM_HOSTNAME') ~ '.' ~ lookup('env', 'SYSTEM_DOMAIN_NAME'))
-         if (lookup('env', 'SYSTEM_HOSTNAME') and lookup('env', 'SYSTEM_DOMAIN_NAME')) else '') }}
-gitlab_oim_ipv4: "{{ lookup('env', 'SYSTEM_ADMIN_NIC_IPV4') | default('', true) }}"
-gitlab_oim_ipv6: "{{ lookup('env', 'SYSTEM_ADMIN_NIC_IPV6') | default('', true) }}"
+# The OIM identity (SYSTEM_OIM_HOSTNAME, else SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME,
+# SYSTEM_ADMIN_NIC_IPV4, SYSTEM_ADMIN_NIC_IPV6 from omnia.env) is read by the
+# hosted_gitlab_plan module from its own environment on the OIM.
 # Re-issue the server certificate when it expires within this window.
 gitlab_cert_renew_before_seconds: 2592000
 gitlab_ssl_dir: "/etc/gitlab/ssl"
