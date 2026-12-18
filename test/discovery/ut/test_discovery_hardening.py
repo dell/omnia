@@ -722,6 +722,14 @@ sys.modules.setdefault(
     "ansible.module_utils.discovery_validation.discovery_validation_flow",
     mock.MagicMock(),
 )
+sys.modules.setdefault(
+    "ansible.module_utils.discovery_validation.validators",
+    mock.MagicMock(),
+)
+sys.modules.setdefault(
+    "ansible.module_utils.discovery_validation.validators.network_spec_validator",
+    mock.MagicMock(),
+)
 validate_config = _load_module(
     "validate_discovery_config_hardening", MODULES / "validate_discovery_config.py"
 )
