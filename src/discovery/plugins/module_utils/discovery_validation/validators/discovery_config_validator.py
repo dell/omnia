@@ -19,8 +19,13 @@ The ``validate()`` entry point runs all cross-field and semantic checks.
 """
 
 import ipaddress
+import os
 
 from ..messages.discovery_messages import (
+    CA_CERT_NOT_ABSOLUTE_MSG,
+    CA_CERT_NOT_FOUND_MSG,
+    CA_CERT_NOT_PEM_MSG,
+    CA_CERT_REQUIRED_MSG,
     CONSOLE_IP_INVALID_MSG,
     CONSOLE_IP_LOOPBACK_MSG,
     CONSOLE_IP_REQUIRED_MSG,
@@ -114,6 +119,43 @@ def _validate_console_ip(config_data, mechanism, errors, logger=None):
         )
 
 
+def _validate_ca_cert_path(config_data, mechanism, errors, logger=None):
+    """
+    Validate ome_ca_cert_path, the CA used to verify the console HTTPS certificate.
+
+    Rules:
+    - Only applies to the "ome" mechanism; skipped for omrs and magellan.
+    - Required for "ome".
+    - Must be an absolute path to an existing, readable file on the OIM that
+      contains a PEM certificate.
+    """
+    profile = DISCOVERY_MECHANISMS[mechanism]
+    if mechanism != "ome":
+        return
+    value = config_data.get("ome_ca_cert_path", "")
+    if not isinstance(value, str) or not value.strip():
+        _report(
+            errors,
+            CA_CERT_REQUIRED_MSG.format(mechanism=mechanism, label=profile["label"]),
+            logger,
+        )
+        return
+    value = value.strip()
+    if not os.path.isabs(value):
+        _report(errors, CA_CERT_NOT_ABSOLUTE_MSG.format(value=value), logger)
+        return
+    if not (os.path.isfile(value) and os.access(value, os.R_OK)):
+        _report(errors, CA_CERT_NOT_FOUND_MSG.format(value=value), logger)
+        return
+    try:
+        with open(value, "r", encoding="utf-8") as handle:
+            has_cert = "-----BEGIN CERTIFICATE-----" in handle.read()
+    except (OSError, UnicodeDecodeError):
+        has_cert = False
+    if not has_cert:
+        _report(errors, CA_CERT_NOT_PEM_MSG.format(value=value), logger)
+
+
 def validate(config_data, errors, logger=None):
     """
     Run all L2 validators for discovery_config.yml.
@@ -126,3 +168,4 @@ def validate(config_data, errors, logger=None):
     mechanism = _validate_discovery_mechanism(config_data, errors, logger)
     if mechanism:
         _validate_console_ip(config_data, mechanism, errors, logger)
+        _validate_ca_cert_path(config_data, mechanism, errors, logger)

@@ -17,10 +17,12 @@
 # =============================================================================
 # This is the default test dataset for FVT automation.
 # Update ome_ip (discovery_mechanism: ome) or omrs_ip (discovery_mechanism:
-# omrs) with a valid console for live testing.
+# omrs) with a valid console and ome_ca_cert_path with the CA certificate that
+# issued the console HTTPS certificate for live testing.
 # =============================================================================
 
 ---
 discovery_mechanism: ome
 ome_ip: ""
 omrs_ip: ""
+ome_ca_cert_path: ""

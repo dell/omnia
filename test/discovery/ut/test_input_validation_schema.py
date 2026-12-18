@@ -55,6 +55,13 @@ def _validate(data, schema_name):
     return [e.message for e in validator.iter_errors(data)]
 
 
+def _validate_ca(data, schema_name):
+    """Like _validate, with a valid ome_ca_cert_path unless the test sets it."""
+    if schema_name == "discovery_config.json" and "ome_ca_cert_path" not in data:
+        data = {**data, "ome_ca_cert_path": "/root/pscerts/lab-ca.crt"}
+    return _validate(data, schema_name)
+
+
 # ─── Schema file existence ──────────────────────────────────────────────────
 
 
@@ -107,11 +114,11 @@ def valid_config():
 
 
 def test_valid_config_passes(valid_config):
-    assert not _validate(valid_config, "discovery_config.json")
+    assert not _validate_ca(valid_config, "discovery_config.json")
 
 
 def test_ome_ip_required():
-    errors = _validate({}, "discovery_config.json")
+    errors = _validate_ca({}, "discovery_config.json")
     assert any("ome_ip" in e for e in errors)
 
 
@@ -128,7 +135,7 @@ def test_ome_ip_required():
 def test_ome_ip_rejects_invalid_addresses(valid_config, invalid_ip):
     config = copy.deepcopy(valid_config)
     config["ome_ip"] = invalid_ip
-    errors = _validate(config, "discovery_config.json")
+    errors = _validate_ca(config, "discovery_config.json")
     assert errors
 
 
@@ -144,20 +151,20 @@ def test_ome_ip_rejects_invalid_addresses(valid_config, invalid_ip):
 def test_ome_ip_accepts_valid_addresses(valid_config, valid_ip):
     config = copy.deepcopy(valid_config)
     config["ome_ip"] = valid_ip
-    assert not _validate(config, "discovery_config.json")
+    assert not _validate_ca(config, "discovery_config.json")
 
 
 def test_ome_ip_rejects_non_string_type(valid_config):
     config = copy.deepcopy(valid_config)
     config["ome_ip"] = 192168
-    errors = _validate(config, "discovery_config.json")
+    errors = _validate_ca(config, "discovery_config.json")
     assert any("is not of type" in e for e in errors)
 
 
 def test_config_allows_additional_properties(valid_config):
     config = copy.deepcopy(valid_config)
     config["custom_field"] = "extra_value"
-    assert not _validate(config, "discovery_config.json")
+    assert not _validate_ca(config, "discovery_config.json")
 
 
 # ─── discovery_mechanism (ome | omrs) ────────────────────────────────────
@@ -166,9 +173,9 @@ def test_config_allows_additional_properties(valid_config):
 def test_discovery_mechanism_defaults_to_ome(valid_config):
     """A config without discovery_mechanism is treated as ome."""
     assert "discovery_mechanism" not in valid_config
-    assert not _validate(valid_config, "discovery_config.json")
+    assert not _validate_ca(valid_config, "discovery_config.json")
     assert any(
-        "ome_ip" in e for e in _validate({}, "discovery_config.json")
+        "ome_ip" in e for e in _validate_ca({}, "discovery_config.json")
     )
 
 
@@ -180,19 +187,19 @@ def test_discovery_mechanism_defaults_to_ome(valid_config):
     ],
 )
 def test_discovery_mechanism_accepts_supported_values(config):
-    assert not _validate(config, "discovery_config.json")
+    assert not _validate_ca(config, "discovery_config.json")
 
 
 @pytest.mark.parametrize("mechanism", ["", "OME", "OMRS", "oem", None, 1])
 def test_discovery_mechanism_rejects_unsupported_values(valid_config, mechanism):
     config = copy.deepcopy(valid_config)
     config["discovery_mechanism"] = mechanism
-    assert _validate(config, "discovery_config.json")
+    assert _validate_ca(config, "discovery_config.json")
 
 
 def test_omrs_requires_omrs_ip():
     config = {"discovery_mechanism": "omrs", "ome_ip": "192.168.1.100"}
-    errors = _validate(config, "discovery_config.json")
+    errors = _validate_ca(config, "discovery_config.json")
     assert any("omrs_ip" in e for e in errors)
 
 
@@ -202,7 +209,7 @@ def test_omrs_does_not_require_ome_ip():
         "omrs_ip": "192.168.1.101",
         "ome_ip": "",
     }
-    assert not _validate(config, "discovery_config.json")
+    assert not _validate_ca(config, "discovery_config.json")
 
 
 def test_ome_does_not_require_omrs_ip():
@@ -211,7 +218,7 @@ def test_ome_does_not_require_omrs_ip():
         "ome_ip": "192.168.1.100",
         "omrs_ip": "",
     }
-    assert not _validate(config, "discovery_config.json")
+    assert not _validate_ca(config, "discovery_config.json")
 
 
 INACTIVE_MALFORMED_VALUES = ["not-an-ip", "999.999.999.999", "192.168.1", "::1", 12345]
@@ -224,7 +231,7 @@ def test_omrs_ignores_malformed_inactive_ome_ip(stale_ome_ip):
         "omrs_ip": "192.168.1.101",
         "ome_ip": stale_ome_ip,
     }
-    assert not _validate(config, "discovery_config.json")
+    assert not _validate_ca(config, "discovery_config.json")
 
 
 @pytest.mark.parametrize("stale_omrs_ip", INACTIVE_MALFORMED_VALUES)
@@ -234,19 +241,19 @@ def test_ome_ignores_malformed_inactive_omrs_ip(stale_omrs_ip):
         "ome_ip": "192.168.1.100",
         "omrs_ip": stale_omrs_ip,
     }
-    assert not _validate(config, "discovery_config.json")
+    assert not _validate_ca(config, "discovery_config.json")
 
 
 def test_default_mechanism_ignores_malformed_omrs_ip():
     config = {"ome_ip": "192.168.1.100", "omrs_ip": "not-an-ip"}
-    assert not _validate(config, "discovery_config.json")
+    assert not _validate_ca(config, "discovery_config.json")
 
 
 def test_selected_malformed_address_is_still_rejected_when_inactive_is_valid():
     omrs = {"discovery_mechanism": "omrs", "omrs_ip": "not-an-ip", "ome_ip": "192.168.1.100"}
     ome = {"discovery_mechanism": "ome", "ome_ip": "not-an-ip", "omrs_ip": "192.168.1.101"}
-    assert any("omrs_ip" in e or "not-an-ip" in e for e in _validate(omrs, "discovery_config.json"))
-    assert any("ome_ip" in e or "not-an-ip" in e for e in _validate(ome, "discovery_config.json"))
+    assert any("omrs_ip" in e or "not-an-ip" in e for e in _validate_ca(omrs, "discovery_config.json"))
+    assert any("ome_ip" in e or "not-an-ip" in e for e in _validate_ca(ome, "discovery_config.json"))
 
 
 @pytest.mark.parametrize(
@@ -255,7 +262,7 @@ def test_selected_malformed_address_is_still_rejected_when_inactive_is_valid():
 )
 def test_omrs_ip_rejects_invalid_addresses(invalid_ip):
     config = {"discovery_mechanism": "omrs", "omrs_ip": invalid_ip}
-    assert _validate(config, "discovery_config.json")
+    assert _validate_ca(config, "discovery_config.json")
 
 
 @pytest.mark.parametrize(
@@ -263,7 +270,7 @@ def test_omrs_ip_rejects_invalid_addresses(invalid_ip):
 )
 def test_omrs_ip_accepts_valid_addresses(valid_ip):
     config = {"discovery_mechanism": "omrs", "omrs_ip": valid_ip}
-    assert not _validate(config, "discovery_config.json")
+    assert not _validate_ca(config, "discovery_config.json")
 
 
 # ─── credential_rules.json validation ───────────────────────────────────────
@@ -360,3 +367,21 @@ class TestCSVSanitizer:
             assert result == value, (
                 f"Safe value {value!r} was modified: got {result!r}"
             )
+
+
+@pytest.mark.parametrize("config", [
+    {"ome_ip": "192.168.1.100"},
+    {"discovery_mechanism": "ome", "ome_ip": "192.168.1.100", "ome_ca_cert_path": ""},
+    {"ome_ip": "192.168.1.100", "ome_ca_cert_path": 5},
+])
+def test_ome_ca_cert_path_is_required_for_ome(config):
+    assert _validate(config, "discovery_config.json")
+
+
+def test_ome_ca_cert_path_is_not_required_for_omrs():
+    assert not _validate(
+        {"discovery_mechanism": "omrs", "omrs_ip": "192.168.1.101"}, "discovery_config.json")
+
+
+def test_ome_ca_cert_path_is_not_required_for_magellan():
+    assert not _validate({"discovery_mechanism": "magellan"}, "discovery_config.json")

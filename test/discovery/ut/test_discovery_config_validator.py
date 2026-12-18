@@ -23,6 +23,7 @@ the validator and engine under test.
 import importlib
 import logging
 import sys
+import tempfile
 import types
 from pathlib import Path
 
@@ -104,8 +105,19 @@ from discovery_validation.core.validation_engine import (  # noqa: E402
     load_yaml_file,
 )
 from discovery_validation.validators.discovery_config_validator import (  # noqa: E402
-    validate,
+    validate as _validate_raw,
 )
+
+_CA_DIR = tempfile.mkdtemp(prefix="disc_ut_ca_")
+CA_CERT = str(Path(_CA_DIR) / "lab-ca.crt")
+Path(CA_CERT).write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", encoding="utf-8")
+
+
+def validate(config_data, errors, logger=None):
+    """Run the validator with a valid ome_ca_cert_path unless the test sets it."""
+    if "ome_ca_cert_path" not in config_data:
+        config_data = {**config_data, "ome_ca_cert_path": CA_CERT}
+    return _validate_raw(config_data, errors, logger)
 
 
 # ─── L2 Semantic Validator Tests ─────────────────────────────────────────────
@@ -256,7 +268,7 @@ def test_engine_run_validation_passes_valid():
     """Verify the engine returns no errors for valid config."""
     errors = run_validation(
         config_file="discovery_config.yml",
-        config_data={"ome_ip": "10.0.0.1"},
+        config_data={"ome_ip": "10.0.0.1", "ome_ca_cert_path": CA_CERT},
         validators=[validate],
         logger=LOGGER,
     )
@@ -273,3 +285,63 @@ def test_is_valid_ipv4_rejects_invalid():
 
 def test_is_valid_ipv4_rejects_ipv6():
     assert not is_valid_ipv4("::1")
+
+
+# ─── ome_ca_cert_path ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("value", ["", "   ", None, 5])
+def test_ca_cert_path_is_required_for_ome(value):
+    errors = []
+    _validate_raw(
+        {"discovery_mechanism": "ome", "ome_ip": "10.0.0.1", "ome_ca_cert_path": value},
+        errors, LOGGER,
+    )
+    assert any("ome_ca_cert_path is required" in e for e in errors)
+
+
+def test_ca_cert_path_is_not_required_for_omrs():
+    errors = []
+    _validate_raw(
+        {"discovery_mechanism": "omrs", "omrs_ip": "10.0.0.1", "ome_ca_cert_path": ""},
+        errors, LOGGER,
+    )
+    assert not any("ome_ca_cert_path" in e for e in errors)
+
+
+def test_ca_cert_path_missing_key_fails():
+    errors = []
+    _validate_raw({"ome_ip": "10.0.0.1"}, errors, LOGGER)
+    assert any("ome_ca_cert_path is required" in e for e in errors)
+
+
+def test_ca_cert_path_must_be_absolute():
+    errors = []
+    _validate_raw({"ome_ip": "10.0.0.1", "ome_ca_cert_path": "lab-ca.crt"}, errors, LOGGER)
+    assert any("absolute path" in e for e in errors)
+
+
+def test_ca_cert_path_must_exist():
+    errors = []
+    _validate_raw({"ome_ip": "10.0.0.1", "ome_ca_cert_path": "/nonexistent/ca.crt"}, errors, LOGGER)
+    assert any("does not exist" in e for e in errors)
+
+
+def test_ca_cert_path_rejects_a_directory():
+    errors = []
+    _validate_raw({"ome_ip": "10.0.0.1", "ome_ca_cert_path": _CA_DIR}, errors, LOGGER)
+    assert any("does not exist" in e for e in errors)
+
+
+def test_ca_cert_path_must_be_pem(tmp_path):
+    bogus = tmp_path / "bogus.crt"
+    bogus.write_text("not a certificate", encoding="utf-8")
+    errors = []
+    _validate_raw({"ome_ip": "10.0.0.1", "ome_ca_cert_path": str(bogus)}, errors, LOGGER)
+    assert any("not a PEM certificate" in e for e in errors)
+
+
+def test_ca_cert_path_is_not_needed_for_magellan():
+    errors = []
+    _validate_raw({"discovery_mechanism": "magellan"}, errors, LOGGER)
+    assert not errors

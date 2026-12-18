@@ -15,6 +15,9 @@
     },
     "omrs_ip": {
       "description": "IP address of the Dell OpenManage Rack Scale (OMRS) instance. Required and validated only when discovery_mechanism is 'omrs'; ignored otherwise."
+    },
+    "ome_ca_cert_path": {
+      "description": "Absolute path of the PEM CA certificate that issued the console HTTPS certificate. Required when discovery_mechanism is 'ome'; ignored for 'omrs' and 'magellan'."
     }
   },
   "allOf": [
@@ -26,8 +29,13 @@
         ]
       },
       "then": {
-        "required": ["ome_ip"],
+        "required": ["ome_ip", "ome_ca_cert_path"],
         "properties": {
+          "ome_ca_cert_path": {
+            "type": "string",
+            "minLength": 1,
+            "errorMessage": "ome_ca_cert_path is required: the absolute path of the CA certificate that issued the console HTTPS certificate."
+          },
           "ome_ip": {
             "type": "string",
             "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$",
