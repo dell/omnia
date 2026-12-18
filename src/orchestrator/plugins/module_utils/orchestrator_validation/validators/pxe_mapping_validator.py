@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """L2 validation for the Orchestrator PXE mapping contract."""
+# pylint: disable=too-many-lines
 
 from __future__ import annotations
 
@@ -139,8 +140,11 @@ ARCHITECTURE_PATTERN = re.compile(r"_(x86_64|aarch64)$")
 OS_VERSION_SUFFIX_PATTERN = re.compile(
     r"_(?P<os>rhel|rocky|ubuntu|sles)(?P<version>(?:_[0-9]+)*)$"
 )
+NID_FORMAT_PATTERN = re.compile(
+    r"^nid\d+$"
+)
 DNS_HOSTNAME_PATTERN = re.compile(
-    r"^nid[1-9]\d*$"
+    r"^nid0*[1-9]\d*$"
 )
 CATALOG_MANAGED_PREFIXES = (
     "service_kube_",
@@ -342,10 +346,18 @@ def _validate_names(
             msg.pxe_mapping_invalid_hostname_msg(hostname, row_number),
         )
     elif dns_enabled and hostname:
-        # When DNS is enabled, allow both nid format and custom hostname format
-        # Custom hostnames are any valid hostname (already validated by HOSTNAME_PATTERN above)
-        # Since we already validated HOSTNAME_PATTERN above, all valid hostnames are allowed
-        pass
+        # The nid format (nid followed by digits) is reserved for nid naming.
+        # Custom hostnames must not use the nid format, and nid names with a zero
+        # number (e.g., nid0, nid000) are rejected (Req 2 / AC-004).
+        if (
+            NID_FORMAT_PATTERN.fullmatch(hostname)
+            and not DNS_HOSTNAME_PATTERN.fullmatch(hostname)
+        ):
+            record_error(
+                errors,
+                logger,
+                msg.pxe_mapping_dns_hostname_msg(hostname, row_number),
+            )
 
     group_name = row.get("GROUP_NAME", "")
     if group_name and not GROUP_PATTERN.fullmatch(group_name):
@@ -718,6 +730,26 @@ def _validate_catalog_functional_groups(
                     record_error(errors, logger, err)
 
 
+def _load_dns_enabled(
+    config_data: dict[str, Any], input_project_dir: str
+) -> bool:
+    """Resolve dns_enabled from config_data or orchestrator_config.yml (default: True)."""
+    if "dns_enabled" in config_data:
+        return config_data["dns_enabled"] is True
+    orchestrator_config_path = os.path.realpath(
+        os.path.join(input_project_dir, "orchestrator_config.yml")
+    )
+    if os.path.isfile(orchestrator_config_path):
+        try:
+            with open(orchestrator_config_path, "r", encoding="utf-8") as config_file:
+                data = yaml.safe_load(config_file)
+            if isinstance(data, dict) and "dns_enabled" in data:
+                return data["dns_enabled"] is True
+        except (OSError, UnicodeError, yaml.YAMLError):
+            pass
+    return True
+
+
 def _load_ib_addr_mode(input_project_dir: str) -> str:
     """Load ib_addr_mode from network_spec.yml, defaulting to empty string."""
     network_spec_path = os.path.realpath(
@@ -954,6 +986,7 @@ def validate(
         return errors
 
     ib_addr_mode = _load_ib_addr_mode(input_project_dir)
+    dns_enabled = _load_dns_enabled(config_data, input_project_dir)
     rows = _mapping_rows(header, raw_rows, path, errors, logger)
     for row_number, row in rows:
         _validate_required_values(row_number, row, errors, logger)
@@ -962,7 +995,7 @@ def validate(
         _validate_names(
             row_number,
             row,
-            config_data.get("dns_enabled") is True,
+            dns_enabled,
             errors,
             logger,
         )
