@@ -40,7 +40,7 @@ CONSOLE_IP_INVALID_MSG = (
 CA_CERT_REQUIRED_MSG = (
     "discovery_config: ome_ca_cert_path is required when discovery_mechanism is "
     "'{mechanism}'. Provide the absolute path of the CA certificate that issued "
-    "the {label} HTTPS certificate."
+    "the {label} HTTPS certificate, or of the {label} server certificate to pin."
 )
 CA_CERT_NOT_ABSOLUTE_MSG = (
     "discovery_config: ome_ca_cert_path '{value}' must be an absolute path."

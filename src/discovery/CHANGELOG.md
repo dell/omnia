@@ -16,6 +16,11 @@ All notable changes to the `omnia.discovery` collection will be documented in th
   validated the same way it is executed.
 
 ### Security
+- **Upgrade note:** `ome_ca_cert_path` is a new required input for `discovery_mechanism: ome`.
+  Existing `discovery_config.yml` files fail input validation until it is set to a CA
+  certificate or the pinned OME certificate on the OIM. No other Discovery path reaches
+  OME without verification (the connectivity precheck is a TCP port probe that sends
+  no data). OMRS and Magellan are not affected.
 - Discovery reaches OME only over HTTPS with TLS verification always on
   (GH-5753, ER-ORCH-015). The mandatory `ome_ca_cert_path` input of
   `discovery_config.yml` is the absolute path of one PEM file on the OIM holding

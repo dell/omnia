@@ -174,6 +174,10 @@ replaced certificate, handshake failure). Implementation:
 
 ### Validation Rules
 
+- In a CA bundle, expired or not-yet-valid CA members are skipped (the run fails
+  only when no valid CA remains). Limits: provide a root CA (an intermediate-only
+  file is not accepted; pin the OME certificate instead), and a certificate
+  without basicConstraints is treated as a server certificate.
 - The file must be owned by root and must not be writable by group or others;
   a group- or world-writable trust file is rejected at run time. It is read once,
   so changing it during a run has no effect on that run.

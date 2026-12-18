@@ -22,6 +22,26 @@ They verify business-logic constraints specific to the discovery domain.
 import ipaddress
 import os
 
+try:
+    from .messages.discovery_messages import (
+        CA_CERT_NOT_ABSOLUTE_MSG,
+        CA_CERT_NOT_FOUND_MSG,
+        CA_CERT_NOT_PEM_MSG,
+        CA_CERT_REQUIRED_MSG,
+    )
+except ImportError:
+    # Fallback when this file is loaded directly outside its package (unit tests).
+    import importlib.util as _ilu
+    import pathlib as _pl
+    _msg_path = _pl.Path(__file__).resolve().parent / "messages" / "discovery_messages.py"
+    _msg_spec = _ilu.spec_from_file_location("discovery_messages", str(_msg_path))
+    _msg_mod = _ilu.module_from_spec(_msg_spec)
+    _msg_spec.loader.exec_module(_msg_mod)
+    CA_CERT_NOT_ABSOLUTE_MSG = _msg_mod.CA_CERT_NOT_ABSOLUTE_MSG
+    CA_CERT_NOT_FOUND_MSG = _msg_mod.CA_CERT_NOT_FOUND_MSG
+    CA_CERT_NOT_PEM_MSG = _msg_mod.CA_CERT_NOT_PEM_MSG
+    CA_CERT_REQUIRED_MSG = _msg_mod.CA_CERT_REQUIRED_MSG
+
 # Mechanism used when discovery_mechanism is absent from discovery_config.yml.
 DEFAULT_DISCOVERY_MECHANISM = "ome"
 
@@ -143,23 +163,16 @@ def validate_ca_cert_path(config_data, mechanism, errors, logger=None):
     if not isinstance(value, str) or not value.strip():
         _report(
             errors,
-            (
-                f"discovery_config: ome_ca_cert_path is required when discovery_mechanism is "
-                f"'{mechanism}'. Provide the absolute path of the CA certificate that issued "
-                f"the {profile['label']} HTTPS certificate."
-            ),
+            CA_CERT_REQUIRED_MSG.format(mechanism=mechanism, label=profile["label"]),
             logger,
         )
         return
     value = value.strip()
     if not os.path.isabs(value):
-        _report(errors, f"discovery_config: ome_ca_cert_path '{value}' must be an absolute path.", logger)
+        _report(errors, CA_CERT_NOT_ABSOLUTE_MSG.format(value=value), logger)
         return
     if not (os.path.isfile(value) and os.access(value, os.R_OK)):
-        _report(errors, (
-                f"discovery_config: ome_ca_cert_path '{value}' does not exist or is not a "
-                "readable file on the OIM."
-            ), logger)
+        _report(errors, CA_CERT_NOT_FOUND_MSG.format(value=value), logger)
         return
     try:
         with open(value, "r", encoding="utf-8") as handle:
@@ -167,10 +180,7 @@ def validate_ca_cert_path(config_data, mechanism, errors, logger=None):
     except (OSError, UnicodeDecodeError):
         has_cert = False
     if not has_cert:
-        _report(errors, (
-                f"discovery_config: ome_ca_cert_path '{value}' is not a PEM certificate "
-                "(no BEGIN CERTIFICATE block found)."
-            ), logger)
+        _report(errors, CA_CERT_NOT_PEM_MSG.format(value=value), logger)
 
 
 def validate_discovery_config(config_data, logger=None):
