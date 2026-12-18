@@ -30,8 +30,14 @@ import re
 import sys
 import types
 
+import jinja2
 import pytest
 import yaml
+
+try:  # imported at collection time, before other tests stub the ansible package
+    from ansible.parsing.utils.addresses import parse_address
+except ImportError:  # pragma: no cover - ansible is not installed
+    parse_address = None
 
 NEW_GROUP = "login_compiler_node_x86_64"
 
@@ -222,3 +228,49 @@ class TestPrepareTaskCombinesBothArchitectures:
         expr = combine_task["ansible.builtin.set_fact"]["login_compiler_nodes"]
         assert "login_compiler_nodes_x86" in expr
         assert "login_compiler_nodes_arm" in expr
+
+
+@pytest.mark.skipif(parse_address is None, reason="ansible is not installed")
+class TestLogCollectorInventoryNames:
+    """FR-2.1: every address form gets a valid dynamic-inventory host name.
+
+    The inventory name is built from the node address.  An IPv6 address holds
+    colons, which Ansible rejects in a host name, so the name is sanitized
+    while ``ansible_host`` keeps the raw address.
+    """
+
+    @staticmethod
+    def _add_host_tasks(src_dir):
+        path = src_dir / "roles" / "log_collector" / "tasks" / "prepare.yml"
+        with open(path, encoding="utf-8") as handle:
+            tasks = yaml.safe_load(handle)
+        return [t["ansible.builtin.add_host"] for t in tasks if "ansible.builtin.add_host" in t]
+
+    @staticmethod
+    def _render(template, address):
+        env = jinja2.Environment()
+        env.filters["regex_replace"] = lambda value, pattern, repl="": re.sub(pattern, repl, value)
+        item = (
+            [{"key": "fg_web_rhel_10_2_x86_64"}, address]
+            if "item.0" in template else address
+        )
+        return "".join(env.from_string(template).render(item=item).split())
+
+    @pytest.mark.parametrize("address", ["fd00::43", "2001:db8::1"])
+    def test_ipv6_addresses_give_valid_inventory_names(self, src_dir, address):
+        for task in self._add_host_tasks(src_dir):
+            name = self._render(task["name"], address)
+            assert ":" not in name
+            assert parse_address(name)[0] == name
+
+    @pytest.mark.parametrize(("address", "suffix"), [
+        ("10.0.0.5", "10_0_0_5"),
+        ("node01.example.com", "node01_example_com"),
+    ])
+    def test_ipv4_and_hostname_names_are_unchanged(self, src_dir, address, suffix):
+        for task in self._add_host_tasks(src_dir):
+            assert self._render(task["name"], address).endswith(suffix)
+
+    def test_ansible_host_keeps_the_raw_address(self, src_dir):
+        for task in self._add_host_tasks(src_dir):
+            assert task["ansible_host"] in ("{{ item }}", "{{ item.1 }}")

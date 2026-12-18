@@ -913,6 +913,10 @@ TEST_CASES = {
         "id": "UTILS_UT_OCI_IMAGE_INGEST_U007",
         "title": "Cleanup handler",
     },
+    "ut_registry_host_alias": {
+        "id": "UTILS_UT_OCI_IMAGE_INGEST_U009",
+        "title": "registry_host alias, deprecation warning and conflict",
+    },
     "ut_orchestrator_build_type_allow_list": {
         "id": "UTILS_UT_OCI_IMAGE_INGEST_U008",
         "title": "Orchestrator image build type allow-list",

@@ -92,9 +92,10 @@
     _invalid_addresses: []
   when: collect_pxe_config is defined
 
-# IPv4 pattern: 0-255 dotted quad
-# IPv6 global unicast pattern: starts with 2 or 3 (2000::/3)
-# IPv6 unique-local pattern: starts with fc or fd (fc00::/7)
+# IPv4 pattern: dotted quad, each octet 0-255; loopback, 0.0.0.0 and
+# 255.255.255.255 are never node addresses
+# IPv6 pattern: valid address in global unicast (2000::/3) or unique-local
+# (fc00::/7); no zone index
 # DNS hostname pattern: RFC 1123 (labels up to 63 chars, total up to 253)
 - name: Check each node address format
   ansible.builtin.set_fact:
@@ -104,10 +105,11 @@
     - collect_pxe_config is defined
     - item is string
     - item | length > 0
-    - not (item is regex(_ipv4_pattern))
-    - not (item is regex(_ipv6_global_unicast_pattern))
-    - not (item is regex(_ipv6_unique_local_pattern))
-    - not (item is regex(_hostname_pattern))
+    - >-
+      (item is regex(_ipv4_reserved_pattern)) or
+      not (item is regex(_ipv4_pattern)
+           or item is regex(_ipv6_pattern)
+           or item is regex(_hostname_pattern))
   loop: "{{ _all_addresses }}"
   loop_control:
     loop_var: item

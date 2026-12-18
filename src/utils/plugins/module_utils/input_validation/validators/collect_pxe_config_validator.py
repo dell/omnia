@@ -105,6 +105,16 @@ def is_valid_functional_group(group_name):
     )
 
 
+# RFC 1123 hostname: labels of 1-63 chars (alnum + hyphen, no leading or
+# trailing hyphen), dot-separated.  Compiled once at import time.
+_HOSTNAME_RE = re.compile(
+    r"^(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+)
+# Values made only of digits and dots are malformed IPv4 literals, not hostnames.
+_NUMERIC_DOTTED_RE = re.compile(r"[0-9.]+")
+
+
 def _is_valid_hostname(value):
     """Return True if *value* is a valid RFC 1123 hostname.
 
@@ -114,15 +124,9 @@ def _is_valid_hostname(value):
     """
     if not value or len(value) > 253:
         return False
-    # Reject values that look like malformed IPv4 (digits and dots only)
-    if re.fullmatch(r"[0-9.]+", value):
+    if _NUMERIC_DOTTED_RE.fullmatch(value):
         return False
-    # Must contain at least one dot or be a bare label; each label 1-63 chars
-    hostname_re = re.compile(
-        r"^(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
-        r"(?:\.(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
-    )
-    return bool(hostname_re.match(value))
+    return bool(_HOSTNAME_RE.match(value))
 
 
 def _is_allowed_ipv6(value):

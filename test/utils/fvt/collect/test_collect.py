@@ -361,9 +361,15 @@ def test_collect_node_addresses_valid(host):
         # IPv4
         try:
             ipv4 = _ipaddress.IPv4Address(value)
-            return not (ipv4.is_loopback or value == "255.255.255.255")
+            return not (
+                ipv4.is_loopback or ipv4.is_unspecified
+                or value == "255.255.255.255"
+            )
         except (ValueError, _ipaddress.AddressValueError):
             pass
+        # A zone index (fd00::1%eth0) is never a valid node address
+        if "%" in value:
+            return False
         # Allowed IPv6 (global unicast 2000::/3 or unique-local fc00::/7)
         try:
             addr = _ipaddress.IPv6Address(value)
@@ -373,7 +379,10 @@ def test_collect_node_addresses_valid(host):
             return False
         except (ValueError, _ipaddress.AddressValueError):
             pass
-        # RFC 1123 hostname
+        # RFC 1123 hostname; digits-and-dots-only values (999.1.1.1, 10.0.0)
+        # are malformed IPv4 literals, not hostnames
+        if _re.fullmatch(r"[0-9.]+", value):
+            return False
         if value and len(value) <= 253 and _hostname_re.match(value):
             return True
         return False

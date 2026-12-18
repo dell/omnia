@@ -94,11 +94,26 @@ def _validate_registry_references(config_data, errors, logger=None):
                 mapping["mapping_name"], mapping["registry_name"]), logger)
 
 
-def _validate_registry_host_alias(config_data, errors, warnings, logger=None):
+def deprecation_warnings(config_data):
+    """Return the deprecation warnings for oci_image_ingest_config.yml (FR-3.1).
+
+    A registry that sets only the deprecated ``registry_hostname`` gets a
+    warning that names ``registry_host``.  The caller decides how to surface
+    them (the module raises them as Ansible warnings).
+    """
+    warnings = []
+    for registry in config_data.get("registries") or []:
+        if registry.get("registry_hostname") and not registry.get("registry_host"):
+            warnings.append(
+                msg.OCI_REGISTRY_HOST_DEPRECATED_MSG.format(name=registry["registry_name"])
+            )
+    return warnings
+
+
+def _validate_registry_host_alias(config_data, errors, logger=None):
     """Validate registry_host / registry_hostname alias (FR-3.1, ER-UTIL-002).
 
     - Both names with different values: fail (conflict).
-    - Only registry_hostname set: emit deprecation warning.
     - Hostname with embedded port: fail.
     """
     for registry in config_data["registries"]:
@@ -110,12 +125,6 @@ def _validate_registry_host_alias(config_data, errors, warnings, logger=None):
         if new_val and old_val and new_val != old_val:
             _add(errors, msg.OCI_REGISTRY_HOST_CONFLICT_MSG.format(name=name), logger)
             continue
-
-        # Deprecation warning: only old name set
-        if old_val and not new_val:
-            warnings.append(msg.OCI_REGISTRY_HOST_DEPRECATED_MSG.format(name=name))
-            if logger:
-                logger.warning(msg.OCI_REGISTRY_HOST_DEPRECATED_MSG.format(name=name))
 
         # Port-in-hostname check
         hostname = new_val or old_val
@@ -143,8 +152,10 @@ def validate(config_data, logger=None):
         list: List of error message strings (empty if valid).
     """
     errors = []
-    warnings = []
     _validate_unique_names(config_data, errors, logger)
     _validate_registry_references(config_data, errors, logger)
-    _validate_registry_host_alias(config_data, errors, warnings, logger)
+    _validate_registry_host_alias(config_data, errors, logger)
+    if logger:
+        for warning in deprecation_warnings(config_data):
+            logger.warning(warning)
     return errors
