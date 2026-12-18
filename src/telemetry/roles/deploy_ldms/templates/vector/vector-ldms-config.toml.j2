@@ -164,6 +164,8 @@ timeout_secs = 60
 # Expose Vector internal metrics and health on port {{ vector.ldms.metrics_port }}
 # Vector serves both /health and /metrics on the same API endpoint
 # Scraped by vmagent for Vector pipeline monitoring
+{# A dual-stack service cluster binds [::], which also accepts IPv4 (the pod
+   default is bindv6only=0). A single-stack IPv4 cluster keeps 0.0.0.0. #}
 [api]
 enabled = true
-address = "0.0.0.0:{{ vector.ldms.metrics_port }}"
+address = "{{ '[::]' if ldms_cluster_ipv6_capable | default(false) | bool else '0.0.0.0' }}:{{ vector.ldms.metrics_port }}"

@@ -165,6 +165,21 @@ ldms_warning_messages:
     [WARNING] Some Slurm nodes failed LDMS prerequisite checks. Kindly address the issues mentioned above and re-execute telemetry.yml.
     LDMS telemetry won't be enabled on these nodes in this run; all other telemetry deployment continues.
 
+  bindv6only_enabled: |
+    ════════════════════════════════════════════════════════════════════════
+    [WARNING] net.ipv6.bindv6only=1 on {{ bindv6only_nodes | length }} Slurm node(s) with an admin IPv6 address
+    ════════════════════════════════════════════════════════════════════════
+    {% for node in bindv6only_nodes %}
+      - {{ node }}
+    {% endfor %}
+
+    With bindv6only=1 the ldmsd [::] listener accepts IPv6 only, so the LDMS
+    aggregator cannot connect to these node(s) over IPv4. They are collected
+    only when their admin IPv6 address is reachable from the service cluster
+    pods; otherwise they are skipped with reason bindv6only_ipv4_rejected.
+    To keep using IPv4, set net.ipv6.bindv6only=0 on the node(s).
+    ════════════════════════════════════════════════════════════════════════
+
 ldms_success_messages:
   inventory_summary: |
     ════════════════════════════════════════════════════════════════════════

@@ -139,6 +139,8 @@ from typing import Dict, List, Optional, Any, Tuple
 import requests
 import urllib3
 from ansible.module_utils.basic import AnsibleModule
+# pylint: disable-next=import-error,no-name-in-module
+from ansible.module_utils.bmc_address import format_url_host
 
 # Disable SSL warnings
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -174,7 +176,7 @@ def get_report_definitions(
     Returns:
         (report names or None, error reason when report names are None)
     """
-    url = f"https://{ip_address}/redfish/v1/TelemetryService/MetricReportDefinitions"
+    url = f"https://{format_url_host(ip_address)}/redfish/v1/TelemetryService/MetricReportDefinitions"
     try:
         response = session.get(
             url,
@@ -265,7 +267,7 @@ def configure_server(
     exclude_reports = exclude_reports or []
 
     try:
-        base_url = f"https://{ip_address}/redfish/v1/TelemetryService"
+        base_url = f"https://{format_url_host(ip_address)}/redfish/v1/TelemetryService"
 
         # Step 1: Enable Telemetry Service
         response = session.patch(
