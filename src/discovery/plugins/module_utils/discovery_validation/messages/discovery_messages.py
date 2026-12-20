@@ -57,6 +57,18 @@ NETWORK_SPEC_OIM_IPV6_OUTSIDE_PREFIX_MSG = (
     "the admin IPv6 prefix {prefix}."
 )
 
+NETWORK_SPEC_ADMIN_ADDR_MODE_INVALID_MSG = (
+    "network_spec: admin_network.admin_addr_mode '{value}' is not valid. "
+    "Allowed values: ipv4-only, dual-stack."
+)
+NETWORK_SPEC_ADMIN_ADDR_MODE_IPV6_ONLY_MSG = (
+    "network_spec: admin_network.admin_addr_mode 'ipv6-only' is not supported "
+    "for the admin network. Use 'ipv4-only' or 'dual-stack'."
+)
+NETWORK_SPEC_IB_ADDR_MODE_INVALID_MSG = (
+    "network_spec: ib_network.ib_addr_mode '{value}' is not valid. "
+    "Allowed values: ipv4-only, dual-stack, ipv6-only."
+)
 NETWORK_SPEC_IB_IPV6_REQUIRED_FOR_MODE_MSG = (
     "network_spec: ib_network.ipv6_subnet and ipv6_netmask_bits are "
     "required when ib_addr_mode is '{mode}'."

@@ -24,6 +24,9 @@ network_spec.yml validates in both domains.
 import ipaddress
 
 from ..messages.discovery_messages import (
+    NETWORK_SPEC_ADMIN_ADDR_MODE_INVALID_MSG,
+    NETWORK_SPEC_ADMIN_ADDR_MODE_IPV6_ONLY_MSG,
+    NETWORK_SPEC_IB_ADDR_MODE_INVALID_MSG,
     NETWORK_SPEC_DUAL_STACK_UNSUPPORTED_MECHANISM_MSG,
     NETWORK_SPEC_IB_IPV6_NETMASK_REQUIRED_MSG,
     NETWORK_SPEC_IB_IPV6_REQUIRED_FOR_MODE_MSG,
@@ -118,6 +121,41 @@ def _resolve_admin_aliases(admin_config, errors, warnings, logger=None):
                     entry, _SUBNET_ENTRY_ALIASES,
                     f"additional_subnets[{index}].", errors, warnings, logger,
                 )
+
+
+_ADMIN_ADDR_MODES = ("ipv4-only", "dual-stack")
+_IB_ADDR_MODES = ("ipv4-only", "dual-stack", "ipv6-only")
+
+
+def _mode_text(config, key):
+    """Return the stripped mode value as written; '' when absent or empty."""
+    value = config.get(key)
+    return "" if value is None else str(value).strip()
+
+
+def _validate_admin_addr_mode(admin_config, errors, logger=None):
+    """Check admin_addr_mode is a supported value; return True when it is.
+
+    The L1 schema check does not look inside Networks[], so a typo such as
+    'dual_stack' would otherwise be treated silently as 'ipv4-only'.
+    """
+    mode = _mode_text(admin_config, "admin_addr_mode")
+    if not mode or mode in _ADMIN_ADDR_MODES:
+        return True
+    if mode == "ipv6-only":
+        _report(errors, NETWORK_SPEC_ADMIN_ADDR_MODE_IPV6_ONLY_MSG, logger)
+    else:
+        _report(errors, NETWORK_SPEC_ADMIN_ADDR_MODE_INVALID_MSG.format(value=mode), logger)
+    return False
+
+
+def _validate_ib_addr_mode(ib_config, errors, logger=None):
+    """Check ib_addr_mode is a supported value; return True when it is."""
+    mode = _mode_text(ib_config, "ib_addr_mode")
+    if not mode or mode in _IB_ADDR_MODES:
+        return True
+    _report(errors, NETWORK_SPEC_IB_ADDR_MODE_INVALID_MSG.format(value=mode), logger)
+    return False
 
 
 def _validate_ib_ipv6_config(ib_config, errors, logger=None):
@@ -255,10 +293,12 @@ def validate(config_data, errors, logger=None, warnings=None):
         admin_config = entry.get("admin_network")
         if isinstance(admin_config, dict):
             _resolve_admin_aliases(admin_config, errors, warnings, logger)
-            _validate_admin_ipv6_config(admin_config, errors, logger)
+            if _validate_admin_addr_mode(admin_config, errors, logger):
+                _validate_admin_ipv6_config(admin_config, errors, logger)
         ib_config = entry.get("ib_network")
         if isinstance(ib_config, dict):
-            _validate_ib_ipv6_config(ib_config, errors, logger)
+            if _validate_ib_addr_mode(ib_config, errors, logger):
+                _validate_ib_ipv6_config(ib_config, errors, logger)
     if logger:
         for w in warnings:
             logger.warning(w)

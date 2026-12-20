@@ -616,3 +616,72 @@ def test_roles_read_ipv4_subnet_with_a_legacy_fallback(role, admin, expected):
     expression = _admin_subnet_expression(role)
     rendered = jinja2.Environment().from_string(expression).render(_admin_cfg=admin)
     assert rendered.strip() == expected
+
+
+# ─── addressing-mode values ──────────────────────────────────────────────────
+# The L1 schema check does not look inside Networks[], so the L2 validator is
+# what rejects a mistyped mode instead of silently treating it as ipv4-only.
+
+
+def _mode_errors(admin_mode=None, ib_mode=None, **admin_extra):
+    admin = {**admin_extra}
+    ib = {}
+    if admin_mode is not None:
+        admin["admin_addr_mode"] = admin_mode
+    if ib_mode is not None:
+        ib["ib_addr_mode"] = ib_mode
+    errors = []
+    validate({"Networks": [{"admin_network": admin}, {"ib_network": ib}]}, errors, LOGGER)
+    return errors
+
+
+@pytest.mark.parametrize("mode", [None, "", "ipv4-only", "dual-stack", " dual-stack "])
+def test_valid_admin_addr_modes_are_accepted(mode):
+    extra = {}
+    if mode and mode.strip() == "dual-stack":
+        extra = {"ipv6_subnet": "fd00:10:43:2::", "ipv6_netmask_bits": "64",
+                 "primary_oim_admin_ipv6": "fd00:10:43:2::100"}
+    assert _mode_errors(admin_mode=mode, **extra) == []
+
+
+@pytest.mark.parametrize("mode", ["dual_stack", "dualstack", "ip4-only", "ipv4_only", "DUAL-STACK", "yes", 5])
+def test_a_mistyped_admin_addr_mode_is_rejected(mode):
+    errors = _mode_errors(admin_mode=mode)
+    assert len(errors) == 1
+    assert f"admin_addr_mode '{mode}' is not valid" in errors[0]
+    assert "ipv4-only, dual-stack" in errors[0]
+
+
+def test_ipv6_only_is_rejected_for_the_admin_network():
+    errors = _mode_errors(admin_mode="ipv6-only")
+    assert len(errors) == 1
+    assert "'ipv6-only' is not supported for the admin network" in errors[0]
+
+
+def test_an_invalid_admin_mode_does_not_add_a_second_ipv6_field_error():
+    errors = _mode_errors(admin_mode="dual_stack", ipv6_subnet="fd00:10:43:2::")
+    assert len(errors) == 1
+
+
+@pytest.mark.parametrize("mode", [None, "", "ipv4-only", "dual-stack", "ipv6-only"])
+def test_valid_ib_addr_modes_are_accepted(mode):
+    ib = {}
+    if mode in ("dual-stack", "ipv6-only"):
+        ib = {"ipv6_subnet": "fd00:1b::", "ipv6_netmask_bits": "64"}
+    errors = []
+    config = {"ib_addr_mode": mode, **ib} if mode is not None else dict(ib)
+    validate({"Networks": [{"ib_network": config}]}, errors, LOGGER)
+    assert errors == []
+
+
+@pytest.mark.parametrize("mode", ["ip4-only", "ipv4only", "dual_stack", "ipv6_only", "IPV4-ONLY"])
+def test_a_mistyped_ib_addr_mode_is_rejected(mode):
+    errors = _mode_errors(ib_mode=mode)
+    assert len(errors) == 1
+    assert f"ib_addr_mode '{mode}' is not valid" in errors[0]
+    assert "ipv4-only, dual-stack, ipv6-only" in errors[0]
+
+
+def test_both_mistyped_modes_are_reported_together():
+    errors = _mode_errors(admin_mode="dual_stack", ib_mode="ip4-only")
+    assert len(errors) == 2
