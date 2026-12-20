@@ -530,6 +530,25 @@ class TestIdracIpv6Collection:
             )
         assert info["bmc_ipv6"] == "fd00::99"
 
+    def test_bmc_ipv6_choice_is_deterministic(self):
+        # ER-DISC-001 FR-1.3: link-local and non-preferred addresses are ignored, the origin
+        # order is Static, DHCPv6, SLAAC, and the lowest address of the best origin wins.
+        addresses = [
+            {"Address": "fe80::1", "AddressOrigin": "LinkLocal", "AddressState": "Preferred"},
+            {"Address": "fd00:10:43:1::a1b1", "AddressOrigin": "SLAAC", "AddressState": "Tentative"},
+            {"Address": "fd00:10:43:1::a1b2", "AddressOrigin": "SLAAC", "AddressState": "Preferred"},
+            {"Address": "fd00:10:43:1::7000", "AddressOrigin": "Static", "AddressState": "Preferred"},
+            {"Address": "fd00:10:43:1::6b2b", "AddressOrigin": "Static", "AddressState": "Preferred"},
+        ]
+        assert mag.pick_bmc_ipv6(addresses) == "fd00:10:43:1::6b2b"
+        assert mag.pick_bmc_ipv6(list(reversed(addresses))) == "fd00:10:43:1::6b2b"
+        # static is preferred over DHCPv6, DHCPv6 over SLAAC; entries without a state still count
+        assert mag.pick_bmc_ipv6([
+            {"Address": "fd00::3", "AddressOrigin": "SLAAC"},
+            {"Address": "fd00::2", "AddressOrigin": "DHCPv6"},
+        ]) == "fd00::2"
+        assert mag.pick_bmc_ipv6([{"Address": "fe80::1", "AddressOrigin": "LinkLocal"}]) == ""
+
     @mock.patch("time.sleep")
     def test_non_global_non_ula_addresses_are_skipped(self, mock_sleep):
         for address in ("fec0::1", "::ffff:10.0.0.1", "fd00::1%eth0"):

@@ -164,24 +164,35 @@ _BMC_IPV6_NETWORKS = (
 )
 
 
-def pick_bmc_ipv6(ipv6_addresses):
-    """Return the first global-unicast or unique-local address of a Redfish
-    ``IPv6Addresses`` list, or an empty string.
+_IPV6_ORIGIN_RANK = {"Static": 0, "DHCPv6": 1, "SLAAC": 2}
 
-    Link-local, loopback, multicast, unspecified, IPv4-mapped, site-local and
-    zone-indexed values are never returned (ER-DISC-001 FR-3.3).
+
+def pick_bmc_ipv6(ipv6_addresses):
+    """Return the BMC_IPV6 of a Redfish ``IPv6Addresses`` list, or an empty string.
+
+    Deterministic choice (ER-DISC-001 FR-1.3): link-local, loopback, multicast,
+    unspecified, IPv4-mapped, site-local and zone-indexed addresses are ignored,
+    as is any address whose ``AddressState`` is present and not ``Preferred``.
+    The remaining addresses are ranked by ``AddressOrigin`` (Static, DHCPv6,
+    SLAAC, anything else) and the numerically lowest address of the best origin
+    wins, so a rerun with the same iDRAC data gives the same value.
     """
+    candidates = []
     for entry in ipv6_addresses or []:
-        raw = entry.get("Address", "") if isinstance(entry, dict) else ""
-        if not raw or "%" in raw:
+        if not isinstance(entry, dict):
+            continue
+        raw = entry.get("Address", "")
+        state = entry.get("AddressState")
+        if not raw or "%" in raw or (state and state != "Preferred"):
             continue
         try:
             parsed = ipaddress.IPv6Address(raw)
         except ValueError:
             continue
         if any(parsed in network for network in _BMC_IPV6_NETWORKS):
-            return str(parsed)
-    return ""
+            rank = _IPV6_ORIGIN_RANK.get(entry.get("AddressOrigin"), 3)
+            candidates.append((rank, parsed))
+    return str(min(candidates)[1]) if candidates else ""
 
 
 def redfish_get(session, base_url, path, auth, verify_ssl, timeout, max_retries):
