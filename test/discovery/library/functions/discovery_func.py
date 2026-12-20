@@ -689,6 +689,8 @@ def _get_network_spec_subnets(host) -> Dict[str, Any]:
         "admin_subnet": "",
         "ib_subnet": "",
         "ipv6_subnet": "",
+        "admin_addr_mode": "ipv4-only",
+        "ib_addr_mode": "ipv4-only",
         "error": "",
     }
 
@@ -715,10 +717,12 @@ def _get_network_spec_subnets(host) -> Dict[str, Any]:
         if "admin_network" in net:
             admin = net["admin_network"]
             result["admin_subnet"] = admin.get("ipv4_subnet", "") or admin.get("subnet", "")
+            result["admin_addr_mode"] = admin.get("admin_addr_mode") or "ipv4-only"
         if "ib_network" in net:
             ib = net["ib_network"]
             result["ib_subnet"] = ib.get("ipv4_subnet", "") or ib.get("subnet", "")
             result["ipv6_subnet"] = ib.get("ipv6_subnet", "")
+            result["ib_addr_mode"] = ib.get("ib_addr_mode") or "ipv4-only"
 
     result["success"] = True
     return result
@@ -1227,13 +1231,29 @@ def check_pxe_mapping_orchestrator_contract(host) -> Dict[str, Any]:
 # =============================================================================
 
 
-def check_ib_conditional_population(host) -> Dict[str, Any]:
-    """Verify IB columns are populated consistently with IB_NIC_NAME.
+def effective_ib_mode(admin_addr_mode, ib_addr_mode):
+    """Return the IB mode Discovery applies.
 
-    Rules:
-    - Rows WITH IB_NIC_NAME: must have IB_IPV4 (if ib_subnet configured)
-      and IB_IPV6 (if ipv6_subnet configured)
-    - Rows WITHOUT IB_NIC_NAME: must have empty IB_IPV4 and IB_IPV6
+    IB_IPV6 is derived from BMC_IPV6, which exists only in dual-stack, so an IB
+    mode other than ipv4-only takes effect only when admin_addr_mode is
+    dual-stack; otherwise IB addresses are derived as ipv4-only.
+    """
+    if (admin_addr_mode or "ipv4-only") != "dual-stack":
+        return "ipv4-only"
+    return ib_addr_mode or "ipv4-only"
+
+
+def check_ib_conditional_population(host) -> Dict[str, Any]:
+    """Verify IB columns are populated consistently with IB_NIC_NAME and the modes.
+
+    Rules (ER-DISC-001 FR-3.1a):
+    - Rows WITHOUT IB_NIC_NAME: IB_IPV4 and IB_IPV6 must be empty.
+    - Rows WITH IB_NIC_NAME:
+      - IB_IPV4 is populated (when ib_subnet is configured and BMC_IPV4 is
+        present) unless the effective IB mode is ipv6-only, where it is empty.
+      - IB_IPV6 is populated (when the IB ipv6_subnet is configured and
+        BMC_IPV6 is present) only if admin_addr_mode is dual-stack and
+        ib_addr_mode is dual-stack or ipv6-only; in every other case it is empty.
 
     Args:
         host: Testinfra host connection.
@@ -1257,6 +1277,13 @@ def check_ib_conditional_population(host) -> Dict[str, Any]:
 
     ib_subnet = subnets["ib_subnet"]
     ipv6_subnet = subnets.get("ipv6_subnet", "")
+    admin_mode = subnets.get("admin_addr_mode", "ipv4-only")
+    ib_mode = effective_ib_mode(admin_mode, subnets.get("ib_addr_mode", "ipv4-only"))
+    expect_ipv4 = bool(ib_subnet) and ib_mode != "ipv6-only"
+    expect_ipv6 = (
+        bool(ipv6_subnet) and admin_mode == "dual-stack"
+        and ib_mode in ("dual-stack", "ipv6-only")
+    )
 
     if not ib_subnet and not ipv6_subnet:
         result["success"] = True
@@ -1283,12 +1310,18 @@ def check_ib_conditional_population(host) -> Dict[str, Any]:
         ib_nic_idx = headers.index("IB_NIC_NAME")
         ib_ipv4_idx = headers.index("IB_IPV4") if "IB_IPV4" in headers else -1
         ib_ipv6_idx = headers.index("IB_IPV6") if "IB_IPV6" in headers else -1
+        bmc4_idx = headers.index("BMC_IPV4") if "BMC_IPV4" in headers else -1
+        bmc6_idx = headers.index("BMC_IPV6") if "BMC_IPV6" in headers else -1
     except ValueError as e:
         result["error"] = f"Required column not found: {e}"
         return result
 
+    def _cell(row, idx):
+        return row[idx] if idx >= 0 and len(row) > idx else ""
+
     ib_with_nic = 0
     ib_without_nic = 0
+    mode_text = f"admin_addr_mode={admin_mode}, effective ib_addr_mode={ib_mode}"
 
     for row in mapping["rows"]:
         if len(row) <= max(hostname_idx, ib_nic_idx):
@@ -1296,59 +1329,50 @@ def check_ib_conditional_population(host) -> Dict[str, Any]:
 
         hostname = row[hostname_idx]
         ib_nic = row[ib_nic_idx]
-        ib_ipv4 = row[ib_ipv4_idx] if ib_ipv4_idx >= 0 and len(row) > ib_ipv4_idx else ""
-        ib_ipv6 = row[ib_ipv6_idx] if ib_ipv6_idx >= 0 and len(row) > ib_ipv6_idx else ""
+        ib_ipv4 = _cell(row, ib_ipv4_idx)
+        ib_ipv6 = _cell(row, ib_ipv6_idx)
+        problem = ""
 
         if ib_nic:
             ib_with_nic += 1
-            # IB NIC present — IPs should be populated when subnets are configured
-            if ib_subnet and not ib_ipv4:
-                result["invalid_rows"].append({
-                    "hostname": hostname,
-                    "ib_nic_name": ib_nic,
-                    "reason": "IB_NIC_NAME present but IB_IPV4 is empty (ib_subnet configured)",
-                })
-                continue
-            if ipv6_subnet and not ib_ipv6:
-                result["invalid_rows"].append({
-                    "hostname": hostname,
-                    "ib_nic_name": ib_nic,
-                    "reason": "IB_NIC_NAME present but IB_IPV6 is empty (ipv6_subnet configured)",
-                })
-                continue
+            if expect_ipv4 and _cell(row, bmc4_idx) and not ib_ipv4:
+                problem = f"IB_NIC_NAME present but IB_IPV4 is empty ({mode_text})"
+            elif not expect_ipv4 and ib_ipv4 and ib_mode == "ipv6-only":
+                problem = f"IB_IPV4 populated but the IB mode is ipv6-only ({mode_text})"
+            elif expect_ipv6 and _cell(row, bmc6_idx) and not ib_ipv6:
+                problem = f"IB_NIC_NAME present but IB_IPV6 is empty ({mode_text})"
+            elif not expect_ipv6 and ib_ipv6:
+                problem = f"IB_IPV6 populated but it is not expected ({mode_text})"
         else:
             ib_without_nic += 1
-            # No IB NIC — IPs must be empty
             if ib_ipv4:
-                result["invalid_rows"].append({
-                    "hostname": hostname,
-                    "ib_ipv4": ib_ipv4,
-                    "reason": "IB_IPV4 populated but IB_NIC_NAME is empty",
-                })
-                continue
-            if ib_ipv6:
-                result["invalid_rows"].append({
-                    "hostname": hostname,
-                    "ib_ipv6": ib_ipv6,
-                    "reason": "IB_IPV6 populated but IB_NIC_NAME is empty",
-                })
-                continue
+                problem = "IB_IPV4 populated but IB_NIC_NAME is empty"
+            elif ib_ipv6:
+                problem = "IB_IPV6 populated but IB_NIC_NAME is empty"
 
-        result["valid_count"] += 1
+        if problem:
+            result["invalid_rows"].append({
+                "hostname": hostname, "ib_nic_name": ib_nic, "reason": problem,
+            })
+        else:
+            result["valid_count"] += 1
 
     total = ib_with_nic + ib_without_nic
     if result["invalid_rows"]:
+        reasons = "; ".join(
+            f"{r['hostname']}: {r['reason']}" for r in result["invalid_rows"][:3]
+        )
         result["details"] = (
             f"{len(result['invalid_rows'])} rows have IB conditional population issues "
-            f"(total {total}: {ib_with_nic} with IB_NIC_NAME, {ib_without_nic} without)"
+            f"(total {total}: {ib_with_nic} with IB_NIC_NAME, {ib_without_nic} without). "
+            f"{reasons}"
         )
         result["error"] = result["details"]
     else:
         result["success"] = True
         result["details"] = (
-            f"All {total} rows consistent: "
-            f"{ib_with_nic} with IB_NIC_NAME (IPs populated), "
-            f"{ib_without_nic} without (IPs empty)"
+            f"All {total} rows consistent ({mode_text}): "
+            f"{ib_with_nic} with IB_NIC_NAME, {ib_without_nic} without (IB IPs empty)"
         )
 
     return result
