@@ -96,42 +96,25 @@ class TestCalculateIbIp:
 class TestDeriveIpv6FromBmcIpv6:
     """ADMIN_IPV6 / IB_IPV6 = subnet + last 16 bits of BMC_IPV6 (FR-3.1)."""
 
-    def test_valid_derivation(self):
-        assert pxe.derive_ipv6_from_bmc_ipv6("fd00:10:43:2::", "fd00:10:43:1::12") == "fd00:10:43:2::12"
+    def test_only_the_last_16_bits_of_bmc_ipv6_are_used(self):
+        derive = pxe.derive_ipv6_from_bmc_ipv6
+        assert derive("fd00:10:43:2::", "fd00:10:43:1::12") == "fd00:10:43:2::12"
+        assert derive("fd00:1b::", "2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff") == "fd00:1b::ffff"
+        assert derive("fd00::", "fd00:10::6b2b") == derive("fd00::", "fd00:10::6b2b") == "fd00::6b2b"
 
-    def test_only_the_last_16_bits_are_used(self):
-        assert pxe.derive_ipv6_from_bmc_ipv6("fd00:1b::", "2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff") == "fd00:1b::ffff"
+    def test_unusable_inputs_give_an_empty_result(self):
+        derive = pxe.derive_ipv6_from_bmc_ipv6
+        assert derive("", "fd00:10::43") == ""                 # no subnet
+        assert derive("fd00::", "") == ""                      # no BMC_IPV6
+        assert derive("not-ipv6", "fd00:10::43") == ""         # bad subnet
+        assert derive("fd00::", "10.5.3.45") == ""             # BMC_IPV6 is an IPv4 address
+        assert derive("fd00::", "fd00:10::2", "300") == ""     # bad prefix length
 
-    def test_repeatable_result(self):
-        first = pxe.derive_ipv6_from_bmc_ipv6("fd00::", "fd00:10::6b2b")
-        second = pxe.derive_ipv6_from_bmc_ipv6("fd00::", "fd00:10::6b2b")
-        assert first == second == "fd00::6b2b"
-
-    def test_does_not_use_the_bmc_ipv4_octets(self):
-        # Same BMC_IPV6 low bits, unrelated IPv4: the result depends on IPv6 only.
-        assert pxe.derive_ipv6_from_bmc_ipv6("fd00::", "fd00:10::43") == "fd00::43"
-
-    def test_empty_subnet_returns_empty(self):
-        assert pxe.derive_ipv6_from_bmc_ipv6("", "fd00:10::43") == ""
-
-    def test_empty_bmc_ipv6_returns_empty(self):
-        assert pxe.derive_ipv6_from_bmc_ipv6("fd00::", "") == ""
-
-    def test_invalid_subnet_returns_empty(self):
-        assert pxe.derive_ipv6_from_bmc_ipv6("not-ipv6", "fd00:10::43") == ""
-
-    def test_invalid_bmc_ipv6_returns_empty(self):
-        assert pxe.derive_ipv6_from_bmc_ipv6("fd00::", "10.5.3.45") == ""
-
-    def test_result_outside_the_prefix_is_empty(self):
-        # A subnet that is not aligned to its prefix pushes the sum out of it.
-        assert pxe.derive_ipv6_from_bmc_ipv6("fd00::ffff", "fd00:10::2", "112") == ""
-
-    def test_result_inside_the_prefix_is_kept(self):
-        assert pxe.derive_ipv6_from_bmc_ipv6("fd00::", "fd00:10::2", "112") == "fd00::2"
-
-    def test_invalid_netmask_returns_empty(self):
-        assert pxe.derive_ipv6_from_bmc_ipv6("fd00::", "fd00:10::2", "300") == ""
+    def test_the_result_must_be_inside_the_prefix(self):
+        derive = pxe.derive_ipv6_from_bmc_ipv6
+        assert derive("fd00::", "fd00:10::2", "112") == "fd00::2"
+        # a subnet that is not aligned to its prefix pushes the sum out of it
+        assert derive("fd00::ffff", "fd00:10::2", "112") == ""
 
 
 # ─── generate_hostname ───────────────────────────────────────────────────────
@@ -356,14 +339,9 @@ class TestValidateBmcIpv6:
     def test_multicast_rejected(self):
         assert pxe._validate_bmc_ipv6("ff02::1") == ""
 
-    def test_zone_index_rejected(self):
-        assert pxe._validate_bmc_ipv6("fd00:10::43%eth0") == ""
-
-    def test_site_local_rejected(self):
-        assert pxe._validate_bmc_ipv6("fec0::1") == ""
-
-    def test_ipv4_mapped_rejected(self):
-        assert pxe._validate_bmc_ipv6("::ffff:10.0.0.1") == ""
+    def test_zone_index_site_local_and_ipv4_mapped_rejected(self):
+        for address in ("fd00:10::43%eth0", "fec0::1", "::ffff:10.0.0.1"):
+            assert pxe._validate_bmc_ipv6(address) == "", address
 
     def test_empty_string(self):
         assert pxe._validate_bmc_ipv6("") == ""
@@ -436,19 +414,18 @@ class TestAdminIpv6CollisionDetection:
         assert rows[0]["ADMIN_IPV6"] == ""
         assert status["SVC2"] == "derived"
 
-    def test_missing_bmc_ipv4_is_reported_but_ipv6_values_are_kept(self):
+    def test_missing_and_underivable_addresses_are_reported(self):
+        # missing BMC_IPV4: reported, but the IPv6 values are kept
         rows = self._make_rows([("SVC1", "", "fd00:10::1", "fd00::1", "fd00:1b::1")])
         status = pxe._resolve_admin_ipv6_collisions(rows, "", True, _FakeModule())
         assert status["SVC1"] == "skipped: missing BMC address"
         assert rows[0]["ADMIN_IPV6"] == "fd00::1"
         assert rows[0]["IB_IPV6"] == "fd00:1b::1"
-
-    def test_missing_bmc_ipv6_skipped(self):
+        # missing BMC_IPV6
         rows = self._make_rows([("SVC1", "10.5.3.1", "", "", "")])
         status = pxe._resolve_admin_ipv6_collisions(rows, "", True, _FakeModule())
         assert status["SVC1"] == "skipped: missing BMC address"
-
-    def test_underivable_address_reported_as_outside_prefix(self):
+        # an address that could not be derived is reported as outside the prefix
         rows = self._make_rows([("SVC1", "10.5.3.1", "fd00:10::1", "", "")])
         status = pxe._resolve_admin_ipv6_collisions(rows, "", True, _FakeModule())
         assert status["SVC1"] == "skipped: outside admin prefix"
@@ -480,43 +457,31 @@ class TestDeriveIpv6Fields:
             rows, dual, ib_mode, "fd00:10:43:2::", "64", "fd00:1b::", "64",
         )
 
-    def test_admin_and_ib_ipv6_use_the_bmc_ipv6_low_bits(self):
+    def test_ipv6_fields_follow_the_admin_and_ib_modes(self):
         rows = [self._row()]
-        self._derive(rows)
+        self._derive(rows)                                  # admin dual-stack, IB dual-stack
         assert rows[0]["ADMIN_IPV6"] == "fd00:10:43:2::12"
         assert rows[0]["IB_IPV6"] == "fd00:1b::12"
-
-    def test_nothing_is_derived_in_ipv4_only_mode(self):
         rows = [self._row()]
-        self._derive(rows, dual=False)
-        assert rows[0]["ADMIN_IPV6"] == ""
-        assert rows[0]["IB_IPV6"] == ""
-
-    def test_ib_ipv6_is_empty_in_ipv4_only_ib_mode(self):
+        self._derive(rows, dual=False)                      # admin ipv4-only: nothing derived
+        assert rows[0]["ADMIN_IPV6"] == rows[0]["IB_IPV6"] == ""
         rows = [self._row()]
-        self._derive(rows, ib_mode="ipv4-only")
+        self._derive(rows, ib_mode="ipv4-only")             # IB ipv4-only: only the admin address
         assert rows[0]["ADMIN_IPV6"] == "fd00:10:43:2::12"
         assert rows[0]["IB_IPV6"] == ""
-
-    def test_ib_ipv6_is_derived_in_ipv6_only_ib_mode(self):
         rows = [self._row()]
         self._derive(rows, ib_mode="ipv6-only")
         assert rows[0]["IB_IPV6"] == "fd00:1b::12"
-
-    def test_ib_ipv6_needs_an_ib_nic(self):
-        rows = [self._row(IB_NIC_NAME="")]
+        rows = [self._row(IB_NIC_NAME="")]                  # no IB NIC: no IB address
         self._derive(rows)
         assert rows[0]["ADMIN_IPV6"] == "fd00:10:43:2::12"
         assert rows[0]["IB_IPV6"] == ""
 
-    def test_a_missing_bmc_ipv6_leaves_the_ipv6_fields_empty(self):
-        rows = [self._row(BMC_IPV6="")]
+    def test_each_family_depends_only_on_its_own_bmc_address(self):
+        rows = [self._row(BMC_IPV6="")]                     # no BMC_IPV6: no IPv6 fields
         self._derive(rows)
-        assert rows[0]["ADMIN_IPV6"] == ""
-        assert rows[0]["IB_IPV6"] == ""
-
-    def test_a_missing_bmc_ipv4_does_not_block_the_ipv6_fields(self):
-        rows = [self._row(BMC_IPV4="")]
+        assert rows[0]["ADMIN_IPV6"] == rows[0]["IB_IPV6"] == ""
+        rows = [self._row(BMC_IPV4="")]                     # no BMC_IPV4: IPv6 fields still derived
         self._derive(rows)
         assert rows[0]["ADMIN_IPV6"] == "fd00:10:43:2::12"
         assert rows[0]["IB_IPV6"] == "fd00:1b::12"

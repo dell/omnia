@@ -111,8 +111,7 @@ class TestLiveValidationFlow:
         assert len(warnings) == 1
         assert "'magellan' is deprecated" in warnings[0]
         assert "use 'idrac' instead" in warnings[0]
-
-    def test_the_alias_is_not_listed_as_an_allowed_value(self):
+        # ...and it is not offered as an allowed value
         errors, _warnings = flow.validate_discovery_config(
             {"discovery_mechanism": "bogus"}, LOGGER
         )

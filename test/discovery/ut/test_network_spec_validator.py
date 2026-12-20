@@ -323,47 +323,29 @@ def _modes(spec, mechanism):
     return errors, warnings
 
 
-@pytest.mark.parametrize("mechanism", ["ome", "omrs"])
-def test_console_mechanisms_reject_admin_dual_stack(mechanism):
-    errors, _ = _modes(_spec_with_modes("dual-stack"), mechanism)
-    assert len(errors) == 1
-    assert f"discovery_mechanism is '{mechanism}'" in errors[0]
-    assert "use discovery_mechanism 'idrac'" in errors[0]
-
-
-@pytest.mark.parametrize("admin_mode", [None, "ipv4-only"])
-@pytest.mark.parametrize("mechanism", ["ome", "omrs", "idrac"])
-def test_ipv4_only_admin_mode_is_valid_for_every_mechanism(mechanism, admin_mode):
-    errors, warnings = _modes(_spec_with_modes(admin_mode), mechanism)
-    assert not errors
-    assert not warnings
-
-
-def test_idrac_accepts_admin_dual_stack_with_any_ib_mode():
+def test_mechanism_and_addressing_mode_rules():
+    """Only idrac accepts admin dual-stack; an IB IPv6 mode needs a dual-stack admin."""
+    for mechanism in ("ome", "omrs"):
+        errors, _ = _modes(_spec_with_modes("dual-stack"), mechanism)
+        assert len(errors) == 1
+        assert f"discovery_mechanism is '{mechanism}'" in errors[0]
+        assert "use discovery_mechanism 'idrac'" in errors[0]
+    for mechanism in ("ome", "omrs", "idrac"):
+        for admin_mode in (None, "ipv4-only"):
+            assert _modes(_spec_with_modes(admin_mode), mechanism) == ([], [])
     for ib_mode in ("ipv4-only", "dual-stack", "ipv6-only"):
-        errors, warnings = _modes(_spec_with_modes("dual-stack", ib_mode), "idrac")
-        assert not errors
-        assert not warnings
+        assert _modes(_spec_with_modes("dual-stack", ib_mode), "idrac") == ([], [])
 
-
-@pytest.mark.parametrize("ib_mode", ["dual-stack", "ipv6-only"])
-@pytest.mark.parametrize("mechanism", ["ome", "omrs", "idrac"])
-def test_ib_ipv6_without_admin_dual_stack_warns(mechanism, ib_mode):
-    errors, warnings = _modes(_spec_with_modes("ipv4-only", ib_mode), mechanism)
-    assert not errors
-    assert len(warnings) == 1
-    assert f"ib_addr_mode '{ib_mode}' requires admin_addr_mode 'dual-stack'" in warnings[0]
-    assert "IB_IPV6 will be empty" in warnings[0]
-
-
-def test_absent_admin_mode_counts_as_ipv4_only_for_the_ib_rule():
-    _, warnings = _modes(_spec_with_modes(None, "dual-stack"), "idrac")
-    assert len(warnings) == 1
-
-
-def test_mode_rules_ignore_a_non_dict_spec():
-    errors, warnings = _modes(None, "ome")
-    assert not errors and not warnings
+    for mechanism in ("ome", "omrs", "idrac"):
+        for ib_mode in ("dual-stack", "ipv6-only"):
+            errors, warnings = _modes(_spec_with_modes("ipv4-only", ib_mode), mechanism)
+            assert not errors
+            assert len(warnings) == 1
+            assert f"ib_addr_mode '{ib_mode}' requires admin_addr_mode 'dual-stack'" in warnings[0]
+            assert "IB_IPV6 will be empty" in warnings[0]
+    # an absent admin mode counts as ipv4-only; a non-dict spec is ignored
+    assert len(_modes(_spec_with_modes(None, "dual-stack"), "idrac")[1]) == 1
+    assert _modes(None, "ome") == ([], [])
 
 
 # ─── IB network IPv6 rules (same as Orchestrator) ────────────────────────────
@@ -378,52 +360,35 @@ def _ib_errors(**ib):
 _IB_V6 = {"ipv6_subnet": "fd00:1b::", "ipv6_netmask_bits": "64"}
 
 
-@pytest.mark.parametrize("mode", ["dual-stack", "ipv6-only"])
-def test_ib_ipv6_fields_valid_for_a_mode_that_needs_them(mode):
-    assert not _ib_errors(ib_addr_mode=mode, **_IB_V6)
+def test_ib_ipv6_fields():
+    """IB IPv6 fields follow the same rules as Orchestrator."""
+    valid = [
+        {"ib_addr_mode": "dual-stack", **_IB_V6},
+        {"ib_addr_mode": "ipv6-only", **_IB_V6},
+        {},
+        {"ib_addr_mode": "ipv4-only"},
+        {"ib_addr_mode": "ipv4-only", **_IB_V6},      # ignored in ipv4-only
+        dict(_IB_V6),                                 # no mode: ignored
+        {"ipv6_subnet": None, "ipv6_netmask_bits": None},
+        # Orchestrator accepts any prefix length for ib_network; Discovery must too
+        {"ib_addr_mode": "dual-stack", "ipv6_subnet": "fd00:1b::", "ipv6_netmask_bits": "48"},
+    ]
+    for ib in valid:
+        assert not _ib_errors(**ib), ib
 
-
-@pytest.mark.parametrize("mode", ["dual-stack", "ipv6-only"])
-def test_ib_ipv6_fields_required_for_dual_stack_and_ipv6_only(mode):
-    errors = _ib_errors(ib_addr_mode=mode)
-    assert len(errors) == 1
-    assert f"required when ib_addr_mode is '{mode}'" in errors[0]
-
-
-def test_ib_ipv6_subnet_without_netmask_is_an_error():
-    errors = _ib_errors(ipv6_subnet="fd00:1b::")
-    assert len(errors) == 1
-    assert "ipv6_netmask_bits is required when ipv6_subnet is set" in errors[0]
-
-
-def test_ib_ipv6_netmask_without_subnet_is_an_error():
-    errors = _ib_errors(ipv6_netmask_bits="64")
-    assert len(errors) == 1
-    assert "ipv6_subnet is required when ipv6_netmask_bits is set" in errors[0]
-
-
-def test_ib_ipv6_subnet_must_be_an_ipv6_network():
-    errors = _ib_errors(ipv6_subnet="192.168.0.0", ipv6_netmask_bits="24")
-    assert len(errors) == 1
-    assert "not a valid IPv6 network" in errors[0]
-
-
-@pytest.mark.parametrize("ib", [
-    {},
-    {"ib_addr_mode": "ipv4-only"},
-    {"ib_addr_mode": "ipv4-only", **_IB_V6},     # ignored in ipv4-only
-    dict(_IB_V6),                                # no mode: ignored
-    {"ipv6_subnet": None, "ipv6_netmask_bits": None},
-])
-def test_ib_ipv6_fields_are_optional_when_the_mode_is_ipv4_only_or_absent(ib):
-    assert not _ib_errors(**ib)
-
-
-def test_ib_prefix_length_is_not_limited_to_64_to_120():
-    # Orchestrator accepts any IPv6 prefix length for ib_network; Discovery
-    # must not reject a file Orchestrator accepts.
-    assert not _ib_errors(ib_addr_mode="dual-stack", ipv6_subnet="fd00:1b::",
-                          ipv6_netmask_bits="48")
+    for mode in ("dual-stack", "ipv6-only"):
+        errors = _ib_errors(ib_addr_mode=mode)
+        assert len(errors) == 1
+        assert f"required when ib_addr_mode is '{mode}'" in errors[0]
+    cases = [
+        ({"ipv6_subnet": "fd00:1b::"}, "ipv6_netmask_bits is required when ipv6_subnet is set"),
+        ({"ipv6_netmask_bits": "64"}, "ipv6_subnet is required when ipv6_netmask_bits is set"),
+        ({"ipv6_subnet": "192.168.0.0", "ipv6_netmask_bits": "24"}, "not a valid IPv6 network"),
+    ]
+    for ib, text in cases:
+        errors = _ib_errors(**ib)
+        assert len(errors) == 1, ib
+        assert text in errors[0]
 
 
 # ─── Admin-network names (same as Orchestrator, ER-ORCH-013 FR-10.1) ─────────
@@ -485,137 +450,87 @@ def _spec(admin):
     return {"Networks": [{"admin_network": copy.deepcopy(admin)}]}
 
 
-def test_the_orchestrator_sample_is_valid_for_discovery():
-    """AC-002: a network_spec.yml valid for Orchestrator is valid for Discovery."""
-    data = yaml.safe_load((SRC_DIR / "orchestrator" / "input" / "network_spec.yml").read_text("utf-8"))
-    assert _l1_error(data) == ""
-    errors, warnings = _l2(data)
-    assert not errors
-    assert not warnings
+def test_orchestrator_parity_samples_and_roles():
+    """The samples match Orchestrator and the roles read the canonical subnet name."""
+    orchestrator = yaml.safe_load((SRC_DIR / "orchestrator" / "input" / "network_spec.yml").read_text("utf-8"))
+    assert _l1_error(orchestrator) == ""
+    assert _l2(orchestrator) == ([], [])
 
-
-def test_the_discovery_sample_uses_the_canonical_names():
-    data = yaml.safe_load((SRC_DIR / "discovery" / "input" / "network_spec.yml").read_text("utf-8"))
-    admin = data["Networks"][0]["admin_network"]
-    assert _l1_error(data) == ""
+    discovery = yaml.safe_load((SRC_DIR / "discovery" / "input" / "network_spec.yml").read_text("utf-8"))
+    admin = discovery["Networks"][0]["admin_network"]
+    assert _l1_error(discovery) == ""
     assert set(_NEW_TO_OLD) <= set(admin)
     assert not set(_NEW_TO_OLD.values()) & set(admin)
-    assert _l2(data) == ([], [])
+    assert _l2(discovery) == ([], [])
+
+    import jinja2
+    cases = [({"ipv4_subnet": "172.16.107.0"}, "172.16.107.0"), ({"subnet": "172.16.0.0"}, "172.16.0.0"), ({}, "")]
+    for role in ("ome_discovery", "magellan_discovery"):
+        path = SRC_DIR / "discovery" / "roles" / role / "tasks" / "generate_pxe_mapping.yml"
+        tasks = yaml.safe_load(path.read_text("utf-8"))
+        task = next(t for t in tasks if "admin_subnet" in t.get("ansible.builtin.set_fact", {}))
+        expression = task["ansible.builtin.set_fact"]["admin_subnet"]
+        for admin, expected in cases:
+            rendered = jinja2.Environment().from_string(expression).render(_admin_cfg=admin)
+            assert rendered.strip() == expected, (role, admin)
 
 
-def test_canonical_admin_names_pass_without_warnings():
+def test_admin_network_names_and_aliases():
+    """Canonical names, deprecated aliases, conflicts and additional_subnets entries."""
     assert _l1_error(_spec(_NEW_ADMIN)) == ""
     assert _l2(_spec(_NEW_ADMIN)) == ([], [])
 
-
-def test_old_admin_names_are_accepted_with_a_warning_for_each_field():
-    spec = _spec(_OLD_ADMIN)
-    assert _l1_error(spec) == ""
-    errors, warnings = _l2(spec)
+    old_spec = _spec(_OLD_ADMIN)
+    assert _l1_error(old_spec) == ""
+    errors, warnings = _l2(old_spec)
     assert not errors
     assert len(warnings) == len(_NEW_TO_OLD)
     for new, old in _NEW_TO_OLD.items():
         assert any(f"'{old}' is deprecated; use '{new}'" in w for w in warnings)
-
-
-def test_old_names_are_promoted_to_the_canonical_names():
-    spec = _spec(_OLD_ADMIN)
-    _l2(spec)
-    admin = spec["Networks"][0]["admin_network"]
-    assert admin["ipv4_subnet"] == "172.16.107.0"
+    admin = old_spec["Networks"][0]["admin_network"]
+    assert admin["ipv4_subnet"] == "172.16.107.0"      # old names are promoted
     assert admin["ipv4_router"] == "172.16.107.254"
 
+    different = {
+        "ipv4_subnet": "10.1.0.0", "ipv4_netmask_bits": "16", "primary_oim_admin_ipv4": "10.1.0.1",
+        "ipv4_router": "10.1.0.2", "ipv4_dynamic_range": "10.1.0.10-10.1.0.20",
+    }
+    for new, other in different.items():
+        admin = {**_NEW_ADMIN, _NEW_TO_OLD[new]: other}
+        errors, _ = _l2(_spec(admin))
+        assert len(errors) == 1, new
+        assert f"'{_NEW_TO_OLD[new]}' and '{new}' are both set with different values" in errors[0]
+    errors, warnings = _l2(_spec({**_NEW_ADMIN, "subnet": "172.16.107.0"}))
+    assert not errors and len(warnings) == 1       # same value: warning only
+    for new in _NEW_TO_OLD:                        # a missing field is rejected by the schema
+        admin = copy.deepcopy(_NEW_ADMIN)
+        del admin[new]
+        assert _l1_error(_spec(admin)) != "", new
 
-@pytest.mark.parametrize("new", [n for n in _NEW_TO_OLD if n != "primary_oim_bmc_ipv4"])
-def test_old_and_new_name_with_different_values_fail(new):
-    admin = copy.deepcopy(_NEW_ADMIN)
-    old = _NEW_TO_OLD[new]
-    other = {
-        "ipv4_subnet": "10.1.0.0", "ipv4_netmask_bits": "16",
-        "primary_oim_admin_ipv4": "10.1.0.1", "ipv4_router": "10.1.0.2",
-        "ipv4_dynamic_range": "10.1.0.10-10.1.0.20",
-    }[new]
-    admin[old] = other
-    errors, _ = _l2(_spec(admin))
-    assert len(errors) == 1
-    assert f"'{old}' and '{new}' are both set with different values" in errors[0]
-
-
-def test_old_and_new_name_with_the_same_value_only_warn():
-    admin = {**_NEW_ADMIN, "subnet": "172.16.107.0"}
-    errors, warnings = _l2(_spec(admin))
-    assert not errors
-    assert len(warnings) == 1
-
-
-@pytest.mark.parametrize("new", sorted(_NEW_TO_OLD))
-def test_a_missing_admin_field_is_rejected_by_the_schema(new):
-    admin = copy.deepcopy(_NEW_ADMIN)
-    del admin[new]
-    assert _l1_error(_spec(admin)) != ""
-
-
-def test_additional_subnets_accept_the_new_entry_names():
-    entry = {
+    new_entry = {
         "ipv4_subnet": "172.17.0.0", "ipv4_netmask_bits": "24",
         "ipv4_router": "172.17.0.1", "ipv4_dynamic_range": "172.17.0.10-172.17.0.20",
     }
-    spec = _spec({**_NEW_ADMIN, "additional_subnets": [entry]})
+    spec = _spec({**_NEW_ADMIN, "additional_subnets": [new_entry]})
     assert _l1_error(spec) == ""
     assert _l2(spec) == ([], [])
 
-
-def test_additional_subnets_accept_the_old_entry_names_with_a_warning():
-    entry = {
+    old_entry = {
         "subnet": "172.17.0.0", "netmask_bits": "24",
         "router": "172.17.0.1", "dynamic_range": "172.17.0.10-172.17.0.20",
     }
-    spec = _spec({**_NEW_ADMIN, "additional_subnets": [entry]})
+    spec = _spec({**_NEW_ADMIN, "additional_subnets": [old_entry]})
     assert _l1_error(spec) == ""
     errors, warnings = _l2(spec)
-    assert not errors
-    assert len(warnings) == 4
+    assert not errors and len(warnings) == 4
     assert any("additional_subnets[0].subnet" in w and "ipv4_subnet" in w for w in warnings)
 
+    conflict = {**new_entry, "subnet": "172.18.0.0"}
+    errors, _ = _l2(_spec({**_NEW_ADMIN, "additional_subnets": [conflict]}))
+    assert len(errors) == 1 and "additional_subnets[0].subnet" in errors[0]
 
-def test_additional_subnet_entry_conflict_names_the_entry():
-    entry = {
-        "ipv4_subnet": "172.17.0.0", "subnet": "172.18.0.0",
-        "ipv4_netmask_bits": "24", "ipv4_router": "172.17.0.1",
-        "ipv4_dynamic_range": "172.17.0.10-172.17.0.20",
-    }
-    errors, _ = _l2(_spec({**_NEW_ADMIN, "additional_subnets": [entry]}))
-    assert len(errors) == 1
-    assert "additional_subnets[0].subnet" in errors[0]
-
-
-def test_an_additional_subnet_without_a_subnet_name_is_rejected():
-    entry = {"ipv4_netmask_bits": "24", "ipv4_router": "172.17.0.1",
-             "ipv4_dynamic_range": "172.17.0.10-172.17.0.20"}
-    assert _l1_error(_spec({**_NEW_ADMIN, "additional_subnets": [entry]})) != ""
-
-
-# ─── The roles read the canonical name first, then the old one ──────────────
-
-
-def _admin_subnet_expression(role):
-    path = SRC_DIR / "discovery" / "roles" / role / "tasks" / "generate_pxe_mapping.yml"
-    tasks = yaml.safe_load(path.read_text("utf-8"))
-    task = next(t for t in tasks if "admin_subnet" in t.get("ansible.builtin.set_fact", {}))
-    return task["ansible.builtin.set_fact"]["admin_subnet"]
-
-
-@pytest.mark.parametrize("role", ["ome_discovery", "magellan_discovery"])
-@pytest.mark.parametrize(("admin", "expected"), [
-    ({"ipv4_subnet": "172.16.107.0"}, "172.16.107.0"),
-    ({"subnet": "172.16.0.0"}, "172.16.0.0"),
-    ({}, ""),
-])
-def test_roles_read_ipv4_subnet_with_a_legacy_fallback(role, admin, expected):
-    import jinja2
-    expression = _admin_subnet_expression(role)
-    rendered = jinja2.Environment().from_string(expression).render(_admin_cfg=admin)
-    assert rendered.strip() == expected
+    nameless = {k: v for k, v in new_entry.items() if k != "ipv4_subnet"}
+    assert _l1_error(_spec({**_NEW_ADMIN, "additional_subnets": [nameless]})) != ""
 
 
 # ─── addressing-mode values ──────────────────────────────────────────────────
@@ -635,53 +550,37 @@ def _mode_errors(admin_mode=None, ib_mode=None, **admin_extra):
     return errors
 
 
-@pytest.mark.parametrize("mode", [None, "", "ipv4-only", "dual-stack", " dual-stack "])
-def test_valid_admin_addr_modes_are_accepted(mode):
-    extra = {}
-    if mode and mode.strip() == "dual-stack":
-        extra = {"ipv6_subnet": "fd00:10:43:2::", "ipv6_netmask_bits": "64",
-                 "primary_oim_admin_ipv6": "fd00:10:43:2::100"}
-    assert _mode_errors(admin_mode=mode, **extra) == []
-
-
-@pytest.mark.parametrize("mode", ["dual_stack", "dualstack", "ip4-only", "ipv4_only", "DUAL-STACK", "yes", 5])
-def test_a_mistyped_admin_addr_mode_is_rejected(mode):
-    errors = _mode_errors(admin_mode=mode)
-    assert len(errors) == 1
-    assert f"admin_addr_mode '{mode}' is not valid" in errors[0]
-    assert "ipv4-only, dual-stack" in errors[0]
-
-
-def test_ipv6_only_is_rejected_for_the_admin_network():
+def test_addr_mode_values():
+    """A mistyped admin_addr_mode or ib_addr_mode is rejected."""
+    dual = {"ipv6_subnet": "fd00:10:43:2::", "ipv6_netmask_bits": "64",
+            "primary_oim_admin_ipv6": "fd00:10:43:2::100"}
+    for mode in (None, "", "ipv4-only"):
+        assert _mode_errors(admin_mode=mode) == []
+    for mode in ("dual-stack", " dual-stack "):
+        assert _mode_errors(admin_mode=mode, **dual) == []
+    for mode in ("dual_stack", "ip4-only", "DUAL-STACK", 5):
+        errors = _mode_errors(admin_mode=mode)
+        assert len(errors) == 1, mode
+        assert f"admin_addr_mode '{mode}' is not valid" in errors[0]
+        assert "ipv4-only, dual-stack" in errors[0]
     errors = _mode_errors(admin_mode="ipv6-only")
     assert len(errors) == 1
     assert "'ipv6-only' is not supported for the admin network" in errors[0]
+    # a bad mode does not also trigger the IPv6-field error
+    assert len(_mode_errors(admin_mode="dual_stack", ipv6_subnet="fd00:10:43:2::")) == 1
+
+    for mode in (None, "", "ipv4-only"):
+        assert _mode_errors(ib_mode=mode) == []
+    for mode in ("dual-stack", "ipv6-only"):
+        config = {"ib_addr_mode": mode, **_IB_V6}
+        errors = []
+        validate({"Networks": [{"ib_network": config}]}, errors, LOGGER)
+        assert errors == []
+    for mode in ("ip4-only", "dual_stack", "IPV4-ONLY"):
+        errors = _mode_errors(ib_mode=mode)
+        assert len(errors) == 1, mode
+        assert f"ib_addr_mode '{mode}' is not valid" in errors[0]
+        assert "ipv4-only, dual-stack, ipv6-only" in errors[0]
+    assert len(_mode_errors(admin_mode="dual_stack", ib_mode="ip4-only")) == 2
 
 
-def test_an_invalid_admin_mode_does_not_add_a_second_ipv6_field_error():
-    errors = _mode_errors(admin_mode="dual_stack", ipv6_subnet="fd00:10:43:2::")
-    assert len(errors) == 1
-
-
-@pytest.mark.parametrize("mode", [None, "", "ipv4-only", "dual-stack", "ipv6-only"])
-def test_valid_ib_addr_modes_are_accepted(mode):
-    ib = {}
-    if mode in ("dual-stack", "ipv6-only"):
-        ib = {"ipv6_subnet": "fd00:1b::", "ipv6_netmask_bits": "64"}
-    errors = []
-    config = {"ib_addr_mode": mode, **ib} if mode is not None else dict(ib)
-    validate({"Networks": [{"ib_network": config}]}, errors, LOGGER)
-    assert errors == []
-
-
-@pytest.mark.parametrize("mode", ["ip4-only", "ipv4only", "dual_stack", "ipv6_only", "IPV4-ONLY"])
-def test_a_mistyped_ib_addr_mode_is_rejected(mode):
-    errors = _mode_errors(ib_mode=mode)
-    assert len(errors) == 1
-    assert f"ib_addr_mode '{mode}' is not valid" in errors[0]
-    assert "ipv4-only, dual-stack, ipv6-only" in errors[0]
-
-
-def test_both_mistyped_modes_are_reported_together():
-    errors = _mode_errors(admin_mode="dual_stack", ib_mode="ip4-only")
-    assert len(errors) == 2

@@ -388,10 +388,6 @@ def test_unspecified_ipv6_rejected():
         "-leading-hyphen.example.com",
         "trailing-hyphen-.example.com",
         "",
-        "999.1.1.1",          # out-of-range IPv4 is not a hostname
-        "300.300.300.300",
-        "10.0.0",             # truncated IPv4 is not a hostname
-        "1.2.3",
     ],
 )
 def test_invalid_hostname_rejected(bad_value):
@@ -400,31 +396,22 @@ def test_invalid_hostname_rejected(bad_value):
     assert errors
 
 
-@pytest.mark.parametrize(
-    "address",
-    [
-        "fec0::1",              # site-local
-        "::ffff:10.0.0.1",      # IPv4-mapped
-        "fd00::1%eth0",         # zone index
-        "2001:db8::1%eth0",
-    ],
-)
-def test_only_global_unicast_and_unique_local_ipv6_is_accepted(address):
-    errors = []
-    validate({"ome_host": address}, errors, LOGGER)
-    assert errors
+def test_malformed_ipv4_and_non_global_ipv6_hosts_are_rejected():
+    rejected = [
+        "999.1.1.1", "300.300.300.300", "10.0.0", "1.2.3",       # malformed IPv4 is not a hostname
+        "fec0::1", "::ffff:10.0.0.1",                            # site-local, IPv4-mapped
+        "fd00::1%eth0", "2001:db8::1%eth0",                      # zone index
+    ]
+    for address in rejected:
+        errors = []
+        validate({"ome_host": address}, errors, LOGGER)
+        assert errors, address
 
 
-@pytest.mark.parametrize("mechanism", ["idrac", "magellan"])
-def test_idrac_needs_no_console_address(mechanism):
+def test_idrac_needs_no_console_address_and_magellan_is_a_deprecated_alias():
     errors, warnings = [], []
-    validate({"discovery_mechanism": mechanism}, errors, LOGGER, warnings=warnings)
-    assert not errors
-    assert bool(warnings) == (mechanism == "magellan")
-
-
-def test_magellan_warning_names_the_replacement():
-    errors, warnings = [], []
+    validate({"discovery_mechanism": "idrac"}, errors, LOGGER, warnings=warnings)
+    assert not errors and not warnings
     validate({"discovery_mechanism": "magellan"}, errors, LOGGER, warnings=warnings)
     assert not errors
     assert any("'magellan' is deprecated" in w and "'idrac'" in w for w in warnings)

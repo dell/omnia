@@ -531,18 +531,18 @@ class TestIdracIpv6Collection:
         assert info["bmc_ipv6"] == "fd00::99"
 
     @mock.patch("time.sleep")
-    @pytest.mark.parametrize("address", ["fec0::1", "::ffff:10.0.0.1", "fd00::1%eth0"])
-    def test_non_global_non_ula_addresses_are_skipped(self, mock_sleep, address):
-        responses = _build_redfish_responses_with_ipv6([
-            {"Address": address, "PrefixLength": 64},
-            {"Address": "fd00::99", "PrefixLength": 64},
-        ])
-        with mock.patch("requests.Session") as MockSession:
-            MockSession.return_value = self._mock_session(responses)
-            info = mag.collect_server_inventory(
-                _ADMIN_SERVER, "admin", "password", "", False, 10, 1,
-            )
-        assert info["bmc_ipv6"] == "fd00::99"
+    def test_non_global_non_ula_addresses_are_skipped(self, mock_sleep):
+        for address in ("fec0::1", "::ffff:10.0.0.1", "fd00::1%eth0"):
+            responses = _build_redfish_responses_with_ipv6([
+                {"Address": address, "PrefixLength": 64},
+                {"Address": "fd00::99", "PrefixLength": 64},
+            ])
+            with mock.patch("requests.Session") as MockSession:
+                MockSession.return_value = self._mock_session(responses)
+                info = mag.collect_server_inventory(
+                    _ADMIN_SERVER, "admin", "password", "", False, 10, 1,
+                )
+            assert info["bmc_ipv6"] == "fd00::99", address
 
     @mock.patch("time.sleep")
     def test_bmc_ipv4_unchanged_when_ipv6_collected(self, mock_sleep):
