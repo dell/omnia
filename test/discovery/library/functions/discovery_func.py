@@ -2622,8 +2622,9 @@ def _read_discovery_report_raw(host) -> Dict[str, Any]:
         result["error"] = "No discovery report files found"
         return result
 
-    # Read the first (latest) report file
-    report_path = files[0].strip()
+    # `find` lists files in directory order, so pick the newest report by its
+    # timestamped name (bmc_discovery_report_YYYYMMDDTHHMMSS.csv)
+    report_path = max((f.strip() for f in files), key=lambda f: f.rsplit("/", 1)[-1])
     cmd_result = run_on_host(host, build_cmd("cat_file", path=report_path))
     if cmd_result.rc != 0 or not cmd_result.stdout.strip():
         result["error"] = f"Could not read discovery report: {report_path}"
