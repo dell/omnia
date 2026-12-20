@@ -5,10 +5,10 @@
   "properties": {
     "discovery_mechanism": {
       "type": "string",
-      "enum": ["ome", "omrs", "idrac", "magellan"],
+      "enum": ["ome", "omrs", "idrac"],
       "default": "ome",
-      "description": "Console used for BMC discovery: 'ome' (Dell OpenManage Enterprise), 'omrs' (Dell OpenManage Rack Scale (OMRS)) or 'idrac' (direct iDRAC Redfish; 'magellan' is a deprecated alias). Defaults to 'ome' when omitted.",
-      "errorMessage": "discovery_mechanism must be 'ome', 'omrs' or 'idrac' ('magellan' is a deprecated alias)."
+      "description": "Console used for BMC discovery: 'ome' (Dell OpenManage Enterprise), 'omrs' (Dell OpenManage Rack Scale (OMRS)) or 'idrac' (direct iDRAC Redfish; renamed from 'magellan', which is no longer accepted). Defaults to 'ome' when omitted.",
+      "errorMessage": "discovery_mechanism must be 'ome', 'omrs' or 'idrac' ('magellan' was renamed 'idrac')."
     },
     "ome_host": {
       "description": "Address of the Dell OpenManage Enterprise (OME) instance: hostname, IPv4 or IPv6. Required and validated only when discovery_mechanism is 'ome'; ignored otherwise. Replaces the deprecated 'ome_ip' name."

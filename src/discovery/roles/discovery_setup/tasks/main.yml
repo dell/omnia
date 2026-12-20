@@ -185,23 +185,6 @@
     cacheable: true
   when: not discovery_cleanup_requested | bool
 
-# The former "magellan" mechanism is now "idrac". The configured value is kept
-# in discovery_mechanism_configured so input validation can warn about the
-# deprecated name; every later step uses the canonical name.
-- name: Normalize a deprecated discovery mechanism name
-  ansible.builtin.set_fact:
-    discovery_mechanism_configured: "{{ discovery_mechanism }}"
-    discovery_mechanism: "{{ discovery_mechanism_aliases[discovery_mechanism] | default(discovery_mechanism) }}"
-    cacheable: true
-  when: not discovery_cleanup_requested | bool
-
-- name: Warn about a deprecated discovery mechanism name
-  ansible.builtin.debug:
-    msg: "{{ discovery_mechanism_alias_warning_msg }}"
-  when:
-    - not discovery_cleanup_requested | bool
-    - discovery_mechanism_configured != discovery_mechanism
-
 - name: Require a supported discovery mechanism
   ansible.builtin.assert:
     that:

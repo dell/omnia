@@ -36,9 +36,6 @@ job_delay: "30"
 # (ip_var is empty) and uses the generic BMC credentials (bmc_username /
 # bmc_password) shared with other direct-BMC flows.
 discovery_mechanism_default: "ome"
-# Deprecated mechanism names accepted for one release, mapped to the canonical name.
-discovery_mechanism_aliases:
-  magellan: "idrac"
 discovery_mechanism_profiles:
   ome:
     label: "OME"

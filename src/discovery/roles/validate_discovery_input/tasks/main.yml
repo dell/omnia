@@ -45,7 +45,7 @@
     input_project_dir: "{{ input_project_dir }}"
     schema_dir: "{{ discovery_schema_dir }}"
     log_dir: "{{ log_dir }}"
-    discovery_mechanism: "{{ discovery_mechanism_configured | default(discovery_mechanism | default('')) }}"
+    discovery_mechanism: "{{ discovery_mechanism | default('') }}"
   register: discovery_validation_result
 
 # Report results

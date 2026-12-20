@@ -27,8 +27,7 @@
 #   idrac    - Direct iDRAC Redfish. Uses no console address; reads the admin
 #              inventory and bmc_redfish_config instead. Supports
 #              admin_addr_mode "ipv4-only" and "dual-stack".
-#              ("magellan" is the deprecated former name, accepted for one
-#              release with a warning.)
+#              ("magellan" was renamed "idrac" and is no longer accepted.)
 # Default: "ome"
 # Only the credentials of the selected mechanism are requested. They are
 # collected and encrypted by the Discovery credentials flow

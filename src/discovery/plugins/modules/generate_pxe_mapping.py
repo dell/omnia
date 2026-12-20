@@ -152,7 +152,7 @@ options:
         type: bool
         default: false
     discovery_mechanism:
-        description: Discovery mechanism (ome, omrs or idrac; magellan is a deprecated alias of idrac). Controls how FUNCTIONAL_GROUP_NAME and GROUP_NAME are resolved.
+        description: Discovery mechanism (ome, omrs or idrac). Controls how FUNCTIONAL_GROUP_NAME and GROUP_NAME are resolved.
         required: false
         type: str
         default: "ome"
@@ -196,8 +196,8 @@ omitted_servers:
 
 DEFAULT_FUNCTIONAL_GROUP = "slurm_node_rhel_10_0_aarch64"
 
-# "magellan" is the deprecated former name of the "idrac" mechanism.
-IDRAC_MECHANISMS = ("idrac", "magellan")
+# "magellan" was the former name of the "idrac" mechanism and is not accepted.
+IDRAC_MECHANISMS = ("idrac",)
 PARENT_TAG_SOURCE_PREFIX = "service_kube_node_"
 
 # Supported architectures in functional group names

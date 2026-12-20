@@ -50,9 +50,9 @@
     - name: Include iDRAC discovery role (direct iDRAC Redfish)
       ansible.builtin.include_role:
         name: magellan_discovery
-      when: (discovery_mechanism | default('ome')) in ['idrac', 'magellan']
+      when: (discovery_mechanism | default('ome')) == 'idrac'
 
     - name: Fail on unsupported discovery mechanism
       ansible.builtin.fail:
         msg: "Unsupported discovery_mechanism: '{{ discovery_mechanism | default('ome') }}'. Use 'ome', 'omrs' or 'idrac'."
-      when: (discovery_mechanism | default('ome')) not in ['ome', 'omrs', 'idrac', 'magellan']
+      when: (discovery_mechanism | default('ome')) not in ['ome', 'omrs', 'idrac']

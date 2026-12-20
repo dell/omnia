@@ -487,7 +487,7 @@ def run_module() -> None:
             mechanism = str(config_data.get("discovery_mechanism") or "ome")
             _validate_mechanism_modes(
                 network_spec_data,
-                {"magellan": "idrac"}.get(mechanism, mechanism),
+                mechanism,
                 ns_errors, logger, warnings=ns_warnings,
             )
         if ns_errors:

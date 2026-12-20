@@ -199,7 +199,7 @@ class TestExtractNumber:
 
 def _select_fg_source(server, discovery_mechanism):
     """Reproduce the source-field selection logic from main()."""
-    if discovery_mechanism == "magellan":
+    if discovery_mechanism == "idrac":
         return server.get("functional_group", "").strip()
     return server.get("group_name", "").strip()
 
@@ -213,7 +213,7 @@ class TestMagellanVsOmeGroupSource:
             "functional_group": "slurm_node_rhel_10_0_x86_64",
             "group_name": "SU1",
         }
-        fg = _select_fg_source(server, "magellan")
+        fg = _select_fg_source(server, "idrac")
         assert fg == "slurm_node_rhel_10_0_x86_64"
 
     def test_ome_reads_group_name_ignores_functional_group(self):
@@ -228,7 +228,7 @@ class TestMagellanVsOmeGroupSource:
     def test_magellan_empty_functional_group_yields_empty(self):
         # When functional_group is blank, the caller falls back to the default.
         server = {"functional_group": "", "group_name": "SU1"}
-        fg = _select_fg_source(server, "magellan")
+        fg = _select_fg_source(server, "idrac")
         assert fg == ""
 
     def test_ome_empty_group_name_yields_empty(self):
@@ -278,7 +278,7 @@ class TestCanonicalHeaders:
 
 def _resolve_group_name(server, discovery_mechanism, default="grp0"):
     """Reproduce the GROUP_NAME derivation logic from main()."""
-    if discovery_mechanism == "magellan":
+    if discovery_mechanism == "idrac":
         return server.get("group_name", "").strip() or default
     # OME/OMRS: derive SU from BMC hostname, then from group name, then default.
     bmc_hostname = server.get("idrac_hostname", "")
@@ -294,16 +294,16 @@ class TestMagellanGroupNameDerivation:
 
     def test_magellan_uses_server_group_name_directly(self):
         server = {"group_name": "grp5"}
-        assert _resolve_group_name(server, "magellan") == "grp5"
+        assert _resolve_group_name(server, "idrac") == "grp5"
 
     def test_magellan_falls_back_to_default(self):
         server = {"group_name": ""}
-        assert _resolve_group_name(server, "magellan") == "grp0"
+        assert _resolve_group_name(server, "idrac") == "grp0"
 
     def test_magellan_skips_su_extraction(self):
         # Even if idrac_hostname contains an SU pattern, magellan ignores it.
         server = {"group_name": "grp3", "idrac_hostname": "idrac-SU5R2OU1C1"}
-        assert _resolve_group_name(server, "magellan") == "grp3"
+        assert _resolve_group_name(server, "idrac") == "grp3"
 
     def test_ome_derives_su_from_hostname(self):
         server = {"idrac_hostname": "idrac-SU5R2OU1C1", "group_name": ""}

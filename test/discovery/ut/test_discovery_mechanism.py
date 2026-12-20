@@ -103,14 +103,13 @@ class TestLiveValidationFlow:
         assert not errors
         assert not warnings
 
-    def test_magellan_is_a_deprecated_alias_of_idrac(self):
-        errors, warnings = flow.validate_discovery_config(
+    def test_magellan_was_renamed_idrac_and_is_rejected(self):
+        errors, _warnings = flow.validate_discovery_config(
             {"discovery_mechanism": "magellan"}, LOGGER
         )
-        assert not errors
-        assert len(warnings) == 1
-        assert "'magellan' is deprecated" in warnings[0]
-        assert "use 'idrac' instead" in warnings[0]
+        assert len(errors) == 1
+        assert "'magellan' is no longer supported" in errors[0]
+        assert "use 'idrac' instead" in errors[0]
         # ...and it is not offered as an allowed value
         errors, _warnings = flow.validate_discovery_config(
             {"discovery_mechanism": "bogus"}, LOGGER
@@ -390,9 +389,7 @@ class TestMechanismContract:
         properties = schema["properties"]
         # The selector enum lists every selectable mechanism (the full registry),
         # not just the console subset handled by ome_server_inventory.
-        assert set(properties["discovery_mechanism"]["enum"]) == (
-            set(flow.DISCOVERY_MECHANISMS) | set(flow.DISCOVERY_MECHANISM_ALIASES)
-        )
+        assert set(properties["discovery_mechanism"]["enum"]) == set(flow.DISCOVERY_MECHANISMS)
         for profile in _common_vars()["discovery_mechanism_profiles"].values():
             # Non-console mechanisms (idrac) have no console address var.
             if profile["host_var"]:

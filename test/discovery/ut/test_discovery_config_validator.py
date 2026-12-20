@@ -408,13 +408,13 @@ def test_malformed_ipv4_and_non_global_ipv6_hosts_are_rejected():
         assert errors, address
 
 
-def test_idrac_needs_no_console_address_and_magellan_is_a_deprecated_alias():
+def test_idrac_needs_no_console_address_and_magellan_is_rejected():
     errors, warnings = [], []
     validate({"discovery_mechanism": "idrac"}, errors, LOGGER, warnings=warnings)
     assert not errors and not warnings
     validate({"discovery_mechanism": "magellan"}, errors, LOGGER, warnings=warnings)
-    assert not errors
-    assert any("'magellan' is deprecated" in w and "'idrac'" in w for w in warnings)
+    assert len(errors) == 1
+    assert "'magellan' is no longer supported" in errors[0] and "'idrac'" in errors[0]
 
 
 def test_omrs_hostname_accepted():

@@ -293,14 +293,14 @@ class TestMain:
                 row="2", rack="1", uslot="4",
             )
         ]
-        _, _, output = run_module(servers, discovery_mechanism="magellan")
+        _, _, output = run_module(servers, discovery_mechanism="idrac")
         row = read_rows(output)[0]
         assert row["FUNCTIONAL_GROUP_NAME"] == "fg_gpu_rhel_10_0_x86_64"
         assert row["GROUP_NAME"] == "SU9"
         assert row["XNAME"] == "x1002c1s0b4n0"
 
     def test_magellan_without_a_group_uses_the_module_default(self, run_module):
-        _, _, output = run_module([server("MAG1")], discovery_mechanism="magellan")
+        _, _, output = run_module([server("MAG1")], discovery_mechanism="idrac")
         assert read_rows(output)[0]["GROUP_NAME"] == "grp0"
 
     def test_duplicate_xnames_fail_naming_both_rows(self, run_module):
@@ -350,20 +350,19 @@ class TestIdracDualStack:
     """The iDRAC mechanism writes BMC_IPV6 and derives IPv6 fields from it."""
 
     def test_dual_stack_derives_each_family_from_its_own_bmc_address(self, run_module):
-        for mechanism in ("idrac", "magellan"):       # magellan is the deprecated alias
-            servers = [idrac_server("A", "10.43.1.16", "fd00:10:43:1::12")]
-            exited, _, output = run_module(
-                servers, discovery_mechanism=mechanism, admin_addr_mode="dual-stack",
-                ib_addr_mode="dual-stack", **ADMIN_V6,
-            )
-            row = read_rows(output)[0]
-            assert row["BMC_IPV4"] == "10.43.1.16"
-            assert row["BMC_IPV6"] == "fd00:10:43:1::12"
-            assert row["ADMIN_IPV4"] == "172.16.1.16"
-            assert row["ADMIN_IPV6"] == "fd00:10:43:2::12"
-            assert row["IB_IPV4"] == "192.168.1.16"
-            assert row["IB_IPV6"] == "fd00:1b::12"
-            assert exited.result["admin_ipv6_status"] == {"A": "derived"}
+        servers = [idrac_server("A", "10.43.1.16", "fd00:10:43:1::12")]
+        exited, _, output = run_module(
+            servers, discovery_mechanism="idrac", admin_addr_mode="dual-stack",
+            ib_addr_mode="dual-stack", **ADMIN_V6,
+        )
+        row = read_rows(output)[0]
+        assert row["BMC_IPV4"] == "10.43.1.16"
+        assert row["BMC_IPV6"] == "fd00:10:43:1::12"
+        assert row["ADMIN_IPV4"] == "172.16.1.16"
+        assert row["ADMIN_IPV6"] == "fd00:10:43:2::12"
+        assert row["IB_IPV4"] == "192.168.1.16"
+        assert row["IB_IPV6"] == "fd00:1b::12"
+        assert exited.result["admin_ipv6_status"] == {"A": "derived"}
 
     def test_ipv4_only_leaves_every_ipv6_column_empty(self, run_module):
         servers = [idrac_server("A", "10.43.1.16", "fd00:10:43:1::12")]

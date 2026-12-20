@@ -25,9 +25,9 @@ DISCOVERY_MECHANISM_INVALID_MSG = (
     "discovery_config: discovery_mechanism '{}' is not supported. "
     "Allowed values: {}."
 )
-DISCOVERY_MECHANISM_ALIAS_WARNING_MSG = (
-    "discovery_config: discovery_mechanism '{old_name}' is deprecated; "
-    "use '{new_name}' instead. '{old_name}' is accepted for one release."
+DISCOVERY_MECHANISM_REMOVED_MSG = (
+    "discovery_config: discovery_mechanism 'magellan' is no longer supported; "
+    "use 'idrac' instead."
 )
 CONSOLE_IP_REQUIRED_MSG = (
     "discovery_config: {key} is required when discovery_mechanism is "

@@ -23,7 +23,7 @@ import re
 
 from ..messages.discovery_messages import (
     CONSOLE_HOST_UNUSABLE_MSG,
-    DISCOVERY_MECHANISM_ALIAS_WARNING_MSG,
+    DISCOVERY_MECHANISM_REMOVED_MSG,
     CONSOLE_IP_INVALID_MSG,
     CONSOLE_IP_REQUIRED_MSG,
     DEPRECATED_ALIAS_CONFLICT_MSG,
@@ -45,9 +45,8 @@ DISCOVERY_MECHANISMS = {
     "idrac": {"host_key": None, "alias_key": None, "label": "iDRAC"},
 }
 
-# Deprecated mechanism names accepted for one release, mapped to the canonical
-# name (the former "magellan" mode is now "idrac").
-DISCOVERY_MECHANISM_ALIASES = {"magellan": "idrac"}
+# The former "magellan" mechanism name was renamed "idrac" and is not accepted.
+REMOVED_DISCOVERY_MECHANISM = "magellan"
 
 # RFC 1123 hostname: labels of 1-63 chars (alnum + hyphen, no leading/trailing
 # hyphen), dot-separated, total <= 253 chars.
@@ -94,21 +93,15 @@ def _validate_discovery_mechanism(config_data, errors, logger=None, warnings=Non
     Rules:
     - discovery_mechanism is optional and defaults to "ome".
     - When present it must be one of the supported mechanisms.
-    - The deprecated name "magellan" is accepted as "idrac" with a warning.
+    - The removed name "magellan" fails validation and names "idrac".
 
     Returns:
         str or None: The canonical mechanism, or None when the value is invalid.
     """
     mechanism = config_data.get("discovery_mechanism", DEFAULT_DISCOVERY_MECHANISM)
-    if isinstance(mechanism, str) and mechanism in DISCOVERY_MECHANISM_ALIASES:
-        canonical = DISCOVERY_MECHANISM_ALIASES[mechanism]
-        if warnings is not None:
-            warnings.append(
-                DISCOVERY_MECHANISM_ALIAS_WARNING_MSG.format(
-                    old_name=mechanism, new_name=canonical,
-                )
-            )
-        mechanism = canonical
+    if mechanism == REMOVED_DISCOVERY_MECHANISM:
+        _report(errors, DISCOVERY_MECHANISM_REMOVED_MSG, logger)
+        return None
     if not isinstance(mechanism, str) or mechanism not in DISCOVERY_MECHANISMS:
         _report(
             errors,
