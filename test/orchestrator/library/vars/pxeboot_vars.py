@@ -184,7 +184,7 @@ KUBERNETES_HAPROXY_FAILOVER_WINDOW_SECONDS = 45
 KUBERNETES_APISERVER_STOP_TIMEOUT_SECONDS = 90
 KUBERNETES_APISERVER_RESTORE_TIMEOUT_SECONDS = 180
 KUBERNETES_HAPROXY_RELOAD_WINDOW_SECONDS = 120
-KUBERNETES_HAPROXY_CONFIG_BACKUP = "/var/tmp/omnia_fvt_haproxy.cfg.original"
+KUBERNETES_HAPROXY_CONFIG_BACKUP = "/root/.omnia_fvt_haproxy.cfg.original"
 # Static pod hostPath directory that holds the shared haproxy.cfg.
 _HAPROXY_CONFIG_DIR_PROBE = (
     "D=$(awk '/hostPath:/{f=1} f&&/^ *path:/{print $2; exit}' "

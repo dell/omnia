@@ -562,12 +562,18 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "kubernetes_haproxy_reboot_recovery": {
         "id": "ORCH_FVT_PXEBOOT_V920",
-        "title": "Verify a rebooted worker and control plane recover with the node-local HAProxy (AC-022)",
+        "title": (
+            "Verify a rebooted worker and control plane recover with the node-local HAProxy "
+            "(AC-022)"
+        ),
         "component": "Kubernetes HAProxy reboot recovery",
     },
     "kubernetes_haproxy_after_ordered_reboot": {
         "id": "ORCH_FVT_PXEBOOT_V921",
-        "title": "Verify the node-local HAProxy endpoint and configuration after the ordered cluster reboot",
+        "title": (
+            "Verify the node-local HAProxy endpoint and configuration after the ordered "
+            "cluster reboot"
+        ),
         "component": "Kubernetes HAProxy after ordered reboot",
     },
     # ── MetalLB BGP lab verification FVT cases (ER-ORCH-012-metallb-bgp-lab-verification) ──
