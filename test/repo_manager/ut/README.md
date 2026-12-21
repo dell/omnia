@@ -120,7 +120,7 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_049 | `test_transient_failure_stops_after_configured_attempts` | A persistent transient error cannot retry indefinitely. |
 | RM_UT_050 | `test_warning_reports_next_attempt_numbers` | Retry logs expose bounded progress without raw command data. |
 
-### Docker Hub login retry (`test_docker_hub_login_retry.py`) -- 6 tests
+### Docker Hub login retry (`test_docker_hub_login_retry.py`) -- 9 tests
 
 #### DockerHubLoginRetryTests
 
@@ -132,6 +132,9 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_435 | `test_rate_limit_and_server_error_are_retried` | HTTP 429 and 5xx logins are retried with the configured delays. |
 | RM_UT_436 | `test_success_logs_in_once_without_sleep` | A successful login returns immediately. |
 | RM_UT_437 | `test_timeout_is_retried_then_succeeds` | A slow Docker Hub login is retried instead of failing the image task. |
+| RM_UT_438 | `test_persistent_rate_limit_and_server_error_keep_their_messages` | After the last attempt a 429 and a 5xx fail with their original messages. |
+| RM_UT_439 | `test_tls_and_url_errors_are_not_retried` | An SSL or invalid-URL error fails at once, with no wait. |
+| RM_UT_440 | `test_jitter_is_added_to_every_delay` | Each wait is the delay plus a random share of up to half of it, so throttled tasks do not retry together. |
 
 ### Framework contract (`test_framework_contract.py`) -- 31 tests
 
@@ -637,7 +640,7 @@ explicitly excluded from aggregate FVT execution.
 | `test_dataset_generator.py` | 6 | Contained output, explicit inputs, and secret-free overrides |
 | `test_dataset_contract.py` | 17 | Consumer, generator, publication, and sync contracts |
 | `test_dnf_retry.py` | 7 | Transient-only bounded retries and integrity failures |
-| `test_docker_hub_login_retry.py` | 6 | Transient-only bounded Docker Hub login retries |
+| `test_docker_hub_login_retry.py` | 9 | Transient-only bounded Docker Hub login retries |
 | `test_error_message_redaction.py` | 9 | Schema/vault/CSV error messages do not echo sensitive content |
 | `test_exact_mirror_reconciliation.py` | 13 | Exact mirror sync, safety checks, repomd validation |
 | `test_framework_contract.py` | 31 | Commands, public tags, suites, entrypoint imports, filtering and dispatch |
@@ -656,4 +659,4 @@ explicitly excluded from aggregate FVT execution.
 | `test_status_contract.py` | 11 | Multi-version aggregation, version-first endpoints and fail-closed publication |
 | `test_vault_in_memory_read.py` | 16 | In-memory vault decryption, error redaction and subprocess safety |
 | `test_wget_argument_contract.py` | 5 | wget end-of-options marker and option-like URL rejection (CWE-88) |
-| **Total** | **386** | |
+| **Total** | **389** | |

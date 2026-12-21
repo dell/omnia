@@ -17,6 +17,7 @@
 import os
 import logging
 import multiprocessing
+import random
 import subprocess
 import time
 import json
@@ -100,8 +101,8 @@ class TransientDockerHubError(RuntimeError):
 def validate_docker_hub_login(docker_username, docker_secret_token):
     """Log in to Docker Hub once. Return on HTTP 200, else raise RuntimeError.
 
-    A timeout, a network error, a rate limit (429) or a server error (5xx) raises
-    TransientDockerHubError; every other failure is final.
+    A timeout, a connection failure, a rate limit (429) or a server error (5xx) raises
+    TransientDockerHubError; every other failure (a TLS error included) is final.
     """
     try:
         validation_secret = docker_password_cipher.decrypt(
@@ -118,7 +119,11 @@ def validate_docker_hub_login(docker_username, docker_secret_token):
             timeout=DOCKER_HUB_LOGIN_TIMEOUT_SECONDS
         )
     except requests.RequestException as error:
-        raise TransientDockerHubError(
+        # Only a timeout or a connection failure can succeed on a retry. A TLS error (proxy or
+        # CA misconfiguration), an invalid URL and the like fail every time.
+        transient = isinstance(error, (requests.Timeout, requests.ConnectionError)) and not (
+            isinstance(error, requests.exceptions.SSLError))
+        raise (TransientDockerHubError if transient else RuntimeError)(
             "Unable to reach Docker Hub (network DNS/timeout/SSL issue)."
         ) from error
 
@@ -193,7 +198,8 @@ def load_docker_credentials(vault_yml_path, vault_password_file):
                 validate_docker_hub_login(docker_username, docker_secret_token)
                 return docker_username, docker_secret_token
             except TransientDockerHubError:
-                time.sleep(delay)
+                # Jitter: tasks throttled together must not wake up and log in together again.
+                time.sleep(delay + random.uniform(0, delay / 2))  # nosec B311  # not security
         validate_docker_hub_login(docker_username, docker_secret_token)
         return docker_username, docker_secret_token
 
