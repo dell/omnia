@@ -45,6 +45,7 @@ docker_password_cipher = Fernet(Fernet.generate_key())
 PROGRESS_LOG_INTERVAL_SECONDS = 60
 DOCKER_HUB_LOGIN_TIMEOUT_SECONDS = 30
 DOCKER_HUB_LOGIN_RETRY_DELAYS = (5, 15)
+DOCKER_HUB_LOGIN_RETRY_AFTER_CAP_SECONDS = 30
 
 
 def load_repository_credentials(vault_yml_path, vault_password_file):
@@ -95,14 +96,27 @@ def normalize_docker_credentials(credential_data):
 
 
 class TransientDockerHubError(RuntimeError):
-    """A Docker Hub login failure that may succeed again (timeout, network, 429, 5xx)."""
+    """A Docker Hub login failure that may succeed again (timeout, network, 429, 5xx).
+
+    ``retry_after`` is the wait in seconds Docker Hub asked for (0 when it did not).
+    """
+
+    def __init__(self, message, retry_after=0):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _retry_after_seconds(response):
+    """Return the Retry-After seconds of ``response`` (whole seconds only), capped; else 0."""
+    value = str(response.headers.get("Retry-After", "")).strip()
+    return min(int(value), DOCKER_HUB_LOGIN_RETRY_AFTER_CAP_SECONDS) if value.isdigit() else 0
 
 
 def validate_docker_hub_login(docker_username, docker_secret_token):
     """Log in to Docker Hub once. Return on HTTP 200, else raise RuntimeError.
 
-    A timeout, a connection failure, a rate limit (429) or a server error (5xx) raises
-    TransientDockerHubError; every other failure (a TLS error included) is final.
+    A timeout, a connection failure, a rate limit (429, with its Retry-After) or a server error
+    (5xx) raises TransientDockerHubError; every other failure (a TLS error included) is final.
     """
     try:
         validation_secret = docker_password_cipher.decrypt(
@@ -131,7 +145,9 @@ def validate_docker_hub_login(docker_username, docker_secret_token):
         return
 
     if response.status_code == 429:
-        raise TransientDockerHubError("Docker Hub rate limit exceeded. Please try again later.")
+        raise TransientDockerHubError(
+            "Docker Hub rate limit exceeded. Please try again later.",
+            _retry_after_seconds(response))
 
     # Handle authentication failures
     if response.status_code == 401:
@@ -197,9 +213,11 @@ def load_docker_credentials(vault_yml_path, vault_password_file):
             try:
                 validate_docker_hub_login(docker_username, docker_secret_token)
                 return docker_username, docker_secret_token
-            except TransientDockerHubError:
-                # Jitter: tasks throttled together must not wake up and log in together again.
-                time.sleep(delay + random.uniform(0, delay / 2))  # nosec B311  # not security
+            except TransientDockerHubError as error:
+                # Wait at least what Docker Hub asked for (Retry-After, capped). Jitter: tasks
+                # throttled together must not wake up and log in together again.
+                wait = max(delay, error.retry_after)
+                time.sleep(wait + random.uniform(0, wait / 2))  # nosec B311  # not security
         validate_docker_hub_login(docker_username, docker_secret_token)
         return docker_username, docker_secret_token
 

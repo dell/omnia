@@ -15,8 +15,9 @@ import source_loader  # noqa: F401  # pylint: disable=unused-import
 from ansible.module_utils.repo_manager import process_parallel
 
 
-def _response(status_code):
-    return Mock(status_code=status_code)
+def _response(status_code, retry_after=None):
+    headers = {} if retry_after is None else {"Retry-After": retry_after}
+    return Mock(status_code=status_code, headers=headers)
 
 
 class DockerHubLoginRetryTests(unittest.TestCase):
@@ -94,6 +95,22 @@ class DockerHubLoginRetryTests(unittest.TestCase):
                 self.assertIn("Unable to reach Docker Hub", str(raised.exception))
                 post.assert_called_once()
                 sleep.assert_not_called()
+
+    def test_retry_after_longer_than_the_delay_is_honored_up_to_the_cap(self):
+        """A 429 asking for a longer wait is obeyed, but never beyond the cap."""
+        cap = process_parallel.DOCKER_HUB_LOGIN_RETRY_AFTER_CAP_SECONDS
+        for header, expected in (("20", 20), (str(cap * 10), cap)):
+            with self.subTest(header=header):
+                _, sleep, _ = self._load([_response(429, header), _response(200)])
+                sleep.assert_called_once_with(expected)
+
+    def test_unusable_retry_after_falls_back_to_the_delay(self):
+        """A missing, date-form, shorter or invalid Retry-After keeps the fixed delay."""
+        first = process_parallel.DOCKER_HUB_LOGIN_RETRY_DELAYS[0]
+        for header in (None, "Wed, 21 Oct 2026 07:28:00 GMT", "-5", "1"):
+            with self.subTest(header=header):
+                _, sleep, _ = self._load([_response(429, header), _response(200)])
+                sleep.assert_called_once_with(first)
 
     def test_jitter_is_added_to_every_delay(self):
         """Each wait is the delay plus a random share of up to half of it."""

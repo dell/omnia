@@ -919,6 +919,8 @@ UT_TEST_CASE_IDS = {
             438: "test_persistent_rate_limit_and_server_error_keep_their_messages",
             439: "test_tls_and_url_errors_are_not_retried",
             440: "test_jitter_is_added_to_every_delay",
+            441: "test_retry_after_longer_than_the_delay_is_honored_up_to_the_cap",
+            442: "test_unusable_retry_after_falls_back_to_the_delay",
         },
     ),
     # ── HTML report escaping ────────────────────────────────────────────────
