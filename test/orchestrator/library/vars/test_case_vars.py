@@ -637,6 +637,30 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         ),
         "component": "MetalLB BGP speaker removal and zero-match selector",
     },
+    # ── Cluster bootstrap and rack resilience (ER-ORCH-012) ──
+    "cluster_bootstrap": {
+        "id": "ORCH_FVT_PXEBOOT_V915",
+        "title": (
+            "Verify full cluster bootstrap: all nodes joined with correct "
+            "hostnames (TC-FVT-002)"
+        ),
+        "component": "Cluster bootstrap",
+    },
+    "rack_failure_resilience": {
+        "id": "ORCH_FVT_PXEBOOT_V916",
+        "title": (
+            "Verify whole-rack failure: cluster resilient to full rack "
+            "power-off (TC-FVT-032)"
+        ),
+        "component": "Multi-rack resilience",
+    },
+    "rack_failure_post_evidence": {
+        "id": "ORCH_FVT_PXEBOOT_V917",
+        "title": (
+            "Collect post-failure evidence after rack power-off (TC-FVT-032)"
+        ),
+        "component": "Multi-rack resilience",
+    },
     "kubernetes_workload": {
         "id": "ORCH_FVT_PXEBOOT_V011",
         "title": "Verify Kubernetes workload scheduling",
@@ -2318,6 +2342,28 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
         "id": "ORCH_NFT_029",
         "title": (
             "Verify node identity cannot change speaker or subnet labels (TC-NFT-009)"
+        ),
+    },
+    # ── Multi-subnet NFT cases (ER-ORCH-012) ──
+    "multi_subnet_scale_validation": {
+        "id": "ORCH_NFT_022",
+        "title": (
+            "Scale validation: ≤60s; >50 nodes rejected; duplicate IP "
+            "rejected (TC-NFT-001)"
+        ),
+    },
+    "etcd_stability_during_cp_restart": {
+        "id": "ORCH_NFT_023",
+        "title": (
+            "CP etcd stability during restart; endpoint reachable "
+            "throughout (TC-NFT-004)"
+        ),
+    },
+    "no_credentials_in_logs": {
+        "id": "ORCH_NFT_024",
+        "title": (
+            "No credential in logs; no_log on all credential tasks "
+            "(TC-NFT-007)"
         ),
     },
 }

@@ -328,7 +328,7 @@ def _item_has_marker(item, marker_name):
     return item.get_closest_marker(marker_name) is not None
 
 
-OPT_IN_MARKERS = ("reboot", "node_lifecycle", "fault_injection", "reprovision")
+OPT_IN_MARKERS = ("reboot", "node_lifecycle", "fault_injection", "reprovision", "destructive")
 
 
 def _opt_in_markers(item):
