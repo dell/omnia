@@ -39,6 +39,7 @@ these tests will be revised when the validator is updated to that model.
 
 import base64
 import copy
+import ipaddress
 import json
 import os
 import re
@@ -474,7 +475,6 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
                 break
 
         if node_admin_ip:
-            import ipaddress  # pylint: disable=import-outside-toplevel
             try:
                 addr = ipaddress.IPv4Address(node_admin_ip)
                 offset = int(addr) % 4
@@ -620,7 +620,6 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
             return _skip("TC-FVT-025 applies to flat (single-subnet) mode only")
 
         # Determine the admin subnet for the flat cluster
-        import ipaddress  # pylint: disable=import-outside-toplevel
         admin_subnet: ipaddress.IPv4Network | None = None
         dhcp_start_ip = ""
         for net_item in network_spec.get("Networks", []):
@@ -655,22 +654,55 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
         fields.append(("Baseline errors", len(baseline)))
 
         # --- sub-case (a): inside admin subnet ---
+        # Find a /29 that is fully inside the admin subnet and clear of DHCP,
+        # OIM, and mapped-node addresses.
+        dhcp_end_ip = ""
+        for net_item in network_spec.get("Networks", []):
+            admin = net_item.get("admin_network", {}) if isinstance(net_item, dict) else {}
+            if isinstance(admin, dict):
+                dr = admin.get("dynamic_range", "")
+                if dr and "-" in dr:
+                    dhcp_end_ip = dr.split("-")[1].strip()
+                    break
+
+        # Build a set of integer IPs to avoid
+        avoid_ips: set[int] = set()
+        oim_ip = ""
+        for net_item in network_spec.get("Networks", []):
+            admin = net_item.get("admin_network", {}) if isinstance(net_item, dict) else {}
+            if isinstance(admin, dict):
+                oim_ip = admin.get("primary_oim_admin_ip", "")
+                break
+        if oim_ip:
+            try:
+                avoid_ips.add(int(ipaddress.IPv4Address(oim_ip)))
+            except (ValueError, TypeError):
+                pass
+        if dhcp_start_ip and dhcp_end_ip:
+            try:
+                ds = int(ipaddress.IPv4Address(dhcp_start_ip))
+                de = int(ipaddress.IPv4Address(dhcp_end_ip))
+                avoid_ips.update(range(ds, de + 1))
+            except (ValueError, TypeError):
+                pass
+
         inside_range = None
         for host_int in range(
-            int(admin_subnet.network_address) + 200,
-            int(admin_subnet.broadcast_address) - 10,
+            int(admin_subnet.network_address) + 2,
+            int(admin_subnet.broadcast_address) - 8,
             8,
         ):
             candidate = ipaddress.ip_network((host_int, 29))
-            if candidate.subnet_of(admin_subnet):
-                if dhcp_start_ip:
-                    dhcp_start_int = int(ipaddress.IPv4Address(dhcp_start_ip))
-                    if int(candidate.network_address) < dhcp_start_int - 10:
-                        inside_range = str(candidate)
-                        break
-                else:
-                    inside_range = str(candidate)
-                    break
+            if not candidate.subnet_of(admin_subnet):
+                continue
+            candidate_ips = set(range(
+                int(candidate.network_address),
+                int(candidate.broadcast_address) + 1,
+            ))
+            if candidate_ips & avoid_ips:
+                continue
+            inside_range = str(candidate)
+            break
 
         if inside_range:
             modified_a = copy.deepcopy(config)
