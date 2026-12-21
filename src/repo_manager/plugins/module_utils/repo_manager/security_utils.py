@@ -56,6 +56,8 @@ _SAFE_CONTAINER_DIGEST_PATTERN = re.compile(
     r"^[A-Za-z][A-Za-z0-9]*(?:[+._-][A-Za-z][A-Za-z0-9]*)*:"
     r"[A-Za-z0-9=_-]{32,}$"
 )
+_SAFE_OS_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9]*$")
+_SAFE_OS_VERSION_PATTERN = re.compile(r"^[0-9]+(?:\.[0-9]+)*$")
 _CONTROL_OR_WHITESPACE_PATTERN = re.compile(r"[\x00-\x20\x7f]")
 _CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _MALFORMED_PERCENT_ESCAPE_PATTERN = re.compile(r"%(?![0-9A-Fa-f]{2})")
@@ -156,6 +158,42 @@ def validate_positional_argument(value, field_name="value"):
     validate_cli_argument(value, field_name)
     if value.startswith("-"):
         raise ValueError(f"{field_name} cannot start with '-'")
+    return value
+
+
+def validate_os_type(value):
+    """Return a validated OS type safe for use as a single path segment.
+
+    Accepts lowercase alphabetic identifiers such as ``rhel`` or ``ubuntu2404``.
+    Rejects path separators, ``..``, glob characters and whitespace so the
+    value can be interpolated into file paths and glob patterns without risk
+    of traversal or unintended expansion.
+
+    Raises:
+        ValueError: When the value is not a safe OS type identifier.
+    """
+    if not isinstance(value, str) or not _SAFE_OS_TYPE_PATTERN.fullmatch(value):
+        raise ValueError(
+            f"OS type contains unsupported characters: {value!r}"
+        )
+    return value
+
+
+def validate_os_version(value):
+    """Return a validated OS version safe for use as a single path segment.
+
+    Accepts dotted-numeric identifiers such as ``10.0`` or ``9``.  Rejects
+    path separators, ``..``, glob characters and whitespace so the value can
+    be interpolated into file paths and glob patterns without risk of
+    traversal or unintended expansion.
+
+    Raises:
+        ValueError: When the value is not a safe OS version identifier.
+    """
+    if not isinstance(value, str) or not _SAFE_OS_VERSION_PATTERN.fullmatch(value):
+        raise ValueError(
+            f"OS version contains unsupported characters: {value!r}"
+        )
     return value
 
 
