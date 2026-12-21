@@ -294,6 +294,14 @@ UT_TEST_CASE_IDS = {
             233: "test_transceiver_metrics_pass_when_sfm_and_victoria_have_them",
         },
     ),
+    **_module_cases(
+        "test_telemetry_cleaner_rbac.py",
+        {
+            234: "test_telemetry_cleaner_rbac_is_namespaced_role",
+            235: "test_telemetry_cleaner_rbac_no_cluster_roles",
+            236: "test_telemetry_cleaner_rbac_permissions",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
