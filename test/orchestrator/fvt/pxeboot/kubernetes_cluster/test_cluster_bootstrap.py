@@ -63,7 +63,7 @@ def test_cluster_bootstrap(host):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.destructive
+@pytest.mark.multi_subnet_destructive
 @pytest.mark.kubernetes
 @pytest.mark.multi_rack
 @pytest.mark.order(40921)
@@ -77,7 +77,7 @@ def test_whole_rack_failure_resilience(host):
     - Kubernetes API server is reachable from every rack.
     - Any LoadBalancer service IPs are reachable from every rack.
 
-    This test is DESTRUCTIVE and must be authorized with ``--markers destructive``.
+    This test is DESTRUCTIVE and must be authorized with ``--markers multi_subnet_destructive``.
     After this test passes, the lab operator powers off one rack and runs
     ``test_whole_rack_failure_post_evidence`` to collect post-failure evidence.
     Skipped on flat or single-rack clusters.
@@ -92,7 +92,7 @@ def test_whole_rack_failure_resilience(host):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.destructive
+@pytest.mark.multi_subnet_destructive
 @pytest.mark.kubernetes
 @pytest.mark.multi_rack
 @pytest.mark.order(40922)

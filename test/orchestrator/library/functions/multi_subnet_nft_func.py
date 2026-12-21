@@ -19,8 +19,13 @@ TC-NFT-004: CP node reboot; endpoint reachable; etcd healthy ≤5 min.
 TC-NFT-007: no bootstrap token in logs; credential tasks have no_log: true.
 """
 
+import base64
+import csv
+import io
+import ipaddress
 import json
 import re
+import secrets
 import time
 from typing import Any
 
@@ -75,7 +80,6 @@ def _nft_result(
 
 def _write_and_validate_scratch(host, omnia_data_path: str, prefix: str, mapping_text: str) -> tuple[int, str]:
     """Write scratch pxe_mapping.csv (with full config copied), run --tags validate, cleanup."""
-    import base64, secrets  # pylint: disable=import-outside-toplevel,multiple-imports
     from omnia_auto import read_remote_env, run_on_host  # pylint: disable=import-outside-toplevel
     from . import run_playbook  # pylint: disable=import-outside-toplevel
     name = f"{prefix}_{secrets.token_hex(4)}"
@@ -122,7 +126,6 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
     from omnia_auto import read_remote_env, run_on_host  # pylint: disable=import-outside-toplevel
     from . import run_playbook  # pylint: disable=import-outside-toplevel
     from .project_func import resolve_target_input_project_path  # pylint: disable=import-outside-toplevel
-    import csv, io  # pylint: disable=import-outside-toplevel,multiple-imports
 
     # --- sub-case (a): validate performance on the active project ---
     start = time.time()
@@ -155,7 +158,52 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
     # --- sub-case (b): large mapping (>reference envelope) must be ACCEPTED (AC-017) ---
     # Each extra row gets unique HOSTNAME, SERVICE_TAG, MAC, and ADMIN_IP so the
     # validator cannot reject it for any duplicate-field reason; rc must be 0.
-    target_b, extra_b, ip_b = _REFERENCE_ENVELOPE_NODES + 5, [], 60
+    # IPs are drawn from within the declared admin subnet(s) to avoid
+    # "IP outside declared subnet" rejection.
+    _used_ips: set[int] = set()
+    for dl in data_lines:
+        _dl_cols = list(csv.reader(io.StringIO(dl)))[0]
+        if len(_dl_cols) >= 7 and _dl_cols[6].strip():
+            try:
+                _used_ips.add(int(ipaddress.IPv4Address(_dl_cols[6].strip())))
+            except (ValueError, TypeError):
+                pass
+
+    # Read admin subnets and DHCP ranges from network_spec on the OIM
+    _net_spec_res = run_on_host(host, "cat %s/network_spec.yml 2>/dev/null", input_path)
+    _admin_hosts: list[ipaddress.IPv4Address] = []
+    if _net_spec_res.rc == 0 and _net_spec_res.stdout.strip():
+        import yaml  # pylint: disable=import-outside-toplevel
+        try:
+            _ns = yaml.safe_load(_net_spec_res.stdout)
+            for _ni in (_ns or {}).get("Networks", []):
+                _adm = _ni.get("admin_network", {}) if isinstance(_ni, dict) else {}
+                if not isinstance(_adm, dict):
+                    continue
+                _sub = _adm.get("subnet", "")
+                _bits = _adm.get("netmask_bits", "")
+                _dhcp = _adm.get("dynamic_range", "")
+                if _sub and _bits:
+                    _net = ipaddress.ip_network(f"{_sub}/{_bits}", strict=False)
+                    # Exclude DHCP range, network and broadcast addresses
+                    _dhcp_ips: set[int] = set()
+                    if _dhcp and "-" in _dhcp:
+                        _ds, _de = _dhcp.split("-", 1)
+                        try:
+                            _dhcp_ips = set(range(
+                                int(ipaddress.IPv4Address(_ds.strip())),
+                                int(ipaddress.IPv4Address(_de.strip())) + 1,
+                            ))
+                        except (ValueError, TypeError):
+                            pass
+                    for _h in _net.hosts():
+                        if int(_h) not in _used_ips and int(_h) not in _dhcp_ips:
+                            _admin_hosts.append(_h)
+        except Exception:
+            pass
+
+    target_b, extra_b = _REFERENCE_ENVELOPE_NODES + 5, []
+    _ip_idx = 0
     for ln in k8s_lines * ((target_b // max(len(k8s_lines), 1)) + 2):
         if len(extra_b) + len(data_lines) >= target_b:
             break
@@ -165,8 +213,20 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
             cols[2] = f"NFT-{seq:04d}"
             cols[4] = f"nft-scale-{seq:04d}"
             cols[5] = f"02:00:00:00:{seq >> 8 & 0xff:02x}:{seq & 0xff:02x}"
-            cols[6] = f"10.42.{ip_b // 256}.{ip_b % 256}"
-            ip_b += 1
+            # Use an IP from the declared admin subnet(s) so the validator accepts it
+            if _ip_idx < len(_admin_hosts):
+                cols[6] = str(_admin_hosts[_ip_idx])
+                _ip_idx += 1
+            else:
+                # Fallback: use a high-offset IP within a common private range
+                _fb = 60 + seq
+                cols[6] = f"10.42.{_fb // 256}.{_fb % 256}"
+                _ip_idx += 1
+            # Blank IB columns to avoid unique-value violations
+            if len(cols) >= 11:
+                cols[10] = ""  # IB_IPV4
+            if len(cols) >= 12:
+                cols[11] = ""  # IB_IPV6
             extra_b.append(",".join(cols))
     total_b = len(data_lines) + len(extra_b)
     rc_b, out_b = _write_and_validate_scratch(
@@ -273,10 +333,7 @@ def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
     fields.append(("Worker rows", len(worker_rows)))
 
     if len(cp_nodes) < 2:
-        return _nft_result(
-            False, summary, fields,
-            "TC-NFT-004 requires at least 2 control-plane nodes for HA restart test",
-        )
+        return {"skipped": True, "reason": "TC-NFT-004 requires at least 2 control-plane nodes for HA restart test"}
 
     # Pick the non-primary CP to reboot (avoid rebooting the primary to preserve control).
     # kubectl node names may be IPs or hostnames; resolve to the mapping row via both.
@@ -332,6 +389,8 @@ def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
         "nohup bash -c 'sleep 2 && reboot' </dev/null >/dev/null 2>&1 &",
     )
     fields.append(("Reboot command rc", reboot_result.rc))
+    if reboot_result.rc != 0:
+        failures.append(f"Reboot command on {target_cp_name} failed with rc={reboot_result.rc}")
 
     # --- DURING REBOOT: poll endpoint reachability every 15s for up to 2 min ---
     poll_deadline = time.time() + 120
@@ -419,20 +478,23 @@ def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
                     else:
                         all_healthy = health_result.rc == 0
                 except (json.JSONDecodeError, TypeError):
-                    all_healthy = True
+                    # JSON parse failed — cannot determine health from this poll;
+                    # continue polling rather than assuming healthy
+                    all_healthy = False
                 if all_healthy:
                     etcd_healthy = True
                     break
             time.sleep(RECOVERY_POLL_SECONDS)
     else:
-        fields.append(("etcd pod", "not found on primary — skipping etcd health check"))
-        etcd_healthy = True  # Cannot verify; don't fail
+        fields.append(("etcd pod", "not found on primary — cannot verify etcd health"))
+        failures.append("No etcd pod found on primary control-plane node — cannot verify etcd health")
 
     elapsed_etcd = ETCD_HEALTH_WAIT_TIMEOUT_SECONDS - max(0, etcd_deadline - time.time())
     fields.append(("etcd healthy after reboot", etcd_healthy))
     if etcd_healthy:
         fields.append(("etcd recovery time", f"≤{elapsed_etcd:.0f}s"))
-    else:
+    elif etcd_pod:
+        # Only add the timeout failure when we actually tried to poll etcd
         failures.append(
             f"etcd did not become fully healthy within "
             f"{ETCD_HEALTH_WAIT_TIMEOUT_SECONDS}s after the rebooted node rejoined"
@@ -476,6 +538,12 @@ def check_no_credentials_in_logs(host) -> dict[str, Any]:
             if line.strip()
         ]
         fields.append((f"Ansible task files scanned ({src_dir})", len(task_files)))
+
+        if not task_files:
+            failures.append(
+                f"No Ansible task files found under {omnia_data_path}/{src_dir} — "
+                "cannot verify no_log compliance (check that the orchestrator source is installed)"
+            )
 
         violations: list[str] = []
         for task_file in task_files:

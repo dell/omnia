@@ -167,7 +167,7 @@ def check_whole_rack_failure_resilience(host) -> dict[str, Any]:
     summary = "Whole-rack failure: cluster resilient to full rack power-off (TC-FVT-032)"
     try:
         from ._pxeboot_helpers import marker_is_authorized  # pylint: disable=import-outside-toplevel
-        if not marker_is_authorized("destructive"):
+        if not marker_is_authorized("multi_subnet_destructive"):
             reason = "TC-FVT-032 is destructive; re-run with --markers destructive to authorize"
             return runtime_result(True, reason, [("Reason", reason)], skipped=True)
 
@@ -363,7 +363,7 @@ def check_whole_rack_failure_post_evidence(host) -> dict[str, Any]:
     summary = "Whole-rack failure post-evidence: surviving cluster health (TC-FVT-032)"
     try:
         from ._pxeboot_helpers import marker_is_authorized  # pylint: disable=import-outside-toplevel
-        if not marker_is_authorized("destructive"):
+        if not marker_is_authorized("multi_subnet_destructive"):
             reason = "TC-FVT-032 post-phase requires destructive marker"
             return runtime_result(True, reason, [("Reason", reason)], skipped=True)
         context, rows, control, _config = kubernetes_context(host)
