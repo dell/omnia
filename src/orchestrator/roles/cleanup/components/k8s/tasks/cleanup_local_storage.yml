@@ -223,7 +223,8 @@
 
     - name: Kafka Local Storage | Query active Kafka PVCs
       ansible.builtin.command: >
-        kubectl {{ _cleanup_kubectl_server_arg | default('') }} get pvc -A -o jsonpath='{range .items[?(@.spec.storageClassName=="omnia-kafka-local")]}{.metadata.name}{"\n"}{end}'
+        kubectl {{ _cleanup_kubectl_server_arg | default('') }} get pvc -A
+        -o jsonpath='{range .items[?(@.spec.storageClassName=="omnia-kafka-local")]}{.metadata.name}{"\n"}{end}'
       delegate_to: "{{ cleanup_k8s_api_host | default('localhost', true) }}"
       register: _active_kafka_local_pvcs
       changed_when: false
@@ -264,7 +265,8 @@
 
         - name: Kafka Local Storage | Discover Kafka-labelled nodes before label removal
           ansible.builtin.command: >
-            kubectl {{ _cleanup_kubectl_server_arg | default('') }} get nodes -l omnia.dell.com/kafka-storage=true -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
+            kubectl {{ _cleanup_kubectl_server_arg | default('') }} get nodes -l omnia.dell.com/kafka-storage=true
+            -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
           delegate_to: "{{ cleanup_k8s_api_host | default('localhost', true) }}"
           register: _kafka_labelled_nodes
           changed_when: false
@@ -487,7 +489,8 @@
 
         - name: Etcd Local Storage | Discover control-plane nodes from Kubernetes API
           ansible.builtin.command: >
-            kubectl {{ _cleanup_kubectl_server_arg | default('') }} get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
+            kubectl {{ _cleanup_kubectl_server_arg | default('') }} get nodes -l node-role.kubernetes.io/control-plane
+            -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
           delegate_to: "{{ cleanup_k8s_api_host | default('localhost', true) }}"
           register: _etcd_k8s_control_nodes
           changed_when: false
