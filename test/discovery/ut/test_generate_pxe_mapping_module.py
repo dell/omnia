@@ -124,20 +124,6 @@ class TestHelpers:
         assert pxe.calculate_ib_ip(subnet, bmc) == expected
 
     @pytest.mark.parametrize(
-        ("subnet", "bmc", "expected"),
-        [
-            ("fd00:1b::", "10.5.3.45", "fd00:1b::32d"),
-            ("", "10.5.3.45", ""),
-            ("fd00:1b::", "", ""),
-            ("fd00:1b::", "10.5.3", ""),
-            ("not-ipv6", "10.5.3.45", ""),
-            ("fd00:1b::", "10.5.x.45", ""),
-        ],
-    )
-    def test_infiniband_ipv6_is_derived_and_validated(self, subnet, bmc, expected):
-        assert pxe.calculate_ib_ipv6(subnet, bmc) == expected
-
-    @pytest.mark.parametrize(
         ("row", "rack", "uslot", "expected"),
         [
             (0, 0, 0, "x1000c0s0b0n0"),
@@ -196,6 +182,12 @@ def run_module(monkeypatch, tmp_path):
             "os_version": "10_0",
             "omit_invalid_groups": False,
             "discovery_mechanism": "ome",
+            "admin_addr_mode": "ipv4-only",
+            "admin_ipv6_subnet": "",
+            "primary_oim_admin_ipv6": "",
+            "admin_ipv6_netmask_bits": "",
+            "ib_ipv6_netmask_bits": "",
+            "ib_addr_mode": "ipv4-only",
         }
         values.update(params)
         module = StubModule(values, check_mode)
@@ -245,9 +237,9 @@ class TestMain:
         assert first["FUNCTIONAL_GROUP_NAME"] == "slurm_node_rhel_10_2_x86_64"
         assert first["GROUP_NAME"] == "SUA1"
         assert first["HOSTNAME"] == "nid001"
-        assert first["ADMIN_IP"] == "172.16.3.45"
+        assert first["ADMIN_IPV4"] == "172.16.3.45"
         assert first["IB_IPV4"] == "192.168.3.45"
-        assert first["IB_IPV6"] == "fd00:1b::32d"
+        assert first["IB_IPV6"] == ""
         assert first["XNAME"] == "x1003c2s1b5n0"
         assert second["FUNCTIONAL_GROUP_NAME"] == pxe.DEFAULT_FUNCTIONAL_GROUP
         assert second["GROUP_NAME"] == "grp0"
@@ -301,14 +293,14 @@ class TestMain:
                 row="2", rack="1", uslot="4",
             )
         ]
-        _, _, output = run_module(servers, discovery_mechanism="magellan")
+        _, _, output = run_module(servers, discovery_mechanism="idrac")
         row = read_rows(output)[0]
         assert row["FUNCTIONAL_GROUP_NAME"] == "fg_gpu_rhel_10_0_x86_64"
         assert row["GROUP_NAME"] == "SU9"
         assert row["XNAME"] == "x1002c1s0b4n0"
 
     def test_magellan_without_a_group_uses_the_module_default(self, run_module):
-        _, _, output = run_module([server("MAG1")], discovery_mechanism="magellan")
+        _, _, output = run_module([server("MAG1")], discovery_mechanism="idrac")
         assert read_rows(output)[0]["GROUP_NAME"] == "grp0"
 
     def test_duplicate_xnames_fail_naming_both_rows(self, run_module):
@@ -332,3 +324,142 @@ class TestMain:
         exited, _, _ = run_module([server("A")], output=blocker / "sub" / "mapping.csv")
         assert exited.failed
         assert exited.result["msg"].startswith("Error generating PXE mapping file:")
+
+
+# ─── iDRAC dual-stack mapping (FR-1.3, FR-3.1, FR-3.1a, FR-3.3) ───────────────
+
+ADMIN_V6 = {
+    "admin_subnet": "172.16.0.0",
+    "ib_subnet": "192.168.2.0",
+    "admin_ipv6_subnet": "fd00:10:43:2::",
+    "admin_ipv6_netmask_bits": "64",
+    "ipv6_subnet": "fd00:1b::",
+    "ib_ipv6_netmask_bits": "64",
+    "primary_oim_admin_ipv6": "fd00:10:43:2::150",
+}
+
+
+def idrac_server(tag, bmc_ipv4, bmc_ipv6="", **extra):
+    return server(
+        tag, idrac_ip=bmc_ipv4, bmc_ipv6=bmc_ipv6,
+        ib_nic_name="InfiniBand.Slot.3-1", **extra,
+    )
+
+
+class TestIdracDualStack:
+    """The iDRAC mechanism writes BMC_IPV6 and derives IPv6 fields from it."""
+
+    def test_dual_stack_derives_each_family_from_its_own_bmc_address(self, run_module):
+        servers = [idrac_server("A", "10.43.1.16", "fd00:10:43:1::12")]
+        exited, _, output = run_module(
+            servers, discovery_mechanism="idrac", admin_addr_mode="dual-stack",
+            ib_addr_mode="dual-stack", **ADMIN_V6,
+        )
+        row = read_rows(output)[0]
+        assert row["BMC_IPV4"] == "10.43.1.16"
+        assert row["BMC_IPV6"] == "fd00:10:43:1::12"
+        assert row["ADMIN_IPV4"] == "172.16.1.16"
+        assert row["ADMIN_IPV6"] == "fd00:10:43:2::12"
+        assert row["IB_IPV4"] == "192.168.1.16"
+        assert row["IB_IPV6"] == "fd00:1b::12"
+        assert exited.result["admin_ipv6_status"] == {"A": "derived"}
+
+    def test_ipv4_only_leaves_every_ipv6_column_empty(self, run_module):
+        servers = [idrac_server("A", "10.43.1.16", "fd00:10:43:1::12")]
+        exited, _, output = run_module(servers, discovery_mechanism="idrac", **ADMIN_V6)
+        row = read_rows(output)[0]
+        assert row["BMC_IPV6"] == ""
+        assert row["ADMIN_IPV6"] == ""
+        assert row["IB_IPV6"] == ""
+        assert row["ADMIN_IPV4"] == "172.16.1.16"
+        assert row["IB_IPV4"] == "192.168.1.16"
+        assert exited.result["admin_ipv6_status"] == {"A": "not requested"}
+
+    def test_ib_modes(self, run_module):
+        servers = [idrac_server("A", "10.43.1.16", "fd00:10:43:1::12")]
+        # ipv6-only drops IB_IPV4 (admin dual-stack)
+        _, _, output = run_module(
+            servers, discovery_mechanism="idrac", admin_addr_mode="dual-stack",
+            ib_addr_mode="ipv6-only", **ADMIN_V6,
+        )
+        row = read_rows(output)[0]
+        assert row["IB_IPV4"] == ""
+        assert row["IB_IPV6"] == "fd00:1b::12"
+        assert row["ADMIN_IPV6"] == "fd00:10:43:2::12"
+        # an IB IPv6 mode needs a dual-stack admin mode: IB falls back to ipv4-only with a warning
+        for ib_mode in ("dual-stack", "ipv6-only"):
+            _, module, output = run_module(
+                servers, discovery_mechanism="idrac", ib_addr_mode=ib_mode, **ADMIN_V6,
+            )
+            row = read_rows(output)[0]
+            assert row["IB_IPV6"] == ""
+            assert row["IB_IPV4"] == "192.168.1.16"
+            assert any("requires admin_addr_mode 'dual-stack'" in w for w in module.warnings)
+
+    def test_missing_or_unusable_bmc_addresses(self, run_module):
+        dual = dict(discovery_mechanism="idrac", admin_addr_mode="dual-stack",
+                    ib_addr_mode="dual-stack", **ADMIN_V6)
+        # no BMC_IPV6: the IPv6 fields are empty, the IPv4 fields are not
+        exited, _, output = run_module([idrac_server("A", "10.43.1.16", "")], **dual)
+        row = read_rows(output)[0]
+        assert row["BMC_IPV6"] == row["ADMIN_IPV6"] == row["IB_IPV6"] == ""
+        assert row["ADMIN_IPV4"] == "172.16.1.16"
+        assert row["IB_IPV4"] == "192.168.1.16"
+        assert exited.result["admin_ipv6_status"] == {"A": "skipped: missing BMC address"}
+        # no BMC_IPV4: reported, but the IPv6 fields are still derived from BMC_IPV6
+        exited, _, output = run_module([idrac_server("A", "", "fd00:10:43:1::12")], **dual)
+        row = read_rows(output)[0]
+        assert row["ADMIN_IPV4"] == row["IB_IPV4"] == ""
+        assert row["ADMIN_IPV6"] == "fd00:10:43:2::12"
+        assert row["IB_IPV6"] == "fd00:1b::12"
+        assert exited.result["admin_ipv6_status"] == {"A": "skipped: missing BMC address"}
+        # a link-local BMC_IPV6 is not written
+        _, _, output = run_module([idrac_server("A", "10.43.1.16", "fe80::1")], **dual)
+        assert read_rows(output)[0]["BMC_IPV6"] == ""
+
+    def test_collisions_are_cleared(self, run_module):
+        dual = dict(discovery_mechanism="idrac", admin_addr_mode="dual-stack", **ADMIN_V6)
+        # equal low 16 bits derive the same ADMIN_IPV6: both are cleared
+        servers = [
+            idrac_server("A", "10.43.1.16", "fd00:10:43:1::12"),
+            idrac_server("B", "10.43.2.16", "fd00:10:43:9::12"),
+        ]
+        exited, _, output = run_module(servers, **dual)
+        assert [row["ADMIN_IPV6"] for row in read_rows(output)] == ["", ""]
+        assert set(exited.result["admin_ipv6_status"].values()) == {"skipped: collision"}
+        # the same BMC_IPV6 on two nodes is cleared with a warning
+        servers = [
+            idrac_server("A", "10.43.1.16", "fd00:10:43:1::12"),
+            idrac_server("B", "10.43.1.17", "fd00:10:43:1::12"),
+        ]
+        _, module, output = run_module(servers, **dual)
+        assert [row["BMC_IPV6"] for row in read_rows(output)] == ["", ""]
+        assert any("duplicate" in w for w in module.warnings)
+
+    def test_repeating_discovery_gives_the_same_result(self, run_module, tmp_path):
+        servers = [idrac_server("A", "10.43.1.16", "fd00:10:43:1::12")]
+        kwargs = dict(
+            discovery_mechanism="idrac", admin_addr_mode="dual-stack",
+            ib_addr_mode="dual-stack", **ADMIN_V6,
+        )
+        _, _, first = run_module(servers, output=tmp_path / "one.csv", **kwargs)
+        _, _, second = run_module(servers, output=tmp_path / "two.csv", **kwargs)
+        assert read_rows(first) == read_rows(second)
+
+
+class TestConsoleMechanismsStayIpv4Only:
+    """OME and OMRS are ipv4-only: the IPv6 derived columns stay empty."""
+
+    def test_ipv6_derived_columns_are_empty_but_a_console_bmc_ipv6_is_kept(self, run_module):
+        for mechanism in ("ome", "omrs"):
+            _, _, output = run_module(
+                [idrac_server("A", "10.43.1.16")], discovery_mechanism=mechanism, **ADMIN_V6,
+            )
+            row = read_rows(output)[0]
+            assert row["ADMIN_IPV6"] == ""
+            assert row["IB_IPV6"] == ""
+            assert row["ADMIN_IPV4"] == "172.16.1.16"
+            assert row["IB_IPV4"] == "192.168.1.16"
+        servers = [idrac_server("A", "10.43.1.16", "fd00:10::43")]
+        _, _, output = run_module(servers, discovery_mechanism="ome", **ADMIN_V6)
+        assert read_rows(output)[0]["BMC_IPV6"] == "fd00:10::43"

@@ -77,7 +77,7 @@ options:
         description: IP address or hostname of the OME or OMRS server
         required: true
         type: str
-        aliases: [ome_ip]
+        aliases: [ome_host, ome_ip]
     console_username:
         description: Username for OME or OMRS authentication
         required: true
@@ -201,7 +201,7 @@ class OMEClient:
         profile = DISCOVERY_MECHANISMS[discovery_mechanism]
         self.discovery_mechanism = discovery_mechanism
         self.label = profile["label"]
-        self.base_url = f"https://{ip}"
+        self.base_url = f"https://[{ip}]" if ":" in str(ip) else f"https://{ip}"
         # REST API root, e.g. https://<ip>/api (OME) or https://<ip>/api/v1 (OMRS)
         self.api_url = f"{self.base_url}{profile['api_prefix']}"
         self.username = username
@@ -593,6 +593,85 @@ class OMEClient:
         return device_group_map, conflicts, debug, target_groups
 
 
+def _is_valid_bmc_ipv6(addr_str: str) -> bool:
+    """Return True if *addr_str* is a global-unicast or unique-local IPv6 address.
+
+    Python's ``is_global`` misclassifies multicast as global, so we
+    reject link-local/loopback/multicast first, then check 2000::/3
+    and fc00::/7 explicitly.
+    """
+    try:
+        import ipaddress as _ipa
+        addr = _ipa.IPv6Address(addr_str)
+        if addr.is_link_local or addr.is_loopback or addr.is_multicast or addr.is_unspecified:
+            return False
+        return (addr in _ipa.IPv6Network("2000::/3")
+                or addr in _ipa.IPv6Network("fc00::/7"))
+    except (ValueError, TypeError):
+        return False
+
+
+def _extract_idrac_management(mgmt_list, info):
+    """Extract iDRAC IPv4 and IPv6 from a DeviceManagement entry list.
+
+    Scans all ManagementType==2 entries.  The first valid IPv4 is stored
+    in ``info["idrac_ip"]``; the first valid global-unicast or
+    unique-local IPv6 is stored in ``info["bmc_ipv6"]``.  Hostname and
+    MAC are taken from whichever entry provides them first.
+    """
+    if not mgmt_list:
+        return
+    for mgmt in mgmt_list:
+        if mgmt.get("ManagementType") != 2:
+            continue
+        net_addr = mgmt.get("NetworkAddress", "").strip()
+        if not net_addr:
+            continue
+
+        # OME wraps IPv6 addresses in brackets (e.g. "[fd00::13]").
+        # Strip them so downstream validation and storage get a plain address.
+        if net_addr.startswith("[") and net_addr.endswith("]"):
+            net_addr = net_addr[1:-1]
+
+        # Determine whether the address is IPv4 or IPv6.
+        is_ipv6 = ":" in net_addr
+
+        if is_ipv6:
+            if not info["bmc_ipv6"] and _is_valid_bmc_ipv6(net_addr):
+                info["bmc_ipv6"] = net_addr
+        else:
+            if not info["idrac_ip"]:
+                info["idrac_ip"] = net_addr
+                info["idrac_mac"] = mgmt.get("MacAddress", "")
+                info["idrac_link_status"] = "Up"
+
+        # Hostname: prefer the IPv4 iDRAC entry (original behaviour), but
+        # fall back to an IPv6 entry when no IPv4 management address exists.
+        if not is_ipv6 and info["idrac_ip"] == net_addr:
+            mgmt_hostname = (
+                mgmt.get("InstrumentationName")
+                or mgmt.get("DnsName")
+                or ""
+            )
+            if mgmt_hostname:
+                info["idrac_hostname"] = mgmt_hostname
+        elif is_ipv6 and not info["idrac_ip"] and not info.get("_hostname_from_mgmt"):
+            mgmt_hostname = (
+                mgmt.get("InstrumentationName")
+                or mgmt.get("DnsName")
+                or ""
+            )
+            if mgmt_hostname:
+                info["idrac_hostname"] = mgmt_hostname
+                info["_hostname_from_mgmt"] = True
+
+        # MAC: fill from IPv6 entry if IPv4 entry didn't have one.
+        if not info["idrac_mac"]:
+            mac = mgmt.get("MacAddress", "")
+            if mac:
+                info["idrac_mac"] = mac
+
+
 def extract_server_info(client, device, device_group_map=None, device_location_map=None):
     """Extract required fields from device and its inventory."""
     device_id = device.get("Id")
@@ -604,6 +683,7 @@ def extract_server_info(client, device, device_group_map=None, device_location_m
         "idrac_ip": "",
         "idrac_mac": "",
         "idrac_link_status": "",
+        "bmc_ipv6": "",
         "first_nic_name": "",
         "first_nic_mac": "",
         "first_nic_link_status": "",
@@ -615,39 +695,16 @@ def extract_server_info(client, device, device_group_map=None, device_location_m
         "rackslot": ""
     }
 
-    # Get management IP from device info
+    # Get management IP (IPv4 and IPv6) from device info.
+    # The DeviceManagement list may contain separate entries for the IPv4
+    # and IPv6 addresses of the same iDRAC (both ManagementType == 2).
     mgmt_list = device.get("DeviceManagement", [])
-    if mgmt_list:
-        for mgmt in mgmt_list:
-            if mgmt.get("ManagementType") == 2:  # iDRAC management
-                info["idrac_ip"] = mgmt.get("NetworkAddress", "")
-                info["idrac_mac"] = mgmt.get("MacAddress", "")
-                info["idrac_link_status"] = "Up"
-                mgmt_hostname = (
-                    mgmt.get("InstrumentationName") or
-                    mgmt.get("DnsName") or
-                    ""
-                )
-                if mgmt_hostname:
-                    info["idrac_hostname"] = mgmt_hostname
-                break
+    _extract_idrac_management(mgmt_list, info)
 
     # If not found in device info, try DeviceManagement endpoint
     if not info["idrac_ip"]:
         mgmt_info = client.get_device_management_info(device_id)
-        for mgmt in mgmt_info:
-            if mgmt.get("ManagementType") == 2:
-                info["idrac_ip"] = mgmt.get("NetworkAddress", "")
-                info["idrac_mac"] = mgmt.get("MacAddress", "")
-                info["idrac_link_status"] = "Up"
-                mgmt_hostname = (
-                    mgmt.get("InstrumentationName") or
-                    mgmt.get("DnsName") or
-                    ""
-                )
-                if mgmt_hostname:
-                    info["idrac_hostname"] = mgmt_hostname
-                break
+        _extract_idrac_management(mgmt_info, info)
 
     # Get network interface inventory for first NIC
     nic_inventory = client.get_device_inventory(device_id, "serverNetworkInterfaces")
@@ -761,7 +818,7 @@ def main():
             "default": DEFAULT_DISCOVERY_MECHANISM,
             "choices": list(DISCOVERY_MECHANISMS),
         },
-        "console_ip": {"type": "str", "required": True, "aliases": ["ome_ip"]},
+        "console_ip": {"type": "str", "required": True, "aliases": ["ome_host", "ome_ip"]},
         "console_username": {"type": "str", "required": True, "aliases": ["ome_username"]},
         "console_password": {
             "type": "str",

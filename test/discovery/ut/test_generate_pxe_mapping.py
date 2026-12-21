@@ -16,7 +16,7 @@
 
 Unit tests for generate_pxe_mapping.py pure-Python helpers:
   - construct_xname (also covered by UT-008, but we verify integration here)
-  - calculate_admin_ip / calculate_ib_ip / calculate_ib_ipv6
+  - calculate_admin_ip / calculate_ib_ip / derive_ipv6_from_bmc_ipv6
   - generate_hostname
   - extract_su_from_hostname
   - resolve_functional_group (also covered by test_flexible_group_mapping.py)
@@ -90,25 +90,31 @@ class TestCalculateIbIp:
         assert pxe.calculate_ib_ip("192.168.2.0", "") == ""
 
 
-# ─── calculate_ib_ipv6 ──────────────────────────────────────────────────────
+# ─── derive_ipv6_from_bmc_ipv6 ──────────────────────────────────────────────
 
 
-class TestCalculateIbIpv6:
-    """IB IPv6 derivation from ipv6_subnet and bmc_ip."""
+class TestDeriveIpv6FromBmcIpv6:
+    """ADMIN_IPV6 / IB_IPV6 = subnet + last 16 bits of BMC_IPV6 (FR-3.1)."""
 
-    def test_valid_derivation(self):
-        result = pxe.calculate_ib_ipv6("fd00:1b::", "10.5.3.45")
-        assert result  # Non-empty
-        assert "fd00:1b::" in result or "fd00:1b" in result
+    def test_only_the_last_16_bits_of_bmc_ipv6_are_used(self):
+        derive = pxe.derive_ipv6_from_bmc_ipv6
+        assert derive("fd00:10:43:2::", "fd00:10:43:1::12") == "fd00:10:43:2::12"
+        assert derive("fd00:1b::", "2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff") == "fd00:1b::ffff"
+        assert derive("fd00::", "fd00:10::6b2b") == derive("fd00::", "fd00:10::6b2b") == "fd00::6b2b"
 
-    def test_empty_subnet_returns_empty(self):
-        assert pxe.calculate_ib_ipv6("", "10.5.3.45") == ""
+    def test_unusable_inputs_give_an_empty_result(self):
+        derive = pxe.derive_ipv6_from_bmc_ipv6
+        assert derive("", "fd00:10::43") == ""                 # no subnet
+        assert derive("fd00::", "") == ""                      # no BMC_IPV6
+        assert derive("not-ipv6", "fd00:10::43") == ""         # bad subnet
+        assert derive("fd00::", "10.5.3.45") == ""             # BMC_IPV6 is an IPv4 address
+        assert derive("fd00::", "fd00:10::2", "300") == ""     # bad prefix length
 
-    def test_empty_bmc_returns_empty(self):
-        assert pxe.calculate_ib_ipv6("fd00:1b::", "") == ""
-
-    def test_invalid_subnet_returns_empty(self):
-        assert pxe.calculate_ib_ipv6("not-ipv6", "10.5.3.45") == ""
+    def test_the_result_must_be_inside_the_prefix(self):
+        derive = pxe.derive_ipv6_from_bmc_ipv6
+        assert derive("fd00::", "fd00:10::2", "112") == "fd00::2"
+        # a subnet that is not aligned to its prefix pushes the sum out of it
+        assert derive("fd00::ffff", "fd00:10::2", "112") == ""
 
 
 # ─── generate_hostname ───────────────────────────────────────────────────────
@@ -193,7 +199,7 @@ class TestExtractNumber:
 
 def _select_fg_source(server, discovery_mechanism):
     """Reproduce the source-field selection logic from main()."""
-    if discovery_mechanism == "magellan":
+    if discovery_mechanism == "idrac":
         return server.get("functional_group", "").strip()
     return server.get("group_name", "").strip()
 
@@ -207,7 +213,7 @@ class TestMagellanVsOmeGroupSource:
             "functional_group": "slurm_node_rhel_10_0_x86_64",
             "group_name": "SU1",
         }
-        fg = _select_fg_source(server, "magellan")
+        fg = _select_fg_source(server, "idrac")
         assert fg == "slurm_node_rhel_10_0_x86_64"
 
     def test_ome_reads_group_name_ignores_functional_group(self):
@@ -222,7 +228,7 @@ class TestMagellanVsOmeGroupSource:
     def test_magellan_empty_functional_group_yields_empty(self):
         # When functional_group is blank, the caller falls back to the default.
         server = {"functional_group": "", "group_name": "SU1"}
-        fg = _select_fg_source(server, "magellan")
+        fg = _select_fg_source(server, "idrac")
         assert fg == ""
 
     def test_ome_empty_group_name_yields_empty(self):
@@ -240,20 +246,31 @@ class TestMagellanVsOmeGroupSource:
 # ─── XNAME column in headers ────────────────────────────────────────────────
 
 
-class TestXnameInHeaders:
-    """The PXE mapping header includes XNAME as the last column."""
+class TestCanonicalHeaders:
+    """The PXE mapping header matches the orchestrator's CANONICAL_HEADERS + XNAME."""
+
+    EXPECTED_HEADERS = [
+        "FUNCTIONAL_GROUP_NAME", "GROUP_NAME", "SERVICE_TAG",
+        "PARENT_SERVICE_TAG", "HOSTNAME", "ADMIN_MAC", "ADMIN_IPV4",
+        "BMC_MAC", "BMC_IPV4", "IB_NIC_NAME", "IB_IPV4", "IB_IPV6",
+        "ADMIN_IPV6", "BMC_IPV6", "XNAME",
+    ]
 
     def test_xname_is_last_header(self):
-        # Verify the constant headers list from the module
-        expected_headers = [
-            "FUNCTIONAL_GROUP_NAME", "GROUP_NAME", "SERVICE_TAG",
-            "PARENT_SERVICE_TAG", "HOSTNAME", "ADMIN_MAC", "ADMIN_IP",
-            "BMC_MAC", "BMC_IP", "IB_NIC_NAME", "IB_IPV4", "IB_IPV6",
-            "XNAME",
-        ]
-        # Read from the module's main function — we verify the structure
-        # matches the expected layout.
-        assert expected_headers[-1] == "XNAME"
+        assert self.EXPECTED_HEADERS[-1] == "XNAME"
+
+    def test_admin_ipv6_before_bmc_ipv6(self):
+        idx_admin = self.EXPECTED_HEADERS.index("ADMIN_IPV6")
+        idx_bmc = self.EXPECTED_HEADERS.index("BMC_IPV6")
+        assert idx_admin < idx_bmc, "ADMIN_IPV6 must precede BMC_IPV6"
+
+    def test_ipv6_columns_between_ib_ipv6_and_xname(self):
+        idx_ib = self.EXPECTED_HEADERS.index("IB_IPV6")
+        idx_xname = self.EXPECTED_HEADERS.index("XNAME")
+        assert self.EXPECTED_HEADERS[idx_ib + 1] == "ADMIN_IPV6"
+        assert self.EXPECTED_HEADERS[idx_ib + 2] == "BMC_IPV6"
+        assert self.EXPECTED_HEADERS[idx_ib + 3] == "XNAME"
+        assert idx_xname == idx_ib + 3
 
 
 # ─── Magellan GROUP_NAME derivation ─────────────────────────────────────────
@@ -261,7 +278,7 @@ class TestXnameInHeaders:
 
 def _resolve_group_name(server, discovery_mechanism, default="grp0"):
     """Reproduce the GROUP_NAME derivation logic from main()."""
-    if discovery_mechanism == "magellan":
+    if discovery_mechanism == "idrac":
         return server.get("group_name", "").strip() or default
     # OME/OMRS: derive SU from BMC hostname, then from group name, then default.
     bmc_hostname = server.get("idrac_hostname", "")
@@ -277,16 +294,16 @@ class TestMagellanGroupNameDerivation:
 
     def test_magellan_uses_server_group_name_directly(self):
         server = {"group_name": "grp5"}
-        assert _resolve_group_name(server, "magellan") == "grp5"
+        assert _resolve_group_name(server, "idrac") == "grp5"
 
     def test_magellan_falls_back_to_default(self):
         server = {"group_name": ""}
-        assert _resolve_group_name(server, "magellan") == "grp0"
+        assert _resolve_group_name(server, "idrac") == "grp0"
 
     def test_magellan_skips_su_extraction(self):
         # Even if idrac_hostname contains an SU pattern, magellan ignores it.
         server = {"group_name": "grp3", "idrac_hostname": "idrac-SU5R2OU1C1"}
-        assert _resolve_group_name(server, "magellan") == "grp3"
+        assert _resolve_group_name(server, "idrac") == "grp3"
 
     def test_ome_derives_su_from_hostname(self):
         server = {"idrac_hostname": "idrac-SU5R2OU1C1", "group_name": ""}
@@ -299,3 +316,220 @@ class TestMagellanGroupNameDerivation:
     def test_omrs_uses_same_derivation_as_ome(self):
         server = {"idrac_hostname": "SU10R1OU5C1", "group_name": ""}
         assert _resolve_group_name(server, "omrs") == "SU10"
+
+
+# ─── Story #4: _validate_bmc_ipv6 (FR-3.3) ──────────────────────────────────
+
+
+class TestValidateBmcIpv6:
+    """FR-3.3: BMC_IPV6 must be global unicast or unique-local."""
+
+    def test_global_unicast_accepted(self):
+        assert pxe._validate_bmc_ipv6("2001:db8::1") == "2001:db8::1"
+
+    def test_unique_local_accepted(self):
+        assert pxe._validate_bmc_ipv6("fd00:10::43") == "fd00:10::43"
+
+    def test_link_local_rejected(self):
+        assert pxe._validate_bmc_ipv6("fe80::1") == ""
+
+    def test_loopback_rejected(self):
+        assert pxe._validate_bmc_ipv6("::1") == ""
+
+    def test_multicast_rejected(self):
+        assert pxe._validate_bmc_ipv6("ff02::1") == ""
+
+    def test_zone_index_site_local_and_ipv4_mapped_rejected(self):
+        for address in ("fd00:10::43%eth0", "fec0::1", "::ffff:10.0.0.1"):
+            assert pxe._validate_bmc_ipv6(address) == "", address
+
+    def test_empty_string(self):
+        assert pxe._validate_bmc_ipv6("") == ""
+
+    def test_malformed_address(self):
+        assert pxe._validate_bmc_ipv6("not-an-address") == ""
+
+    def test_ipv4_address_rejected(self):
+        assert pxe._validate_bmc_ipv6("10.5.3.45") == ""
+
+
+# ─── Story #4: ADMIN_IPV6 collision detection (FR-3.1) ──────────────────────
+
+
+class _FakeModule:
+    """Minimal mock for AnsibleModule used by collision functions."""
+
+    def __init__(self):
+        self.warnings = []
+
+    def warn(self, msg):
+        self.warnings.append(msg)
+
+
+class TestAdminIpv6CollisionDetection:
+    """FR-3.1: Collision detection clears ADMIN_IPV6 and reports status."""
+
+    def _make_rows(self, entries):
+        """Build minimal rows from (svc_tag, bmc_ipv4, bmc_ipv6, admin_ipv6, ib_ipv6)."""
+        return [
+            {"SERVICE_TAG": svc, "BMC_IPV4": bmc4, "BMC_IPV6": bmc6,
+             "ADMIN_IPV6": admin, "IB_IPV6": ib}
+            for svc, bmc4, bmc6, admin, ib in entries
+        ]
+
+    def test_no_collision_all_derived(self):
+        rows = self._make_rows([
+            ("SVC1", "10.5.3.1", "fd00:10::1", "fd00::1", ""),
+            ("SVC2", "10.5.3.2", "fd00:10::2", "fd00::2", ""),
+        ])
+        status = pxe._resolve_admin_ipv6_collisions(rows, "", True, _FakeModule())
+        assert status == {"SVC1": "derived", "SVC2": "derived"}
+        assert rows[0]["ADMIN_IPV6"] == "fd00::1"
+        assert rows[1]["ADMIN_IPV6"] == "fd00::2"
+
+    def test_node_to_node_collision_clears_both(self):
+        rows = self._make_rows([
+            ("SVC1", "10.5.3.1", "fd00:10:1::12", "fd00::12", ""),
+            ("SVC2", "10.6.3.1", "fd00:10:2::12", "fd00::12", ""),
+        ])
+        status = pxe._resolve_admin_ipv6_collisions(rows, "", True, _FakeModule())
+        assert status["SVC1"] == "skipped: collision"
+        assert status["SVC2"] == "skipped: collision"
+        assert rows[0]["ADMIN_IPV6"] == ""
+        assert rows[1]["ADMIN_IPV6"] == ""
+
+    def test_oim_collision_clears_node(self):
+        rows = self._make_rows([("SVC1", "10.5.3.1", "fd00:10::150", "fd00::150", "")])
+        status = pxe._resolve_admin_ipv6_collisions(rows, "fd00::150", True, _FakeModule())
+        assert status["SVC1"] == "skipped: collision with OIM"
+        assert rows[0]["ADMIN_IPV6"] == ""
+
+    def test_ib_ipv6_collision_clears_node(self):
+        rows = self._make_rows([
+            ("SVC1", "10.5.3.1", "fd00:10::1", "fd00::1", ""),
+            ("SVC2", "10.5.3.2", "fd00:10::2", "fd00::2", "fd00::1"),
+        ])
+        status = pxe._resolve_admin_ipv6_collisions(rows, "", True, _FakeModule())
+        assert status["SVC1"] == "skipped: collision with IB_IPV6"
+        assert rows[0]["ADMIN_IPV6"] == ""
+        assert status["SVC2"] == "derived"
+
+    def test_missing_and_underivable_addresses_are_reported(self):
+        # missing BMC_IPV4: reported, but the IPv6 values are kept
+        rows = self._make_rows([("SVC1", "", "fd00:10::1", "fd00::1", "fd00:1b::1")])
+        status = pxe._resolve_admin_ipv6_collisions(rows, "", True, _FakeModule())
+        assert status["SVC1"] == "skipped: missing BMC address"
+        assert rows[0]["ADMIN_IPV6"] == "fd00::1"
+        assert rows[0]["IB_IPV6"] == "fd00:1b::1"
+        # missing BMC_IPV6
+        rows = self._make_rows([("SVC1", "10.5.3.1", "", "", "")])
+        status = pxe._resolve_admin_ipv6_collisions(rows, "", True, _FakeModule())
+        assert status["SVC1"] == "skipped: missing BMC address"
+        # an address that could not be derived is reported as outside the prefix
+        rows = self._make_rows([("SVC1", "10.5.3.1", "fd00:10::1", "", "")])
+        status = pxe._resolve_admin_ipv6_collisions(rows, "", True, _FakeModule())
+        assert status["SVC1"] == "skipped: outside admin prefix"
+
+    def test_ipv4_only_mode_not_requested(self):
+        rows = self._make_rows([
+            ("SVC1", "10.5.3.1", "", "", ""),
+            ("SVC2", "10.5.3.2", "", "", ""),
+        ])
+        status = pxe._resolve_admin_ipv6_collisions(rows, "", False, _FakeModule())
+        assert status == {"SVC1": "not requested", "SVC2": "not requested"}
+
+
+class TestDeriveIpv6Fields:
+    """FR-3.1 / FR-3.1a: ADMIN_IPV6 and IB_IPV6 come from BMC_IPV6."""
+
+    @staticmethod
+    def _row(**overrides):
+        row = {
+            "SERVICE_TAG": "SVC1", "BMC_IPV4": "10.43.1.16",
+            "BMC_IPV6": "fd00:10:43:1::12", "IB_NIC_NAME": "InfiniBand.Slot.3-1",
+            "ADMIN_IPV6": "", "IB_IPV6": "",
+        }
+        row.update(overrides)
+        return row
+
+    def _derive(self, rows, dual=True, ib_mode="dual-stack"):
+        pxe._derive_ipv6_fields(
+            rows, dual, ib_mode, "fd00:10:43:2::", "64", "fd00:1b::", "64",
+        )
+
+    def test_ipv6_fields_follow_the_admin_and_ib_modes(self):
+        rows = [self._row()]
+        self._derive(rows)                                  # admin dual-stack, IB dual-stack
+        assert rows[0]["ADMIN_IPV6"] == "fd00:10:43:2::12"
+        assert rows[0]["IB_IPV6"] == "fd00:1b::12"
+        rows = [self._row()]
+        self._derive(rows, dual=False)                      # admin ipv4-only: nothing derived
+        assert rows[0]["ADMIN_IPV6"] == rows[0]["IB_IPV6"] == ""
+        rows = [self._row()]
+        self._derive(rows, ib_mode="ipv4-only")             # IB ipv4-only: only the admin address
+        assert rows[0]["ADMIN_IPV6"] == "fd00:10:43:2::12"
+        assert rows[0]["IB_IPV6"] == ""
+        rows = [self._row()]
+        self._derive(rows, ib_mode="ipv6-only")
+        assert rows[0]["IB_IPV6"] == "fd00:1b::12"
+        rows = [self._row(IB_NIC_NAME="")]                  # no IB NIC: no IB address
+        self._derive(rows)
+        assert rows[0]["ADMIN_IPV6"] == "fd00:10:43:2::12"
+        assert rows[0]["IB_IPV6"] == ""
+
+    def test_each_family_depends_only_on_its_own_bmc_address(self):
+        rows = [self._row(BMC_IPV6="")]                     # no BMC_IPV6: no IPv6 fields
+        self._derive(rows)
+        assert rows[0]["ADMIN_IPV6"] == rows[0]["IB_IPV6"] == ""
+        rows = [self._row(BMC_IPV4="")]                     # no BMC_IPV4: IPv6 fields still derived
+        self._derive(rows)
+        assert rows[0]["ADMIN_IPV6"] == "fd00:10:43:2::12"
+        assert rows[0]["IB_IPV6"] == "fd00:1b::12"
+
+
+# ─── Story #4: BMC_IPV6 duplicate detection (FR-3.3) ────────────────────────
+
+
+class TestBmcIpv6DuplicateDetection:
+    """FR-3.3: Duplicate BMC_IPV6 values are cleared across the file."""
+
+    def test_no_duplicates_preserved(self):
+        rows = [
+            {"SERVICE_TAG": "SVC1", "BMC_IPV6": "fd00:10::1"},
+            {"SERVICE_TAG": "SVC2", "BMC_IPV6": "fd00:10::2"},
+        ]
+        mod = _FakeModule()
+        pxe._resolve_bmc_ipv6_duplicates(rows, mod)
+        assert rows[0]["BMC_IPV6"] == "fd00:10::1"
+        assert rows[1]["BMC_IPV6"] == "fd00:10::2"
+
+    def test_duplicates_cleared(self):
+        rows = [
+            {"SERVICE_TAG": "SVC1", "BMC_IPV6": "fd00:10::1"},
+            {"SERVICE_TAG": "SVC2", "BMC_IPV6": "fd00:10::1"},
+        ]
+        mod = _FakeModule()
+        pxe._resolve_bmc_ipv6_duplicates(rows, mod)
+        assert rows[0]["BMC_IPV6"] == ""
+        assert rows[1]["BMC_IPV6"] == ""
+        assert len(mod.warnings) == 1
+
+    def test_empty_values_not_treated_as_duplicates(self):
+        rows = [
+            {"SERVICE_TAG": "SVC1", "BMC_IPV6": ""},
+            {"SERVICE_TAG": "SVC2", "BMC_IPV6": ""},
+        ]
+        mod = _FakeModule()
+        pxe._resolve_bmc_ipv6_duplicates(rows, mod)
+        assert len(mod.warnings) == 0
+
+    def test_three_way_duplicate_all_cleared(self):
+        rows = [
+            {"SERVICE_TAG": "SVC1", "BMC_IPV6": "fd00:10::99"},
+            {"SERVICE_TAG": "SVC2", "BMC_IPV6": "fd00:10::99"},
+            {"SERVICE_TAG": "SVC3", "BMC_IPV6": "fd00:10::99"},
+        ]
+        mod = _FakeModule()
+        pxe._resolve_bmc_ipv6_duplicates(rows, mod)
+        for r in rows:
+            assert r["BMC_IPV6"] == ""

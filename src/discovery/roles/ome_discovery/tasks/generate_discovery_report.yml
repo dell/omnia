@@ -29,6 +29,8 @@
   generate_discovery_report:
     servers: "{{ discovered_servers }}"
     output_file: "{{ discovery_report_output_file }}"
+    pxe_mapping_rows: "{{ pxe_mapping_result.pxe_mapping_rows | default([]) }}"
+    admin_ipv6_status: "{{ pxe_mapping_result.admin_ipv6_status | default({}) }}"
   register: discovery_report_result
 
 - name: Resolve downstream domain paths for completion guidance

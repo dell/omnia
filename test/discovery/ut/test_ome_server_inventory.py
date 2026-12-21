@@ -751,3 +751,118 @@ class TestMain:
             inventory.main()
         assert exited.value.failed
         assert "'requests' Python library is required" in exited.value.result["msg"]
+
+
+# ─── Story #4: BMC_IPV6 extraction from OME management (FR-3.3) ─────────────
+
+
+class TestExtractIdracManagement:
+    """FR-3.3: _extract_idrac_management extracts IPv4 and IPv6 from
+    DeviceManagement entries."""
+
+    def _info(self):
+        return {
+            "idrac_ip": "",
+            "idrac_mac": "",
+            "idrac_link_status": "",
+            "idrac_hostname": "",
+            "bmc_ipv6": "",
+        }
+
+    def test_ipv4_only_entry(self):
+        mgmt = [{"ManagementType": 2, "NetworkAddress": "10.1.1.1",
+                  "MacAddress": "AA:BB", "DnsName": "idrac-1"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["idrac_ip"] == "10.1.1.1"
+        assert info["idrac_mac"] == "AA:BB"
+        assert info["idrac_hostname"] == "idrac-1"
+        assert info["bmc_ipv6"] == ""
+
+    def test_ipv6_only_entry(self):
+        mgmt = [{"ManagementType": 2, "NetworkAddress": "fd00:10::43",
+                  "MacAddress": "CC:DD"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["idrac_ip"] == ""
+        assert info["bmc_ipv6"] == "fd00:10::43"
+
+    def test_ipv4_and_ipv6_entries(self):
+        mgmt = [
+            {"ManagementType": 2, "NetworkAddress": "10.1.1.1",
+             "MacAddress": "AA:BB", "DnsName": "idrac-1"},
+            {"ManagementType": 2, "NetworkAddress": "fd00:10::43",
+             "MacAddress": "AA:BB"},
+        ]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["idrac_ip"] == "10.1.1.1"
+        assert info["bmc_ipv6"] == "fd00:10::43"
+        assert info["idrac_hostname"] == "idrac-1"
+
+    def test_link_local_ipv6_rejected(self):
+        mgmt = [{"ManagementType": 2, "NetworkAddress": "fe80::1",
+                  "MacAddress": "CC:DD"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["bmc_ipv6"] == ""
+
+    def test_loopback_ipv6_rejected(self):
+        mgmt = [{"ManagementType": 2, "NetworkAddress": "::1",
+                  "MacAddress": "CC:DD"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["bmc_ipv6"] == ""
+
+    def test_multicast_ipv6_rejected(self):
+        mgmt = [{"ManagementType": 2, "NetworkAddress": "ff02::1",
+                  "MacAddress": "CC:DD"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["bmc_ipv6"] == ""
+
+    def test_non_idrac_management_type_ignored(self):
+        mgmt = [{"ManagementType": 1, "NetworkAddress": "fd00::1"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["bmc_ipv6"] == ""
+        assert info["idrac_ip"] == ""
+
+    def test_empty_mgmt_list(self):
+        info = self._info()
+        inventory._extract_idrac_management([], info)
+        assert info["idrac_ip"] == ""
+        assert info["bmc_ipv6"] == ""
+
+    def test_first_valid_ipv6_wins(self):
+        mgmt = [
+            {"ManagementType": 2, "NetworkAddress": "fd00:10::1"},
+            {"ManagementType": 2, "NetworkAddress": "fd00:10::2"},
+        ]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["bmc_ipv6"] == "fd00:10::1"
+
+    def test_global_unicast_ipv6_accepted(self):
+        mgmt = [{"ManagementType": 2, "NetworkAddress": "2001:db8::1"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["bmc_ipv6"] == "2001:db8::1"
+
+    def test_bracketed_ipv6_stripped(self):
+        """OME wraps IPv6 in brackets (e.g. '[fd00::13]'); brackets must be stripped."""
+        mgmt = [{"ManagementType": 2, "NetworkAddress": "[fd00:10:43:1::13]",
+                  "MacAddress": "EC:2A:72:3B:A8:52", "InstrumentationName": "nid0004"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["bmc_ipv6"] == "fd00:10:43:1::13"
+        assert info["idrac_mac"] == "EC:2A:72:3B:A8:52"
+
+    def test_ipv6_only_hostname_fallback(self):
+        """When only IPv6 management exists, hostname is extracted from that entry."""
+        mgmt = [{"ManagementType": 2, "NetworkAddress": "[fd00:10:43:1::13]",
+                  "MacAddress": "EC:2A", "InstrumentationName": "nid0004"}]
+        info = self._info()
+        inventory._extract_idrac_management(mgmt, info)
+        assert info["idrac_hostname"] == "nid0004"
+        assert info["idrac_ip"] == ""

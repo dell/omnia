@@ -175,7 +175,7 @@
 - name: Include common vars
   ansible.builtin.include_vars: "{{ role_path }}/../../vars/common_vars.yml"
 
-# Step 7a: Resolve the discovery mechanism (ome, omrs or magellan) from the
+# Step 7a: Resolve the discovery mechanism (ome, omrs or idrac) from the
 # loaded configuration. discovery_mechanism is optional and defaults to ome.
 # Cleanup runs without loading the configuration, so it has no mechanism to
 # resolve.
@@ -194,15 +194,21 @@
   when: not discovery_cleanup_requested | bool
 
 - name: Resolve the console of the discovery mechanism
+  vars:
+    _profile: "{{ discovery_mechanism_profiles[discovery_mechanism] }}"
+    _host_val: >-
+      {{ (lookup('ansible.builtin.vars', _profile.host_var, default='') | string | trim)
+         if _profile.host_var else '' }}
+    _alias_val: >-
+      {{ (lookup('ansible.builtin.vars', _profile.alias_var, default='') | string | trim)
+         if _profile.alias_var else '' }}
   ansible.builtin.set_fact:
-    discovery_console_label: "{{ discovery_mechanism_profiles[discovery_mechanism].label }}"
-    discovery_console_description: "{{ discovery_mechanism_profiles[discovery_mechanism].description }}"
-    discovery_console_ip: >-
-      {{ (lookup('ansible.builtin.vars', discovery_mechanism_profiles[discovery_mechanism].ip_var, default='') | string | trim)
-         if discovery_mechanism_profiles[discovery_mechanism].ip_var else '' }}
-    discovery_console_ip_var: "{{ discovery_mechanism_profiles[discovery_mechanism].ip_var }}"
-    discovery_console_username_var: "{{ discovery_mechanism_profiles[discovery_mechanism].credential_prefix }}_username"
-    discovery_console_password_var: "{{ discovery_mechanism_profiles[discovery_mechanism].credential_prefix }}_password"
+    discovery_console_label: "{{ _profile.label }}"
+    discovery_console_description: "{{ _profile.description }}"
+    discovery_console_ip: "{{ _host_val if (_host_val | length > 0) else _alias_val }}"
+    discovery_console_ip_var: "{{ _profile.host_var if (_host_val | length > 0) else (_profile.alias_var if (_alias_val | length > 0) else _profile.host_var) }}"
+    discovery_console_username_var: "{{ _profile.credential_prefix }}_username"
+    discovery_console_password_var: "{{ _profile.credential_prefix }}_password"
     cacheable: true
   when: not discovery_cleanup_requested | bool
 

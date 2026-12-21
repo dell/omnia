@@ -18,9 +18,11 @@
     file: "{{ discovery_input_dir }}/network_spec.yml"
     name: network_spec_data
 
-- name: Set admin_subnet from network spec
+- name: Set admin_subnet from network spec (new ipv4_subnet with legacy fallback)
+  vars:
+    _admin_cfg: "{{ (network_spec_data.Networks | selectattr('admin_network', 'defined') | first).admin_network }}"
   ansible.builtin.set_fact:
-    admin_subnet: "{{ (network_spec_data.Networks | selectattr('admin_network', 'defined') | first).admin_network.subnet | default('') }}"
+    admin_subnet: "{{ _admin_cfg.ipv4_subnet | default(_admin_cfg.subnet | default('')) }}"
 
 - name: Extract ib_network from network spec
   ansible.builtin.set_fact:
@@ -33,6 +35,19 @@
 - name: Set ipv6_subnet from network spec
   ansible.builtin.set_fact:
     ipv6_subnet: "{{ _ib_net.ipv6_subnet | default('') }}"
+    ib_ipv6_netmask_bits: "{{ _ib_net.ipv6_netmask_bits | default('') }}"
+    ib_addr_mode: "{{ _ib_net.ib_addr_mode | default('ipv4-only') }}"
+
+- name: Extract admin_network from network spec
+  ansible.builtin.set_fact:
+    _admin_net: "{{ (network_spec_data.Networks | selectattr('admin_network', 'defined') | first).admin_network | default({}) }}"
+
+- name: Set admin IPv6 fields from network spec (FR-3.1)
+  ansible.builtin.set_fact:
+    admin_addr_mode: "{{ _admin_net.admin_addr_mode | default('ipv4-only') }}"
+    admin_ipv6_subnet: "{{ _admin_net.ipv6_subnet | default('') }}"
+    admin_ipv6_netmask_bits: "{{ _admin_net.ipv6_netmask_bits | default('') }}"
+    primary_oim_admin_ipv6: "{{ _admin_net.primary_oim_admin_ipv6 | default('') }}"
 
 - name: Set timestamp for PXE mapping file
   ansible.builtin.set_fact:
@@ -63,7 +78,13 @@
     hostname_padding: "{{ hostname_padding }}"
     ib_subnet: "{{ ib_subnet }}"
     ipv6_subnet: "{{ ipv6_subnet }}"
+    ib_ipv6_netmask_bits: "{{ ib_ipv6_netmask_bits | default('') }}"
+    ib_addr_mode: "{{ ib_addr_mode | default('ipv4-only') }}"
     admin_subnet: "{{ admin_subnet }}"
+    admin_addr_mode: "{{ admin_addr_mode | default('ipv4-only') }}"
+    admin_ipv6_subnet: "{{ admin_ipv6_subnet | default('') }}"
+    admin_ipv6_netmask_bits: "{{ admin_ipv6_netmask_bits | default('') }}"
+    primary_oim_admin_ipv6: "{{ primary_oim_admin_ipv6 | default('') }}"
     os_type: "{{ discovery_os_type | default('rhel') }}"
     os_version: "{{ discovery_os_version | default('10_0') }}"
   register: pxe_mapping_result

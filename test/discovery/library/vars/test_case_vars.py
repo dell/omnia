@@ -54,6 +54,61 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "Verify credentials file present on target",
     },
 
+    # ── Validate — Dual-Stack Input Validation (V004-V007) ────────────────
+    "console_address_accepted": {
+        "id": "DISCOVERY_FVT_VALIDATE_V004",
+        "title": "Verify console address accepts hostname, IPv4 and IPv6",
+    },
+    "console_address_invalid_rejected": {
+        "id": "DISCOVERY_FVT_VALIDATE_V005",
+        "title": "Verify invalid console address rejected before connection",
+    },
+    "dual_stack_network_spec_valid": {
+        "id": "DISCOVERY_FVT_VALIDATE_V006",
+        "title": "Verify dual-stack network_spec.yml passes validation",
+    },
+    "invalid_prefix_length_rejected": {
+        "id": "DISCOVERY_FVT_VALIDATE_V007",
+        "title": "Verify invalid IPv6 prefix length rejected by validation",
+    },
+
+    # ── Validate — OMRS Console Address Forms TC-FVT-013 (V008) ───────────
+    "omrs_console_address_accepted": {
+        "id": "DISCOVERY_FVT_VALIDATE_V008",
+        "title": "Verify OMRS console address accepts hostname, IPv4 and IPv6",
+    },
+    "omrs_console_address_invalid_rejected": {
+        "id": "DISCOVERY_FVT_VALIDATE_V009",
+        "title": "Verify invalid OMRS console address rejected before connection",
+    },
+    "omrs_ipv6_url_bracketed": {
+        "id": "DISCOVERY_FVT_VALIDATE_V010",
+        "title": "Verify OMRS IPv6 URL uses brackets with /api/v1 prefix",
+    },
+
+    # ── Validate — iDRAC BMC_IPV6 TC-FVT-014 (V011-V012) ─────────────────
+    "idrac_bmc_ipv6": {
+        "id": "DISCOVERY_FVT_VALIDATE_V011",
+        "title": "Verify iDRAC BMC_IPV6 follows admin_addr_mode and derives ADMIN_IPV6",
+    },
+    "magellan_canonical_header_layout": {
+        "id": "DISCOVERY_FVT_VALIDATE_V012",
+        "title": "Verify PXE mapping header includes ADMIN_IPV6 and BMC_IPV6",
+    },
+
+    # ── Validate — IPv4-only output & field names TC-FVT-008/010/011 (V019-V021) ──
+    "csv_column_rename_ipv4": {
+        "id": "DISCOVERY_FVT_VALIDATE_V019",
+        "title": "Verify PXE mapping uses ADMIN_IPV4/BMC_IPV4 column names",
+    },
+    "deprecated_ome_ip_alias_accepted": {
+        "id": "DISCOVERY_FVT_VALIDATE_V020",
+        "title": "Verify deprecated ome_ip accepted with deprecation warning",
+    },
+    "alias_conflict_detection": {
+        "id": "DISCOVERY_FVT_VALIDATE_V021",
+        "title": "Verify ome_host/ome_ip conflict detected when values differ",
+    },
     # ── Credentials ────────────────────────────────────────────────────────
     "deploy_credentials": {
         "id": "DISCOVERY_FVT_CREDENTIALS_E001",
@@ -147,7 +202,7 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
     },
     "pxe_mapping_all_columns": {
         "id": "DISCOVERY_FVT_EXECUTE_V020",
-        "title": "Verify all 13 output contract columns present in PXE mapping",
+        "title": "Verify all 15 output contract columns present in PXE mapping",
     },
     "bmc_mac_populated": {
         "id": "DISCOVERY_FVT_EXECUTE_V021",
@@ -371,6 +426,24 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "DISCOVERY_FVT_EXECUTE_V040",
         "title": "Verify flexible group mapping headers and 0640 file permissions",
     },
+
+    # ── Execute — Dual-Stack Output (ER-DISC-001 V041-V044) ─────────────
+    "ipv6_columns_in_mapping": {
+        "id": "DISCOVERY_FVT_EXECUTE_V041",
+        "title": "Verify ADMIN_IPV6/BMC_IPV6 columns in PXE mapping header",
+    },
+    "admin_ipv6_derivation": {
+        "id": "DISCOVERY_FVT_EXECUTE_V042",
+        "title": "Verify ADMIN_IPV6 derived from BMC_IPV6 per addr_mode",
+    },
+    "discovery_report_ipv6_status": {
+        "id": "DISCOVERY_FVT_EXECUTE_V043",
+        "title": "Verify discovery report ADMIN_IPV6_STATUS per node",
+    },
+    "bmc_ipv6_column": {
+        "id": "DISCOVERY_FVT_EXECUTE_V044",
+        "title": "Verify BMC_IPV6 column populated or empty per mechanism",
+    },
 }
 
 
@@ -401,6 +474,7 @@ TEST_ORDER_BLOCKS: Dict[str, Dict[str, int]] = {
     "validate": {
         "root": 20000,
         "status": 20100,
+        "dual_stack": 20200,
     },
     "credentials": {
         "root": 30000,

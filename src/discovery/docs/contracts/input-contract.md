@@ -68,7 +68,7 @@ the console serves:
 |-------|------|----------|-------------|
 | `Networks[].admin_network.subnet` | string | Yes | Admin network prefix used for ADMIN_IP derivation (e.g., `172.16.107.0`) |
 | `Networks[].ib_network.ipv4_subnet` | string | No | InfiniBand IPv4 subnet for IB_IPV4 derivation (new format) |
-| `Networks[].ib_network.ipv6_subnet` | string | No | InfiniBand IPv6 subnet for IB_IPV6 derivation (e.g., `fd00:1b::`) |
+| `Networks[].ib_network.ipv6_subnet` | string | No | InfiniBand IPv6 subnet for IB_IPV6 derivation from `BMC_IPV6` (e.g., `fd00:1b::`); used only when `admin_addr_mode` is `dual-stack` |
 | `Networks[].ib_network.subnet` | string | No | InfiniBand subnet for IB IP derivation (legacy format, fallback) |
 
 ### Validation Rules

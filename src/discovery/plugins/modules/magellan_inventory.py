@@ -16,6 +16,7 @@
 """Ansible module to collect server inventory from iDRACs via Redfish."""
 
 import concurrent.futures
+import ipaddress
 import logging
 import re
 import time
@@ -157,6 +158,43 @@ def _extract_number(value):
     return m.group(1) if m else ""
 
 
+_BMC_IPV6_NETWORKS = (
+    ipaddress.IPv6Network("2000::/3"),   # global unicast
+    ipaddress.IPv6Network("fc00::/7"),   # unique-local
+)
+
+
+_IPV6_ORIGIN_RANK = {"Static": 0, "DHCPv6": 1, "SLAAC": 2}
+
+
+def pick_bmc_ipv6(ipv6_addresses):
+    """Return the BMC_IPV6 of a Redfish ``IPv6Addresses`` list, or an empty string.
+
+    Deterministic choice (ER-DISC-001 FR-1.3): link-local, loopback, multicast,
+    unspecified, IPv4-mapped, site-local and zone-indexed addresses are ignored,
+    as is any address whose ``AddressState`` is present and not ``Preferred``.
+    The remaining addresses are ranked by ``AddressOrigin`` (Static, DHCPv6,
+    SLAAC, anything else) and the numerically lowest address of the best origin
+    wins, so a rerun with the same iDRAC data gives the same value.
+    """
+    candidates = []
+    for entry in ipv6_addresses or []:
+        if not isinstance(entry, dict):
+            continue
+        raw = entry.get("Address", "")
+        state = entry.get("AddressState")
+        if not raw or "%" in raw or (state and state != "Preferred"):
+            continue
+        try:
+            parsed = ipaddress.IPv6Address(raw)
+        except ValueError:
+            continue
+        if any(parsed in network for network in _BMC_IPV6_NETWORKS):
+            rank = _IPV6_ORIGIN_RANK.get(entry.get("AddressOrigin"), 3)
+            candidates.append((rank, parsed))
+    return str(min(candidates)[1]) if candidates else ""
+
+
 def redfish_get(session, base_url, path, auth, verify_ssl, timeout, max_retries):
     """Perform a Redfish GET with retries."""
     url = f"{base_url}{path}"
@@ -270,6 +308,7 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
         "idrac_hostname": "",
         "model": "",
         "idrac_ip": bmc_ip,
+        "bmc_ipv6": "",
         "idrac_mac": "",
         "idrac_link_status": "",
         "first_nic_name": "",
@@ -357,6 +396,7 @@ def collect_server_inventory(admin_server, bmc_username, bmc_password, ib_subnet
                 if mac:
                     info["idrac_mac"] = normalize_mac(mac)
                     info["idrac_link_status"] = eth_data.get("LinkStatus", "Unknown")
+                    info["bmc_ipv6"] = pick_bmc_ipv6(eth_data.get("IPv6Addresses"))
                     break
 
     # --- Network adapters on the host system ---
