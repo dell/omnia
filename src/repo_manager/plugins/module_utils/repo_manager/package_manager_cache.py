@@ -8,6 +8,11 @@
 import os
 import re
 
+from ansible.module_utils.repo_manager.security_utils import (
+    validate_os_type,
+    validate_os_version,
+)
+
 _CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -23,6 +28,8 @@ def get_package_manager_cache_path(repo_store_path, package_manager, os_type,
                 "Package-manager cache context values cannot contain "
                 "control characters"
             )
+    validate_os_type(os_type)
+    validate_os_version(os_version)
     return os.path.join(
         repo_store_path, ".data", "package_manager_cache",
         str(package_manager), str(os_type), str(os_version), str(architecture)

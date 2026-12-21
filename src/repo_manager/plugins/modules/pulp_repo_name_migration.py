@@ -85,6 +85,8 @@ from ansible.module_utils.repo_manager.security_utils import (
     mask_sensitive_data,
     normalize_pulp_distribution_url,
     redact_sensitive_output,
+    validate_os_type,
+    validate_os_version,
     validate_repository_id,
 )
 
@@ -1788,6 +1790,8 @@ def run_module():
 
     os_type = module.params["cluster_os_type"].lower()
     os_version = module.params["cluster_os_version"]
+    validate_os_type(os_type)
+    validate_os_version(os_version)
     base_path = module.params["base_path"]
     dry_run = module.params["dry_run"] or module.check_mode
     log_dir = module.params["log_dir"]

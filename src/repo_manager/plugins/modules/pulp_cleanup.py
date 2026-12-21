@@ -48,6 +48,8 @@ from ansible.module_utils.repo_manager.registry_utils import (
     get_image_path_for_registry,
 )
 from ansible.module_utils.repo_manager.security_utils import (
+    OS_TYPE_REGEX,
+    OS_VERSION_REGEX,
     parse_python_requirement,
     validate_os_type,
     validate_os_version,
@@ -425,8 +427,8 @@ def rpm_repository_context(
         if repository_name.startswith(prefix):
             remainder = repository_name[len(prefix):]
             match = re.match(
-                r"^(?P<os_type>[a-z]+)_"
-                r"(?P<os_version>[0-9]+(?:\.[0-9]+)*)_"
+                rf"^(?P<os_type>{OS_TYPE_REGEX})_"
+                rf"(?P<os_version>{OS_VERSION_REGEX})_"
                 r"(?P<repo_name>.+)$",
                 remainder,
             )
@@ -744,8 +746,8 @@ def file_exists_in_status(name: str, base_path: str, logger,
                     if any(row.get("name", "") == name for row in reader):
                         return True
         return False
-    except OSError:
-        logger.error("Failed to inspect status files for %s", name)
+    except (OSError, ValueError) as exc:
+        logger.error("Failed to inspect status files for %s: %s", name, exc)
         raise
 
 
@@ -1414,7 +1416,9 @@ def parse_pulp_file_repo_context(
         if not repo_name.startswith(prefix):
             continue
         remainder = repo_name[len(prefix):]
-        os_match = re.match(r'^([a-z]+)_(\d+(?:\.\d+)*)_', remainder)
+        os_match = re.match(
+            rf'^({OS_TYPE_REGEX})_({OS_VERSION_REGEX})_', remainder
+        )
         os_type = os_match.group(1) if os_match else None
         os_version = os_match.group(2) if os_match else None
         typed_remainder = remainder[os_match.end():] if os_match else remainder
@@ -1742,6 +1746,10 @@ def cleanup_content_directory(content_name: str, content_type: str,
         result["message"] = f"Content store path not found: {cluster_path}"
         logger.warning(result["message"])
         return result
+
+    if os_type and os_version:
+        validate_os_type(os_type)
+        validate_os_version(os_version)
 
     # If content_type is None (e.g., from cleanup_files=all when detect_file_type fails),
     # search all known type directories to find and delete the content
@@ -2152,9 +2160,9 @@ def find_rpm_file_artifacts(repo_name: str, base_path: str,
     repo_arch, repo_os, repo_version, catalog_repo_name = (
         rpm_repository_context(repo_name)
     )
-    if repo_os and repo_version:
-        validate_os_type(repo_os)
-        validate_os_version(repo_version)
+    # repo_os / repo_version are produced by rpm_repository_context's regex
+    # which already constrains them to safe characters; no extra validation
+    # needed here.
     try:
         for arch in ARCH_SUFFIXES:
             if repo_arch and arch != repo_arch:
@@ -2330,8 +2338,8 @@ def remove_from_status_files(artifact_name: str, artifact_type: str,
 
         logger.info(f"remove_from_status_files returning: {affected_software}")
         return affected_software
-    except OSError:
-        logger.error("Failed to remove entries from status files")
+    except (OSError, ValueError) as exc:
+        logger.error("Failed to remove entries from status files: %s", exc)
         raise
 
 
@@ -2406,6 +2414,11 @@ def mark_software_partial(affected_software, base_path: str, logger,
     else:
         arch_software_map = affected_software
 
+    # Validate caller-supplied os_type / os_version once, up-front.
+    if os_type and os_version:
+        validate_os_type(os_type)
+        validate_os_version(os_version)
+
     try:
         for context_key, software_names in arch_software_map.items():
             if not software_names:
@@ -2413,17 +2426,21 @@ def mark_software_partial(affected_software, base_path: str, logger,
 
             if isinstance(context_key, tuple) and len(context_key) == 3:
                 context_os, context_version, arch = context_key
-                validate_os_type(context_os)
-                validate_os_version(context_version)
+                try:
+                    validate_os_type(context_os)
+                    validate_os_version(context_version)
+                except ValueError:
+                    logger.warning(
+                        "Skipping invalid OS context discovered on disk: "
+                        "%s/%s", context_os, context_version,
+                    )
+                    continue
                 status_pattern = (
                     f"{base_path}/{context_os}/{context_version}/"
                     f"{arch}/groups_status.csv"
                 )
             else:
                 arch = context_key
-                if os_type and os_version:
-                    validate_os_type(os_type)
-                    validate_os_version(os_version)
                 status_pattern = (
                     f"{base_path}/{os_type}/{os_version}/"
                     f"{arch}/groups_status.csv"

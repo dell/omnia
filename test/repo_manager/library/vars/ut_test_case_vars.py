@@ -978,8 +978,8 @@ UT_TEST_CASE_IDS = {
         "MarkSoftwarePartialValidationTests",
         {
             534: "test_valid_os_values_with_tuple_key",
-            535: "test_dot_dot_in_tuple_key_raises",
-            536: "test_slash_in_version_tuple_key_raises",
+            535: "test_dot_dot_in_tuple_key_skipped",
+            536: "test_slash_in_version_tuple_key_skipped",
             537: "test_fallback_path_with_bad_os_type_raises",
         },
     ),
@@ -1025,6 +1025,31 @@ UT_TEST_CASE_IDS = {
         {
             550: "test_transform_task_uses_argv",
             551: "test_force_toggle_in_argv_expression",
+            555: "test_argv_renders_paths_with_spaces_force_true",
+            556: "test_argv_renders_paths_with_spaces_force_false",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "MarkSoftwarePartialDiskContextTests",
+        {
+            557: "test_skips_invalid_disk_context",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "RpmRepoContextDigitTests",
+        {
+            558: "test_rpm_repository_context_accepts_digits_in_os_type",
+            559: "test_parse_pulp_file_repo_context_accepts_digits_in_os_type",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "PackageManagerCachePathValidationTests",
+        {
+            560: "test_cache_path_rejects_traversal_os_type",
+            561: "test_cache_path_rejects_glob_os_version",
         },
     ),
 }

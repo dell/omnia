@@ -56,8 +56,10 @@ _SAFE_CONTAINER_DIGEST_PATTERN = re.compile(
     r"^[A-Za-z][A-Za-z0-9]*(?:[+._-][A-Za-z][A-Za-z0-9]*)*:"
     r"[A-Za-z0-9=_-]{32,}$"
 )
-_SAFE_OS_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9]*$")
-_SAFE_OS_VERSION_PATTERN = re.compile(r"^[0-9]+(?:\.[0-9]+)*$")
+OS_TYPE_REGEX = r"[a-z][a-z0-9]*"
+OS_VERSION_REGEX = r"[0-9]+(?:\.[0-9]+)*"
+_SAFE_OS_TYPE_PATTERN = re.compile(rf"^{OS_TYPE_REGEX}$")
+_SAFE_OS_VERSION_PATTERN = re.compile(rf"^{OS_VERSION_REGEX}$")
 _CONTROL_OR_WHITESPACE_PATTERN = re.compile(r"[\x00-\x20\x7f]")
 _CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _MALFORMED_PERCENT_ESCAPE_PATTERN = re.compile(r"%(?![0-9A-Fa-f]{2})")

@@ -25,6 +25,8 @@ import unittest
 from pathlib import Path
 import yaml
 
+import jinja2
+
 from source_loader import REPO_MANAGER_ROOT  # noqa: F401
 
 from ansible.module_utils.repo_manager.security_utils import (
@@ -34,6 +36,9 @@ from ansible.module_utils.repo_manager.security_utils import (
 from ansible.module_utils.repo_manager.dnf_package_manager import (
     build_dnf_download_command,
     build_dnf_info_command,
+)
+from ansible.module_utils.repo_manager.package_manager_cache import (
+    get_package_manager_cache_path,
 )
 from plugins.modules import pulp_cleanup
 
@@ -320,23 +325,23 @@ class MarkSoftwarePartialValidationTests(unittest.TestCase):
                 work_dir, LOGGER,
             )
 
-    def test_dot_dot_in_tuple_key_raises(self):
-        """mark_software_partial raises ValueError for traversal in key."""
+    def test_dot_dot_in_tuple_key_skipped(self):
+        """mark_software_partial skips traversal in disk-discovered key."""
         with tempfile.TemporaryDirectory() as work_dir:
-            with self.assertRaises(ValueError):
-                pulp_cleanup.mark_software_partial(
-                    {("..", "10.0", "x86_64"): ["baseos"]},
-                    work_dir, LOGGER,
-                )
+            # Should not raise; invalid context is skipped with a warning
+            pulp_cleanup.mark_software_partial(
+                {("..", "10.0", "x86_64"): ["baseos"]},
+                work_dir, LOGGER,
+            )
 
-    def test_slash_in_version_tuple_key_raises(self):
-        """mark_software_partial raises ValueError for slash in key version."""
+    def test_slash_in_version_tuple_key_skipped(self):
+        """mark_software_partial skips slash in disk-discovered key version."""
         with tempfile.TemporaryDirectory() as work_dir:
-            with self.assertRaises(ValueError):
-                pulp_cleanup.mark_software_partial(
-                    {("rhel", "10/0", "x86_64"): ["baseos"]},
-                    work_dir, LOGGER,
-                )
+            # Should not raise; invalid context is skipped with a warning
+            pulp_cleanup.mark_software_partial(
+                {("rhel", "10/0", "x86_64"): ["baseos"]},
+                work_dir, LOGGER,
+            )
 
     def test_fallback_path_with_bad_os_type_raises(self):
         """The non-tuple branch also validates os_type / os_version."""
@@ -520,6 +525,152 @@ class TransformYmlArgvTests(unittest.TestCase):
 
         self.assertIn("'--force'", content)
         self.assertIn("force | bool", content)
+
+    @staticmethod
+    def _render_argv(input_file, output_file, schema_file, force,
+                     catalog_scripts_dir="/opt/catalog/scripts"):
+        """Render the argv Jinja expression from transform.yml."""
+        transform_path = (
+            REPO_MANAGER_ROOT / "roles" / "catalog" / "tasks" / "transform.yml"
+        )
+        with open(transform_path, "r", encoding="utf-8") as fh:
+            tasks = yaml.safe_load(fh)
+        transform_task = None
+        for task in tasks:
+            if "Transform catalog" in task.get("name", ""):
+                transform_task = task
+                break
+        # The YAML value is already a Jinja expression like "{{ [...] }}"
+        argv_expr = transform_task["ansible.builtin.command"]["argv"]
+        env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+        # Ansible provides a 'bool' filter; replicate it for the render test
+        env.filters["bool"] = bool
+        env.filters["default"] = lambda v, d="": v if v is not jinja2.Undefined else d
+        template = env.from_string(argv_expr.strip())
+        rendered = template.render(
+            catalog_scripts_dir=catalog_scripts_dir,
+            input_file=input_file,
+            output_file=output_file,
+            catalog_file="/default/catalog.json",
+            schema_file=schema_file,
+            force=force,
+        )
+        import ast  # pylint: disable=import-outside-toplevel
+        return ast.literal_eval(rendered)
+
+    def test_argv_renders_paths_with_spaces_force_true(self):
+        """Paths with spaces stay as single argv elements; --force present."""
+        result = self._render_argv(
+            input_file="/data/my catalog/input.json",
+            output_file="/data/my output/out.json",
+            schema_file="/opt/schemas/schema 2.0.json",
+            force=True,
+        )
+        self.assertIsInstance(result, list)
+        self.assertIn("/data/my catalog/input.json", result)
+        self.assertIn("/data/my output/out.json", result)
+        self.assertIn("/opt/schemas/schema 2.0.json", result)
+        self.assertIn("--force", result)
+        self.assertEqual(result[0], "python3")
+
+    def test_argv_renders_paths_with_spaces_force_false(self):
+        """Paths with spaces stay as single argv elements; --force absent."""
+        result = self._render_argv(
+            input_file="/data/my catalog/input.json",
+            output_file="/data/my output/out.json",
+            schema_file="/opt/schemas/schema 2.0.json",
+            force=False,
+        )
+        self.assertIsInstance(result, list)
+        self.assertIn("/data/my catalog/input.json", result)
+        self.assertIn("/data/my output/out.json", result)
+        self.assertNotIn("--force", result)
+
+
+# ---------------------------------------------------------------------------
+# mark_software_partial: skip invalid disk-discovered OS contexts (Issue 1)
+# ---------------------------------------------------------------------------
+
+class MarkSoftwarePartialDiskContextTests(unittest.TestCase):
+    """mark_software_partial must skip invalid contexts found on disk."""
+
+    def test_skips_invalid_disk_context(self):
+        """Non-standard dir name (e.g. '10.0-old') is skipped, not raised."""
+        with tempfile.TemporaryDirectory() as work_dir:
+            # Write a valid groups_status.csv under a valid context
+            _write_groups_status_csv(
+                work_dir, ("rhel", "10.0", "x86_64"),
+                [{"name": "baseos", "status": "Success"}],
+            )
+            # Simulate an invalid context discovered on disk
+            affected = {
+                ("rhel", "10.0-old", "x86_64"): ["baseos"],
+                ("rhel", "10.0", "x86_64"): ["baseos"],
+            }
+            # Should NOT raise; should skip the bad context and process good
+            pulp_cleanup.mark_software_partial(
+                affected, work_dir, LOGGER,
+            )
+            # Verify the valid context was still processed
+            groups_file = (
+                Path(work_dir) / "rhel" / "10.0" / "x86_64"
+                / "groups_status.csv"
+            )
+            with open(groups_file, "r", encoding="utf-8") as fh:
+                reader = csv.DictReader(fh)
+                rows = list(reader)
+            self.assertEqual(rows[0]["status"], "partial")
+
+
+# ---------------------------------------------------------------------------
+# rpm_repository_context / parse_pulp_file_repo_context: digits in os_type
+# ---------------------------------------------------------------------------
+
+class RpmRepoContextDigitTests(unittest.TestCase):
+    """Parser regexes must accept digits in os_type (e.g. ubuntu2404)."""
+
+    def test_rpm_repository_context_accepts_digits_in_os_type(self):
+        """ubuntu2404 is parsed, not treated as unqualified."""
+        arch, os_type, os_version, repo = pulp_cleanup.rpm_repository_context(
+            "x86_64_ubuntu2404_22.04_main"
+        )
+        self.assertEqual(arch, "x86_64")
+        self.assertEqual(os_type, "ubuntu2404")
+        self.assertEqual(os_version, "22.04")
+        self.assertEqual(repo, "main")
+
+    def test_parse_pulp_file_repo_context_accepts_digits_in_os_type(self):
+        """ubuntu2404 is parsed in file repo context."""
+        arch, os_type, os_version, _ftype, _content = (
+            pulp_cleanup.parse_pulp_file_repo_context(
+                "x86_64_ubuntu2404_22.04_tarball_helm"
+            )
+        )
+        self.assertEqual(arch, "x86_64")
+        self.assertEqual(os_type, "ubuntu2404")
+        self.assertEqual(os_version, "22.04")
+
+
+# ---------------------------------------------------------------------------
+# get_package_manager_cache_path: os_type/os_version validation (Issue 5)
+# ---------------------------------------------------------------------------
+
+class PackageManagerCachePathValidationTests(unittest.TestCase):
+    """get_package_manager_cache_path must reject unsafe os_type/os_version."""
+
+    def test_cache_path_rejects_traversal_os_type(self):
+        """Path traversal in os_type is rejected."""
+        with self.assertRaises(ValueError):
+            get_package_manager_cache_path(
+                "/store", "dnf", "../../etc", "10.0", "x86_64"
+            )
+
+    def test_cache_path_rejects_glob_os_version(self):
+        """Glob character in os_version is rejected."""
+        with self.assertRaises(ValueError):
+            get_package_manager_cache_path(
+                "/store", "dnf", "rhel", "10.*", "x86_64"
+            )
 
 
 if __name__ == "__main__":
