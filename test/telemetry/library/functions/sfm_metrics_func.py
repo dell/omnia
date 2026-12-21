@@ -23,8 +23,8 @@ from datetime import datetime, timezone
 from ..messages.sfm_msgs import SFM_DETAIL_MSGS, SFM_ERROR_MSGS
 from ..vars.sfm_vars import (
     SFM_CMD_TEMPLATES,
-    SFM_DEFAULT_METRIC_IDENTITY_LABELS,
-    SFM_DEFAULT_METRICS,
+    SFM_HOUSEKEEPING_IDENTITY_LABELS,
+    SFM_HOUSEKEEPING_METRICS,
     SFM_EXPECTED_METRICS,
     SFM_MAX_METRIC_AGE_SECONDS,
     SFM_METRIC_IDENTITY_LABELS,
@@ -303,20 +303,19 @@ def _metrics_details(
     )
 
 
-def _default_metrics_details(
+def _housekeeping_metrics_details(
     endpoint, start, end, labels, found, metric_results,
 ):
-    """Build human-readable details for the default SFM metrics."""
-    return SFM_DETAIL_MSGS["default_metrics_ready"].format(
+    """Build human-readable details for the SFM housekeeping metrics."""
+    return SFM_DETAIL_MSGS["housekeeping_metrics_ready"].format(
         vmselect_ip=endpoint["ip"],
         vmselect_port=endpoint["port"],
-        expected_metrics=list(SFM_DEFAULT_METRICS),
+        expected_metrics=list(SFM_HOUSEKEEPING_METRICS),
         found=len(found),
-        expected=len(SFM_DEFAULT_METRICS),
+        expected=len(SFM_HOUSEKEEPING_METRICS),
         window_seconds=SFM_METRIC_RANGE_WINDOW_SECONDS,
         start_display=_display_timestamp(start),
         end_display=_display_timestamp(end),
-        switch_id=labels["switch_id"],
         series_labels=", ".join(
             f"{name}={value}" for name, value in sorted(labels.items())
         ),
@@ -430,12 +429,13 @@ def verify_sfm_metrics_in_victoria(host):
         return sfm_result(False, error=str(exc))
 
 
-def verify_sfm_default_metrics_in_victoria(host):
-    """Verify the default SFM switch metrics are fresh in VictoriaMetrics.
+def verify_sfm_housekeeping_metrics_in_victoria(host):
+    """Verify the SFM housekeeping metrics are fresh in VictoriaMetrics.
 
-    The default metrics (interface counters and CPU) come from every SFM
-    build, so they show that the SFM to VictoriaMetrics path is live even when
-    the transceiver metrics are not produced.
+    The housekeeping metrics (``up``, scrape and Go runtime metrics of the SFM
+    telegraf feed) arrive whenever SFM is connected to VictoriaMetrics, with or
+    without a reachable switch, so they show the SFM to VictoriaMetrics path
+    is live. The switch metrics have their own test case.
 
     Args:
         host: Testinfra connection used to query VictoriaMetrics.
@@ -450,20 +450,20 @@ def verify_sfm_default_metrics_in_victoria(host):
         def collect(query_host, endpoint, start, end):
             return _collect_metric_results(
                 query_host, endpoint, start, end,
-                metrics=SFM_DEFAULT_METRICS,
-                names=SFM_DEFAULT_METRIC_IDENTITY_LABELS,
-                identity_error="vm_default_identity_missing",
+                metrics=SFM_HOUSEKEEPING_METRICS,
+                names=SFM_HOUSEKEEPING_IDENTITY_LABELS,
+                identity_error="vm_housekeeping_identity_missing",
             )
 
         def describe(endpoint, start, end, labels, found, _missing, results):
-            return _default_metrics_details(
+            return _housekeeping_metrics_details(
                 endpoint, start, end, labels, found, results,
             )
 
         return _poll_metrics(
             host, collect, describe,
-            expected_metrics=list(SFM_DEFAULT_METRICS),
-            expected_metric_count=len(SFM_DEFAULT_METRICS),
+            expected_metrics=list(SFM_HOUSEKEEPING_METRICS),
+            expected_metric_count=len(SFM_HOUSEKEEPING_METRICS),
         )
     except (OSError, ValueError, _SfmMetricError) as exc:
         return sfm_result(False, error=str(exc))

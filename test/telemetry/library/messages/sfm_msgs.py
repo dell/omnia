@@ -33,13 +33,13 @@ SFM_LOG_MSGS: dict[str, str] = {
         "SFM earliest and latest data verified for all {count} metrics"
     ),
     "metrics_failed": "SFM earliest/latest data is incomplete",
-    "default_metrics_check": (
-        "Verifying earliest and latest default SFM data in VictoriaMetrics"
+    "housekeeping_metrics_check": (
+        "Verifying earliest and latest SFM housekeeping data in VictoriaMetrics"
     ),
-    "default_metrics_passed": (
-        "Default SFM data verified for all {count} metrics"
+    "housekeeping_metrics_passed": (
+        "SFM housekeeping data verified for all {count} metrics"
     ),
-    "default_metrics_failed": "Default SFM data is incomplete",
+    "housekeeping_metrics_failed": "SFM housekeeping data is incomplete",
     "cleanup_complete": "No SFM pods remaining",
     "cleanup_incomplete": "SFM pods are still present",
 }
@@ -84,13 +84,12 @@ SFM_ASSERT_MSGS: dict[str, str] = {
         "  4. When SFM's own Prometheus holds no recent transceiver series, this "
         "test is skipped; here SFM has them, so they must reach VictoriaMetrics."
     ),
-    "default_metrics_failed": (
-        "The default SFM metrics were not verified in VictoriaMetrics: {error}\n"
+    "housekeeping_metrics_failed": (
+        "The SFM housekeeping metrics were not verified in VictoriaMetrics: {error}\n"
         "HOW TO FIX:\n"
         "  1. Verify the SFM observability configuration test passes.\n"
         "  2. Check the SFM Prometheus Remote Write health and queue.\n"
-        "  3. Query VictoriaMetrics for ifcounters_in_octets and "
-        "cpu_cpu_state_idle_avg."
+        "  3. Query VictoriaMetrics for up{{job=\"telegraf_feed\"}}."
     ),
     "cleanup_incomplete": (
         "SFM pods are still present after cleanup\n"
@@ -195,8 +194,8 @@ SFM_ERROR_MSGS: dict[str, str] = {
     ),
     "vm_metrics_stale": "Stale SFM metrics in VictoriaMetrics: {metrics}",
     "vm_metrics_unknown_failure": "SFM metric verification failed without a result",
-    "vm_default_identity_missing": (
-        "The default SFM metrics do not share one switch series"
+    "vm_housekeeping_identity_missing": (
+        "The SFM housekeeping metrics do not share one telegraf feed series"
     ),
 }
 
@@ -274,11 +273,10 @@ SFM_DETAIL_MSGS: dict[str, str] = {
         "Window: {start_display} to {end_display} ({window_seconds}s)\n\n"
         "Earliest and latest data per metric:\n{metric_results}"
     ),
-    "default_metrics_ready": (
+    "housekeeping_metrics_ready": (
         "VictoriaMetrics: {vmselect_ip}:{vmselect_port}\n"
-        "Default metrics: {expected_metrics}\n"
+        "Housekeeping metrics: {expected_metrics}\n"
         "Found metrics: {found}/{expected}\n"
-        "Switch: {switch_id}\n"
         "Series labels: {series_labels}\n"
         "Window: {start_display} to {end_display} ({window_seconds}s)\n\n"
         "Earliest and latest data per metric:\n{metric_results}"
@@ -287,9 +285,9 @@ SFM_DETAIL_MSGS: dict[str, str] = {
         "SFM is not producing the transceiver (DOM) metrics: its own "
         "Prometheus holds no recent series of {metrics}.\n"
         "SFM telegraf image: {image}\n"
-        "The default SFM metrics are verified by their own test case; this "
-        "one runs when SFM produces the transceiver metrics, which must then "
-        "reach VictoriaMetrics."
+        "The SFM to VictoriaMetrics path is verified by the housekeeping "
+        "metrics test case; this one runs when SFM produces the transceiver "
+        "metrics, which must then reach VictoriaMetrics."
     ),
     "metric_result_line": (
         "    \u2713 {metric} ({series_count} live series)\n"
