@@ -42,10 +42,16 @@ CONFIG_TEMPLATE = TEMPLATES_DIR / "activemq-config.yaml.j2"
 STATEFULSET_TEMPLATE = TEMPLATES_DIR / "idrac_telemetry_statefulset.yaml.j2"
 
 
-def _render_config() -> str:
+def _render_config(messagebus_http_port: int = 61613) -> str:
     """Render activemq-config.yaml.j2 and return the activemq.xml content."""
-    template = jinja2.Template(CONFIG_TEMPLATE.read_text(encoding="utf-8"))
-    rendered = template.render()
+    template = jinja2.Template(
+        CONFIG_TEMPLATE.read_text(encoding="utf-8"),
+        undefined=jinja2.StrictUndefined,
+    )
+    rendered = template.render({
+        "telemetry_namespace": "telemetry",
+        "messagebus_http_port": messagebus_http_port,
+    })
     docs = list(yaml.safe_load_all(rendered))
     cm = next(d for d in docs if d and d.get("kind") == "ConfigMap")
     return cm.get("data", {}).get("activemq.xml", "")
@@ -54,6 +60,7 @@ def _render_config() -> str:
 def _render_statefulset() -> dict:
     """Render idrac_telemetry_statefulset.yaml.j2 with test context."""
     context = {
+        "telemetry_namespace": "telemetry",
         "idrac_telemetry_namespace": "telemetry",
         "idrac_telemetry_k8s_name": "idrac-telemetry",
         "mysqldb_secrets_name": "mysqldb-secrets",
@@ -118,19 +125,21 @@ def _render_statefulset() -> dict:
 
 
 def test_activemq_config_binds_to_loopback():
-    """TEL_UT_234: Verify STOMP connector uri binds strictly to 127.0.0.1:61613."""
-    xml = _render_config()
+    """TEL_UT_239: Verify STOMP connector uri binds strictly to 127.0.0.1:61613."""
+    xml = _render_config(messagebus_http_port=61613)
     stomp_regex = (
         r'<transportConnector\s+[^>]*name=["\']stomp["\'][^>]*uri=["\']([^"\']+)["\']'
     )
     stomp_match = re.search(stomp_regex, xml)
     assert stomp_match is not None, "STOMP transportConnector missing from activemq.xml"
     uri = stomp_match.group(1)
-    assert "127.0.0.1:61613" in uri, f"STOMP connector must bind to 127.0.0.1:61613, got: {uri}"
+    assert uri.startswith("stomp://127.0.0.1:61613"), (
+        f"STOMP connector must start with stomp://127.0.0.1:61613, got: {uri}"
+    )
 
 
 def test_activemq_config_has_no_openwire_connector():
-    """TEL_UT_235: Verify unused openwire connector (port 61616) is removed."""
+    """TEL_UT_240: Verify unused openwire connector (port 61616) is removed."""
     xml = _render_config()
     openwire_match = re.search(r'<transportConnector\s+[^>]*name=["\']openwire["\']', xml)
     assert openwire_match is None, "Unused openwire connector must not be present in activemq.xml"
@@ -138,13 +147,21 @@ def test_activemq_config_has_no_openwire_connector():
 
 
 def test_activemq_config_has_no_wildcard_binds():
-    """TEL_UT_236: Assert that activemq.xml contains no 0.0.0.0 wildcard listeners."""
+    """TEL_UT_241: Assert that activemq.xml contains no wildcard or external connectors."""
     xml = _render_config()
     assert "0.0.0.0" not in xml, f"Insecure wildcard 0.0.0.0 listener found in activemq.xml: {xml}"
+    assert "jetty.xml" not in xml, "jetty.xml must not be imported in activemq.xml"
+
+    # Verify all transportConnector URIs strictly use 127.0.0.1
+    connectors = re.findall(r'<transportConnector\s+[^>]*uri=["\']([^"\']+)["\']', xml)
+    assert len(connectors) == 1, f"Expected exactly 1 connector (stomp), found: {connectors}"
+    assert connectors[0].startswith("stomp://127.0.0.1:"), (
+        f"Connector URI must be stomp://127.0.0.1:*, got: {connectors[0]}"
+    )
 
 
 def test_statefulset_clients_use_loopback_stomp():
-    """TEL_UT_237: In-pod clients connect to message bus at 127.0.0.1:61613."""
+    """TEL_UT_242: In-pod clients connect to message bus at 127.0.0.1:61613."""
     sset = _render_statefulset()
     containers = sset["spec"]["template"]["spec"]["containers"]
     client_names = {"idrac-telemetry-receiver", "kafka-pump", "victoria-pump"}
@@ -169,7 +186,7 @@ def test_statefulset_clients_use_loopback_stomp():
 
 
 def test_statefulset_activemq_container_has_no_external_ports():
-    """TEL_UT_238: ActiveMQ container exposes no external containerPorts."""
+    """TEL_UT_243: ActiveMQ container exposes no external containerPorts."""
     sset = _render_statefulset()
     containers = sset["spec"]["template"]["spec"]["containers"]
     activemq = next(c for c in containers if c["name"] == "activemq")

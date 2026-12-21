@@ -297,11 +297,11 @@ UT_TEST_CASE_IDS = {
     **_module_cases(
         "test_activemq_loopback_hardening.py",
         {
-            234: "test_activemq_config_binds_to_loopback",
-            235: "test_activemq_config_has_no_openwire_connector",
-            236: "test_activemq_config_has_no_wildcard_binds",
-            237: "test_statefulset_clients_use_loopback_stomp",
-            238: "test_statefulset_activemq_container_has_no_external_ports",
+            239: "test_activemq_config_binds_to_loopback",
+            240: "test_activemq_config_has_no_openwire_connector",
+            241: "test_activemq_config_has_no_wildcard_binds",
+            242: "test_statefulset_clients_use_loopback_stomp",
+            243: "test_statefulset_activemq_container_has_no_external_ports",
         },
     ),
 }
