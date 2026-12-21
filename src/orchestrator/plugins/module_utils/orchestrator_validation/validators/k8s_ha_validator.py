@@ -163,7 +163,10 @@ def resolve_node_subnet(
 
 
 def select_advertisement_mode(subnets: Collection[ipaddress.IPv4Network]) -> str:
-    """Return ``l2`` for one Kubernetes node subnet and ``bgp`` for several.
+    """Return ``l2`` for one control-plane subnet and ``bgp`` for several.
+
+    The mode follows the control-plane subnets only. Worker subnets never
+    change it: control planes in one subnet keep the legacy flat flow.
 
     Raises ``ValueError`` for an empty set, so no mode is ever assumed.
     """
@@ -216,8 +219,12 @@ def _kubernetes_node_subnets(
     admin_networks: list[ipaddress.IPv4Network],
     errors: list[str],
     logger: Logger | None,
+    group_prefixes: tuple[str, ...] = KUBERNETES_NODE_GROUP_PREFIXES,
 ) -> set[ipaddress.IPv4Network]:
-    """Return the admin subnets holding Kubernetes control-plane or worker nodes.
+    """Return the admin subnets holding Kubernetes nodes of the given groups.
+
+    By default both control-plane and worker nodes are counted; pass
+    ``(CONTROL_PLANE_GROUP_PREFIX,)`` for the control-plane subnets only.
 
     Every Kubernetes node address must belong to exactly one declared admin
     subnet; an address that matches none, or several, is reported by address.
@@ -225,7 +232,7 @@ def _kubernetes_node_subnets(
     subnets: set[ipaddress.IPv4Network] = set()
     unresolved: list[str] = []
     ambiguous: list[str] = []
-    for _, address in _ipv4_node_rows(mapping_rows, KUBERNETES_NODE_GROUP_PREFIXES):
+    for _, address in _ipv4_node_rows(mapping_rows, group_prefixes):
         status, matches = resolve_node_subnet(address, admin_networks)
         if status == SUBNET_RESOLVED:
             subnets.add(matches[0])
@@ -246,6 +253,16 @@ def _kubernetes_node_subnets(
     return subnets
 
 
+def _control_plane_subnets(
+    mapping_rows: list[dict[str, str]],
+    admin_networks: list[ipaddress.IPv4Network],
+) -> set[ipaddress.IPv4Network]:
+    """Return the admin subnets holding control-plane nodes, which decide the mode."""
+    return _kubernetes_node_subnets(
+        mapping_rows, admin_networks, [], None, (CONTROL_PLANE_GROUP_PREFIX,)
+    )
+
+
 def _control_plane_subnet_counts(
     mapping_rows: list[dict[str, str]],
     admin_networks: list[ipaddress.IPv4Network],
@@ -263,15 +280,16 @@ def resolve_api_endpoint_mode(
     mapping_rows: list[dict[str, str]],
     admin_networks: list[ipaddress.IPv4Network],
 ) -> str:
-    """Return ``vip`` for one Kubernetes node subnet, else ``haproxy``.
+    """Return ``vip`` for one control-plane subnet, else ``haproxy``.
 
     A floating virtual IP only works inside one layer-2 subnet. When the
-    Kubernetes nodes span several admin subnets the API endpoint is the
-    node-local HAProxy static pod instead. The mode is derived from node
-    placement, never a user toggle, and mirrors the rule the k8s_config role
-    applies when it counts the node subnets.
+    control-plane nodes span several admin subnets the API endpoint is the
+    node-local HAProxy static pod instead. Worker subnets do not matter:
+    control planes in one subnet keep the legacy VIP flow even with workers
+    elsewhere. The mode is derived from control-plane placement, never a user
+    toggle, and mirrors the rule the k8s_config role applies.
     """
-    subnets = _kubernetes_node_subnets(mapping_rows, admin_networks, [], None)
+    subnets = _control_plane_subnets(mapping_rows, admin_networks)
     return "haproxy" if len(subnets) > 1 else "vip"
 
 
@@ -434,13 +452,14 @@ def _validate_multi_subnet_nodes(
     logger: Logger | None,
     warnings: list[str] | None,
 ) -> None:
-    """Validate node placement when Kubernetes nodes span several admin subnets.
+    """Validate node placement when control-plane nodes span several admin subnets.
 
     No floating VIP exists in this mode, so the VIP, enable_k8s_ha and the single
     control-plane subnet are not required. Node placement is still checked.
     Placement stays the operator's choice; a rack holding half or more of the
-    control-plane nodes is only advised against. A single-subnet cluster has no
-    other rack to spread over, so it is never advised.
+    control-plane nodes is only advised against. A cluster whose control planes
+    sit in one subnet runs the legacy flow, has no other rack to spread over
+    (workers elsewhere do not change that), and is never advised.
     """
     if not any(
         row.get("FUNCTIONAL_GROUP_NAME", "").startswith(CONTROL_PLANE_GROUP_PREFIX)
@@ -545,8 +564,15 @@ def validate_deployed_cluster_ha(
     node_subnets = _kubernetes_node_subnets(
         mapping_rows, admin_networks, node_errors, None
     )
-    api_mode = "haproxy" if len(node_subnets) > 1 else "vip"
-    _log_derived_mode(logger, api_mode, node_subnets)
+    control_plane_subnets = _control_plane_subnets(mapping_rows, admin_networks)
+    api_mode = "haproxy" if len(control_plane_subnets) > 1 else "vip"
+    _log_derived_mode(logger, api_mode, control_plane_subnets)
+    if not any(
+        row.get("FUNCTIONAL_GROUP_NAME", "").startswith(CONTROL_PLANE_GROUP_PREFIX)
+        for row in mapping_rows
+    ):
+        record_error(errors, logger, msg.HA_CONTROL_PLANE_REQUIRED_MSG)
+        return errors
     if api_mode == "haproxy":
         # Multi-subnet clusters require enable_k8s_ha: true.  Any value other
         # than the boolean True (including absent/None or explicit False) is
@@ -632,7 +658,7 @@ def is_multi_subnet(
     input_project_dir: str,
     errors: list[str] | None = None,
 ) -> bool:
-    """Return whether the PXE mapping places Kubernetes nodes in several subnets.
+    """Return whether the PXE mapping places control-plane nodes in several subnets.
 
     Used by the caller to decide whether BGP input validation must run even
     when ``enable_k8s_ha`` is absent from the cluster entry (AC-007).
@@ -647,7 +673,5 @@ def is_multi_subnet(
         return False
     admin_networks, _, _ = _network_context(input_project_dir)
     resolution_errors: list[str] = [] if errors is None else errors
-    node_subnets = _kubernetes_node_subnets(
-        mapping_rows, admin_networks, resolution_errors, None
-    )
-    return len(node_subnets) > 1
+    _kubernetes_node_subnets(mapping_rows, admin_networks, resolution_errors, None)
+    return len(_control_plane_subnets(mapping_rows, admin_networks)) > 1

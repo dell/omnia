@@ -70,7 +70,8 @@
 
 # validate_provisioning.yml can run on its own, without the k8s_config role that sets
 # k8s_api_endpoint_mode. Derive the mode here with the same rule (more than one admin subnet
-# holding Kubernetes nodes means haproxy) so a stale virtual_ip_address is never published.
+# holding control-plane nodes means haproxy; worker subnets do not count) so a stale
+# virtual_ip_address is never published.
 - name: Load the admin network from network_spec.yml
   ansible.builtin.set_fact:
     inventory_admin_network: >-
@@ -91,7 +92,7 @@
                                    | ansible.utils.ipaddr('network/prefix')) -%}
       {%- endfor -%}
       {%- set node_ips = mapping_nodes | map(attribute='value')
-          | selectattr('FUNCTIONAL_GROUP_NAME', 'match', '^service_kube_(control_plane|node)')
+          | selectattr('FUNCTIONAL_GROUP_NAME', 'match', '^service_kube_control_plane')
           | map(attribute='ADMIN_IP') | list -%}
       {%- set used = [] -%}
       {%- for subnet in subnets -%}

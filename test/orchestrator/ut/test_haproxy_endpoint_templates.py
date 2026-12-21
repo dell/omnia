@@ -278,6 +278,90 @@ def test_inventory_derives_the_endpoint_mode_when_no_earlier_play_set_it() -> No
     assert "k8s_api_endpoint_mode | default('vip') != 'haproxy'" in vip["when"]
 
 
+
+def _stub_ipaddr(value: Any, query: str | None = None) -> Any:
+    """Small stand-in for ansible.utils.ipaddr: normalize a network or test membership."""
+    import ipaddress  # pylint: disable=import-outside-toplevel
+
+    if query == "network/prefix":
+        return str(ipaddress.ip_interface(str(value)).network)
+    network = ipaddress.ip_network(str(query))
+    return str(value) if ipaddress.ip_address(str(value)) in network else False
+
+
+def _ansible_environment() -> Environment:
+    environment = Environment(undefined=StrictUndefined)
+    environment.filters["ansible.utils.ipaddr"] = _stub_ipaddr
+    environment.tests["match"] = lambda value, pattern: re.match(pattern, str(value)) is not None
+    return environment
+
+
+def test_inventory_mode_counts_control_plane_subnets_only() -> None:
+    """ORCH_UT_531 (AC-024): workers in other subnets do not select HAProxy in the inventory."""
+    tasks_file = GENERATE_INVENTORIES / "tasks" / "main.yml"
+    tasks = yaml.safe_load(tasks_file.read_text(encoding="utf-8"))
+    resolve = next(
+        t for t in tasks if t["name"] == "Resolve Kubernetes API endpoint mode from the node placement"
+    )
+    expression = resolve["ansible.builtin.set_fact"]["k8s_api_endpoint_mode"]
+    admin = {
+        "subnet": "10.40.1.0",
+        "netmask_bits": "24",
+        "additional_subnets": [{"subnet": "10.40.2.0", "netmask_bits": "24"}],
+    }
+
+    def mode(*rows: tuple[str, str]) -> str:
+        nodes = [{"value": {"FUNCTIONAL_GROUP_NAME": g, "ADMIN_IP": ip}} for g, ip in rows]
+        return _ansible_environment().from_string(expression).render(
+            inventory_admin_network=admin, mapping_nodes=nodes
+        ).strip()
+
+    cp, worker = "service_kube_control_plane_x86_64", "service_kube_node_x86_64"
+    assert mode((cp, "10.40.1.10"), (worker, "10.40.2.20")) == "vip"
+    assert mode((cp, "10.40.1.10"), (cp, "10.40.2.11")) == "haproxy"
+
+
+def test_k8s_config_mode_counts_control_plane_subnets_only() -> None:
+    """ORCH_UT_532 (AC-024): create_k8s_config_nfs.yml derives the mode from the control-plane subnets."""
+    tasks = yaml.safe_load(
+        (K8S_CONFIG / "tasks" / "create_k8s_config_nfs.yml").read_text(encoding="utf-8")
+    )
+    by_name = {task["name"]: task for task in tasks}
+    names = [task["name"] for task in tasks]
+    cp_task = by_name["Determine the control-plane subnets"]
+    mode_task = by_name["Resolve Kubernetes API endpoint mode and HAProxy backends"]
+    assert names.index("Determine the control-plane subnets") < names.index(
+        "Resolve Kubernetes API endpoint mode and HAProxy backends"
+    )
+    mode_expression = mode_task["ansible.builtin.set_fact"]["k8s_api_endpoint_mode"]
+    assert "k8s_control_plane_cidr" in mode_expression and "calico_cidr" not in mode_expression
+    expression = cp_task["ansible.builtin.set_fact"]["k8s_control_plane_cidr"]
+    assert "service_kube_node" not in expression
+
+    def render(*rows: tuple[str, str]) -> str:
+        context = {
+            "pxe_data_for_cidr": {
+                "list": [{"FUNCTIONAL_GROUP_NAME": g, "ADMIN_IP": ip} for g, ip in rows]
+            },
+            "admin_nic_ip": "10.40.1.1",
+            "admin_netmask_bits": "24",
+            "hostvars": {
+                "localhost": {
+                    "network_data": {
+                        "admin_network": {
+                            "additional_subnets": [{"subnet": "10.40.2.0", "netmask_bits": "24"}]
+                        }
+                    }
+                }
+            },
+        }
+        return _ansible_environment().from_string(expression).render(**context).strip()
+
+    cp, worker = "service_kube_control_plane_x86_64", "service_kube_node_x86_64"
+    assert render((cp, "10.40.1.10"), (worker, "10.40.2.20")) == "10.40.1.0/24"
+    assert render((cp, "10.40.1.10"), (cp, "10.40.2.11")) == "10.40.1.0/24,10.40.2.0/24"
+
+
 def _inventory_vars(mode: str | None, kube_vip: str | None) -> dict[str, Any]:
     """Evaluate the vars of the 'Generate orchestrator inventory file' task like Ansible does."""
     tasks_file = GENERATE_INVENTORIES / "tasks" / "main.yml"
