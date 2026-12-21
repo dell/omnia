@@ -2176,6 +2176,181 @@ TEST_CASES: dict[str, dict[str, str]] = {
         "id": "ORCH_FVT_VALIDATE_E001",
         "title": "Phase 3: run repo_manager + image_build_manager on OIM1, fetch contracts",
     },
+    "ipv6_ib_dual_stack_nmcli_profile": {
+        "id": "ORCH_FVT_IPV6_E030",
+        "title": "Dual-stack NM profile correctly rendered",
+        "component": "IPoIB IPv6 publication",
+    },
+    "ipv6_ib_no_ipoib_gateway": {
+        "id": "ORCH_FVT_IPV6_E031",
+        "title": "No IPoIB gateway or default route created",
+        "component": "IPoIB IPv6 publication",
+    },
+    "ipv6_ib_privacy_extensions_disabled": {
+        "id": "ORCH_FVT_IPV6_E032",
+        "title": "Privacy extensions disabled on IPoIB interface",
+        "component": "IPoIB IPv6 publication",
+    },
+    "ipv6_ib_gateway_in_allocation_rejected": {
+        "id": "ORCH_FVT_IPV6_E033",
+        "title": "Routed input rejected with specific error",
+        "component": "IPoIB IPv6 publication",
+    },
+    "ipv6_ib_smd_receives_both_families": {
+        "id": "ORCH_FVT_IPV6_E034",
+        "title": "SMD includes all applicable approved addresses",
+        "component": "IPoIB IPv6 publication",
+    },
+    "ipv6_ib_smd_multi_rail": {
+        "id": "ORCH_FVT_IPV6_E035",
+        "title": "Multi-rail node has two SMD interface entries",
+        "component": "IPoIB IPv6 publication",
+    },
+    "ipv6_ib_reapplication_same_output": {
+        "id": "ORCH_FVT_IPV6_E040",
+        "title": "Reapplying unchanged snapshot is idempotent",
+        "component": "IPoIB IPv6 publication",
+    },
+    "ipv6_ib_changed_snapshot_triggers_reapplication": {
+        "id": "ORCH_FVT_IPV6_E041",
+        "title": "Changed snapshot triggers reapplication",
+        "component": "IPoIB IPv6 publication",
+    },
+    "ipv6_ib_dual_stack_accepted": {
+        "id": "ORCH_FVT_IPV6_E001",
+        "title": "Dual-stack mode accepts both IPv4 and IPv6",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_dual_stack_missing_ipv6_prefix_rejected": {
+        "id": "ORCH_FVT_IPV6_E002",
+        "title": "Missing IPv6 prefix in dual-stack is rejected",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_ipv6_only_mode_accepted": {
+        "id": "ORCH_FVT_IPV6_E003",
+        "title": "IPv6-only mode works without IPv4 addresses",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_ipv6_only_no_ipv4_required": {
+        "id": "ORCH_FVT_IPV6_E004",
+        "title": "IPv6-only interface has no IPv4 requirement",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_ipv4_only_passes_validation": {
+        "id": "ORCH_FVT_IPV6_E005",
+        "title": "Existing IPv4-only configurations not disrupted",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_ipv4_only_legacy_adapter_works": {
+        "id": "ORCH_FVT_IPV6_E006",
+        "title": "IPv4-only interface projects to flat IB_IPV4",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_malformed_prefix_rejected": {
+        "id": "ORCH_FVT_IPV6_E007",
+        "title": "Malformed prefix rejected before provisioning",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_overlapping_prefix_addresses_detected": {
+        "id": "ORCH_FVT_IPV6_E008",
+        "title": "Overlapping prefix addresses are detected",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_ipv4_prefix_for_ipv6_family_rejected": {
+        "id": "ORCH_FVT_IPV6_E009",
+        "title": "Wrong address family prefix is rejected",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_single_interface_produces_one_item": {
+        "id": "ORCH_FVT_IPV6_E010",
+        "title": "Single-interface host produces one-item collection",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_multi_interface_produces_multi_item": {
+        "id": "ORCH_FVT_IPV6_E011",
+        "title": "Multi-interface host produces multi-item collection",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_multi_interface_same_workflow": {
+        "id": "ORCH_FVT_IPV6_E012",
+        "title": "Both interfaces use the same normalization path",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_reserved_allocation_rejected": {
+        "id": "ORCH_FVT_IPV6_E013",
+        "title": "Reserved allocation not rendered",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_retired_allocation_rejected": {
+        "id": "ORCH_FVT_IPV6_E014",
+        "title": "Retired allocation not rendered",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_invalid_address_rejected_with_identity": {
+        "id": "ORCH_FVT_IPV6_E015",
+        "title": "Invalid address rejected with full identity",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_address_outside_prefix_rejected": {
+        "id": "ORCH_FVT_IPV6_E016",
+        "title": "Address outside approved_prefix rejected",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_prohibited_loopback_address_rejected": {
+        "id": "ORCH_FVT_IPV6_E017",
+        "title": "Loopback address rejected in semantic check",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_compressed_expanded_duplicates": {
+        "id": "ORCH_FVT_IPV6_E018",
+        "title": "Compressed and expanded IPv6 are duplicates",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_different_addresses_not_duplicate": {
+        "id": "ORCH_FVT_IPV6_E019",
+        "title": "Different addresses are not flagged as duplicates",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_same_snapshot_produces_same_output": {
+        "id": "ORCH_FVT_IPV6_E020",
+        "title": "Reapplying unchanged snapshot is idempotent",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_same_snapshot_revalidation": {
+        "id": "ORCH_FVT_IPV6_E021",
+        "title": "Same snapshot re-validates without errors",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_failed_node_no_artifacts_valid_node_proceeds": {
+        "id": "ORCH_FVT_IPV6_E022",
+        "title": "Failed node produces no artifacts",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_multiple_errors_on_one_node_all_collected": {
+        "id": "ORCH_FVT_IPV6_E023",
+        "title": "Multiple errors on one node are all reported",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_file_load_and_full_pipeline": {
+        "id": "ORCH_FVT_IPV6_E024",
+        "title": "End-to-end pipeline from file to validated nodes",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_engine_schema_validation": {
+        "id": "ORCH_FVT_IPV6_E025",
+        "title": "Validation engine dispatches L1 correctly",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_engine_semantic_validation": {
+        "id": "ORCH_FVT_IPV6_E026",
+        "title": "Validation engine dispatches L2 correctly",
+        "component": "IPoIB IPv6 allocation",
+    },
+    "ipv6_ib_engine_schema_rejects_invalid": {
+        "id": "ORCH_FVT_IPV6_E027",
+        "title": "Validation engine L1 rejects invalid input",
+        "component": "IPoIB IPv6 allocation",
+    },
 }
 
 
@@ -2260,5 +2435,9 @@ TEST_ORDER_BLOCKS: dict[str, dict[str, int]] = {
     "nft": {
         "root": 60000,
         "ipoib": 60100,
+    },
+    "validate": {
+        "root": 70000,
+        "ipv6_ib": 70100,
     },
 }

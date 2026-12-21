@@ -97,6 +97,7 @@ order = lifecycle base + suite slot * 100 + position in suite
 | `provision` | 30000 | 30000 |
 | `pxeboot` | 40000 | 40000 |
 | `cleanup` | 50000 | 50000 |
+| `validate` | 70000 | 70000 |
 | NFT | 60000 | — |
 
 Each suite owns 100 numbers, so a new test takes the next free number in its
@@ -783,6 +784,52 @@ Every mutation is opt-in and restores the node before the check returns:
 compute node or re-run the node IB configuration script, the `reprovision`
 case re-runs `orchestrator.yml --tags provision`, and `reboot` cases reboot
 the controller or compute nodes.
+
+## Validate test cases
+
+The `validate` tests run on their own (`validate` is excluded from `verify` of all tags, like `cleanup`) and need no cluster: they exercise the IPoIB IPv6 validation, rendering and publication code of the Orchestrator in process. Their order numbers start at 70000, in the `validate` block of `TEST_ORDER_BLOCKS`.
+
+### IPoIB IPv6 (`ipv6_ib`)
+
+`test_ipv6_nm_publication.py` covers the NetworkManager profile, SMD registration and idempotent reapplication; `test_ipv6_validation_allocation.py` covers allocation validation (ER-ORCH-005).
+
+| Order | TC ID | Test | Suite | Markers | Validation |
+|---:|---|---|---|---|---|
+| 70101 | `ORCH_FVT_IPV6_E030` | `test_dual_stack_nmcli_profile` | `ipv6_ib` | `ipoib`, `functional` | Dual-stack NM profile correctly rendered. |
+| 70102 | `ORCH_FVT_IPV6_E031` | `test_no_ipoib_gateway` | `ipv6_ib` | `ipoib`, `functional` | No IPoIB gateway or default route created. |
+| 70103 | `ORCH_FVT_IPV6_E032` | `test_privacy_extensions_disabled` | `ipv6_ib` | `ipoib`, `functional` | Privacy extensions disabled on IPoIB interface. |
+| 70104 | `ORCH_FVT_IPV6_E033` | `test_gateway_in_allocation_rejected` | `ipv6_ib` | `ipoib`, `functional` | Routed input rejected with specific error. |
+| 70105 | `ORCH_FVT_IPV6_E034` | `test_smd_receives_both_families` | `ipv6_ib` | `ipoib`, `functional` | SMD includes all applicable approved addresses. |
+| 70106 | `ORCH_FVT_IPV6_E035` | `test_smd_multi_rail` | `ipv6_ib` | `ipoib`, `functional` | Multi-rail node has two SMD interface entries. |
+| 70107 | `ORCH_FVT_IPV6_E040` | `test_reapplication_same_output` | `ipv6_ib` | `ipoib`, `functional` | Reapplying unchanged snapshot is idempotent. |
+| 70108 | `ORCH_FVT_IPV6_E041` | `test_changed_snapshot_triggers_reapplication` | `ipv6_ib` | `ipoib`, `functional` | Changed snapshot triggers reapplication. |
+| 70109 | `ORCH_FVT_IPV6_E001` | `test_dual_stack_accepted` | `ipv6_ib` | `ipoib`, `functional` | Dual-stack mode accepts both IPv4 and IPv6. |
+| 70110 | `ORCH_FVT_IPV6_E002` | `test_dual_stack_missing_ipv6_prefix_rejected` | `ipv6_ib` | `ipoib`, `functional` | Missing IPv6 prefix in dual-stack is rejected. |
+| 70111 | `ORCH_FVT_IPV6_E003` | `test_ipv6_only_mode_accepted` | `ipv6_ib` | `ipoib`, `functional` | IPv6-only mode works without IPv4 addresses. |
+| 70112 | `ORCH_FVT_IPV6_E004` | `test_ipv6_only_no_ipv4_required` | `ipv6_ib` | `ipoib`, `functional` | IPv6-only interface has no IPv4 requirement. |
+| 70113 | `ORCH_FVT_IPV6_E005` | `test_ipv4_only_passes_validation` | `ipv6_ib` | `ipoib`, `functional` | Existing IPv4-only configurations not disrupted. |
+| 70114 | `ORCH_FVT_IPV6_E006` | `test_ipv4_only_legacy_adapter_works` | `ipv6_ib` | `ipoib`, `functional` | IPv4-only interface projects to flat IB_IPV4. |
+| 70115 | `ORCH_FVT_IPV6_E007` | `test_malformed_prefix_rejected` | `ipv6_ib` | `ipoib`, `functional` | Malformed prefix rejected before provisioning. |
+| 70116 | `ORCH_FVT_IPV6_E008` | `test_overlapping_prefix_addresses_detected` | `ipv6_ib` | `ipoib`, `functional` | Overlapping prefix addresses are detected. |
+| 70117 | `ORCH_FVT_IPV6_E009` | `test_ipv4_prefix_for_ipv6_family_rejected` | `ipv6_ib` | `ipoib`, `functional` | Wrong address family prefix is rejected. |
+| 70118 | `ORCH_FVT_IPV6_E010` | `test_single_interface_produces_one_item` | `ipv6_ib` | `ipoib`, `functional` | Single-interface host produces one-item collection. |
+| 70119 | `ORCH_FVT_IPV6_E011` | `test_multi_interface_produces_multi_item` | `ipv6_ib` | `ipoib`, `functional` | Multi-interface host produces multi-item collection. |
+| 70120 | `ORCH_FVT_IPV6_E012` | `test_multi_interface_same_workflow` | `ipv6_ib` | `ipoib`, `functional` | Both interfaces use the same normalization path. |
+| 70121 | `ORCH_FVT_IPV6_E013` | `test_reserved_allocation_rejected` | `ipv6_ib` | `ipoib`, `functional` | Reserved allocation not rendered. |
+| 70122 | `ORCH_FVT_IPV6_E014` | `test_retired_allocation_rejected` | `ipv6_ib` | `ipoib`, `functional` | Retired allocation not rendered. |
+| 70123 | `ORCH_FVT_IPV6_E015` | `test_invalid_address_rejected_with_identity` | `ipv6_ib` | `ipoib`, `functional` | Invalid address rejected with full identity. |
+| 70124 | `ORCH_FVT_IPV6_E016` | `test_address_outside_prefix_rejected` | `ipv6_ib` | `ipoib`, `functional` | Address outside approved_prefix rejected. |
+| 70125 | `ORCH_FVT_IPV6_E017` | `test_prohibited_loopback_address_rejected` | `ipv6_ib` | `ipoib`, `functional` | Loopback address rejected in semantic check. |
+| 70126 | `ORCH_FVT_IPV6_E018` | `test_compressed_expanded_duplicates` | `ipv6_ib` | `ipoib`, `functional` | Compressed and expanded IPv6 are duplicates. |
+| 70127 | `ORCH_FVT_IPV6_E019` | `test_different_addresses_not_duplicate` | `ipv6_ib` | `ipoib`, `functional` | Different addresses are not flagged as duplicates. |
+| 70128 | `ORCH_FVT_IPV6_E020` | `test_same_snapshot_produces_same_output` | `ipv6_ib` | `ipoib`, `functional` | Reapplying unchanged snapshot is idempotent. |
+| 70129 | `ORCH_FVT_IPV6_E021` | `test_same_snapshot_revalidation` | `ipv6_ib` | `ipoib`, `functional` | Same snapshot re-validates without errors. |
+| 70130 | `ORCH_FVT_IPV6_E022` | `test_failed_node_no_artifacts_valid_node_proceeds` | `ipv6_ib` | `ipoib`, `functional` | Failed node produces no artifacts. |
+| 70131 | `ORCH_FVT_IPV6_E023` | `test_multiple_errors_on_one_node_all_collected` | `ipv6_ib` | `ipoib`, `functional` | Multiple errors on one node are all reported. |
+| 70132 | `ORCH_FVT_IPV6_E024` | `test_file_load_and_full_pipeline` | `ipv6_ib` | `ipoib`, `functional` | End-to-end pipeline from file to validated nodes. |
+| 70133 | `ORCH_FVT_IPV6_E025` | `test_engine_schema_validation` | `ipv6_ib` | `ipoib`, `functional` | Validation engine dispatches L1 correctly. |
+| 70134 | `ORCH_FVT_IPV6_E026` | `test_engine_semantic_validation` | `ipv6_ib` | `ipoib`, `functional` | Validation engine dispatches L2 correctly. |
+| 70135 | `ORCH_FVT_IPV6_E027` | `test_engine_schema_rejects_invalid` | `ipv6_ib` | `ipoib`, `functional` | Validation engine L1 rejects invalid input. |
 
 ## Cleanup test cases
 

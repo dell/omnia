@@ -148,6 +148,13 @@
         - Reload systemd daemon
         - Restart postgres container
 
+    # Handlers only run at end of play; systemd must know the new Quadlet unit
+    # before it is started. Unconditional so a re-run after a failed run (file
+    # already written, no reload done) also recovers.
+    - name: Reload systemd so the generated postgres unit exists
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
     - name: Enable and start postgres service
       ansible.builtin.systemd_service:
         name: "{{ postgres_container_name }}.service"
