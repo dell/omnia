@@ -1,0 +1,90 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+---
+# Probe one Kubernetes API host candidate (_cleanup_candidate: host and kind) for cleanup.
+# Included once per candidate, in order, until one answers.
+#
+# The block/rescue wrapper is needed because Ansible's `timeout:` directive raises a
+# TimedOutException that `failed_when: false` does NOT catch. Without rescue, a timeout here
+# is fatal and aborts the entire cleanup.
+#
+# 1. The node's own admin kubeconfig, as every later kubectl/helm call uses it.
+# 2. For a control-plane node only: the same kubeconfig with the node's own API server as the
+#    server. This covers a floating address or a local HAProxy that is down while the API server
+#    is alive; the later kubectl/helm calls then carry the same server override.
+#
+# Ansible expands an include_tasks loop before the included tasks run, so a condition on the
+# include cannot stop the loop. The guard below is evaluated per candidate, when its turn comes.
+- name: Local Storage | Probe one Kubernetes API host candidate
+  when: not (_k8s_api_available | bool)
+  block:
+    - name: Local Storage | Check the API through the node's admin kubeconfig
+      ansible.builtin.command:
+        cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf get --raw=/readyz --request-timeout=10s
+      delegate_to: "{{ _cleanup_candidate.host }}"
+      register: _cleanup_probe_default
+      changed_when: false
+      failed_when: false
+      ignore_unreachable: true
+      timeout: 25
+
+    - name: Local Storage | Fail into rescue if the candidate was unreachable over SSH
+      ansible.builtin.fail:
+        msg: "SSH to {{ _cleanup_candidate.host }} was unreachable"
+      when: _cleanup_probe_default.unreachable | default(false)
+
+    - name: Local Storage | Check the node's own API server directly
+      ansible.builtin.command:
+        cmd: >-
+          kubectl --kubeconfig /etc/kubernetes/admin.conf
+          --server https://{{ _cleanup_candidate.host }}:6443
+          get --raw=/readyz --request-timeout=10s
+      delegate_to: "{{ _cleanup_candidate.host }}"
+      register: _cleanup_probe_direct
+      changed_when: false
+      failed_when: false
+      ignore_unreachable: true
+      timeout: 25
+      when:
+        - _cleanup_candidate.kind == 'control_plane'
+        - (_cleanup_probe_default.rc | default(1)) != 0
+
+    - name: Local Storage | Record the candidate that answered
+      ansible.builtin.set_fact:
+        cleanup_k8s_api_host: "{{ _cleanup_candidate.host }}"
+        _k8s_api_available: true
+        _cleanup_kubectl_server_arg: >-
+          {{ '' if (_cleanup_probe_default.rc | default(1)) == 0
+             else '--server https://' ~ _cleanup_candidate.host ~ ':6443' }}
+        _cleanup_helm_server_arg: >-
+          {{ '' if (_cleanup_probe_default.rc | default(1)) == 0
+             else '--kube-apiserver https://' ~ _cleanup_candidate.host ~ ':6443' }}
+        _cleanup_api_tried: >-
+          {{ _cleanup_api_tried + [_cleanup_candidate.host ~ ' (' ~ _cleanup_candidate.kind ~ '): answered'] }}
+      when: >-
+        (_cleanup_probe_default.rc | default(1)) == 0
+        or (_cleanup_probe_direct.rc | default(1)) == 0
+
+    - name: Local Storage | Record a candidate whose API did not answer
+      ansible.builtin.set_fact:
+        _cleanup_api_tried: >-
+          {{ _cleanup_api_tried + [_cleanup_candidate.host ~ ' (' ~ _cleanup_candidate.kind ~ '): API not ready'] }}
+      when: not (_k8s_api_available | bool)
+
+  rescue:
+    - name: Local Storage | Record a candidate that could not be probed
+      ansible.builtin.set_fact:
+        _cleanup_api_tried: >-
+          {{ _cleanup_api_tried + [_cleanup_candidate.host ~ ' (' ~ _cleanup_candidate.kind ~ '): not reachable'] }}

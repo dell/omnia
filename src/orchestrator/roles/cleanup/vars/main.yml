@@ -82,9 +82,10 @@ k8s_cleanup_kafka_active_pvc_fail_msg: >-
 k8s_cleanup_kafka_no_workers_fail_msg: >-
   Kafka local storage teardown cannot identify any Kafka worker nodes from
   either the approved disk map or active node labels. Refusing to proceed with teardown.
-k8s_cleanup_etcd_no_vip_fail_msg: >-
-  Cannot resolve Kubernetes control-plane VIP (virtual_ip_address or kube_vip)
-  from omnia_config.yml. Refusing to proceed with etcd local storage teardown.
+k8s_cleanup_etcd_no_api_host_fail_msg: >-
+  Cannot resolve a Kubernetes API host (no control-plane node in the PXE mapping
+  and no virtual_ip_address in omnia_config.yml). Refusing to proceed with etcd
+  local storage teardown.
 k8s_storage_contract_fail_msg: >-
   K8s cleanup cannot safely resolve service_k8s_cluster[0].nfs_storage_name
   '{{ cleanup_k8s_storage_name }}' to exactly one complete mount entry in

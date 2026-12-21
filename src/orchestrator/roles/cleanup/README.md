@@ -34,6 +34,27 @@ confirmation are owned by the calling cleanup playbook.
 Internal paths and component constants are defined in `vars/main.yml` and
 `config/default_cleanup.yml`.
 
+## Kubernetes API host
+
+The Kafka and etcd local-storage teardown runs `kubectl` and `helm` on a control-plane node,
+not on the floating address alone. `resolve_cleanup_api_hosts` returns the candidates in order
+and `probe_api_host.yml` keeps the first whose API answers.
+
+- **Mode.** The cluster markers on the shared storage decide when they are conclusive (the
+  cluster as built). Otherwise the PXE mapping and `network_spec.yml` decide, with the rule
+  used at provisioning: only the control-plane subnets count. One subnet is `vip`; several
+  is `haproxy`. A disagreement between markers and inputs is reported as a warning.
+- **Order.** The control-plane nodes are always candidates, the primary control-plane group
+  first. The `virtual_ip_address` from `omnia_config.yml` is first in `vip` mode, last when
+  the mode is unknown, and not used in `haproxy` mode.
+- **Probe.** `kubectl get --raw=/readyz` through the node's admin kubeconfig. For a
+  control-plane node that fails, the node's own API server (`--server https://<node>:6443`)
+  is tried, and the later `kubectl` and `helm` calls then carry the same server override.
+- **Nothing answers.** The `kubectl` and `helm` steps are skipped and the SSH disk wipe still
+  runs. With cluster markers present this is a warning that lists the hosts tried and says the
+  Kubernetes resources were not cleaned; without markers it is the expected re-run after a
+  teardown.
+
 ## Dependencies
 
 No role dependency is declared in `meta/main.yml`. Use the cleanup playbooks so
