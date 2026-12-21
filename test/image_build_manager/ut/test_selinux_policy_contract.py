@@ -142,14 +142,15 @@ def test_compute_image_cache_key_tracks_relabel_and_storage():
 def test_probe_uses_the_build_options_and_runs_only_in_auto():
     role_vars = _load_yaml(_ROLE / "vars" / "main.yml")
     conf = role_vars["thrillhouse_compute_storage_conf"]
-    probe = role_vars["_compute_storage_probe_cmd"]
+    probe = role_vars["_compute_storage_probe_argv"]
+    script = role_vars["_compute_storage_probe_script"]
 
     assert 'driver = "overlay"' in conf and "mount_program" not in conf
     assert "-v /var/lib/containers" in role_vars["_compute_storage_opts_native"]
-    assert "{{ _privilege_opts | join(' ') }}" in probe
-    assert "{{ _compute_storage_opts_native | join(' ') }}" in probe
-    assert "{{ ochami_image | join(' ') }}" in probe
-    assert "chcon" in probe and "mount -t overlay" in probe
+    assert "_privilege_opts | join(' ')" in probe
+    assert "_compute_storage_opts_native | join(' ')" in probe
+    assert "ochami_image" in probe and "_compute_storage_probe_script" in probe
+    assert "chcon" in script and "mount -t overlay" in script
     for arch in ("x86_64", "aarch64"):
         assert _task(arch, "Probe label-capable build storage")["when"] == (
             "compute_image_label_storage == 'auto'"

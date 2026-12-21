@@ -42,12 +42,12 @@ Environment=PORT={{ build_stream_port }}
 Environment=SSL_KEYFILE=/etc/ssl/omnia/bs_key.pem
 Environment=SSL_CERTFILE=/etc/ssl/omnia/bs_cert.pem
 
-# Database configuration
-Environment=DATABASE_URL=postgresql://{{ postgres_user }}:{{ postgres_password }}@{{ build_stream_db_host }}:5432/{{ postgres_db_name }}
+# Database configuration. The password is not stored here: the application
+# reads the database password from the encrypted build_stream credentials vault.
+Environment=DATABASE_URL=postgresql://{{ postgres_user }}@{{ build_stream_db_host }}:5432/{{ postgres_db_name }}
 
-# MinIO S3 configuration for s3cmd
+# MinIO S3 configuration for s3cmd. The secret key is not stored here.
 Environment=MINIO_ACCESS_KEY={{ minio_s3_username }}
-Environment=MINIO_SECRET_KEY={{ minio_s3_password }}
 Environment=MINIO_HOST={{ admin_nic_ip }}:9000
 Environment=MINIO_USE_HTTPS=False
 
