@@ -15,6 +15,7 @@
 """pod_external_ip_range FVT validation cases (ER-ORCH-012).
 
 Story: ER-ORCH-012-external-ip-range-validation
+Parent issue: #6125
 ER test-plan cases:
   TC-FVT-004  Dedicated-subnet range passes network validation (BGP/multi-subnet mode)
   TC-FVT-005  Range overlapping DHCP or mapped node address fails
@@ -30,6 +31,10 @@ the scratch project. The active project is never modified.
 A baseline run of the unmodified clone is performed first; any errors already
 present in the baseline are subtracted so pre-existing, unrelated input errors
 cannot satisfy a negative case.
+
+NOTE: These tests validate the validator as it stands today (single-CIDR string input).
+ER-ORCH-012 revision 13 changes pod_external_ip_range to a list of named pools (FR-3);
+these tests will be revised when the validator is updated to that model.
 """
 
 import base64
@@ -188,6 +193,12 @@ def _run_validate(host, scratch_name: str) -> dict[str, Any]:
     )
 
 
+_VALIDATION_REACHED_PATTERN = re.compile(
+    r'"task":\s*"[^"]*omnia_config[^"]*validator[^"]*"',
+    re.IGNORECASE,
+)
+
+
 def _validation_errors(output: str) -> set[str]:
     """Extract individual product validation errors from playbook output.
 
@@ -209,6 +220,36 @@ def _validation_errors(output: str) -> set[str]:
     return errors
 
 
+def _assert_validate_ran(result: dict[str, Any], context: str) -> None:
+    """Raise RuntimeError if the validate playbook run did not complete.
+
+    Checks that:
+    1. The run returned rc == 0 or rc == 2 (validation failures are rc 2 in Ansible).
+    2. The output contains evidence that the omnia_config validator task ran.
+
+    This guards positive cases (TC-FVT-004) against silently passing when the
+    playbook times out, crashes before validation, or returns no structured output.
+    """
+    rc = result.get("rc", -1)
+    output = str(result.get("output") or "")
+    # rc == 0: validate passed; rc == 2: Ansible task failure (validation errors emitted)
+    if rc not in (0, 2):
+        raise RuntimeError(
+            f"{context}: playbook run did not complete (rc={rc}); "
+            "cannot trust validation output"
+        )
+    if not _VALIDATION_REACHED_PATTERN.search(output):
+        # Fallback: accept if any VALIDATION_ERROR_LINE pattern appears
+        has_structured = any(
+            VALIDATION_ERROR_LINE.match(line) for line in output.splitlines()
+        )
+        if not has_structured:
+            raise RuntimeError(
+                f"{context}: validation step not reached in playbook output; "
+                "cannot trust 'no errors' result"
+            )
+
+
 def _baseline_errors(host, scratch_name: str) -> frozenset[str]:
     """Return the set of errors produced by an unmodified clone."""
     result = _run_validate(host, scratch_name)
@@ -224,14 +265,18 @@ def _new_errors(host, scratch_name: str, baseline: frozenset[str]) -> set[str]:
 
 
 def _get_k8s_cluster(config: dict[str, Any]) -> dict[str, Any] | None:
-    """Return the first deployed k8s cluster entry, or None."""
+    """Return the first deployed k8s cluster entry, or None.
+
+    Returns None when no entry has ``deployment: true`` to avoid silently
+    validating the wrong cluster.
+    """
     clusters = config.get("service_k8s_cluster", [])
     if not isinstance(clusters, list):
         return None
     for cluster in clusters:
         if isinstance(cluster, dict) and cluster.get("deployment") is True:
             return cluster
-    return None if not clusters else (clusters[0] if isinstance(clusters[0], dict) else None)
+    return None
 
 
 def _skip_if_no_k8s(config: dict[str, Any]) -> str:
@@ -245,8 +290,16 @@ def _skip_if_no_k8s(config: dict[str, Any]) -> str:
 
 
 def _is_multi_subnet(config: dict[str, Any], network_spec: dict[str, Any]) -> bool:
-    """Return True if the active project uses multi-subnet (BGP) mode."""
-    # Multi-subnet is detected by presence of additional_subnets in the admin network
+    """Return True if the active project uses multi-subnet (BGP) mode.
+
+    Per FR-4 and AC-024, the mode is derived from control-plane node placement:
+    control-plane nodes in more than one admin subnet select multi-subnet mode.
+    The authoritative check is ``is_haproxy_endpoint_mode(rows, net_spec)`` from
+    ``_kubernetes_helpers``.  This precheck helper uses ``additional_subnets`` as
+    an approximation because the PXE mapping is not always available during
+    precheck-only runs.  When ``is_haproxy_endpoint_mode`` becomes available in
+    precheck context it should replace this heuristic (see issue #6125).
+    """
     for net_item in (network_spec or {}).get("Networks", []):
         admin = net_item.get("admin_network", {}) if isinstance(net_item, dict) else {}
         if isinstance(admin, dict) and admin.get("additional_subnets"):
@@ -270,22 +323,22 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
     - The active project has K8s and multi-subnet mode configured
     - Injecting a range that does not overlap any node, DHCP, pod, or service
       CIDR produces zero validation errors
+    - The validate playbook actually reached the validation step (rc 0 or 2,
+      structured validation output present) before trusting a "no errors" result
     """
     summary = "pod_external_ip_range in a dedicated subnet passes (TC-FVT-004)"
     name = _scratch_name()
+    scratch_dir = ""
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
     try:
         live = _read_live(host)
         config = live["config"]
         network_spec = live["network_spec"]
         scratch_dir = _scratch_path(live["input_root"], name)
         _clone_project(host, live, scratch_dir)
-    except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
-        return runtime_exception(summary, exc)
 
-    fields: list[tuple[str, object]] = []
-    failures: list[str] = []
-
-    try:
         skip_reason = _skip_if_no_k8s(config)
         if skip_reason:
             return _skip(skip_reason)
@@ -312,7 +365,11 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
         modified_config["service_k8s_cluster"] = new_clusters
         _write_omnia_config(host, scratch_dir, modified_config)
 
-        new = _new_errors(host, name, baseline)
+        validate_result = _run_validate(host, name)
+        _assert_validate_ran(validate_result, "TC-FVT-004 positive-case validate run")
+        output = str(validate_result.get("output") or "")
+        new = _validation_errors(output) - baseline
+        fields.append(("Validate rc", validate_result.get("rc", -1)))
         fields.append(("Injected range", "203.0.113.0/28 (RFC5737 TEST-NET-3, dedicated subnet)"))
         fields.append(("New validation errors", len(new)))
 
@@ -324,7 +381,8 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         failures.append(str(exc))
     finally:
-        run_on_host(host, _COMMANDS["remove_scratch"], scratch_dir)
+        if scratch_dir:
+            run_on_host(host, _COMMANDS["remove_scratch"], scratch_dir)
 
     return runtime_result(not failures, summary, fields, "; ".join(failures))
 
@@ -345,6 +403,10 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
     """
     summary = "pod_external_ip_range overlap with DHCP or mapped node is rejected (TC-FVT-005)"
     name = _scratch_name()
+    scratch_dir = ""
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
     try:
         live = _read_live(host)
         config = live["config"]
@@ -353,9 +415,6 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
         _clone_project(host, live, scratch_dir)
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
-
-    fields: list[tuple[str, object]] = []
-    failures: list[str] = []
 
     try:
         skip_reason = _skip_if_no_k8s(config)
@@ -450,7 +509,8 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         failures.append(str(exc))
     finally:
-        run_on_host(host, _COMMANDS["remove_scratch"], scratch_dir)
+        if scratch_dir:
+            run_on_host(host, _COMMANDS["remove_scratch"], scratch_dir)
 
     return runtime_result(not failures, summary, fields, "; ".join(failures))
 
@@ -469,6 +529,10 @@ def check_external_ip_range_list_rejected(host) -> dict[str, Any]:
     """
     summary = "pod_external_ip_range as a list is rejected (TC-FVT-006)"
     name = _scratch_name()
+    scratch_dir = ""
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
     try:
         live = _read_live(host)
         config = live["config"]
@@ -476,9 +540,6 @@ def check_external_ip_range_list_rejected(host) -> dict[str, Any]:
         _clone_project(host, live, scratch_dir)
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
-
-    fields: list[tuple[str, object]] = []
-    failures: list[str] = []
 
     try:
         skip_reason = _skip_if_no_k8s(config)
@@ -516,7 +577,8 @@ def check_external_ip_range_list_rejected(host) -> dict[str, Any]:
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         failures.append(str(exc))
     finally:
-        run_on_host(host, _COMMANDS["remove_scratch"], scratch_dir)
+        if scratch_dir:
+            run_on_host(host, _COMMANDS["remove_scratch"], scratch_dir)
 
     return runtime_result(not failures, summary, fields, "; ".join(failures))
 
@@ -536,6 +598,10 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
     """
     summary = "pod_external_ip_range flat-mode placement validation (TC-FVT-025)"
     name = _scratch_name()
+    scratch_dir = ""
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
     try:
         live = _read_live(host)
         config = live["config"]
@@ -544,9 +610,6 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
         _clone_project(host, live, scratch_dir)
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
-
-    fields: list[tuple[str, object]] = []
-    failures: list[str] = []
 
     try:
         skip_reason = _skip_if_no_k8s(config)
@@ -615,8 +678,12 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
                 if isinstance(c, dict) and c.get("deployment") is True:
                     c[_EXTERNAL_FIELD] = inside_range
             _write_omnia_config(host, scratch_dir, modified_a)
-            new_a = _new_errors(host, name, baseline)
+            validate_a = _run_validate(host, name)
+            _assert_validate_ran(validate_a, "TC-FVT-025 sub-case (a) validate run")
+            output_a = str(validate_a.get("output") or "")
+            new_a = _validation_errors(output_a) - baseline
             fields.append(("Sub-case (a) inside-subnet range", inside_range))
+            fields.append(("Sub-case (a) validate rc", validate_a.get("rc", -1)))
             fields.append(("Sub-case (a) new errors", len(new_a)))
             if new_a:
                 failures.append(
@@ -626,7 +693,13 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
             else:
                 fields.append(("Sub-case (a) result", "passed — inside subnet, no errors"))
         else:
-            fields.append(("Sub-case (a)", "skipped — could not find a safe inside range"))
+            # A positive case that cannot be exercised is a test failure, not a skip.
+            # The admin subnet must have room for a /29 outside the DHCP range.
+            failures.append(
+                f"Sub-case (a) could not find a /29 inside the admin subnet "
+                f"({admin_subnet}) that is clear of the DHCP range; "
+                "check network_spec.yml has sufficient address space"
+            )
 
         # --- sub-case (b): outside admin subnet ---
         outside_range = "203.0.113.0/28"
@@ -679,6 +752,7 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         failures.append(str(exc))
     finally:
-        run_on_host(host, _COMMANDS["remove_scratch"], scratch_dir)
+        if scratch_dir:
+            run_on_host(host, _COMMANDS["remove_scratch"], scratch_dir)
 
     return runtime_result(not failures, summary, fields, "; ".join(failures))
