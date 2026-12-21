@@ -14,10 +14,11 @@
 
 """Multi-subnet NFT cases for ER-ORCH-012.
 
+Parent issue: #6125
 Story: ER-ORCH-012-external-ip-range-validation (additional unowned coverage)
 Validates:
-  TC-NFT-001  Scale validation at the 50-node NFR-1 target:
-              validation completes ≤60s; mapping >50 nodes is rejected;
+  TC-NFT-001  Scale validation performance (NFR-1/AC-017):
+              ``--tags validate`` completes ≤60s; large mapping accepted;
               duplicate admin IP is rejected.
   TC-NFT-004  Control-plane etcd stability: one CP node restarts;
               node-local endpoint stays reachable on workers throughout;
@@ -47,12 +48,13 @@ from nft.result import verify_nft
 @pytest.mark.scale
 @pytest.mark.order(60030)
 def test_multi_subnet_scale_validation(host):
-    """Scale validation: completes ≤60s; mapping >50 nodes rejected; duplicate IP rejected.
+    """Scale validation: completes ≤60s; large mapping accepted; duplicate IP rejected.
 
-    Covers ER-ORCH-012 TC-NFT-001:
-    (a) The ``--tags validate`` phase completes within the 60-second NFR-1 budget.
-    (b) A mapping with more than 50 Kubernetes nodes is rejected.
-    (c) A mapping with a duplicate admin IP is rejected.
+    Covers ER-ORCH-012 TC-NFT-001 (NFR-1 / AC-017):
+    (a) The ``--tags validate`` phase completes within the 60-second budget.
+    (b) A mapping larger than the 50-node reference envelope is ACCEPTED
+        (AC-017: no node-count ceiling; 50 nodes is a reference example, not a limit).
+    (c) A mapping with a duplicate admin IP is rejected naming the duplicate.
     """
     tc = TC["multi_subnet_scale_validation"]
     test_log = TestLogger(tc["title"], tc["id"])
@@ -65,20 +67,17 @@ def test_multi_subnet_scale_validation(host):
 
 
 @pytest.mark.nft
-@pytest.mark.destructive
+@pytest.mark.multi_subnet_destructive
 @pytest.mark.resilience
 @pytest.mark.order(60031)
 def test_etcd_stability_during_cp_restart(host):
-    """CP node reboot: node-local endpoint stays up; etcd healthy ≤5 min.
+    """TC-NFT-004: CP node reboot — node-local endpoint stays up; etcd healthy ≤5 min.
 
-    Covers ER-ORCH-012 TC-NFT-004: one non-primary control-plane node is
-    rebooted; the node-local HAProxy endpoint on worker nodes in every rack
-    remains reachable throughout; after the reboot etcd becomes healthy within
-    ETCD_HEALTH_WAIT_TIMEOUT_SECONDS (300 s = 5 min).
-
-    This test is DESTRUCTIVE (reboots a CP node) and requires the
-    ``--markers destructive`` flag. It is skipped on flat clusters or clusters
-    with fewer than 2 control-plane nodes.
+    Reboots one non-primary CP node; HAProxy endpoint on each worker rack must
+    remain reachable throughout; etcd healthy within ETCD_HEALTH_WAIT_TIMEOUT_SECONDS.
+    Requires ``--markers multi_subnet_destructive`` (dedicated opt-in marker,
+    separate from @pytest.mark.destructive to avoid affecting existing cleanup FVTs).
+    Skipped on flat clusters or clusters with fewer than 2 control-plane nodes.
     """
     tc = TC["etcd_stability_during_cp_restart"]
     test_log = TestLogger(tc["title"], tc["id"])

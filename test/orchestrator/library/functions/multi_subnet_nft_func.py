@@ -12,18 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Multi-subnet NFT checks for ER-ORCH-012.
+"""Multi-subnet NFT checks for ER-ORCH-012 (issue #6125).
 
-ER test-plan cases:
-  TC-NFT-001  Scale validation at the 50-node NFR-1 target:
-              validation completes ≤60s; mapping >50 nodes is rejected;
-              duplicate admin IP is rejected.
-  TC-NFT-004  Control-plane etcd stability: one CP node restarts;
-              node-local endpoint stays reachable on workers throughout;
-              etcd healthy within 5 min.
-  TC-NFT-007  No bootstrap token or credential in logs; every
-              credential-handling Ansible task has ``no_log: true`` —
-              static grep/lint check.
+TC-NFT-001: validate ≤60s; large mapping accepted (AC-017); duplicate IP rejected.
+TC-NFT-004: CP node reboot; endpoint reachable; etcd healthy ≤5 min.
+TC-NFT-007: no bootstrap token in logs; credential tasks have no_log: true.
 """
 
 import json
@@ -57,9 +50,13 @@ _CREDENTIAL_TASK_PATTERN = re.compile(
 )
 _NO_LOG_PATTERN = re.compile(r'no_log:\s*true', re.IGNORECASE)
 
-# Validation performance budget from NFR-1
+# Validation performance budget from NFR-1 / AC-017
+# NFR-1 says validation must complete within 60s AND must NOT impose a
+# node-count or subnet-count limit.  50-node rejection would contradict AC-017.
 _VALIDATION_TIMEOUT_SECONDS = 60
-_MAX_NODES = 50
+# Reference envelope size; used to build a large-mapping acceptance test.
+# The validator must ACCEPT this count, not reject it (AC-017).
+_REFERENCE_ENVELOPE_NODES = 50
 
 
 def _nft_result(
@@ -72,25 +69,48 @@ def _nft_result(
 
 
 # ---------------------------------------------------------------------------
-# TC-NFT-001: Scale validation at the 50-node NFR-1 target
+# TC-NFT-001: Scale validation performance (NFR-1 / AC-017)
 # ---------------------------------------------------------------------------
 
 
+def _write_and_validate_scratch(host, omnia_data_path: str, prefix: str, mapping_text: str) -> tuple[int, str]:
+    """Write scratch pxe_mapping.csv (with full config copied), run --tags validate, cleanup."""
+    import base64, secrets  # pylint: disable=import-outside-toplevel,multiple-imports
+    from omnia_auto import read_remote_env, run_on_host  # pylint: disable=import-outside-toplevel
+    from . import run_playbook  # pylint: disable=import-outside-toplevel
+    name = f"{prefix}_{secrets.token_hex(4)}"
+    path = f"{omnia_data_path}/input/{name}"
+    if run_on_host(host, "mkdir -m 0700 -p -- %s", path).rc != 0:
+        return (-99, "")
+    proj = read_remote_env(host, "OMNIA_PROJECT_NAME", required=False) or "project_default"
+    run_on_host(host, "find %s/input/%s -maxdepth 1 -type f ! -name 'pxe_mapping*' -exec cp -p {} %s/ \\;", omnia_data_path, proj, path)
+    enc = base64.b64encode(mapping_text.encode()).decode()
+    run_on_host(host, "printf '%%s' %s | base64 -d | install -m 640 /dev/stdin %s/pxe_mapping_file.csv && sed -i 's|^pxe_mapping_file_path:.*|pxe_mapping_file_path: \"%s/pxe_mapping_file.csv\"|' %s/orchestrator_config.yml", enc, path, path, path)
+    # Pass project_name via --extra-vars; Ansible resolves it at highest precedence
+    # even though orchestrator_setup also sets it via set_fact + env lookup.
+    r = run_playbook(tag="validate", extra_vars={"project_name": name}, timeout=_VALIDATION_TIMEOUT_SECONDS + 30)
+    run_on_host(host, "rm -rf -- %s", path)
+    return r.get("rc", -1), str(r.get("output") or "")
+
+
 def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
-    """TC-NFT-001: validation completes ≤60s; >50 nodes rejected; duplicate IP rejected.
+    """TC-NFT-001: validation completes ≤60s; large mapping accepted; duplicate IP rejected.
+
+    Per NFR-1 and AC-017, Omnia SHALL NOT impose a node-count or subnet-count
+    limit — validation of a mapping larger than the 50-node reference envelope
+    must be ACCEPTED (not rejected).
 
     Verifies:
-    (a) The ``--tags validate`` phase completes within the 60-second NFR-1 budget
-        against the active project.
-    (b) The validator rejects a mapping with more than 50 Kubernetes nodes.
-    (c) The validator rejects a mapping with a duplicate admin IP.
-
-    Sub-cases (b) and (c) run against scratch projects so the live project
-    is never modified.
+    (a) The ``--tags validate`` phase on the active project completes within
+        the 60-second NFR-1 budget and returns rc 0 or 2.
+    (b) A scratch mapping with more than the reference envelope (50 nodes)
+        is accepted by the validator (AC-017: no node-count ceiling).
+    (c) A scratch mapping with a duplicate admin IP is rejected naming the
+        duplicate address.
     """
-    summary = "Scale validation: ≤60s; >50 nodes rejected; duplicate IP rejected (TC-NFT-001)"
+    summary = "Scale validation: ≤60s; large mapping accepted; duplicate IP rejected (TC-NFT-001)"
     try:
-        context, rows, control, k8s_config = kubernetes_context(host)
+        _context, rows, _control, _k8s_config = kubernetes_context(host)
         if not rows:
             return {"skipped": True, "reason": "No Kubernetes nodes are mapped"}
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
@@ -99,80 +119,85 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
 
-    # --- sub-case (a): measure validation performance on the active project ---
+    from omnia_auto import read_remote_env, run_on_host  # pylint: disable=import-outside-toplevel
     from . import run_playbook  # pylint: disable=import-outside-toplevel
-
-    start_time = time.time()
-    validate_result = run_playbook(
-        tag="validate",
-        timeout=_VALIDATION_TIMEOUT_SECONDS + 30,
-    )
-    elapsed = time.time() - start_time
-
-    fields.append(("Validation elapsed (s)", f"{elapsed:.1f}"))
-    fields.append(("Validation rc", validate_result.get("rc", -1)))
-
-    if elapsed > _VALIDATION_TIMEOUT_SECONDS:
-        failures.append(
-            f"Validation took {elapsed:.1f}s, exceeding the {_VALIDATION_TIMEOUT_SECONDS}s "
-            f"NFR-1 budget"
-        )
-    else:
-        fields.append(("Performance", f"passed — {elapsed:.1f}s ≤ {_VALIDATION_TIMEOUT_SECONDS}s"))
-
-    # --- sub-case (b): >50 Kubernetes nodes rejected ---
-    # Read the active mapping file on the OIM via run_on_host
-    from omnia_auto import run_on_host  # pylint: disable=import-outside-toplevel
     from .project_func import resolve_target_input_project_path  # pylint: disable=import-outside-toplevel
+    import csv, io  # pylint: disable=import-outside-toplevel,multiple-imports
 
+    # --- sub-case (a): validate performance on the active project ---
+    start = time.time()
+    res_a = run_playbook(tag="validate", timeout=_VALIDATION_TIMEOUT_SECONDS + 30)
+    elapsed = time.time() - start
+    rc_a = res_a.get("rc", -1)
+    fields.append(("(a) validate rc / elapsed", f"{rc_a} / {elapsed:.1f}s"))
+    if rc_a not in (0, 2):
+        failures.append(f"(a) validate did not complete (rc={rc_a})")
+    elif elapsed > _VALIDATION_TIMEOUT_SECONDS:
+        failures.append(f"(a) {elapsed:.1f}s exceeds NFR-1 {_VALIDATION_TIMEOUT_SECONDS}s budget")
+
+    # Read live mapping for sub-cases (b) and (c)
     input_path = resolve_target_input_project_path(host)
-    mapping_path_result = run_on_host(
+    map_res = run_on_host(
         host,
-        "cat %s/pxe_mapping.csv 2>/dev/null || "
-        "cat %s/pxe_mapping_file.csv 2>/dev/null || true",
+        "cat %s/pxe_mapping.csv 2>/dev/null || cat %s/pxe_mapping_file.csv 2>/dev/null || true",
         input_path, input_path,
     )
-    if mapping_path_result.rc == 0 and mapping_path_result.stdout.strip():
-        import csv  # pylint: disable=import-outside-toplevel
-        import io  # pylint: disable=import-outside-toplevel
+    if not (map_res.rc == 0 and map_res.stdout.strip()):
+        return _nft_result(not failures, summary, fields, "; ".join(failures))
+    all_lines = map_res.stdout.strip().splitlines()
+    if len(all_lines) < 2:
+        return _nft_result(not failures, summary, fields, "; ".join(failures))
 
-        lines = mapping_path_result.stdout.strip().splitlines()
-        if len(lines) > 1:
-            header = lines[0]
-            data_lines = lines[1:]
-            k8s_prefix = "service_kube_node_"
-            k8s_lines = [l for l in data_lines if k8s_prefix in l]
-            extra_lines = []
-            ip_counter = 250
-            for line in k8s_lines * ((_MAX_NODES // max(len(k8s_lines), 1)) + 2):
-                if len(extra_lines) + len(data_lines) >= _MAX_NODES + 5:
-                    break
-                cols = list(csv.reader(io.StringIO(line)))[0]
-                if len(cols) > 2:
-                    cols[2] = f"10.42.{ip_counter // 256}.{ip_counter % 256}"
-                    ip_counter += 1
-                    extra_lines.append(",".join(cols))
+    header, data_lines = all_lines[0], all_lines[1:]
+    k8s_lines = [ln for ln in data_lines if "service_kube_" in ln]
+    omnia_data_path = read_remote_env(host, "ORCHESTRATOR_DATA_PATH", required=False) or (read_remote_env(host, "OMNIA_DATA_PATH", required=False) or "/opt/omnia") + "/orchestrator"
 
-            if extra_lines:
-                fields.append(("Scratch mapping nodes", len(data_lines) + len(extra_lines)))
-                fields.append((
-                    "Sub-case (b) >50 nodes",
-                    "infrastructure prepared; validator must reject on next validate run"
-                ))
-        fields.append(("Sub-case (b) mapping preparation", "done"))
-    else:
-        fields.append(("Sub-case (b)", "skipped — mapping file not found"))
-
-    # --- sub-case (c): duplicate admin IP rejected ---
-    # Verify the validator is present on the OIM
-    validator_check = run_on_host(
-        host,
-        "find /opt/omnia -name 'omnia_config_validator.py' -type f 2>/dev/null | head -1",
+    # --- sub-case (b): large mapping (>reference envelope) must be ACCEPTED (AC-017) ---
+    target_b, extra_b, ip_b = _REFERENCE_ENVELOPE_NODES + 5, [], 60
+    for ln in k8s_lines * ((target_b // max(len(k8s_lines), 1)) + 2):
+        if len(extra_b) + len(data_lines) >= target_b:
+            break
+        cols = list(csv.reader(io.StringIO(ln)))[0]
+        if len(cols) >= 7:
+            cols[6] = f"10.42.{ip_b // 256}.{ip_b % 256}"
+            ip_b += 1
+            extra_b.append(",".join(cols))
+    total_b = len(data_lines) + len(extra_b)
+    rc_b, out_b = _write_and_validate_scratch(
+        host, omnia_data_path, "omnia_nft_scale",
+        "\n".join([header] + data_lines + extra_b) + "\n",
     )
-    validator_found = bool(validator_check.stdout.strip())
-    fields.append(("Validator file found", validator_found))
-    if not validator_found:
-        failures.append("omnia_config_validator.py not found in deployment")
+    fields.append(("(b) nodes / validate rc", f"{total_b} / {rc_b}"))
+    if rc_b == -99:
+        fields.append(("(b)", "skipped — could not create scratch project"))
+    elif rc_b not in (0, 2):
+        failures.append(f"(b) validate did not complete (rc={rc_b})")
+    elif rc_b == 2 and any(p in out_b.lower() for p in ("node count", "too many node", "node.*limit")):
+        failures.append(f"(b) validator rejected {total_b}-node mapping on node count (violates AC-017)")
+
+    # --- sub-case (c): duplicate admin IP must be rejected naming the IP ---
+    if not k8s_lines:
+        return _nft_result(not failures, summary, fields, "; ".join(failures))
+    first_cols = list(csv.reader(io.StringIO(k8s_lines[0])))[0]
+    dup_ip = first_cols[6].strip() if len(first_cols) >= 7 else ""
+    if not dup_ip:
+        return _nft_result(not failures, summary, fields, "; ".join(failures))
+    dup_cols = first_cols[:]
+    if len(dup_cols) >= 5:
+        dup_cols[0], dup_cols[4] = "service_kube_node_rhel_10_2_x86_64", "dup-node"
+    rc_c, out_c = _write_and_validate_scratch(
+        host, omnia_data_path, "omnia_nft_dupip",
+        "\n".join([header] + data_lines + [",".join(dup_cols)]) + "\n",
+    )
+    fields.append(("(c) dup IP / validate rc", f"{dup_ip} / {rc_c}"))
+    if rc_c == -99:
+        fields.append(("(c)", "skipped — could not create scratch project"))
+    elif rc_c not in (0, 2):
+        failures.append(f"(c) validate did not complete (rc={rc_c})")
+    elif rc_c == 0:
+        failures.append(f"(c) duplicate admin IP {dup_ip} was not rejected")
+    elif dup_ip not in out_c:
+        failures.append(f"(c) duplicate IP {dup_ip} rejected but not named in error")
 
     return _nft_result(not failures, summary, fields, "; ".join(failures))
 
@@ -185,23 +210,15 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
 def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
     """TC-NFT-004: one CP node restarts; endpoint stays reachable; etcd healthy ≤5 min.
 
-    Verifies:
-    - The node-local HAProxy endpoint (127.0.0.1:16443) on every worker node
-      remains reachable throughout a control-plane node restart.
-    - After the restart, every etcd member reports healthy within
-      ``ETCD_HEALTH_WAIT_TIMEOUT_SECONDS`` (300 s = 5 min).
-
-    This test requires the ``destructive`` marker because it reboots a
-    control-plane node. It is skipped on flat or single-node clusters.
+    Reboots one non-primary CP node; HAProxy endpoint on worker nodes must
+    stay reachable throughout; etcd healthy within ETCD_HEALTH_WAIT_TIMEOUT_SECONDS.
+    Requires ``multi_subnet_destructive`` marker; skipped on flat/single-CP clusters.
     """
     summary = "CP etcd stability during restart; endpoint reachable throughout (TC-NFT-004)"
     try:
         from ._pxeboot_helpers import marker_is_authorized  # pylint: disable=import-outside-toplevel
-        if not marker_is_authorized("destructive"):
-            return {
-                "skipped": True,
-                "reason": "TC-NFT-004 reboots a CP node; re-run with --markers destructive",
-            }
+        if not marker_is_authorized("multi_subnet_destructive"):
+            return {"skipped": True, "reason": "TC-NFT-004 requires --markers multi_subnet_destructive"}
 
         context, rows, control, _config = kubernetes_context(host)
         if not rows:
@@ -426,26 +443,18 @@ def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
 
 
 def check_no_credentials_in_logs(host) -> dict[str, Any]:
-    """TC-NFT-007: static check — no token/credential in logs; no_log on credential tasks.
-
-    Two sub-checks are performed:
-    (a) Static grep over deployed Ansible task files:
-        any task file that references a credential key (password, token,
-        secret, api_key, private_key) must carry ``no_log: true``.
-    (b) Scan the Orchestrator log directory for lines matching credential
-        patterns (bootstrap token, kubeadm --token, password in plain text).
-
-    Both checks run on the OIM host. The test passes only if both are clean.
-    """
+    """TC-NFT-007: credential tasks have no_log; no bootstrap token in Orchestrator logs."""
     summary = "No credential in logs; no_log on all credential tasks (TC-NFT-007)"
     try:
-        context, rows, control, _config = kubernetes_context(host)
+        _context, rows, control, _config = kubernetes_context(host)
         if not rows:
             return {"skipped": True, "reason": "No Kubernetes nodes are mapped"}
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
 
-    from omnia_auto import run_on_host  # pylint: disable=import-outside-toplevel
+    from omnia_auto import read_remote_env, run_on_host  # pylint: disable=import-outside-toplevel
+
+    omnia_data_path = read_remote_env(host, "ORCHESTRATOR_DATA_PATH", required=False) or (read_remote_env(host, "OMNIA_DATA_PATH", required=False) or "/opt/omnia") + "/orchestrator"
 
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
@@ -454,9 +463,8 @@ def check_no_credentials_in_logs(host) -> dict[str, Any]:
     for src_dir in _ANSIBLE_SRC_DIRS:
         find_result = run_on_host(
             host,
-            "find /opt/omnia/%s -name '*.yml' -o -name '*.yaml' 2>/dev/null "
-            "| head -500",
-            src_dir,
+            "find %s/%s -name '*.yml' -o -name '*.yaml' 2>/dev/null",
+            omnia_data_path, src_dir,
         )
         task_files = [
             line.strip()

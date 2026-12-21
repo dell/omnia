@@ -301,6 +301,7 @@ def pytest_configure(config):
         "topolvm": "TopoLVM install and Kafka StorageClass checks (ER-ORCH-011 Story 4)",
         "scale": "Scale and proportionality checks (ER-ORCH-012 NFT)",
         "airgap": "Air-gapped and no-internet-access checks (ER-ORCH-012 NFT)",
+        "multi_subnet_destructive": "ER-ORCH-012 CP-reboot checks (opt-in)",
     }
     for name, desc in markers.items():
         config.addinivalue_line("markers", f"{name}: {desc}")
@@ -328,7 +329,7 @@ def _item_has_marker(item, marker_name):
     return item.get_closest_marker(marker_name) is not None
 
 
-OPT_IN_MARKERS = ("reboot", "node_lifecycle", "fault_injection", "reprovision", "destructive")
+OPT_IN_MARKERS = ("reboot", "node_lifecycle", "fault_injection", "reprovision", "destructive", "multi_subnet_destructive")
 
 
 def _opt_in_markers(item):
