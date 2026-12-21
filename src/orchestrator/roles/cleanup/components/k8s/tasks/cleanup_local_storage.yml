@@ -210,9 +210,16 @@
       register: _k8s_api_reachable
       changed_when: false
       failed_when: false
+      ignore_unreachable: true
       timeout: 15
+
+    - name: Local Storage | Fail into rescue if delegate host was unreachable
+      ansible.builtin.fail:
+        msg: "SSH to delegate host {{ cleanup_kube_vip }} was unreachable"
+      when: _k8s_api_reachable.unreachable | default(false)
+
   rescue:
-    - name: Local Storage | Handle API server probe timeout
+    - name: Local Storage | Handle API server probe failure
       ansible.builtin.set_fact:
         _k8s_api_reachable:
           rc: 1
