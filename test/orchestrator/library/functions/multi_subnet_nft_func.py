@@ -81,6 +81,9 @@ def _free_admin_ips(net_spec_text: str, used: set[str]) -> list[str]:
     return free
 
 
+_HEALTHZ_CMD = f"curl -sk --max-time 5 https://127.0.0.1:{KUBERNETES_LOCAL_ENDPOINT_PORT}/healthz"
+
+
 def _nft_result(
     success: bool,
     summary: str,
@@ -334,11 +337,7 @@ def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
     pre_reachable: list[str] = []
     for row in worker_rows[:3]:  # Sample up to 3 workers
         hostname = row.get("HOSTNAME", "")
-        result = remote_command(
-            host, row,
-            f"curl -sk --max-time 5 "
-            f"https://127.0.0.1:{KUBERNETES_LOCAL_ENDPOINT_PORT}/healthz",
-        )
+        result = remote_command(host, row, _HEALTHZ_CMD)
         reachable = result.rc == 0
         fields.append((f"Pre-reboot endpoint on {hostname}", "ok" if reachable else "unreachable"))
         if reachable:
@@ -363,22 +362,12 @@ def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
         time.sleep(RECOVERY_POLL_SECONDS)
         for row in worker_rows[:2]:
             hostname = row.get("HOSTNAME", "")
-            check = remote_command(
-                host, row,
-                f"curl -sk --max-time 5 "
-                f"https://127.0.0.1:{KUBERNETES_LOCAL_ENDPOINT_PORT}/healthz",
-            )
-            if check.rc != 0:
+            if remote_command(host, row, _HEALTHZ_CMD).rc != 0:
                 endpoint_always_up = False
-                fields.append((
-                    f"Endpoint on {hostname} during reboot",
-                    "UNREACHABLE",
-                ))
+                fields.append((f"Endpoint on {hostname} during reboot", "UNREACHABLE"))
 
     if not endpoint_always_up:
-        failures.append(
-            "Node-local HAProxy endpoint became unreachable during CP node restart"
-        )
+        failures.append("Node-local HAProxy endpoint became unreachable during CP node restart")
     else:
         fields.append(("Endpoint during reboot", "remained reachable throughout"))
 
@@ -401,10 +390,7 @@ def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
 
     fields.append((f"CP node {target_cp_name} rejoined Ready", rejoined))
     if not rejoined:
-        failures.append(
-            f"Control-plane node {target_cp_name} did not return to Ready "
-            f"within {NODE_REJOIN_WAIT_TIMEOUT_SECONDS}s after reboot"
-        )
+        failures.append(f"CP node {target_cp_name} not Ready within {NODE_REJOIN_WAIT_TIMEOUT_SECONDS}s after reboot")
 
     # --- POST-REBOOT phase 2: verify etcd cluster is fully healthy ---
     # Start the etcd health deadline only after the node has rejoined (or
