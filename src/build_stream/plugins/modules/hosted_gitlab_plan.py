@@ -16,11 +16,11 @@
 """Ansible module: plan the hosted GitLab identities and listen families (ER-BSM-006 FR-3.1).
 
 Runs before any change on the GitLab host. It applies the shared gitlab_host
-rule, checks that a literal gitlab_host is assigned on the GitLab host, and
-returns the certificate identities (IP entry for a literal, DNS entry for a
-hostname, OIM identities only when GitLab runs on the OIM), whether the host
-has IPv6 (nginx then listens on [::]) and the addresses to probe after
-GitLab starts.
+rule, refuses an IPv6 literal (GitLab Omnibus cannot serve one), checks that a
+literal gitlab_host is assigned on the GitLab host, and returns the certificate
+identities (IP entry for a literal, DNS entry for a hostname, OIM identities
+only when GitLab runs on the OIM), whether the host has IPv6 (nginx then
+listens on [::]) and the addresses to probe after GitLab starts.
 """
 
 import os
@@ -34,7 +34,7 @@ module: hosted_gitlab_plan
 short_description: Plan hosted GitLab certificate identities and listen families
 options:
   gitlab_host:
-    description: gitlab_host from build_stream_config.yml (hostname, IPv4 or unbracketed IPv6).
+    description: gitlab_host from build_stream_config.yml (hostname or IPv4; an IPv6 literal is refused).
     type: str
     required: true
   host_addresses:

@@ -51,8 +51,8 @@ GITLAB_DUAL_STACK_CASES: Dict[str, Dict[str, str]] = {
     },
     "literal_not_on_host_fails": {
         "id": "BSM_FVT_EXECUTE_V135",
-        "title": "TC-FVT-007: An IPv6 gitlab_host not assigned on the GitLab host fails the "
-                 "precheck naming the host and address",
+        "title": "TC-FVT-007: Hosted mode refuses an IPv6 gitlab_host, and an IPv4 gitlab_host "
+                 "not assigned on the GitLab host fails the precheck naming the host and address",
     },
     "gitlab_urls_bracketed": {
         "id": "BSM_FVT_EXECUTE_V136",

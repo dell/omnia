@@ -74,7 +74,7 @@ def missing_gitlab_host_msg() -> str:
     """Returns message when gitlab_host is missing."""
     return (
         "gitlab_host is required when enable_build_stream is true. "
-        "Provide the hostname, IPv4 address or IPv6 address of the GitLab server."
+        "Provide the hostname or IPv4 address of the GitLab server."
     )
 
 

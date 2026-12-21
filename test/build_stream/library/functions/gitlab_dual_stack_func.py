@@ -248,14 +248,14 @@ def check_gitlab_certificate_names_host(host: Any) -> Dict[str, Any]:
         return _result(name, [("Certificate", f"{_cert_path(settings)} unreadable: {san['error']}", False)])
     text = san["stdout"]
     probes: List[Probe] = [("subjectAltName", " ".join(text.split()), True)]
+    dns_entries = [entry.strip()[4:].strip().lower() for entry in text.replace("\n", ",").split(",")
+                   if entry.strip().upper().startswith("DNS:")]
     if kind == "hostname":
-        probes.append((f"DNS entry {gitlab_host}", "present" if f"DNS:{gitlab_host.lower()}" in text.lower()
-                       else "MISSING", f"DNS:{gitlab_host.lower()}" in text.lower()))
+        has_name = gitlab_host.lower() in dns_entries
+        probes.append((f"DNS entry {gitlab_host}", "present" if has_name else "MISSING", has_name))
         ok = _openssl_check(host, settings, "-checkhost", gitlab_host)
     else:
         literal = HOST_RULE.normalize_address(gitlab_host)
-        dns_entries = [entry.strip()[4:].lower() for entry in text.replace("\n", ",").split(",")
-                       if entry.strip().startswith("DNS:")]
         has_dns = literal in dns_entries or gitlab_host.lower() in dns_entries
         probes.append((f"No DNS entry for {gitlab_host}", "DNS entry PRESENT" if has_dns else "none", not has_dns))
         ok = _openssl_check(host, settings, "-checkip", literal)
@@ -360,20 +360,37 @@ def check_oim_identities_only_on_oim(host: Any) -> Dict[str, Any]:
     return _result(name, probes)
 
 
-def _unassigned_literal(addresses: List[str]) -> str:
-    """Return a unique-local IPv6 literal that the GitLab host does not carry."""
-    for candidate in ("fd00::61", "fd00::6161", "fd00:0:0:61::61"):
+def _unassigned_literal(addresses: List[str], ipv4: bool = False) -> str:
+    """Return a literal that the GitLab host does not carry."""
+    candidates = (("192.0.2.61", "198.51.100.61", "203.0.113.61") if ipv4
+                  else ("fd00::61", "fd00::6161", "fd00:0:0:61::61"))
+    for candidate in candidates:
         if candidate not in addresses:
             return candidate
-    return "fd00:dead:beef::61"
+    return "192.0.2.161" if ipv4 else "fd00:dead:beef::61"
+
+
+def _ipv6_refused_probes(host_label: str, addresses: List[str]) -> List[Probe]:
+    """Return a probe per IPv6 literal the plan must refuse (assigned or not)."""
+    probes: List[Probe] = []
+    assigned = next((address for address in addresses if ":" in address), "")
+    for literal in filter(None, (_unassigned_literal(addresses), assigned)):
+        plan = HOST_RULE.plan_hosted_gitlab(literal, addresses, host_label=host_label)
+        message = " ".join(plan["errors"])
+        probes.append((f"IPv6 gitlab_host {literal} is refused",
+                       message or "ACCEPTED (expected a failure)",
+                       bool(plan["errors"]) and literal in message))
+    return probes
 
 
 def check_literal_not_on_host_fails(host: Any) -> Dict[str, Any]:
-    """An IPv6 gitlab_host that is not assigned on the GitLab host fails the precheck (FR-3.1).
+    """Hosted mode refuses an IPv6 gitlab_host, and an IPv4 literal must be on the host (FR-3.1).
 
     Runs the product plan (hosted_gitlab_plan / host_rule.plan_hosted_gitlab)
-    with the real addresses of the GitLab host and an unassigned literal; no
-    configuration is changed.
+    with the real addresses of the GitLab host; no configuration is changed.
+    GitLab Omnibus cannot serve an IPv6 literal: it brackets the literal in
+    external_url and renders it into gitlab.yml unquoted, where YAML reads host
+    as a list and 'gitlab-ctl reconfigure' aborts.
     """
     name = "literal_not_on_host_fails"
     settings, skip = _hosted_settings(host)
@@ -382,19 +399,22 @@ def check_literal_not_on_host_fails(host: Any) -> Dict[str, Any]:
     addresses, error = gitlab_host_addresses(host)
     if error:
         return _result(name, [("GitLab host addresses", error, False)])
-    literal = _unassigned_literal(addresses)
-    plan = HOST_RULE.plan_hosted_gitlab(literal, addresses, host_label=settings["gitlab_host"])
+    probes: List[Probe] = [("GitLab host addresses", ", ".join(addresses) or "none", True)]
+    probes.extend(_ipv6_refused_probes(settings["gitlab_host"], addresses))
+
+    # An IPv4 literal that the host does not carry fails naming both.
+    unassigned_v4 = _unassigned_literal(addresses, ipv4=True)
+    plan = HOST_RULE.plan_hosted_gitlab(unassigned_v4, addresses, host_label=settings["gitlab_host"])
     message = " ".join(plan["errors"])
-    named = literal in message and settings["gitlab_host"] in message
-    probes: List[Probe] = [
-        ("GitLab host addresses", ", ".join(addresses) or "none", True),
-        (f"Precheck for gitlab_host {literal}", message or "PASSED (expected a failure)", bool(plan["errors"])),
-        ("Message names the host and the address", "yes" if named else "NO", named),
-    ]
-    assigned = next((a for a in addresses if ":" in a), next(iter(addresses), ""))
-    if assigned:
-        ok_plan = HOST_RULE.plan_hosted_gitlab(assigned, addresses, host_label=settings["gitlab_host"])
-        probes.append((f"Precheck for an assigned literal {assigned}",
+    named = unassigned_v4 in message and settings["gitlab_host"] in message
+    probes.append((f"Precheck for gitlab_host {unassigned_v4}",
+                   message or "PASSED (expected a failure)", bool(plan["errors"])))
+    probes.append(("Message names the host and the address", "yes" if named else "NO", named))
+
+    assigned_v4 = next((a for a in addresses if ":" not in a), "")
+    if assigned_v4:
+        ok_plan = HOST_RULE.plan_hosted_gitlab(assigned_v4, addresses, host_label=settings["gitlab_host"])
+        probes.append((f"Precheck for an assigned literal {assigned_v4}",
                        "passes" if not ok_plan["errors"] else " ".join(ok_plan["errors"]), not ok_plan["errors"]))
     return _result(name, probes)
 

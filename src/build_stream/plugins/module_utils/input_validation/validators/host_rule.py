@@ -20,6 +20,9 @@ The L2 validator, the playbook checks (``validate_host_value``), the API plan
 (``build_stream_api_plan``) and the cadence scheduler use these functions, so
 they accept and reject the same values with the same message.
 
+Hosted GitLab narrows that rule: ``gitlab_mode: hosted`` refuses an IPv6
+literal, because GitLab Omnibus cannot serve one (``hosted_host_error``).
+
 The same module holds the external GitLab URL rule (FR-5.1: hostname, IPv4
 or bracketed IPv6) and the hosted GitLab identity plan (FR-3.1: IP entry for
 a literal, DNS entry for a hostname, OIM identities only when GitLab runs on
@@ -152,6 +155,34 @@ def check_host(field: str, value: object) -> Tuple[Optional[str], str]:
     if kind is None:
         return None, host_rule_message(field, value, reason)
     return kind, ""
+
+
+HOSTED_IPV6_REASON = (
+    "hosted GitLab cannot be reached at an IPv6 literal: external_url must bracket the "
+    "literal, and GitLab Omnibus writes that bracketed value into gitlab.yml unquoted, "
+    "where YAML reads it as a list and 'gitlab-ctl reconfigure' fails"
+)
+HOSTED_IPV6_RULE_TEXT = (
+    "Set gitlab_host to a hostname of the GitLab host (an AAAA record keeps GitLab "
+    "reachable over IPv6) or to its IPv4 address. A bracketed IPv6 URL stays accepted "
+    "for gitlab_mode 'external'."
+)
+
+
+def hosted_host_error(value: object, kind: Optional[str], field: str = "gitlab_host") -> str:
+    """
+    Return why *value* cannot name a hosted GitLab host, or an empty string.
+
+    Hosted mode installs GitLab Omnibus, which derives ``gitlab.yml`` from
+    ``external_url``. An IPv6 literal has to be bracketed there and Omnibus
+    renders it unquoted, so Rails reads ``host`` as a list and the reconfigure
+    aborts. A hostname or an IPv4 address carries no brackets and is accepted;
+    the GitLab host still serves IPv6 (nginx listens on ``[::]``) whenever it
+    has a usable IPv6 address.
+    """
+    if kind != KIND_IPV6:
+        return ""
+    return f"{field} '{value}' is invalid: {HOSTED_IPV6_REASON}. {HOSTED_IPV6_RULE_TEXT}"
 
 
 def normalize_address(value: str) -> str:
@@ -388,8 +419,10 @@ def plan_hosted_gitlab(  # pylint: disable=too-many-arguments,too-many-locals,to
     """
     Derive the hosted GitLab identities and listen families from gitlab_host.
 
-    * A literal ``gitlab_host`` (IPv4 or IPv6) is written as an IP entry only
-      (no DNS entry) and must be assigned on the GitLab host.
+    * An IPv6 literal is refused: GitLab Omnibus cannot serve one
+      (``hosted_host_error``).
+    * An IPv4 literal is written as an IP entry only (no DNS entry) and must be
+      assigned on the GitLab host.
     * A hostname is written as a DNS entry only.
     * The OIM canonical name and OIM IPv6 are added only when the GitLab host
       is the OIM (it carries a declared OIM admin address); GitLab normally
@@ -414,6 +447,10 @@ def plan_hosted_gitlab(  # pylint: disable=too-many-arguments,too-many-locals,to
     kind, message = check_host("gitlab_host", gitlab_host)
     if kind is None:
         errors.append(message)
+        return plan
+    hosted_message = hosted_host_error(gitlab_host, kind)
+    if hosted_message:
+        errors.append(hosted_message)
         return plan
     host = str(gitlab_host)
     plan["kind"] = kind

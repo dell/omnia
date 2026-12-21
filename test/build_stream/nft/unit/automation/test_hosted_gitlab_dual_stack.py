@@ -22,6 +22,7 @@ GitLab call is made.
 
 import importlib.util
 import json
+import re
 import shlex
 import shutil
 import socket
@@ -126,6 +127,8 @@ def _env(trim=False):
     env.filters["to_json"] = json.dumps
     env.filters["bool"] = bool
     env.filters["quote"] = lambda value: shlex.quote(str(value))
+    env.filters["regex_replace"] = lambda value, pattern, replacement: re.sub(
+        pattern, replacement, str(value))
     return env
 
 
@@ -138,15 +141,25 @@ def _render(template, trim=False, **context):
 class TestHostedGitlabPlan:
     """FR-3.1 / HLD D2: identities describe the GitLab host."""
 
-    def test_ipv6_literal_is_an_ip_entry_only(self, rule):
-        """GIVEN gitlab_host fd00::60 THEN the certificate has IP fd00::60 and no DNS entry."""
+    def test_ipv6_literal_is_refused(self, rule):
+        """GIVEN gitlab_host fd00::60 THEN hosted mode refuses it and plans nothing.
+
+        GitLab Omnibus brackets the literal in external_url and renders it into
+        gitlab.yml unquoted, where YAML reads host as a list and reconfigure
+        aborts, so the literal is rejected before any change on the host.
+        """
         plan = rule.plan_hosted_gitlab(GITLAB_V6, GITLAB_HOST_ADDRESSES, "gitlab01")
-        assert not plan["errors"]
-        assert plan["kind"] == "ipv6"
-        assert plan["san_ips"] == [GITLAB_V6]
-        assert plan["san_dns"] == []
-        assert plan["identity_checks"] == [{"flag": "-checkip", "value": GITLAB_V6}]
-        assert plan["probe_addresses"] == [GITLAB_V6]
+        message = " ".join(plan["errors"])
+        assert f"gitlab_host '{GITLAB_V6}' is invalid" in message
+        assert "hostname" in message and "IPv4" in message
+        assert plan["san_dns"] == plan["san_ips"] == []
+        assert plan["probe_addresses"] == [] and plan["identity_checks"] == []
+
+    def test_ipv6_literal_is_refused_even_when_assigned_on_the_host(self, rule):
+        """The refusal is about Omnibus, not about the address being absent."""
+        plan = rule.plan_hosted_gitlab(GITLAB_V6, [f"{GITLAB_V6}/64"], "gitlab01")
+        assert any("is invalid" in error for error in plan["errors"])
+        assert all("not assigned" not in error for error in plan["errors"])
 
     def test_ipv4_literal_is_an_ip_entry_only(self, rule):
         """GIVEN an IPv4 literal THEN IP entry only; IPv4-only stays IPv4-only."""
@@ -197,16 +210,11 @@ class TestHostedGitlabPlan:
         assert plan["san_ips"] == [OIM_V4]
 
     def test_literal_not_on_the_host_fails_naming_host_and_address(self, rule):
-        """GIVEN fd00::61 not assigned on the GitLab host THEN the precheck fails naming both."""
-        plan = rule.plan_hosted_gitlab("fd00::61", GITLAB_HOST_ADDRESSES, "gitlab01")
+        """GIVEN 172.16.107.61 not assigned on the GitLab host THEN it fails naming both."""
+        plan = rule.plan_hosted_gitlab("172.16.107.61", GITLAB_HOST_ADDRESSES, "gitlab01")
         message = " ".join(plan["errors"])
-        assert "fd00::61" in message and "gitlab01" in message
+        assert "172.16.107.61" in message and "gitlab01" in message
         assert plan["san_ips"] == [] and plan["probe_addresses"] == []
-
-    def test_non_canonical_literal_matches_the_canonical_host_address(self, rule):
-        """GIVEN fd00:0:0::60 THEN it is the host address fd00::60 in canonical form."""
-        plan = rule.plan_hosted_gitlab("fd00:0:0::60", GITLAB_HOST_ADDRESSES, "gitlab01")
-        assert not plan["errors"] and plan["san_ips"] == [GITLAB_V6]
 
     def test_hostname_without_aaaa_on_an_ipv6_host_is_reported(self, rule):
         """AC-003: a missing IPv6 is reported (warning, IPv4 still served)."""
@@ -225,18 +233,22 @@ class TestHostedGitlabPlan:
         assert any("fd00::99" in w for w in plan["warnings"])
 
     def test_additional_sans_are_kept_and_deduplicated(self, rule):
-        """Additional DNS and IP entries are normalised and deduplicated."""
+        """Additional DNS and IP entries are normalised and deduplicated.
+
+        The host's own IPv6 address is still a certificate entry; only naming
+        gitlab_host with an IPv6 literal is refused.
+        """
         plan = rule.plan_hosted_gitlab(
-            GITLAB_V6, GITLAB_HOST_ADDRESSES, "gitlab01",
+            GITLAB_V4, GITLAB_HOST_ADDRESSES, "gitlab01",
             additional_dns=["Alias.Omnia.Test"],
             additional_ips=["fd00:0::60", GITLAB_V4])
         assert plan["san_dns"] == ["alias.omnia.test"]
-        assert plan["san_ips"] == [GITLAB_V6, GITLAB_V4]
+        assert plan["san_ips"] == [GITLAB_V4, GITLAB_V6]
 
     def test_invalid_additional_ip_is_an_error(self, rule):
         """An additional IP that is not an address is rejected by name."""
         plan = rule.plan_hosted_gitlab(
-            GITLAB_V6, GITLAB_HOST_ADDRESSES, "gitlab01", additional_ips=["nope"])
+            GITLAB_V4, GITLAB_HOST_ADDRESSES, "gitlab01", additional_ips=["nope"])
         assert any("gitlab_additional_ip_sans entry 'nope'" in e for e in plan["errors"])
 
     @pytest.mark.parametrize(
@@ -359,12 +371,20 @@ class TestHostedGitlabPlanModule:
                     "SYSTEM_ADMIN_NIC_IPV4", "SYSTEM_ADMIN_NIC_IPV6"):
             monkeypatch.delenv(key, raising=False)
 
-    def test_ipv6_literal_plan(self, run_plan, monkeypatch):
-        """An assigned IPv6 literal returns an unchanged, IPv6 aware plan."""
+    def test_ipv6_literal_fails_before_any_change(self, run_plan, monkeypatch):
+        """An IPv6 literal fails the plan: GitLab Omnibus cannot serve one."""
         self._clear_oim_env(monkeypatch)
         outcome, result = run_plan(gitlab_host=GITLAB_V6, host_addresses=GITLAB_HOST_ADDRESSES)
+        assert outcome == "fail"
+        assert f"gitlab_host '{GITLAB_V6}' is invalid" in result["msg"]
+
+    def test_ipv4_literal_plan_is_ipv6_aware(self, run_plan, monkeypatch):
+        """An IPv4 literal on a dual-stack host returns an unchanged, IPv6 aware plan."""
+        self._clear_oim_env(monkeypatch)
+        outcome, result = run_plan(
+            gitlab_host=GITLAB_V4, host_addresses=GITLAB_HOST_ADDRESSES)
         assert outcome == "exit" and result["changed"] is False
-        assert result["san_ips"] == [GITLAB_V6] and result["host_ipv6"] is True
+        assert result["san_ips"] == [GITLAB_V4] and result["host_ipv6"] is True
 
     def test_oim_identity_is_read_from_the_environment(self, run_plan, monkeypatch):
         """GIVEN GitLab on the OIM THEN the OIM identity comes from omnia.env values."""
@@ -392,10 +412,10 @@ class TestHostedGitlabPlanModule:
         """A literal not on the host fails naming the address and the host."""
         self._clear_oim_env(monkeypatch)
         outcome, result = run_plan(
-            gitlab_host="fd00::61", host_addresses=GITLAB_HOST_ADDRESSES,
+            gitlab_host="172.16.107.61", host_addresses=GITLAB_HOST_ADDRESSES,
             host_label="gitlab01")
         assert outcome == "fail"
-        assert "fd00::61" in result["msg"] and "gitlab01" in result["msg"]
+        assert "172.16.107.61" in result["msg"] and "gitlab01" in result["msg"]
 
 
 # --------------------------------------------------------------------------- templates
@@ -587,6 +607,80 @@ class TestHostedGitlabTasks:
         recreate = _task(
             runner_tasks, "Recreate the GitLab runner network when its IPv6 setting changed")
         assert any("ipv6_enabled" in cond for cond in recreate["when"])
+
+
+class TestRunnerHostPinning:
+    """FR-3.1: gitlab_host is pinned in the runner containers, so no container lookup is needed."""
+
+    RUNNER_TASKS = HOSTED / "tasks" / "deploy_runner.yml"
+    PIN_TASK = "Pin gitlab_host to the GitLab host addresses in the runner containers"
+
+    @staticmethod
+    def _entries(kind, probe_addresses, gitlab_host=GITLAB_NAME):
+        """Render the pinning fact for a plan kind and the probed addresses."""
+        task = _task(TestRunnerHostPinning.RUNNER_TASKS, TestRunnerHostPinning.PIN_TASK)
+        template = task["ansible.builtin.set_fact"]["_gitlab_runner_host_entries"]
+        rendered = _render(
+            template, gitlab_host=gitlab_host, _gitlab_plan={"kind": kind},
+            _gitlab_probe_addresses=probe_addresses)
+        return yaml.safe_load(rendered.strip())
+
+    @pytest.mark.parametrize("probe,expected", [
+        ([GITLAB_V4], [f"{GITLAB_NAME}:{GITLAB_V4}"]),
+        ([GITLAB_V6], [f"{GITLAB_NAME}:{GITLAB_V6}"]),
+        ([GITLAB_V4, GITLAB_V6], [f"{GITLAB_NAME}:{GITLAB_V4}", f"{GITLAB_NAME}:{GITLAB_V6}"]),
+        ([], []),
+    ], ids=["ipv4_only", "ipv6_only", "dual_stack", "no_address_on_the_host"])
+    def test_hostname_is_pinned_to_every_probed_address(self, probe, expected):
+        """A hostname gitlab_host is pinned to the addresses the GitLab host answers on."""
+        assert self._entries("hostname", probe) == expected
+
+    @pytest.mark.parametrize("kind,host", [("ipv4", GITLAB_V4), ("ipv6", GITLAB_V6)])
+    def test_literal_host_needs_no_entry(self, kind, host):
+        """A literal gitlab_host is already an address in the URL, so nothing is pinned."""
+        assert self._entries(kind, [host], gitlab_host=host) == []
+
+    def test_registration_passes_the_entries_to_podman(self):
+        """The register container receives one --add-host argument per entry."""
+        task = _task(self.RUNNER_TASKS, "Register GitLab runner with authentication token")
+        container = task["containers.podman.podman_container"]
+        rendered = _render(
+            container["cmd_args"],
+            _gitlab_runner_host_entries=[
+                f"{GITLAB_NAME}:{GITLAB_V4}", f"{GITLAB_NAME}:{GITLAB_V6}"])
+        assert yaml.safe_load(rendered) == [
+            f"--add-host={GITLAB_NAME}:{GITLAB_V4}", f"--add-host={GITLAB_NAME}:{GITLAB_V6}"]
+        assert task["until"] == "_gitlab_runner_registration is succeeded"
+
+    def test_job_containers_get_the_entries_from_the_runner_configuration(self):
+        """The reconciled config.toml gives the job containers the same entries."""
+        task = _task(
+            self.RUNNER_TASKS, "Reconcile managed executor settings in the runner configuration")
+        line = next(item["line"] for item in task["loop"] if "extra_hosts" in item["regexp"])
+        rendered = _render(line, _gitlab_runner_host_entries=[f"{GITLAB_NAME}:{GITLAB_V6}"])
+        assert rendered.strip() == f'extra_hosts = ["{GITLAB_NAME}:{GITLAB_V6}"]'
+        empty = _render(line, _gitlab_runner_host_entries=[])
+        assert empty.strip() == "extra_hosts = []"
+
+    @pytest.mark.parametrize("entries", [
+        [],
+        [f"{GITLAB_NAME}:{GITLAB_V4}"],
+        [f"{GITLAB_NAME}:{GITLAB_V4}", f"{GITLAB_NAME}:{GITLAB_V6}"],
+    ], ids=["literal", "single_family", "dual_stack"])
+    def test_runner_quadlet_pins_every_entry(self, entries):
+        """The runner Quadlet passes one --add-host per entry and nothing when there is none."""
+        text = _render(
+            _read(HOSTED / "templates" / "gitlab_runner.container.j2"), trim=True,
+            gitlab_runner_container_name="gitlab-runner",
+            gitlab_runner_image="docker.io/gitlab/gitlab-runner:v19.6.2",
+            gitlab_runner_network_quadlet="gitlab_runner.network",
+            gitlab_runner_config_path="/srv/gitlab-runner/config",
+            podman_socket_path="/run/podman/podman.sock",
+            docker_socket_path="/var/run/docker.sock",
+            gitlab_restart_policy="always",
+            _gitlab_runner_host_entries=entries)
+        assert [line for line in text.splitlines() if line.startswith("PodmanArgs=")] == [
+            f"PodmanArgs=--add-host={entry}" for entry in entries]
 
 
 # --------------------------------------------------------------------------- FR-3.2

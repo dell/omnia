@@ -30,7 +30,7 @@
         },
         "gitlab_host": {
             "type": "string",
-            "description": "GitLab host for hosted mode: a hostname, IPv4 address or IPv6 address (unbracketed)"
+            "description": "GitLab host for hosted mode: a hostname or IPv4 address. An IPv6 literal is rejected by the L2 validator: GitLab Omnibus cannot serve one. The host still serves IPv6 when it has an IPv6 address"
         },
         "gitlab_external_url": {
             "type": "string",

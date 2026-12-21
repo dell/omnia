@@ -19,7 +19,8 @@ Validates cross-field constraints that cannot be expressed in JSON Schema:
   - The removed field build_stream_host_ip fails validation (ER-BSM-006 FR-7.1)
   - build_stream_host and gitlab_host follow the one host rule: hostname, IPv4 or
     IPv6 (ER-BSM-006 FR-2.1, FR-7.2; see host_rule.py)
-  - gitlab_mode hosted requires gitlab_host; external requires
+  - gitlab_mode hosted requires gitlab_host and refuses an IPv6 literal, which
+    GitLab Omnibus cannot serve (see host_rule.hosted_host_error); external requires
     gitlab_external_url and gitlab_project_namespace (ER-BSM-003)
   - gitlab_ca_cert_path, when set, must be an existing PEM CA bundle
   - Port numbers must be valid
@@ -94,6 +95,9 @@ def validate(config_data, logger=None) -> List[str]:
             errors.append(msg.missing_gitlab_host_msg())
         else:
             gitlab_kind, gitlab_error = host_rule.check_host("gitlab_host", gitlab_host)
+            # Hosted mode installs GitLab Omnibus, which cannot serve an IPv6
+            # literal (it reaches gitlab.yml bracketed and unquoted).
+            gitlab_error = gitlab_error or host_rule.hosted_host_error(gitlab_host, gitlab_kind)
             if gitlab_error:
                 errors.append(gitlab_error)
         if host_kind and gitlab_kind and host_rule.same_host(str(host), str(gitlab_host)):

@@ -30,6 +30,21 @@
     state: directory
     mode: "{{ quadlet_dir_mode }}"
 
+# ER-BSM-006 FR-3.1: the register container, the runner and every job container
+# reach GitLab by the gitlab_host name. On the runner network that name is
+# answered by the container DNS server, which netavark starts together with the
+# first container, so the first lookup can be refused while that server is not
+# listening yet (an IPv6 enabled network makes the window wider). The name is
+# therefore pinned to the addresses the GitLab host answers on
+# (_gitlab_probe_addresses: IPv4 only, IPv6 only, or both in dual-stack), so no
+# lookup is needed. A literal gitlab_host needs no entry: the URL already names
+# the address.
+- name: Pin gitlab_host to the GitLab host addresses in the runner containers
+  ansible.builtin.set_fact:
+    _gitlab_runner_host_entries: >-
+      {{ (_gitlab_probe_addresses | default([]) if (_gitlab_plan.kind | default('')) == 'hostname' else [])
+         | map('regex_replace', '^', gitlab_host ~ ':') | list }}
+
 # ER-BSM-006 FR-3.1: when the GitLab host has IPv6, the runner and its jobs
 # reach GitLab (for example https://[fd00::60]) and the API over IPv6, so the
 # runner network gets an IPv6 subnet. Without IPv6 the network is unchanged.
@@ -210,6 +225,11 @@
       - "{{ gitlab_runner_config_path }}:/etc/gitlab-runner{{ gitlab_runner_volume_suffix | default('') }}"
     network:
       - "{{ gitlab_runner_network_name }}"
+    cmd_args: "{{ _gitlab_runner_host_entries | map('regex_replace', '^', '--add-host=') | list }}"
+  register: _gitlab_runner_registration
+  until: _gitlab_runner_registration is succeeded
+  retries: "{{ gitlab_runner_register_retries }}"
+  delay: "{{ gitlab_runner_register_delay }}"
   when: not gitlab_runner_config_stat.stat.exists
 
 - name: Reconcile managed executor settings in the runner configuration
@@ -229,6 +249,8 @@
       line: '    pull_policy = ["{{ gitlab_runner_pull_policy }}"]'
     - regexp: '^\s*network_mode\s*='
       line: '    network_mode = "{{ gitlab_runner_network_name }}"'
+    - regexp: '^\s*extra_hosts\s*='
+      line: '    extra_hosts = {{ _gitlab_runner_host_entries | to_json }}'
   loop_control:
     label: "{{ item.line | trim | split(' = ') | first }}"
   register: gitlab_runner_config_reconciled

@@ -9,8 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Hosted `gitlab_host` no longer accepts an IPv6 literal (ER-BSM-006 FR-3.1). GitLab
+  Omnibus requires `external_url` to bracket an IPv6 literal and then renders that
+  bracketed value into `gitlab.yml` unquoted, where YAML reads `host` as a list and
+  `gitlab-ctl reconfigure` aborts with "undefined method `start_with?' for an instance of
+  Array"; GitLab cannot be deployed that way, and no supported `gitlab.rb` setting
+  overrides it (`parse_external_url` assigns `gitlab_host` from the URL on every run).
+  The L2 validator and the hosted GitLab plan now reject the value before any change, and
+  point to a hostname (an AAAA record keeps GitLab reachable over IPv6) or the IPv4
+  address. Dual-stack serving is unchanged: a GitLab host with an IPv6 address still
+  listens on `[::]` and still carries its IPv6 address in the certificate.
+  `gitlab_mode: external` still accepts a bracketed IPv6 URL.
 - Hosted GitLab dual-stack (ER-BSM-006 FR-3.1, FR-3.2): the GitLab server certificate
-  names a literal `gitlab_host` (IPv4 or IPv6) as an IP entry only and a hostname as a DNS
+  names a literal `gitlab_host` (IPv4) as an IP entry only and a hostname as a DNS
   entry; the OIM canonical name and OIM IPv6 are added only when GitLab runs on the OIM.
   The reissue check verifies each identity with `openssl x509 -checkhost/-checkip`, so a
   certificate that already names an IPv6 literal is not reissued on every run (an IPv4

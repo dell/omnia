@@ -148,6 +148,10 @@ gitlab_runner_registration_token_path: "/etc/gitlab/runner-registration-token"
 gitlab_runner_config_path: "/srv/gitlab-runner/config"
 gitlab_runner_config_file: "{{ gitlab_runner_config_path }}/config.toml"
 gitlab_runner_pull_policy: "if-not-present"
+# Registration contacts the GitLab API from a container; it is retried so a
+# transient container network condition does not stop the deployment.
+gitlab_runner_register_retries: 3
+gitlab_runner_register_delay: 10
 force_re_register_runner: false
 gitlab_runner_cleanup_existing_project_runners: true
 gitlab_runner_require_online_after_deploy: true
