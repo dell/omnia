@@ -636,7 +636,7 @@ class TestBehavioralVerification:
         assert "_tr_active_cp_ip" in fact
 
     def test_ttl_zero_is_rejected(self, role_tasks):
-        """TTL=0 must be rejected via regex, including compound zeros and sub-second units."""
+        """TTL=0 must be rejected, including decimals, signs, and sub-second units."""
         ttl_task = next(
             (t for t in role_tasks if "VRT-68125" in t.get("name", "")),
             None,
@@ -644,26 +644,46 @@ class TestBehavioralVerification:
         assert ttl_task is not None, "TTL validation task not found"
         assert_block = ttl_task.get("ansible.builtin.assert", {})
         that_list = assert_block.get("that", [])
-        condition = str(that_list[0]) if that_list else ""
-        assert "regex_search" in condition, "TTL guard must use regex_search"
-        # Extract the actual regex pattern from the task condition
-        match = re.search(r"regex_search\(['\"](.+?)['\"]\)", condition)
-        assert match is not None, f"Cannot extract regex from condition: {condition}"
-        pattern = match.group(1)
-        # These must all be caught (match = zero duration)
+        assert len(that_list) >= 2, "TTL guard must have two conditions (format + non-zero)"
+        # Extract both regex patterns from the task conditions
+        patterns = []
+        for cond in that_list:
+            match = re.search(r"regex_search\(['\"](.+?)['\"]\)", str(cond))
+            assert match is not None, f"Cannot extract regex from: {cond}"
+            patterns.append(match.group(1))
+        fmt_pattern = patterns[0]  # format validation
+        nz_pattern = patterns[1]   # non-zero check
+
+        def _is_allowed(ttl):
+            """Simulate the two-condition Ansible assert."""
+            fmt_ok = re.search(fmt_pattern, ttl.strip()) is not None
+            has_nonzero = re.search(nz_pattern, ttl.strip()) is not None
+            return fmt_ok and has_nonzero
+
+        # Zero durations — must be REJECTED
         zero_ttls = [
-            "0", "0s", "0m", "0h", "0h0m", "0m0s", "0h0m0s", "00",
+            "0s", "0m", "0h", "0h0m", "0m0s", "0h0m0s",
             "0ms", "0us", "0ns",
+            "0.0s", "0.0h", "0.00ms",
         ]
         for ttl in zero_ttls:
-            assert re.search(pattern, ttl.strip()), (
-                f"Regex must catch zero-equivalent TTL: '{ttl}'"
+            assert not _is_allowed(ttl), (
+                f"Guard must reject zero TTL: '{ttl}'"
             )
-        # These must NOT be caught (valid non-zero durations)
-        valid_ttls = ["2h", "1h30m", "30m", "24h", "10s", "500ms", "100us", "50ns"]
+        # Invalid format — must be REJECTED
+        invalid_ttls = ["0", "+0s", "-0s", "+2h", "-1h", "abc", "2", "2d", ""]
+        for ttl in invalid_ttls:
+            assert not _is_allowed(ttl), (
+                f"Guard must reject invalid TTL: '{ttl}'"
+            )
+        # Valid non-zero durations — must be ALLOWED
+        valid_ttls = [
+            "2h", "1h30m", "30m", "24h", "10s",
+            "500ms", "100us", "50ns", "0.5h", "0.1s",
+        ]
         for ttl in valid_ttls:
-            assert re.search(pattern, ttl.strip()) is None, (
-                f"Regex must NOT catch valid TTL: '{ttl}'"
+            assert _is_allowed(ttl), (
+                f"Guard must allow valid TTL: '{ttl}'"
             )
 
     def test_storage_config_resolution_task_exists(self, role_tasks):
