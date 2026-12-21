@@ -691,6 +691,13 @@ class ValidationRunner:
                     if d not in suite_owners
                 )
                 exec_path = root_tests + non_owner_suites
+                if not exec_path:
+                    _err(
+                        f"FVT tag '{tag}' has only suite-owned suites "
+                        f"({', '.join(sorted(suite_owners))}); "
+                        "select one with --suite"
+                    )
+                    return 2
         marker_args = "-m deploy"
         if marker:
             marker_args += f" --marker {marker}"
