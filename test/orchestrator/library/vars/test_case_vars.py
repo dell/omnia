@@ -2406,6 +2406,53 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
             "(TC-NFT-007)"
         ),
     },
+    # TC-NFT-003 (updated): per-speaker routerID and distinct router IDs
+    "metallb_bgp_per_speaker_router_id": {
+        "id": "ORCH_NFT_030",
+        "title": (
+            "Verify one BGPPeer per speaker with distinct routerID values (TC-NFT-003 "
+            "updated AC-026)"
+        ),
+    },
+}
+
+# ---------------------------------------------------------------------------
+# FVT test-cases added by story ER-ORCH-012-bgp-id-and-per-speaker-peers
+# ---------------------------------------------------------------------------
+FVT_BGP_PEER_TEST_CASES: dict[str, dict[str, str]] = {
+    # TC-FVT-038 (Analysis2 §8.3): one BGPPeer per speaker on a live cluster
+    "metallb_bgp_one_peer_per_speaker": {
+        "id": "ORCH_FVT_038",
+        "title": (
+            "Verify one BGPPeer per speaker: count, routerID, selector, and no stale "
+            "per-subnet peers (TC-FVT-038, AC-026)"
+        ),
+        "component": "MetalLB BGP per-speaker BGPPeer",
+    },
+    "metallb_bgp_bfd_profile_conditional": {
+        "id": "ORCH_FVT_039",
+        "title": (
+            "Verify BFDProfile rendered only when bfd.enabled=true and peers reference it "
+            "(TC-FVT-039)"
+        ),
+        "component": "MetalLB BGP BFDProfile conditional rendering",
+    },
+    "metallb_bgp_speaker_ip_label": {
+        "id": "ORCH_FVT_040",
+        "title": (
+            "Verify omnia.dell.com/bgp-speaker-ip label applied to speaker nodes and "
+            "absent from non-speakers (TC-FVT-040)"
+        ),
+        "component": "MetalLB BGP speaker-IP node label",
+    },
+    "metallb_bgp_stale_peer_pruning": {
+        "id": "ORCH_FVT_041",
+        "title": (
+            "Verify stale Omnia-managed BGPPeers removed after re-run with updated speakers "
+            "(TC-FVT-041)"
+        ),
+        "component": "MetalLB BGP stale per-subnet peer pruning",
+    },
 }
 
 TEST_CASES: dict[str, dict[str, str]] = {

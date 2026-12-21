@@ -15,7 +15,6 @@
 """MetalLB BGP lab verification for multi-subnet clusters (ER-ORCH-012).
 
 Story: ER-ORCH-012-metallb-bgp-lab-verification
-Validates:
   TC-FVT-008  Multi-subnet selects BGP and external IP reachable from every rack
   TC-FVT-010  Failover moves the external IP to another rack
   TC-FVT-021  External pool is reachable from another rack after deployment
@@ -24,21 +23,30 @@ Validates:
   TC-FVT-033  BGP peer ASN mismatch and unconfigured ToR are reported
   TC-FVT-034  One BGP speaker per node, DaemonSet scoping, Calico CrossSubnet
   TC-FVT-035  Speaker removal and zero-match peer selector
+
+Story: ER-ORCH-012-bgp-id-and-per-speaker-peers (AC-026, AC-027)
+  TC-FVT-038  One BGPPeer per speaker: count, routerID, selector, no stale peers
+  TC-FVT-039  BFDProfile rendered only when bfd.enabled=true; peers reference it
+  TC-FVT-040  bgp-speaker-ip label on speaker nodes only
 """
 
 import pytest
 from library.functions import (
     TestLogger,
+    check_metallb_bgp_bfd_profile_conditional,
     check_metallb_bgp_daemonset_scoping,
     check_metallb_bgp_external_ip_reachable,
     check_metallb_bgp_failover,
+    check_metallb_bgp_one_peer_per_speaker,
     check_metallb_bgp_peer_asn_mismatch,
     check_metallb_bgp_pool_reachable_cross_rack,
+    check_metallb_bgp_speaker_ip_label,
     check_metallb_bgp_speaker_placement,
     check_metallb_bgp_speaker_removal,
     check_metallb_bgp_telemetry_lb_reachable,
 )
 from library.vars import TEST_CASES as TC
+from library.vars.test_case_vars import FVT_BGP_PEER_TEST_CASES as BGP_TC
 
 from fvt.result import verify_pxeboot
 
@@ -210,3 +218,71 @@ def test_metallb_bgp_speaker_removal(host):
     tc = TC["metallb_bgp_speaker_removal"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_metallb_bgp_speaker_removal)
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-038: One BGPPeer per speaker — count, routerID, selector, no stale peers
+# Story: ER-ORCH-012-bgp-id-and-per-speaker-peers (AC-026)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.functional
+@pytest.mark.kubernetes
+@pytest.mark.order(40928)
+def test_metallb_bgp_one_peer_per_speaker(host):
+    """BGPPeer count equals speaker count; each has routerID, selector, no stale peers.
+
+    Covers ER-ORCH-012 TC-FVT-038 (Analysis2 §8.3, AC-026):
+    1. BGPPeer count equals the number of k8s_bgp.speakers.
+    2. Sorted routerID list equals sorted bgp_id values from input; all distinct.
+    3. Each peer's nodeSelector includes subnet, bgp-speaker, and bgp-speaker-ip labels.
+    4. Each selector matches exactly one node (risk R-1).
+    5. No stale Omnia-managed BGPPeers without speaker-IP selector remain.
+    Skipped on flat clusters.
+    """
+    tc = BGP_TC["metallb_bgp_one_peer_per_speaker"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_pxeboot(test_log, tc, host, check_metallb_bgp_one_peer_per_speaker)
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-039: BFDProfile conditional rendering
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.functional
+@pytest.mark.kubernetes
+@pytest.mark.order(40929)
+def test_metallb_bgp_bfd_profile_conditional(host):
+    """BFDProfile rendered only when bfd.enabled=true; peers reference it only then.
+
+    Covers ER-ORCH-012 TC-FVT-039 (Analysis2 §3.3):
+    - bfd.enabled=false (default): no BFDProfile resource; bfdProfile absent from every peer.
+    - bfd.enabled=true: exactly one BFDProfile resource; every peer carries bfdProfile.
+    - BFDProfile values (receiveInterval, transmitInterval, detectMultiplier) match input.
+    Skipped on flat clusters.
+    """
+    tc = BGP_TC["metallb_bgp_bfd_profile_conditional"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_pxeboot(test_log, tc, host, check_metallb_bgp_bfd_profile_conditional)
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-040: bgp-speaker-ip label on speaker nodes only
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.functional
+@pytest.mark.kubernetes
+@pytest.mark.order(40930)
+def test_metallb_bgp_speaker_ip_label(host):
+    """omnia.dell.com/bgp-speaker-ip present on speaker nodes and absent elsewhere.
+
+    Covers ER-ORCH-012 TC-FVT-040 (Analysis2 §3.2):
+    - Every speaker node carries bgp-speaker-ip equal to its node name with dots→dashes.
+    - Non-speaker Kubernetes nodes do not carry bgp-speaker-ip.
+    Skipped on flat clusters.
+    """
+    tc = BGP_TC["metallb_bgp_speaker_ip_label"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_pxeboot(test_log, tc, host, check_metallb_bgp_speaker_ip_label)

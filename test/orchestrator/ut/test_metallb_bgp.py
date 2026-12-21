@@ -335,70 +335,87 @@ def test_label_plan_covers_every_kubernetes_node_only():
 
 
 def test_bgp_resources_match_the_er():
-    """ORCH_UT_442 (TC-UT-004): one BGPPeer per speaker with routerID and bgp-speaker-ip selector."""
+    """ORCH_UT_442 (TC-UT-004): BFD disabled — no BFDProfile, no bfdProfile on peers."""
     peers = bgp.resolve_peers(DECLARED, ACTIVE, BGP)
     speakers_by_subnet, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
-    docs = list(
-        yaml.safe_load_all(
-            bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map)
-        )
-    )
+    # BFD disabled (default): bfd_config=None
+    docs = list(yaml.safe_load_all(
+        bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map)
+    ))
     kinds = [d["kind"] for d in docs]
-    # 1 BFDProfile + 1 IPAddressPool + 1 BGPAdvertisement
-    # + 5 BGPPeers (1 for rack-1, 2 for rack-2, 2 for rack-3)
+    # No BFDProfile — 1 IPAddressPool + 1 BGPAdvertisement
+    # + 5 BGPPeers (1 rack-1, 2 rack-2, 2 rack-3)
     # + 1 ValidatingAdmissionPolicy + 1 ValidatingAdmissionPolicyBinding
     assert kinds == [
-        "BFDProfile",
         "IPAddressPool",
         "BGPAdvertisement",
         "BGPPeer", "BGPPeer", "BGPPeer", "BGPPeer", "BGPPeer",
         "ValidatingAdmissionPolicy",
         "ValidatingAdmissionPolicyBinding",
     ]
-    assert docs[0]["spec"] == {
-        "receiveInterval": 300,
-        "transmitInterval": 300,
-        "detectMultiplier": 3,
-        "echoMode": False,
-        "passiveMode": False,
-    }
-    assert docs[1]["metadata"]["name"] == "first-pool"
-    assert docs[1]["spec"] == {"addresses": ["10.50.10.0/25"], "avoidBuggyIPs": True}
-    assert docs[2]["spec"]["aggregationLength"] == 32
-    assert docs[2]["spec"]["ipAddressPools"] == ["first-pool"]
-    # Peer docs[3] = rack-1 speaker 10.40.1.112
-    # Peer docs[4] = rack-2 speaker 10.40.2.114, docs[5] = rack-2 speaker 10.40.2.115
-    # Peer docs[6] = rack-3 speaker 10.40.3.122, docs[7] = rack-3 speaker 10.40.3.124
-    peer_r2_s1 = docs[4]["spec"]
+    assert docs[0]["metadata"]["name"] == "first-pool"
+    assert docs[0]["spec"] == {"addresses": ["10.50.10.0/25"], "avoidBuggyIPs": True}
+    assert docs[1]["spec"]["aggregationLength"] == 32
+    assert docs[1]["spec"]["ipAddressPools"] == ["first-pool"]
+    # Peer docs[2] = rack-1 speaker 10.40.1.112
+    # Peer docs[3] = rack-2 speaker 10.40.2.114, docs[4] = rack-2 speaker 10.40.2.115
+    # Peer docs[5] = rack-3 speaker 10.40.3.122, docs[6] = rack-3 speaker 10.40.3.124
+    peer_r2_s1 = docs[3]["spec"]
     assert (peer_r2_s1["peerAddress"], peer_r2_s1["myASN"], peer_r2_s1["peerASN"]) == (
         "10.40.2.1", 64513, 65000,
     )
     assert peer_r2_s1["routerID"] == "10.255.2.114"
-    assert peer_r2_s1["bfdProfile"] == "tor-bfd"
+    # BFD disabled — bfdProfile key must NOT be present on any peer
+    assert "bfdProfile" not in peer_r2_s1
     assert (peer_r2_s1["holdTime"], peer_r2_s1["keepaliveTime"]) == ("90s", "30s")
     assert peer_r2_s1["nodeSelectors"] == [{"matchLabels": {
         "omnia.dell.com/subnet": "10.40.2.0-24",
         "omnia.dell.com/bgp-speaker": "true",
         "omnia.dell.com/bgp-speaker-ip": "10-40-2-114",
     }}]
-    # Every BGPPeer carries the managed-by label; nothing else does
+    bgp_peers = [d for d in docs if d["kind"] == "BGPPeer"]
     assert all(
         d["metadata"]["labels"] == {"app.kubernetes.io/managed-by": "omnia"}
-        for d in docs if d["kind"] == "BGPPeer"
+        for d in bgp_peers
     )
     assert all("labels" not in d["metadata"] for d in docs if d["kind"] != "BGPPeer")
-    # Each BGPPeer has a unique routerID matching its speaker's bgp_id
-    bgp_peers = [d for d in docs if d["kind"] == "BGPPeer"]
     router_ids = [p["spec"]["routerID"] for p in bgp_peers]
     assert sorted(router_ids) == sorted(bgp_id_map.values())
-    # Names are per-speaker, not per-subnet
     names = {d["metadata"]["name"] for d in bgp_peers}
     assert "tor-10-40-2-0-24-10-40-2-114" in names
     assert "tor-10-40-2-0-24-10-40-2-115" in names
-    assert docs[8]["spec"]["validations"][0]["expression"].startswith(
+    assert docs[7]["spec"]["validations"][0]["expression"].startswith(
         "!request.userInfo.username.startsWith('system:node:')"
     )
-    assert docs[9]["spec"]["validationActions"] == ["Deny"]
+    assert docs[8]["spec"]["validationActions"] == ["Deny"]
+
+
+def test_bgp_resources_with_bfd_enabled():
+    """ORCH_UT_462 (TC-UT-004): BFD enabled — BFDProfile rendered first, every peer references it."""
+    peers = bgp.resolve_peers(DECLARED, ACTIVE, BGP)
+    speakers_by_subnet, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
+    bfd_config = {"receive_interval": 150, "transmit_interval": 150, "detect_multiplier": 5}
+    docs = list(yaml.safe_load_all(
+        bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, bfd_config)
+    ))
+    kinds = [d["kind"] for d in docs]
+    # BFDProfile first, then pool + advertisement + 5 peers + policy
+    assert kinds[0] == "BFDProfile"
+    assert kinds[1] == "IPAddressPool"
+    assert kinds[2] == "BGPAdvertisement"
+    assert kinds.count("BGPPeer") == 5
+    bfd_spec = docs[0]["spec"]
+    assert bfd_spec["receiveInterval"] == 150
+    assert bfd_spec["transmitInterval"] == 150
+    assert bfd_spec["detectMultiplier"] == 5
+    assert bfd_spec["echoMode"] is False
+    assert bfd_spec["passiveMode"] is False
+    # Every BGPPeer references the shared BFDProfile
+    bgp_peers = [d for d in docs if d["kind"] == "BGPPeer"]
+    assert all(p["spec"]["bfdProfile"] == "tor-bfd" for p in bgp_peers)
+    # Determinism: two runs produce identical output
+    out2 = bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, bfd_config)
+    assert bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, bfd_config) == out2
 
 
 UPSTREAM = """
@@ -604,15 +621,19 @@ def test_many_declared_subnets_with_few_nodes_accepted():
 @pytest.mark.parametrize(
     ("entry", "match"),
     [
-        # Missing bgp_id: entry is a plain string instead of a [ip, bgp_id] pair
+        # V1 — bare string instead of [admin_ip, bgp_id] pair
         ("10.40.2.114", "bgp_id is missing"),
-        # Entry has only one element
+        # V1 — single-element list
         (["10.40.2.114"], "bgp_id is missing"),
-        # bgp_id is not a valid IPv4 address
+        # V7 — bgp_id not a valid IPv4 string
         (["10.40.2.114", "not-an-ip"], "not a valid IPv4"),
-        # bgp_id is 0.0.0.0 (reserved)
+        # V7 — malformed: too few octets
+        (["10.40.2.114", "1.1.1"], "not a valid IPv4"),
+        # V7 — malformed: octet out of range
+        (["10.40.2.114", "256.1.1.1"], "not a valid IPv4"),
+        # V8 — reserved 0.0.0.0
         (["10.40.2.114", "0.0.0.0"], "reserved"),
-        # bgp_id is 255.255.255.255 (reserved)
+        # V8 — reserved 255.255.255.255
         (["10.40.2.114", "255.255.255.255"], "reserved"),
     ],
 )
@@ -622,12 +643,22 @@ def test_bgp_id_malformed_entries_are_rejected(entry, match):
         bgp.resolve_speakers(ROWS, DECLARED, [entry, ["10.40.3.122", "10.255.3.122"]])
 
 
-def test_bgp_id_duplicate_is_rejected_naming_both_speakers():
-    """ORCH_UT_459 (TC-UT-015): duplicate bgp_id across two speakers is rejected naming both."""
+def test_bgp_id_duplicate_across_racks_is_rejected():
+    """ORCH_UT_459 (TC-UT-015): duplicate bgp_id across different racks names both speakers."""
     with pytest.raises(ValueError, match="10.255.2.114"):
         bgp.resolve_speakers(ROWS, DECLARED, [
             ["10.40.2.114", "10.255.2.114"],
-            ["10.40.3.122", "10.255.2.114"],  # same bgp_id as above
+            ["10.40.3.122", "10.255.2.114"],  # same bgp_id as above — different rack
+        ])
+
+
+def test_bgp_id_duplicate_within_same_rack_is_rejected():
+    """ORCH_UT_463 (TC-UT-015): same bgp_id on both speakers of one rack is also rejected (V9)."""
+    with pytest.raises(ValueError, match="10.255.2.1"):
+        bgp.resolve_speakers(ROWS, DECLARED, [
+            ["10.40.2.114", "10.255.2.1"],
+            ["10.40.2.115", "10.255.2.1"],  # same rack, same bgp_id
+            ["10.40.3.122", "10.255.3.1"],
         ])
 
 
@@ -651,5 +682,94 @@ def test_per_speaker_bgp_peer_name_is_unique_per_speaker():
     assert name1 != name2
     assert name1 == "tor-10-40-2-0-24-10-40-2-114"
     assert name2 == "tor-10-40-2-0-24-10-40-2-115"
+
+
+# ---------------------------------------------------------------------------
+# TC-UT-015  BFD validation (V16) — resolve_bfd
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("bfd_block", "match"),
+    [
+        # Unknown key rejected
+        ({"enabled": True, "unknown_key": 1}, "unknown key"),
+        # receive_interval below minimum
+        ({"enabled": True, "receive_interval": 9}, "receive_interval"),
+        # transmit_interval above maximum
+        ({"enabled": True, "transmit_interval": 60001}, "transmit_interval"),
+        # detect_multiplier below minimum
+        ({"enabled": True, "detect_multiplier": 1}, "detect_multiplier"),
+        # detect_multiplier above maximum
+        ({"enabled": True, "detect_multiplier": 256}, "detect_multiplier"),
+    ],
+)
+def test_bfd_out_of_range_values_are_rejected(bfd_block, match):
+    """ORCH_UT_464 (TC-UT-015 V16): out-of-range or unknown BFD values fail before any change."""
+    with pytest.raises(ValueError, match=match):
+        bgp.resolve_bfd({"bfd": bfd_block})
+
+
+def test_bfd_disabled_returns_none():
+    """ORCH_UT_465 (TC-UT-015 V16): bfd.enabled=false (and absent bfd block) returns None."""
+    assert bgp.resolve_bfd({}) is None
+    assert bgp.resolve_bfd({"bfd": {"enabled": False}}) is None
+    assert bgp.resolve_bfd({"bfd": {"enabled": False, "receive_interval": 300}}) is None
+
+
+def test_bfd_enabled_with_defaults_returns_config():
+    """ORCH_UT_466 (TC-UT-015 V16): bfd.enabled=true with omitted sub-keys uses defaults."""
+    cfg = bgp.resolve_bfd({"bfd": {"enabled": True}})
+    assert cfg == {"receive_interval": 300, "transmit_interval": 300, "detect_multiplier": 3}
+
+
+def test_bfd_valid_custom_values_accepted():
+    """ORCH_UT_467 (TC-UT-015 V16): valid custom BFD values are accepted and returned."""
+    cfg = bgp.resolve_bfd({"bfd": {
+        "enabled": True, "receive_interval": 10, "transmit_interval": 60000, "detect_multiplier": 2,
+    }})
+    assert cfg == {"receive_interval": 10, "transmit_interval": 60000, "detect_multiplier": 2}
+
+
+def test_bfd_validation_runs_before_speaker_resolution():
+    """ORCH_UT_468 (TC-UT-015 V16): bad BFD block is caught by validate_bgp_input before any change."""
+    bad_bfd = {**BGP, "speakers": SPEAKERS, "bfd": {"enabled": True, "detect_multiplier": 1}}
+    errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, bad_bfd)
+    assert len(errors) == 1 and "detect_multiplier" in errors[0]
+
+
+# ---------------------------------------------------------------------------
+# TC-UT-015  Schema — network_spec.json bfd block
+# ---------------------------------------------------------------------------
+
+
+def test_network_spec_schema_accepts_valid_bfd_and_rejects_bad_bfd():
+    """ORCH_UT_469 (TC-UT-015): schema validates bfd block ranges."""
+    import json as _json
+    from pathlib import Path as _Path
+    schema = _json.loads(
+        (_Path(__file__).resolve().parents[3] /
+         "src/orchestrator/plugins/module_utils/orchestrator_validation/schema/network_spec.json"
+         ).read_text()
+    )
+    validator = jsonschema.Draft7Validator(schema)
+    spec = yaml.safe_load(
+        (_Path(__file__).resolve().parents[3] / "src/orchestrator/input/network_spec.yml").read_text()
+    )
+    # Good: bfd block with all keys valid
+    good = {**BGP, "bfd": {"enabled": True, "receive_interval": 300,
+                            "transmit_interval": 300, "detect_multiplier": 3}}
+    validator.validate({**spec, "k8s_bgp": good})
+    # Good: bfd block with only enabled
+    validator.validate({**spec, "k8s_bgp": {**BGP, "bfd": {"enabled": False}}})
+    for bad_bfd in (
+        {"enabled": True, "receive_interval": 9},      # below minimum
+        {"enabled": True, "transmit_interval": 60001}, # above maximum
+        {"enabled": True, "detect_multiplier": 1},     # below minimum
+        {"enabled": True, "detect_multiplier": 256},   # above maximum
+        {"enabled": True, "extra_key": 1},             # additional property
+    ):
+        assert not validator.is_valid({**spec, "k8s_bgp": {**BGP, "bfd": bad_bfd}}), \
+            f"expected schema to reject: {bad_bfd}"
 
 

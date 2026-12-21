@@ -240,11 +240,22 @@
     },
     "k8s_bgp": {
       "type": "object",
-      "description": "MetalLB BGP settings. Required when Kubernetes nodes sit in more than one subnet; ignored otherwise.",
+      "description": "MetalLB BGP settings. Required when control-plane nodes span more than one subnet (multi-subnet mode). Ignored in flat mode.",
       "required": ["my_asn"],
       "properties": {
         "my_asn": {"type": "integer", "minimum": 1, "maximum": 4294967294},
         "peer_asn": {"type": "integer", "minimum": 1, "maximum": 4294967294},
+        "bfd": {
+          "type": "object",
+          "description": "Optional BFD fast-failover parameters (V16). Omit for standard 90 s BGP timers. When bfd.enabled is false (default) no BFDProfile is rendered.",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "receive_interval":  {"type": "integer", "minimum": 10, "maximum": 60000},
+            "transmit_interval": {"type": "integer", "minimum": 10, "maximum": 60000},
+            "detect_multiplier": {"type": "integer", "minimum": 2,  "maximum": 255}
+          },
+          "additionalProperties": false
+        },
         "peers": {
           "type": "array",
           "items": {
@@ -262,21 +273,20 @@
         },
         "speakers": {
           "type": "array",
-          "description": "Speaker nodes as [admin_ip_or_hostname, bgp_id] pairs (AC-026, AC-027).",
+          "description": "Speaker nodes as [admin_ip, bgp_id] pairs (AC-026, AC-027). bgp_id is the BGP router ID in IPv4 dotted-decimal form; must be unique cluster-wide.",
           "items": {
             "type": "array",
-            "description": "Two-element list: [admin_ip_or_hostname, bgp_id]. bgp_id is the BGP router ID in IPv4 dotted-decimal form.",
+            "description": "Exactly [admin_ip, bgp_id]. bgp_id validated as IPv4 dotted-decimal.",
             "items": [
-              {"type": "string", "description": "Speaker node admin IP or hostname."},
+              {"type": "string", "description": "Speaker node admin IP (IPv4)."},
               {
                 "type": "string",
-                "description": "BGP router ID in IPv4 dotted-decimal form. Must be unique across all speakers.",
+                "description": "BGP router ID, IPv4 dotted-decimal. Must be unique across all speakers; not 0.0.0.0 or 255.255.255.255.",
                 "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
               }
             ],
             "minItems": 2,
-            "maxItems": 2,
-            "additionalItems": false
+            "maxItems": 2
           }
         }
       },

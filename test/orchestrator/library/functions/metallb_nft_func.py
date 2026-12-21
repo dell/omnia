@@ -464,3 +464,269 @@ def check_metallb_bgp_node_identity_labels(host) -> dict[str, Any]:
             fields.append(("Label check", "could not parse labels"))
 
     return _nft_result(not failures, summary, fields, "; ".join(failures))
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-038: One BGPPeer per speaker — count, routerID, selector, no stale peers
+# Story: ER-ORCH-012-bgp-id-and-per-speaker-peers (AC-026)
+# ---------------------------------------------------------------------------
+
+SPEAKER_IP_LABEL = "omnia.dell.com/bgp-speaker-ip"
+MANAGED_BY_LABEL = "app.kubernetes.io/managed-by"
+_MANAGED_BY = "omnia"
+
+
+def check_metallb_bgp_one_peer_per_speaker(host) -> dict[str, Any]:
+    """TC-FVT-038: BGPPeer count equals speaker count; each has routerID and correct selector.
+
+    Analysis2 §8.3 steps:
+    1. BGPPeer count equals the number of speakers in k8s_bgp.speakers.
+    2. Sorted routerID list equals sorted bgp_id values from input; all distinct.
+    3. For each peer, the nodeSelector includes subnet, speaker, and speaker-IP labels.
+    4. No stale per-subnet peers remain (Omnia-managed peers without speaker-IP selector).
+    """
+    summary = "One BGPPeer per speaker with distinct routerID and correct selector"
+    try:
+        context, rows, control, _config = kubernetes_context(host)
+        if not rows:
+            return {"skipped": True, "reason": "No Kubernetes nodes are mapped"}
+        net_spec = context.get("network_spec") or {}
+        if not is_haproxy_endpoint_mode(rows, net_spec):
+            return {"skipped": True, "reason": _FLAT_SKIP}
+        peers_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_bgp_peers"])
+        peer_items = peers_payload.get("items", [])
+        nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
+        node_items = nodes_payload.get("items", [])
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+        return _nft_result(False, summary, [], str(exc))
+
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
+    # --- 1. Count: one per speaker ---
+    k8s_bgp = net_spec.get("k8s_bgp") or {}
+    declared_speakers = k8s_bgp.get("speakers") or []
+    expected_count = len(declared_speakers)
+    actual_count = len(peer_items)
+    fields.append(("Declared speakers", expected_count))
+    fields.append(("BGPPeer objects found", actual_count))
+    if actual_count != expected_count:
+        failures.append(
+            f"Expected {expected_count} BGPPeer(s) (one per speaker), found {actual_count}"
+        )
+
+    # --- 2. routerID list must equal sorted bgp_id values; all distinct ---
+    expected_bgp_ids = sorted(
+        str(s[1]) for s in declared_speakers if isinstance(s, (list, tuple)) and len(s) >= 2
+    )
+    actual_router_ids = sorted(
+        str(p.get("spec", {}).get("routerID", "")) for p in peer_items
+    )
+    fields.append(("Expected routerIDs (sorted)", ", ".join(expected_bgp_ids)))
+    fields.append(("Actual routerIDs (sorted)", ", ".join(actual_router_ids)))
+    if actual_router_ids != expected_bgp_ids:
+        failures.append(
+            f"routerID mismatch. Expected: {expected_bgp_ids}; Got: {actual_router_ids}"
+        )
+    duplicate_ids = [rid for rid in actual_router_ids if actual_router_ids.count(rid) > 1]
+    if duplicate_ids:
+        failures.append(f"Duplicate routerID value(s) detected: {sorted(set(duplicate_ids))}")
+
+    # --- 3. Each peer selector must include subnet, speaker, and speaker-IP labels ---
+    for peer in peer_items:
+        peer_name = peer.get("metadata", {}).get("name", "")
+        selectors = peer.get("spec", {}).get("nodeSelectors", [])
+        for sel in selectors:
+            labels_sel = sel.get("matchLabels", {})
+            if SUBNET_LABEL not in labels_sel:
+                failures.append(f"BGPPeer {peer_name}: missing {SUBNET_LABEL} in selector")
+            if SPEAKER_LABEL not in labels_sel:
+                failures.append(f"BGPPeer {peer_name}: missing {SPEAKER_LABEL} in selector")
+            if SPEAKER_IP_LABEL not in labels_sel:
+                failures.append(
+                    f"BGPPeer {peer_name}: missing {SPEAKER_IP_LABEL} in selector "
+                    "(required to scope to exactly one speaker node, risk R-1)"
+                )
+            # Selector must match exactly one node (Analysis2 TC-FVT-038 step 3)
+            ip_val = labels_sel.get(SPEAKER_IP_LABEL, "")
+            subnet_val = labels_sel.get(SUBNET_LABEL, "")
+            matching_nodes = [
+                n for n in node_items
+                if (n.get("metadata", {}).get("labels") or {}).get(SPEAKER_IP_LABEL) == ip_val
+                and (n.get("metadata", {}).get("labels") or {}).get(SUBNET_LABEL) == subnet_val
+                and (n.get("metadata", {}).get("labels") or {}).get(SPEAKER_LABEL) == "true"
+            ]
+            fields.append((
+                f"BGPPeer {peer_name} selector matches",
+                f"{len(matching_nodes)} node(s) (expected: 1)",
+            ))
+            if len(matching_nodes) != 1:
+                failures.append(
+                    f"BGPPeer {peer_name}: selector matches {len(matching_nodes)} node(s); "
+                    "must be exactly 1 (risk R-1)"
+                )
+
+    # --- 4. No stale per-subnet peers: Omnia-managed BGPPeers must all have speaker-IP ---
+    stale = [
+        p.get("metadata", {}).get("name", "")
+        for p in peer_items
+        if (p.get("metadata", {}).get("labels") or {}).get(MANAGED_BY_LABEL) == _MANAGED_BY
+        and not any(
+            sel.get("matchLabels", {}).get(SPEAKER_IP_LABEL)
+            for sel in p.get("spec", {}).get("nodeSelectors", [])
+        )
+    ]
+    if stale:
+        failures.append(
+            f"Stale Omnia-managed BGPPeer(s) with no {SPEAKER_IP_LABEL} selector: "
+            f"{', '.join(stale)}"
+        )
+    fields.append(("Stale peers without speaker-IP selector", len(stale) if stale else "none"))
+
+    return _nft_result(not failures, summary, fields, "; ".join(failures))
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-039: BFDProfile rendered conditionally
+# ---------------------------------------------------------------------------
+
+
+def check_metallb_bgp_bfd_profile_conditional(host) -> dict[str, Any]:
+    """TC-FVT-039: BFDProfile exists iff bfd.enabled=true; peers carry bfdProfile only then.
+
+    Analysis2 §3.3: BFD disabled → no BFDProfile, bfdProfile absent from every peer.
+    BFD enabled → one shared BFDProfile, every peer references it.
+    """
+    summary = "BFDProfile rendered only when bfd.enabled=true; bfdProfile on peers only then"
+    try:
+        context, rows, control, _config = kubernetes_context(host)
+        if not rows:
+            return {"skipped": True, "reason": "No Kubernetes nodes are mapped"}
+        net_spec = context.get("network_spec") or {}
+        if not is_haproxy_endpoint_mode(rows, net_spec):
+            return {"skipped": True, "reason": _FLAT_SKIP}
+        peers_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_bgp_peers"])
+        peer_items = peers_payload.get("items", [])
+        bfd_payload = remote_json(
+            host, control,
+            "kubectl get bfdprofiles.metallb.io -n metallb-system -o json",
+        )
+        bfd_items = bfd_payload.get("items", [])
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+        return _nft_result(False, summary, [], str(exc))
+
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
+    k8s_bgp = (net_spec.get("k8s_bgp") or {})
+    bfd_block = k8s_bgp.get("bfd") or {}
+    bfd_enabled = bool(bfd_block.get("enabled", False))
+    fields.append(("bfd.enabled in input", bfd_enabled))
+    fields.append(("BFDProfile objects found", len(bfd_items)))
+
+    if bfd_enabled:
+        if len(bfd_items) != 1:
+            failures.append(
+                f"bfd.enabled=true: expected exactly 1 BFDProfile, found {len(bfd_items)}"
+            )
+        peers_without_bfd = [
+            p.get("metadata", {}).get("name", "")
+            for p in peer_items if not p.get("spec", {}).get("bfdProfile")
+        ]
+        if peers_without_bfd:
+            failures.append(
+                f"bfd.enabled=true: BGPPeer(s) missing bfdProfile: "
+                f"{', '.join(peers_without_bfd)}"
+            )
+        if bfd_items:
+            bfd_spec = bfd_items[0].get("spec", {})
+            for key, input_key, default in (
+                ("receiveInterval", "receive_interval", 300),
+                ("transmitInterval", "transmit_interval", 300),
+                ("detectMultiplier", "detect_multiplier", 3),
+            ):
+                expected_val = int(bfd_block.get(input_key, default))
+                actual_val = bfd_spec.get(key)
+                fields.append((f"BFDProfile {key}", f"{actual_val} (input: {expected_val})"))
+                if actual_val != expected_val:
+                    failures.append(
+                        f"BFDProfile {key}: expected {expected_val}, got {actual_val}"
+                    )
+    else:
+        if bfd_items:
+            failures.append(
+                f"bfd.enabled=false: expected no BFDProfile, found {len(bfd_items)}: "
+                f"{[b.get('metadata', {}).get('name') for b in bfd_items]}"
+            )
+        peers_with_bfd = [
+            p.get("metadata", {}).get("name", "")
+            for p in peer_items if p.get("spec", {}).get("bfdProfile")
+        ]
+        if peers_with_bfd:
+            failures.append(
+                f"bfd.enabled=false: BGPPeer(s) unexpectedly carry bfdProfile: "
+                f"{', '.join(peers_with_bfd)}"
+            )
+
+    return _nft_result(not failures, summary, fields, "; ".join(failures))
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-040: bgp-speaker-ip label on speaker nodes only
+# ---------------------------------------------------------------------------
+
+
+def check_metallb_bgp_speaker_ip_label(host) -> dict[str, Any]:
+    """TC-FVT-040: bgp-speaker-ip present on speaker nodes; absent from non-speakers.
+
+    Each speaker node's label value must equal its node name with dots replaced by
+    dashes.  Non-speaker Kubernetes nodes must not carry this label.
+    """
+    summary = "bgp-speaker-ip label present on speaker nodes and absent from non-speakers"
+    try:
+        context, rows, control, _config = kubernetes_context(host)
+        if not rows:
+            return {"skipped": True, "reason": "No Kubernetes nodes are mapped"}
+        net_spec = context.get("network_spec") or {}
+        if not is_haproxy_endpoint_mode(rows, net_spec):
+            return {"skipped": True, "reason": _FLAT_SKIP}
+        nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
+        node_items = nodes_payload.get("items", [])
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+        return _nft_result(False, summary, [], str(exc))
+
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
+    for node in node_items:
+        node_name = str(node.get("metadata", {}).get("name", ""))
+        node_labels = node.get("metadata", {}).get("labels") or {}
+        is_speaker = node_labels.get(SPEAKER_LABEL) == "true"
+        speaker_ip_val = node_labels.get(SPEAKER_IP_LABEL, "")
+        if is_speaker:
+            expected_val = node_name.replace(".", "-")
+            fields.append((
+                f"Speaker {node_name} bgp-speaker-ip",
+                speaker_ip_val or "(missing)",
+            ))
+            if not speaker_ip_val:
+                failures.append(
+                    f"Speaker node {node_name}: missing {SPEAKER_IP_LABEL} label"
+                )
+            elif speaker_ip_val != expected_val:
+                failures.append(
+                    f"Speaker node {node_name}: {SPEAKER_IP_LABEL}={speaker_ip_val!r}, "
+                    f"expected {expected_val!r}"
+                )
+        elif speaker_ip_val:
+            failures.append(
+                f"Non-speaker node {node_name} carries {SPEAKER_IP_LABEL}={speaker_ip_val!r}; "
+                "must be absent"
+            )
+
+    speakers_found = sum(
+        1 for n in node_items
+        if (n.get("metadata", {}).get("labels") or {}).get(SPEAKER_LABEL) == "true"
+    )
+    fields.insert(0, ("Speaker nodes found", speakers_found))
+    return _nft_result(not failures, summary, fields, "; ".join(failures))

@@ -133,6 +133,7 @@ def main():
             raise ValueError("A Kubernetes node is in no declared subnet.")
         k8s_bgp = params["k8s_bgp"] or {}
         bgp.check_supported_input(k8s_bgp)
+        bfd_config = bgp.resolve_bfd(k8s_bgp)
         peers = bgp.resolve_peers(declared, active, k8s_bgp)
         speakers, bgp_id_map, warnings = bgp.resolve_speakers(
             rows, declared, k8s_bgp.get("speakers")
@@ -142,7 +143,7 @@ def main():
         with open(params["manifest_src"], encoding="utf-8") as handle:
             manifest = bgp.patch_frr_manifest(handle.read())
         bgp_resources = bgp.render_bgp_resources(
-            params["pool"], peers, speakers, bgp_id_map
+            params["pool"], peers, speakers, bgp_id_map, bfd_config
         )
         outputs = {
             params["manifest_dest"]: manifest,

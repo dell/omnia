@@ -53,12 +53,51 @@ CONTROL_PLANE_PREFIX = "service_kube_control_plane"
 WORKER_PREFIX = "service_kube_node"
 BFD_INTERVAL_MS = 300
 BFD_DETECT_MULTIPLIER = 3
+BFD_INTERVAL_MIN = 10
+BFD_INTERVAL_MAX = 60000
+BFD_MULTIPLIER_MIN = 2
+BFD_MULTIPLIER_MAX = 255
 BGP_HOLD_TIME = "90s"
 BGP_KEEPALIVE_TIME = "30s"
 # Marks the BGPPeers Omnia owns, so the sync timer removes only those that are no longer rendered.
 MANAGED_BY_LABEL = "app.kubernetes.io/managed-by"
 MANAGED_BY = "omnia"
 MAX_ASN = 4294967294
+
+
+def resolve_bfd(k8s_bgp: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Return a validated BFD config dict or ``None`` when BFD is disabled.
+
+    Missing keys take their defaults (V16).  Out-of-range values raise
+    ``ValueError`` naming the field and the allowed range.  Unknown keys are
+    rejected.  When ``enabled`` is ``False`` (the default) ``None`` is returned
+    and no ``BFDProfile`` is rendered.
+    """
+    bfd_raw = (k8s_bgp or {}).get("bfd")
+    if not bfd_raw:
+        return None
+    unknown = set(bfd_raw) - {"enabled", "receive_interval", "transmit_interval", "detect_multiplier"}
+    if unknown:
+        raise ValueError(f"k8s_bgp.bfd has unknown key(s): {', '.join(sorted(unknown))}.")
+    enabled = bool(bfd_raw.get("enabled", False))
+    if not enabled:
+        return None
+    rx = int(bfd_raw.get("receive_interval", BFD_INTERVAL_MS))
+    tx = int(bfd_raw.get("transmit_interval", BFD_INTERVAL_MS))
+    dm = int(bfd_raw.get("detect_multiplier", BFD_DETECT_MULTIPLIER))
+    if not BFD_INTERVAL_MIN <= rx <= BFD_INTERVAL_MAX:
+        raise ValueError(
+            f"k8s_bgp.bfd.receive_interval {rx}: must be {BFD_INTERVAL_MIN}-{BFD_INTERVAL_MAX} ms."
+        )
+    if not BFD_INTERVAL_MIN <= tx <= BFD_INTERVAL_MAX:
+        raise ValueError(
+            f"k8s_bgp.bfd.transmit_interval {tx}: must be {BFD_INTERVAL_MIN}-{BFD_INTERVAL_MAX} ms."
+        )
+    if not BFD_MULTIPLIER_MIN <= dm <= BFD_MULTIPLIER_MAX:
+        raise ValueError(
+            f"k8s_bgp.bfd.detect_multiplier {dm}: must be {BFD_MULTIPLIER_MIN}-{BFD_MULTIPLIER_MAX}."
+        )
+    return {"receive_interval": rx, "transmit_interval": tx, "detect_multiplier": dm}
 
 
 def subnet_label(network: ipaddress.IPv4Network) -> str:
@@ -193,47 +232,56 @@ _RESERVED_BGP_IDS = frozenset({"0.0.0.0", "255.255.255.255"})
 
 
 def _validate_bgp_ids(entries: list) -> dict[str, str]:
-    """Return ``{admin_ip: bgp_id}`` after validating every speaker entry.
+    """Return ``{input_id: bgp_id}`` after validating every speaker entry (AC-027, V1/V6-V9).
 
-    Rules (AC-027):
-    - Each entry must be a two-element list ``[admin_ip_or_hostname, bgp_id]``.
-    - ``bgp_id`` must be a valid IPv4 address string.
-    - ``bgp_id`` must not be ``0.0.0.0`` or ``255.255.255.255``.
-    - Every ``bgp_id`` must be unique across all speakers.
+    Rules checked here (Python layer B):
+    - V1: each entry must be a two-element list ``[admin_ip, bgp_id]``; a bare string is a
+      migration error.
+    - V6: ``bgp_id`` is present and non-empty.
+    - V7: ``bgp_id`` is a valid IPv4 dotted-decimal string (strict; no leading zeros).
+    - V8: ``bgp_id`` is not ``0.0.0.0`` or ``255.255.255.255`` (reserved).
+    - V9: ``bgp_id`` is unique across ALL speakers, including both speakers of the same rack.
 
-    The node identifier (first element) is not resolved here; resolution happens
-    in ``_requested_speakers``.  Errors name the speaker identifier and reason.
+    Errors name the speaker (admin IP) and the list index so the operator knows which
+    entry to fix.  Node resolution happens later in ``_requested_speakers``.
     """
-    seen_ids: dict[str, str] = {}  # bgp_id -> first speaker that used it
+    seen_ids: dict[str, str] = {}  # bgp_id -> "speakers[i] <admin_ip>"
     result: dict[str, str] = {}
-    for entry in entries:
-        # Accept a list/tuple with at least 2 elements
+    for idx, entry in enumerate(entries):
+        # V1 — entry must be a 2-element list, not a bare string
         if not isinstance(entry, (list, tuple)) or len(entry) < 2:
             speaker = entry[0] if isinstance(entry, (list, tuple)) and entry else repr(entry)
             raise ValueError(
-                f"k8s_bgp.speakers entry for speaker {speaker!r}: bgp_id is missing; "
-                "each entry must be [admin_ip_or_hostname, bgp_id]."
+                f"k8s_bgp.speakers[{idx}] {speaker!r}: bgp_id is missing; "
+                "each entry must be [admin_ip, bgp_id]."
             )
         speaker_id = str(entry[0])
-        bgp_id = str(entry[1])
+        bgp_id = str(entry[1]).strip()
+        label = f"speakers[{idx}] {speaker_id!r}"
+        # V6 — bgp_id must be non-empty
+        if not bgp_id:
+            raise ValueError(f"k8s_bgp.{label}: bgp_id is missing.")
+        # V7 — strict IPv4 dotted-decimal (ipaddress rejects leading zeros and non-IPv4)
         try:
             ipaddress.IPv4Address(bgp_id)
         except ValueError:
             raise ValueError(
-                f"k8s_bgp.speakers entry for speaker {speaker_id!r}: bgp_id {bgp_id!r} "
-                "is not a valid IPv4 address."
+                f"k8s_bgp.{label}: bgp_id {bgp_id!r} is not a valid IPv4 dotted-decimal "
+                "router ID."
             ) from None
+        # V8 — not a reserved address
         if bgp_id in _RESERVED_BGP_IDS:
             raise ValueError(
-                f"k8s_bgp.speakers entry for speaker {speaker_id!r}: bgp_id {bgp_id!r} "
-                "is a reserved address and cannot be used as a BGP router ID."
+                f"k8s_bgp.{label}: bgp_id {bgp_id} is reserved and not allowed as a "
+                "BGP router ID."
             )
+        # V9 — unique across all speakers
         if bgp_id in seen_ids:
             raise ValueError(
-                f"bgp_id {bgp_id} is used by both speaker {seen_ids[bgp_id]!r} "
-                f"and speaker {speaker_id!r}; every speaker must have a unique bgp_id."
+                f"bgp_id {bgp_id} is used by {seen_ids[bgp_id]} and {label}; "
+                "each speaker needs a unique bgp_id."
             )
-        seen_ids[bgp_id] = speaker_id
+        seen_ids[bgp_id] = label
         result[speaker_id] = bgp_id
     return result
 
@@ -368,6 +416,7 @@ def validate_bgp_input(
                 "needs a k8s_bgp block with my_asn, peer_asn and speakers."], []
     try:
         check_supported_input(k8s_bgp)
+        resolve_bfd(k8s_bgp)  # validates BFD ranges (V16) before any change
         declared = declared_subnets(admin_network)
         active = set(_nodes_by_subnet(rows, declared))
         peers = resolve_peers(declared, active, k8s_bgp)
@@ -467,19 +516,35 @@ def render_bgp_resources(
     peers: list[Mapping[str, Any]],
     speakers_by_subnet: Mapping[ipaddress.IPv4Network, list[str]],
     bgp_id_map: Mapping[str, str],
+    bfd_config: dict[str, Any] | None = None,
 ) -> str:
-    """Render the BFD profile, address pool, advertisement and one BGPPeer per speaker.
+    """Render one BGPPeer per speaker plus shared infrastructure resources.
 
     Each BGPPeer carries the speaker's ``bgp_id`` as ``routerID`` (AC-026) and
     selects exactly that speaker node via ``SUBNET_LABEL``, ``SPEAKER_LABEL``, and
-    ``SPEAKER_IP_LABEL`` (FR-7).  A single shared ``BFDProfile`` is referenced by
-    every peer.
+    ``SPEAKER_IP_LABEL`` (FR-7).
+
+    When ``bfd_config`` is not ``None`` (i.e. ``k8s_bgp.bfd.enabled`` is ``True``),
+    one shared ``BFDProfile`` is rendered before the peers and every peer references
+    it via ``bfdProfile``.  When BFD is disabled (``bfd_config`` is ``None``) no
+    ``BFDProfile`` is rendered and ``bfdProfile`` is omitted from every peer (Analysis2
+    §3.3).
     """
     meta = lambda name: {"name": name, "namespace": NAMESPACE}  # noqa: E731
-    documents: list[dict[str, Any]] = [
-        {"apiVersion": "metallb.io/v1beta1", "kind": "BFDProfile", "metadata": meta(BFD_PROFILE),
-         "spec": {"receiveInterval": BFD_INTERVAL_MS, "transmitInterval": BFD_INTERVAL_MS,
-                  "detectMultiplier": BFD_DETECT_MULTIPLIER, "echoMode": False, "passiveMode": False}},
+    documents: list[dict[str, Any]] = []
+    # BFDProfile only when BFD is explicitly enabled (conditional, Analysis2 §3.3)
+    if bfd_config is not None:
+        documents.append({
+            "apiVersion": "metallb.io/v1beta1", "kind": "BFDProfile",
+            "metadata": meta(BFD_PROFILE),
+            "spec": {
+                "receiveInterval": bfd_config["receive_interval"],
+                "transmitInterval": bfd_config["transmit_interval"],
+                "detectMultiplier": bfd_config["detect_multiplier"],
+                "echoMode": False, "passiveMode": False,
+            },
+        })
+    documents += [
         {"apiVersion": "metallb.io/v1beta1", "kind": "IPAddressPool", "metadata": meta(POOL_NAME),
          "spec": {"addresses": [pool], "avoidBuggyIPs": True}},
         {"apiVersion": "metallb.io/v1beta1", "kind": "BGPAdvertisement", "metadata": meta(ADVERTISEMENT_NAME),
@@ -490,26 +555,28 @@ def render_bgp_resources(
         for speaker_ip in speakers_by_subnet.get(peer["subnet"], []):
             bgp_id = bgp_id_map[speaker_ip]
             speaker_ip_label_val = speaker_ip.replace(".", "-")
+            peer_spec: dict[str, Any] = {
+                "myASN": peer["my_asn"],
+                "peerASN": peer["peer_asn"],
+                "peerAddress": peer["address"],
+                "routerID": bgp_id,
+                "holdTime": BGP_HOLD_TIME,
+                "keepaliveTime": BGP_KEEPALIVE_TIME,
+                "nodeSelectors": [{"matchLabels": {
+                    SUBNET_LABEL: peer["label"],
+                    SPEAKER_LABEL: "true",
+                    SPEAKER_IP_LABEL: speaker_ip_label_val,
+                }}],
+            }
+            if bfd_config is not None:
+                peer_spec["bfdProfile"] = BFD_PROFILE
             documents.append({
                 "apiVersion": "metallb.io/v1beta2", "kind": "BGPPeer",
                 "metadata": {
                     **meta(_speaker_peer_name(peer["subnet"], speaker_ip)),
                     "labels": {MANAGED_BY_LABEL: MANAGED_BY},
                 },
-                "spec": {
-                    "myASN": peer["my_asn"],
-                    "peerASN": peer["peer_asn"],
-                    "peerAddress": peer["address"],
-                    "routerID": bgp_id,
-                    "holdTime": BGP_HOLD_TIME,
-                    "keepaliveTime": BGP_KEEPALIVE_TIME,
-                    "bfdProfile": BFD_PROFILE,
-                    "nodeSelectors": [{"matchLabels": {
-                        SUBNET_LABEL: peer["label"],
-                        SPEAKER_LABEL: "true",
-                        SPEAKER_IP_LABEL: speaker_ip_label_val,
-                    }}],
-                },
+                "spec": peer_spec,
             })
     documents.extend(_protection_policy())
     return yaml.safe_dump_all(documents, sort_keys=False, default_flow_style=False)
