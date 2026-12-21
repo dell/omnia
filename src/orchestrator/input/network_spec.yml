@@ -91,24 +91,44 @@ Networks:
       ipv6_netmask_bits: "64"
       ib_addr_mode: "dual-stack"
 
-# MetalLB BGP settings. Needed only when Kubernetes nodes sit in more than one subnet
-# (multi-subnet mode, BGP); ignored when all Kubernetes nodes are in one subnet.
-# Uncomment and adjust for a multi-subnet cluster. The peer address of each subnet is its
-# router (admin_network and additional_subnets above), so it is not entered again.
-# - my_asn:    ASN of the cluster, the same on every speaker node (required).
-# - peer_asn:  ASN shared by all ToR switches (required). Per-rack switch ASNs (peers[]) are not
-#              supported in this release and are rejected by input validation.
-# - speakers:  BGP speaker nodes by admin IP or hostname (required). Every subnet that holds
-#              Kubernetes worker nodes needs at least one speaker and at most two; more than two
-#              is rejected to stay within ToR switch BGP session limits. A subnet with only
-#              control-plane nodes needs none. One speaker only warns (no redundancy); two is the
-#              recommended setup. Each speaker is one BGP session on the rack's switch.
-# The switches need an explicit neighbor for every speaker IP and allowas-in 2 when they share an ASN.
+# MetalLB BGP settings. REQUIRED when control-plane nodes span more than one subnet
+# (multi-subnet mode: node-local HAProxy + MetalLB BGP/FRR-K8s). Ignored when all
+# control-plane nodes are in one subnet (flat mode: kube-vip + MetalLB L2), wherever
+# workers are. The BGP peer address of each subnet is that subnet's router above.
+#
+# Fields:
+# - my_asn:    Cluster ASN, same on every speaker node (required, 1-4294967294).
+# - peer_asn:  ASN shared by all ToR switches (required). All subnets use the same ASN.
+# - bfd:       Optional BFD fast-failover block. Omit for standard 90 s BGP timers.
+#   - enabled:            true/false (default: false). When false, no BFDProfile is
+#                         rendered and bfdProfile is omitted from every BGPPeer.
+#   - receive_interval:   ms, 10-60000 (default: 300). Minimum interval for receiving
+#                         BFD control packets.
+#   - transmit_interval:  ms, 10-60000 (default: 300). Desired transmit interval.
+#   - detect_multiplier:  2-255 (default: 3). Failover = multiplier x interval (900 ms).
+# - speakers:  BGP speaker nodes as [admin_ip, bgp_id] pairs (required, AC-026, AC-027).
+#              Every subnet with Kubernetes nodes needs 1-2 speakers (0 = error,
+#              1 = warning/degraded, >2 = error). bgp_id is a 32-bit IPv4 router ID
+#              (RFC 4271): must be unique across ALL speakers in the cluster (including
+#              both speakers of the same rack), must not be 0.0.0.0 or 255.255.255.255.
+#              Tip: use an address from a dedicated loopback range (e.g. 10.255.x.y) so
+#              each speaker has a stable, unique ID independent of its admin IP.
+#
+# The switches need an explicit BGP neighbor for every speaker IP. Each BGPPeer object
+# selects exactly one speaker node.
+#
 # k8s_bgp:
 #   my_asn: 64513
 #   peer_asn: 65000
-#   speakers:
-#     - 10.40.2.11
-#     - 10.40.2.12
-#     - 10.40.3.11
-#     - 10.40.3.12
+#   bfd:
+#     enabled: false             # set true for sub-second failover (~900 ms)
+#     receive_interval: 300      # ms (default: 300)
+#     transmit_interval: 300     # ms (default: 300)
+#     detect_multiplier: 3       # failover = 3 x 300 ms = 900 ms (default: 3)
+#   speakers:                    # one [admin_ip, bgp_id] pair per speaker node
+#     - ["10.40.1.110", "10.255.1.110"]   # rack 1, speaker A
+#     - ["10.40.1.111", "10.255.1.111"]   # rack 1, speaker B
+#     - ["10.40.2.114", "10.255.2.114"]   # rack 2, speaker A
+#     - ["10.40.2.115", "10.255.2.115"]   # rack 2, speaker B
+#     - ["10.40.3.122", "10.255.3.122"]   # rack 3, speaker A
+#     - ["10.40.3.124", "10.255.3.124"]   # rack 3, speaker B
