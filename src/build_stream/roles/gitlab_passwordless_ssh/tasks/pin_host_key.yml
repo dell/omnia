@@ -34,6 +34,31 @@
   delegate_to: localhost
   run_once: true
 
+# ER-BSM-006 FR-3.2: a pinned key mismatch stops deployment for every
+# gitlab_host form (hostname, IPv4 or IPv6), also when known_hosts already holds
+# a key for the host from an earlier, unpinned run.
+- name: Verify the known GitLab host key against the pinned fingerprint
+  when:
+    - _gitlab_known_host.rc == 0
+    - gitlab_host_key_fingerprint | default('') | length > 0
+  delegate_to: localhost
+  run_once: true
+  block:
+    - name: Compute fingerprints of the known GitLab host keys
+      ansible.builtin.command:
+        argv: [ssh-keygen, -l, -F, "{{ gitlab_host }}", -f, "{{ gitlab_known_hosts_file }}"]
+      register: _gitlab_known_fingerprints
+      changed_when: false
+      failed_when: false
+
+    - name: Stop when the known GitLab host key does not match the pinned fingerprint
+      ansible.builtin.assert:
+        that:
+          - _gitlab_known_fingerprints.rc == 0
+          - gitlab_host_key_fingerprint in _gitlab_known_fingerprints.stdout
+        fail_msg: "{{ gitlab_host_key_mismatch_msg }}"
+        quiet: true
+
 - name: Record the GitLab host key on first contact
   when: _gitlab_known_host.rc != 0
   delegate_to: localhost

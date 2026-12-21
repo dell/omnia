@@ -29,6 +29,9 @@ gitlab_health_check_retries: 5
 gitlab_health_check_delay: 60
 gitlab_api_check_retries: 10
 gitlab_api_check_delay: 15
+# ER-BSM-006 FR-3.1: per-address HTTPS probe after GitLab is up.
+gitlab_family_probe_retries: 5
+gitlab_family_probe_delay: 6
 gitlab_reconfigure_async: 3600
 gitlab_reconfigure_poll: 15
 gitlab_reconfigure_delay: 5
@@ -113,6 +116,10 @@ gitlab_nginx_ssl_ciphers:
   - ECDHE-ECDSA-AES128-GCM-SHA256
   - ECDHE-RSA-AES128-GCM-SHA256
 gitlab_nginx_hsts_max_age: 63072000
+# ER-BSM-006 FR-3.1: nginx listen addresses when the GitLab host has IPv6. The
+# key is nginx['listen_addresses'] for the pinned gitlab_package_name (19.x);
+# '*' keeps the IPv4 listener and '[::]' adds the IPv6 one.
+gitlab_nginx_listen_addresses_ipv6: ['*', '[::]']
 
 # Runner container
 gitlab_runner_image_registry: "docker.io/gitlab/gitlab-runner"
@@ -141,6 +148,10 @@ gitlab_runner_registration_token_path: "/etc/gitlab/runner-registration-token"
 gitlab_runner_config_path: "/srv/gitlab-runner/config"
 gitlab_runner_config_file: "{{ gitlab_runner_config_path }}/config.toml"
 gitlab_runner_pull_policy: "if-not-present"
+# Registration contacts the GitLab API from a container; it is retried so a
+# transient container network condition does not stop the deployment.
+gitlab_runner_register_retries: 3
+gitlab_runner_register_delay: 10
 force_re_register_runner: false
 gitlab_runner_cleanup_existing_project_runners: true
 gitlab_runner_require_online_after_deploy: true
@@ -174,8 +185,16 @@ gitlab_cert_dir: "/root/gitlab-certs"
 # OIM copy (gitlab_oim_ca_cert_path) for the playbook watcher and BSM roles.
 gitlab_ca_cert_file: "{{ gitlab_cert_dir }}/ca.crt"
 gitlab_oim_ca_cert_path: "{{ hostvars['localhost']['oim_shared_path'] }}/build_stream/ssl/gitlab_ca.crt"
-# The server certificate must name the address Build Stream connects to.
-gitlab_cert_san_pattern: "(DNS:|IP Address:){{ gitlab_host | regex_escape }}(,|$)"
+# ER-BSM-006 FR-3.1: the server certificate names gitlab_host (an IP entry for a
+# literal, a DNS entry for a hostname), the OIM identities when GitLab runs on
+# the OIM, and the additional SANs below. The planned identities come from
+# plan_gitlab_identity.yml (_gitlab_san_dns, _gitlab_san_ips); the reissue
+# check verifies each one with openssl x509 -checkhost/-checkip, because
+# openssl prints an IPv6 SAN in expanded form and a text search of the SAN
+# list would reissue such a certificate on every run.
+# The OIM identity (SYSTEM_OIM_HOSTNAME, else SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME,
+# SYSTEM_ADMIN_NIC_IPV4, SYSTEM_ADMIN_NIC_IPV6 from omnia.env) is read by the
+# hosted_gitlab_plan module from its own environment on the OIM.
 # Re-issue the server certificate when it expires within this window.
 gitlab_cert_renew_before_seconds: 2592000
 gitlab_ssl_dir: "/etc/gitlab/ssl"
@@ -431,9 +450,36 @@ gitlab_cert_status_msg: |
   - Generation Needed: {{ _certs_need_generation }}
   - CA Certificate Re-creation Needed: {{ _ca_cert_needs_upgrade }}
   - Server Certificate Re-issue Needed: {{ _server_cert_needs_reissue }}
+  {% if _server_cert_missing_identities | default([]) | length > 0 %}
+  - Identities missing from the server certificate (openssl -checkhost/-checkip): {{ _server_cert_missing_identities | join(', ') }}
+  {% endif %}
   {% if not _certs_need_generation %}
   - Certificates will be reused (idempotent operation)
   {% endif %}
+
+# ER-BSM-006 FR-3.1, NFR-4: identities and address families of hosted GitLab.
+gitlab_identity_plan_msg:
+  - "gitlab_host '{{ gitlab_host }}' ({{ _gitlab_plan.kind }}) on {{ inventory_hostname }}"
+  - "GitLab host addresses: {{ _gitlab_plan.host_addresses | join(', ') }}"
+  - "GitLab runs on the OIM: {{ _gitlab_plan.on_oim }}"
+  - "nginx listens on IPv6 ([::]): {{ _gitlab_plan.host_ipv6 }}"
+  - "Certificate DNS entries: {{ _gitlab_plan.san_dns | join(', ') or 'none' }}"
+  - "Certificate IP entries: {{ _gitlab_plan.san_ips | join(', ') or 'none' }}"
+
+gitlab_family_probe_fail_msg: >-
+  Hosted GitLab does not answer HTTPS at {{ gitlab_external_url_computed }} over
+  {{ 'IPv6' if ':' in item.item else 'IPv4' }} address {{ item.item }} (HTTP code
+  '{{ item.stdout | default('') }}', rc={{ item.rc | default('unknown') }}).
+  Check that nginx listens on that address ({{ gitlab_rb_path }} nginx['listen_addresses']),
+  that the certificate names gitlab_host, and run 'gitlab-ctl status' on {{ inventory_hostname }}.
+
+gitlab_cert_fingerprint_msg: >-
+  GitLab server certificate {{ 'kept' if not (_certs_need_generation or _server_cert_needs_reissue)
+  else ('reissued' if (_gitlab_cert_fp_before.stdout | default('') | length > 0) else 'generated') }}:
+  SHA-256 {{ _gitlab_cert_fp_after.stdout | default('') | regex_replace('^.*=', '') }}{{
+  (' (previous ' ~ (_gitlab_cert_fp_before.stdout | default('') | regex_replace('^.*=', '')) ~ ')')
+  if ((_certs_need_generation or _server_cert_needs_reissue)
+      and (_gitlab_cert_fp_before.stdout | default('') | length > 0)) else '' }}
 
 gitlab_ca_export_msg: |
    -"========================================"
