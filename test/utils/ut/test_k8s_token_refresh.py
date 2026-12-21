@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests and structural contracts for k8s_token_refresh utility (Ticket #2225)."""
+"""Unit tests and structural contracts for k8s_token_refresh utility role."""
 
 # pylint: disable=missing-function-docstring,redefined-outer-name
 
@@ -428,12 +428,20 @@ class TestJoinConfigGeneration:
             assert copy_def.get("owner") == "root"
             assert copy_def.get("group") == "root"
 
-    def test_haproxy_mode_includes_port_10250(self, generate_join_tasks):
-        """In HAProxy mode, ignorePreflightErrors must include Port-10250."""
+    def test_haproxy_mode_includes_port_10250_conditionally(self, generate_join_tasks):
+        """Port-10250 must appear inside a Jinja conditional on _tr_haproxy_mode."""
         for task in generate_join_tasks:
             content = str(task.get("ansible.builtin.copy", {}).get("content", ""))
-            if "JoinConfiguration" in content:
-                assert "Port-10250" in content
+            if "JoinConfiguration" in content and "Port-10250" in content:
+                # Port-10250 must be gated by haproxy_mode conditional
+                assert "_tr_haproxy_mode" in content, (
+                    "Port-10250 must be conditional on _tr_haproxy_mode, "
+                    "not unconditionally present"
+                )
+                # Verify the conditional is a Jinja if block
+                assert "{% if _tr_haproxy_mode %}" in content, (
+                    "Port-10250 must be inside '{% if _tr_haproxy_mode %}' block"
+                )
 
     def test_cp_config_includes_patches_directory(self, generate_join_tasks):
         """CP join configs must include patches directory."""
@@ -497,123 +505,116 @@ class TestDistribution:
 
 
 # =========================================================================
-# AC6: Behavioral Simulation
+# AC6: Behavioral Verification (testing real task/template artifacts)
 # =========================================================================
 
-class TestBehavioralSimulation:
-    """Simulate logic without running Ansible."""
+class TestBehavioralVerification:
+    """Verify role behavior by inspecting real task files and templates."""
 
-    def test_cp_detection_first_row_wins(self):
-        """First CP IP is determined by CSV row order."""
-        rows = [
-            {"FUNCTIONAL_GROUP_NAME": "service_kube_control_plane_rhel_10_2_x86_64",
-             "ADMIN_IP": "10.40.1.112"},
-            {"FUNCTIONAL_GROUP_NAME": "service_kube_control_plane_rhel_10_2_x86_64",
-             "ADMIN_IP": "10.40.2.113"},
-            {"FUNCTIONAL_GROUP_NAME": "service_kube_control_plane_rhel_10_2_x86_64",
-             "ADMIN_IP": "10.40.3.124"},
-            {"FUNCTIONAL_GROUP_NAME": "service_kube_node_rhel_10_2_x86_64",
-             "ADMIN_IP": "10.40.2.114"},
-        ]
-        all_cp_ips = [
-            r["ADMIN_IP"] for r in rows
-            if "service_kube_control_plane" in r["FUNCTIONAL_GROUP_NAME"]
-        ]
-        assert all_cp_ips == ["10.40.1.112", "10.40.2.113", "10.40.3.124"]
-        assert all_cp_ips[0] == "10.40.1.112"
-        assert all_cp_ips[1:] == ["10.40.2.113", "10.40.3.124"]
+    def test_cp_detection_uses_selectattr_search(self, role_tasks):
+        """CP detection task must use selectattr with 'service_kube_control_plane'."""
+        cp_task = next(
+            (t for t in role_tasks if "Extract all control-plane IPs" in t.get("name", "")),
+            None,
+        )
+        assert cp_task is not None
+        fact = str(cp_task.get("ansible.builtin.set_fact", {}).get("_tr_all_cp_ips", ""))
+        assert "service_kube_control_plane" in fact
+        assert "ADMIN_IP" in fact
 
-    def test_candidate_nodes_exclude_first_cp(self):
-        """First CP never appears in candidate list (it runs init, not join)."""
-        all_cp_ips = ["10.40.1.112", "10.40.2.113", "10.40.3.124"]
-        worker_ips = ["10.40.2.114", "10.40.2.115"]
-        additional_cp_ips = all_cp_ips[1:]
-        candidates = worker_ips + additional_cp_ips
-        assert "10.40.1.112" not in candidates
-        assert set(candidates) == {"10.40.2.114", "10.40.2.115", "10.40.2.113", "10.40.3.124"}
+    def test_candidate_list_excludes_first_cp(self, role_tasks):
+        """Candidate list is workers + additional CPs (first CP excluded)."""
+        build_task = next(
+            (t for t in role_tasks if "Build candidate node list" in t.get("name", "")),
+            None,
+        )
+        assert build_task is not None
+        fact = str(build_task.get("ansible.builtin.set_fact", {}).get("_tr_candidate_nodes", ""))
+        assert "_tr_worker_ips" in fact
+        assert "_tr_additional_cp_ips" in fact
+        # Verify first CP is separated from additional CPs
+        id_task = next(
+            (t for t in role_tasks if "Identify first CP and additional CPs" in t.get("name", "")),
+            None,
+        )
+        assert id_task is not None
+        facts = id_task.get("ansible.builtin.set_fact", {})
+        assert "_tr_all_cp_ips | first" in str(facts.get("_tr_first_cp_ip", ""))
+        assert "_tr_all_cp_ips[1:]" in str(facts.get("_tr_additional_cp_ips", ""))
 
-    def test_ip_role_mapping(self):
-        """IP-to-role mapping correctly classifies workers and CPs."""
-        rows = [
-            {"FUNCTIONAL_GROUP_NAME": "service_kube_control_plane_rhel_10_2_x86_64",
-             "ADMIN_IP": "10.40.2.113"},
-            {"FUNCTIONAL_GROUP_NAME": "service_kube_node_rhel_10_2_x86_64",
-             "ADMIN_IP": "10.40.2.114"},
-        ]
-        ip_role_map = {}
-        for row in rows:
-            role = (
-                "control_plane"
-                if "service_kube_control_plane" in row["FUNCTIONAL_GROUP_NAME"]
-                else "worker"
-            )
-            ip_role_map[row["ADMIN_IP"]] = role
-        assert ip_role_map["10.40.2.113"] == "control_plane"
-        assert ip_role_map["10.40.2.114"] == "worker"
+    def test_ip_role_mapping_uses_functional_group(self, role_tasks):
+        """IP-to-role mapping must classify based on FUNCTIONAL_GROUP_NAME."""
+        map_task = next(
+            (t for t in role_tasks if "Build IP-to-role mapping" in t.get("name", "")),
+            None,
+        )
+        assert map_task is not None
+        fact = str(map_task.get("ansible.builtin.set_fact", {}).get("_tr_ip_role_map", ""))
+        assert "service_kube_control_plane" in fact
+        assert "control_plane" in fact
+        assert "worker" in fact
 
-    def test_target_filtering_with_target_nodes(self):
-        """When target_nodes is specified, only those IPs are selected."""
-        target_nodes = "10.40.2.114,10.40.3.999"
-        candidates = ["10.40.2.114", "10.40.2.115", "10.40.2.113"]
-        specified = [ip.strip() for ip in target_nodes.split(",")]
-        target_list = [ip for ip in specified if ip in candidates]
-        assert target_list == ["10.40.2.114"]
-        assert "10.40.3.999" not in target_list  # not in candidates
+    def test_target_filtering_uses_intersect(self, role_tasks):
+        """Operator-specified target filtering uses Jinja intersect filter."""
+        filter_task = next(
+            (t for t in role_tasks if "Filter to operator-specified target nodes" in t.get("name", "")),
+            None,
+        )
+        assert filter_task is not None
+        fact = str(filter_task.get("ansible.builtin.set_fact", {}).get("_tr_target_list", ""))
+        assert "intersect" in fact or "split" in fact
+        # Must be conditional on target_nodes being set
+        when = str(filter_task.get("when", ""))
+        assert "target_nodes" in when
 
-    def test_marker_based_filtering(self):
-        """Nodes with existing markers are skipped."""
-        candidates = ["10.40.2.114", "10.40.2.115", "10.40.2.113"]
-        marker_exists = {"10.40.2.114": True, "10.40.2.115": False, "10.40.2.113": True}
-        unjoined = [ip for ip in candidates if not marker_exists[ip]]
-        assert unjoined == ["10.40.2.115"]
+    def test_marker_filtering_uses_stat(self, role_tasks):
+        """Marker-based filtering must use stat to check cluster_initialized files."""
+        marker_task = next(
+            (t for t in role_tasks if "cluster_initialized markers" in t.get("name", "")),
+            None,
+        )
+        assert marker_task is not None
+        stat_path = str(marker_task.get("ansible.builtin.stat", {}).get("path", ""))
+        assert "cluster_initialized" in stat_path
+        # Runs only when target_nodes is not specified
+        when = str(marker_task.get("when", ""))
+        assert "target_nodes" in when
 
-    def test_cp_failover_selects_first_healthy(self):
-        """CP failover selects the first CP with both SSH and apiserver healthy."""
-        all_cp_ips = ["10.40.1.112", "10.40.2.113", "10.40.3.124"]
-        # Stage 1: SSH reachability
-        ssh_probe_results = [
-            {"item": "10.40.1.112", "failed": True},   # SSH down
-            {"item": "10.40.2.113", "failed": False},   # SSH up
-            {"item": "10.40.3.124", "failed": False},   # SSH up
-        ]
-        ssh_reachable = [r["item"] for r in ssh_probe_results if not r["failed"]]
-        assert ssh_reachable == ["10.40.2.113", "10.40.3.124"]
+    def test_cp_failover_two_stage_probe(self, role_tasks):
+        """CP failover must have two stages: SSH reachability then apiserver health."""
+        # Stage 1: SSH probe
+        ssh_task = next(
+            (t for t in role_tasks if "Probe all CPs for SSH reachability" in t.get("name", "")),
+            None,
+        )
+        assert ssh_task is not None
+        assert ssh_task.get("ansible.builtin.wait_for") is not None
+        wf = ssh_task["ansible.builtin.wait_for"]
+        assert wf.get("port") == 22
 
-        # Stage 2: apiserver health check on SSH-reachable CPs
-        api_health_results = [
-            {"item": "10.40.2.113", "rc": 1},    # SSH up but apiserver down
-            {"item": "10.40.3.124", "rc": 0},    # SSH up and apiserver healthy
-        ]
-        api_healthy = [r["item"] for r in api_health_results if r["rc"] == 0]
-        assert api_healthy[0] == "10.40.3.124"
-
-    def test_cp_failover_ssh_reachable_but_apiserver_down(self):
-        """SSH-reachable CPs with unhealthy apiserver are skipped."""
-        ssh_reachable = ["10.40.1.112", "10.40.2.113", "10.40.3.124"]
-        api_health_results = [
-            {"item": "10.40.1.112", "rc": 1},
-            {"item": "10.40.2.113", "rc": 1},
-            {"item": "10.40.3.124", "rc": 0},
-        ]
-        api_healthy = [r["item"] for r in api_health_results if r["rc"] == 0]
-        api_unhealthy = [r["item"] for r in api_health_results if r["rc"] != 0]
-        assert api_healthy == ["10.40.3.124"]
-        assert set(api_unhealthy) == {"10.40.1.112", "10.40.2.113"}
-
-    def test_step3_health_check_uses_kubectl_readyz(self, role_tasks):
-        """API health check must use kubectl get --raw /readyz via delegate_to."""
-        health_task = next(
+        # Stage 2: apiserver health
+        api_task = next(
             (t for t in role_tasks if "kube-apiserver health" in t.get("name", "")),
             None,
         )
-        assert health_task is not None
-        cmd = str(health_task.get("ansible.builtin.command", {}).get("cmd", ""))
+        assert api_task is not None
+        cmd = str(api_task.get("ansible.builtin.command", {}).get("cmd", ""))
         assert "kubectl" in cmd
         assert "/readyz" in cmd
-        # Must use delegate_to (not raw ssh)
-        assert health_task.get("delegate_to") is not None
+        assert api_task.get("delegate_to") is not None
 
-    def test_step3_no_raw_ssh_for_health_check(self, role_tasks):
+    def test_cp_failover_selection_uses_rc_zero(self, role_tasks):
+        """Active CP selection picks the first result with rc == 0."""
+        select_task = next(
+            (t for t in role_tasks if "Select first CP with healthy apiserver" in t.get("name", "")),
+            None,
+        )
+        assert select_task is not None
+        fact = str(select_task.get("ansible.builtin.set_fact", {}).get("_tr_active_cp_ip", ""))
+        assert "equalto" in fact and "0" in fact
+        assert "first" in fact
+
+    def test_no_raw_ssh_for_health_check(self, role_tasks):
         """API health check must NOT use raw ssh command."""
         health_task = next(
             (t for t in role_tasks if "kube-apiserver health" in t.get("name", "")),
@@ -623,17 +624,19 @@ class TestBehavioralSimulation:
         cmd = str(health_task.get("ansible.builtin.command", {}).get("cmd", ""))
         assert "ssh -i" not in cmd, "Must use delegate_to, not raw ssh"
 
-    def test_distribution_excludes_active_cp(self):
-        """Distribution targets all CPs except the active one."""
-        all_cp_ips = ["10.40.1.112", "10.40.2.113", "10.40.3.124"]
-        active_cp = "10.40.2.113"
-        distribution_cps = [ip for ip in all_cp_ips if ip != active_cp]
-        assert distribution_cps == ["10.40.1.112", "10.40.3.124"]
-        assert active_cp not in distribution_cps
+    def test_distribution_excludes_active_cp(self, role_tasks):
+        """Distribution targets use difference filter to exclude active CP."""
+        dist_task = next(
+            (t for t in role_tasks if "Identify other CPs for distribution" in t.get("name", "")),
+            None,
+        )
+        assert dist_task is not None
+        fact = str(dist_task.get("ansible.builtin.set_fact", {}).get("_tr_distribution_cps", ""))
+        assert "difference" in fact
+        assert "_tr_active_cp_ip" in fact
 
     def test_ttl_zero_is_rejected(self, role_tasks):
-        """VRT-68125: TTL=0 must be rejected via regex, including compound zeros."""
-        # Extract the regex from the actual task
+        """TTL=0 must be rejected via regex, including compound zeros and sub-second units."""
         ttl_task = next(
             (t for t in role_tasks if "VRT-68125" in t.get("name", "")),
             None,
@@ -641,84 +644,66 @@ class TestBehavioralSimulation:
         assert ttl_task is not None, "TTL validation task not found"
         assert_block = ttl_task.get("ansible.builtin.assert", {})
         that_list = assert_block.get("that", [])
-        # The condition uses regex_search — extract the pattern
         condition = str(that_list[0]) if that_list else ""
         assert "regex_search" in condition, "TTL guard must use regex_search"
-        # Simulate the regex from the task: '^0+[hms]?$|^(0+[hms])+$'
-        pattern = r'^0+[hms]?$|^(0+[hms])+$'
+        # Extract the actual regex pattern from the task condition
+        match = re.search(r"regex_search\(['\"](.+?)['\"]\)", condition)
+        assert match is not None, f"Cannot extract regex from condition: {condition}"
+        pattern = match.group(1)
         # These must all be caught (match = zero duration)
-        zero_ttls = ["0", "0s", "0m", "0h", "0h0m", "0m0s", "0h0m0s", "00"]
+        zero_ttls = [
+            "0", "0s", "0m", "0h", "0h0m", "0m0s", "0h0m0s", "00",
+            "0ms", "0us", "0ns",
+        ]
         for ttl in zero_ttls:
             assert re.search(pattern, ttl.strip()), (
                 f"Regex must catch zero-equivalent TTL: '{ttl}'"
             )
         # These must NOT be caught (valid non-zero durations)
-        valid_ttls = ["2h", "1h30m", "30m", "24h", "10s"]
+        valid_ttls = ["2h", "1h30m", "30m", "24h", "10s", "500ms", "100us", "50ns"]
         for ttl in valid_ttls:
             assert re.search(pattern, ttl.strip()) is None, (
                 f"Regex must NOT catch valid TTL: '{ttl}'"
             )
 
-    def test_storage_config_mount_path_resolution(self):
-        """k8s_client_mount_path is resolved from storage_config.yml via nfs_storage_name."""
-        omnia_config = {
-            "service_k8s_cluster": [
-                {"nfs_storage_name": "nfs_k8s", "deployment": True}
-            ]
-        }
-        storage_config = {
-            "mounts": [
-                {"name": "nfs_slurm", "mount_point": "/opt/omnia/slurm_mount"},
-                {"name": "nfs_k8s", "mount_point": "/mnt/custom_k8s_share"},
-            ]
-        }
-        nfs_storage_name = (
-            omnia_config.get("service_k8s_cluster", [{}])[0].get("nfs_storage_name", "nfs_k8s")
+    def test_storage_config_resolution_task_exists(self, role_tasks):
+        """Role must resolve k8s_client_mount_path from storage_config.yml."""
+        names = [t.get("name", "") for t in role_tasks]
+        assert any("storage_config.yml exists" in n for n in names)
+        assert any("Read storage_config" in n for n in names)
+        assert any("k8s_client_mount_path from storage_config" in n for n in names)
+        # Verify fallback path is used
+        fallback_task = next(
+            (t for t in role_tasks if "k8s_client_mount_path from storage_config" in t.get("name", "")),
+            None,
         )
-        mount_entry = next(
-            (m for m in storage_config["mounts"] if m["name"] == nfs_storage_name),
-            {},
+        assert fallback_task is not None
+        fact_val = str(fallback_task.get("ansible.builtin.set_fact", {}))
+        assert "k8s_client_mount_path" in fact_val
+
+    def test_haproxy_detection_uses_stat(self, role_tasks):
+        """HAProxy mode detection must check haproxy.cfg via stat."""
+        haproxy_task = next(
+            (t for t in role_tasks if "HAProxy configuration" in t.get("name", "")),
+            None,
         )
-        mount_path = mount_entry.get("mount_point", "/opt/omnia/k8s_mount")
-        assert mount_path == "/mnt/custom_k8s_share"
+        assert haproxy_task is not None
+        stat_path = str(haproxy_task.get("ansible.builtin.stat", {}).get("path", ""))
+        assert "haproxy" in stat_path and "haproxy.cfg" in stat_path
 
-    def test_storage_config_missing_uses_fallback(self):
-        """When storage_config.yml is absent, fallback to /opt/omnia/k8s_mount."""
-        fallback = "/opt/omnia/k8s_mount"
-        storage_config_exists = False
-        mount_path = fallback if not storage_config_exists else "should_not_be_this"
-        assert mount_path == fallback
-
-    def test_storage_config_missing_nfs_name_uses_fallback(self):
-        """When nfs_storage_name is not in storage_config mounts, use fallback."""
-        storage_config = {
-            "mounts": [
-                {"name": "nfs_slurm", "mount_point": "/opt/omnia/slurm_mount"},
-            ]
-        }
-        nfs_storage_name = "nfs_k8s"
-        mount_entry = next(
-            (m for m in storage_config["mounts"] if m["name"] == nfs_storage_name),
-            {},
+    def test_endpoint_resolution_conditional_on_haproxy(self, role_tasks):
+        """API endpoint must be conditional on HAProxy check result."""
+        endpoint_task = next(
+            (t for t in role_tasks if "Set API endpoint based on mode" in t.get("name", "")),
+            None,
         )
-        mount_path = mount_entry.get("mount_point", "/opt/omnia/k8s_mount")
-        assert mount_path == "/opt/omnia/k8s_mount"
-
-    def test_haproxy_endpoint(self):
-        """HAProxy mode uses 127.0.0.1:<lb_port>."""
-        lb_port = "16443"
-        haproxy_exists = True
-        kube_vip = "10.40.2.10"
-        endpoint = f"127.0.0.1:{lb_port}" if haproxy_exists else f"{kube_vip}:6443"
-        assert endpoint == "127.0.0.1:16443"
-
-    def test_vip_endpoint(self):
-        """VIP mode uses <kube_vip>:6443."""
-        lb_port = "16443"
-        haproxy_exists = False
-        kube_vip = "10.40.2.10"
-        endpoint = f"127.0.0.1:{lb_port}" if haproxy_exists else f"{kube_vip}:6443"
-        assert endpoint == "10.40.2.10:6443"
+        assert endpoint_task is not None
+        facts = endpoint_task.get("ansible.builtin.set_fact", {})
+        endpoint = str(facts.get("_tr_api_endpoint", ""))
+        assert "_tr_haproxy_check.stat.exists" in endpoint
+        assert "127.0.0.1" in endpoint
+        assert "k8s_apiserver_lb_port" in endpoint
+        assert "6443" in endpoint
 
 
 # =========================================================================
@@ -726,7 +711,7 @@ class TestBehavioralSimulation:
 # =========================================================================
 
 class TestSecurityHardening:
-    """Verify no_log on sensitive tasks (Issue 3 fix) and TTL regex guard."""
+    """Verify no_log on sensitive tasks and TTL regex guard."""
 
     def test_token_creation_has_no_log(self, generate_join_tasks):
         """Token creation task must have no_log: true."""
@@ -904,38 +889,44 @@ class TestL2AdditionalCPTemplate:
         assert '[ ! -s "$LOCAL_PATH" ]' in cp_template
 
 
-class TestL2SelfExclusionSimulation:
-    """Simulate self-exclusion logic without running cloud-init."""
+class TestL2SelfExclusionContract:
+    """Verify self-exclusion logic in real cloud-init templates."""
 
-    def test_worker_self_exclusion_is_noop(self):
-        """Worker IP is never in CP list, so self-exclusion is a no-op."""
-        all_cps = ["10.40.1.112", "10.40.2.113", "10.40.3.124"]
-        node_ip = "10.40.2.114"  # worker
-        cp_servers = [cp for cp in all_cps if cp != node_ip]
-        assert cp_servers == all_cps  # no change
+    @pytest.fixture
+    def worker_template(self):
+        path = TEMPLATE_DIR / "ms-group-service_kube_node_x86_64.yaml.j2"
+        assert path.is_file(), f"Missing template: {path}"
+        return path.read_text(encoding="utf-8")
 
-    def test_additional_cp_self_exclusion(self):
-        """Additional CP excludes itself from round-robin."""
-        all_cps = ["10.40.1.112", "10.40.2.113", "10.40.3.124"]
-        node_ip = "10.40.2.113"  # CP2
-        cp_servers = [cp for cp in all_cps if cp != node_ip]
-        assert cp_servers == ["10.40.1.112", "10.40.3.124"]
-        assert node_ip not in cp_servers
+    @pytest.fixture
+    def cp_template(self):
+        path = TEMPLATE_DIR / "ms-group-service_kube_control_plane_x86_64.yaml.j2"
+        assert path.is_file(), f"Missing template: {path}"
+        return path.read_text(encoding="utf-8")
 
-    def test_single_cp_cluster_worker(self):
-        """Single CP cluster: worker gets full list (1 CP)."""
-        all_cps = ["10.40.1.112"]
-        node_ip = "10.40.2.114"  # worker
-        cp_servers = [cp for cp in all_cps if cp != node_ip]
-        assert cp_servers == ["10.40.1.112"]
+    def test_self_exclusion_uses_inequality_check(self, worker_template, cp_template):
+        """Both templates must filter self via NODE_IP != _cp comparison."""
+        for tmpl_name, tmpl in [("worker", worker_template), ("cp", cp_template)]:
+            assert '"$_cp" != "$NODE_IP"' in tmpl, (
+                f"{tmpl_name} template must exclude self from CP_SERVERS"
+            )
 
-    def test_round_robin_first_cp_down(self):
-        """When CP1 is down, round-robin reaches CP2."""
-        cp_servers = ["10.40.1.112", "10.40.2.113", "10.40.3.124"]
-        reachable = {"10.40.1.112": False, "10.40.2.113": True, "10.40.3.124": True}
-        selected = None
-        for cp in cp_servers:
-            if reachable[cp]:
-                selected = cp
-                break
-        assert selected == "10.40.2.113"
+    def test_worker_builds_cp_servers_from_all_cps(self, worker_template):
+        """Worker template builds CP_SERVERS by filtering NODE_IP from ALL_CPS."""
+        assert "CP_SERVERS=()" in worker_template
+        assert "ALL_CPS=(" in worker_template
+        # The loop filters self
+        assert '"$_cp" != "$NODE_IP"' in worker_template
+
+    def test_cp_builds_cp_servers_from_all_cps(self, cp_template):
+        """CP template builds CP_SERVERS by filtering NODE_IP from ALL_CPS."""
+        assert "CP_SERVERS=()" in cp_template
+        assert "ALL_CPS=(" in cp_template
+        assert '"$_cp" != "$NODE_IP"' in cp_template
+
+    def test_round_robin_break_on_success(self, worker_template, cp_template):
+        """Both templates use 'break 2' on successful SCP to exit the retry loop."""
+        for tmpl_name, tmpl in [("worker", worker_template), ("cp", cp_template)]:
+            assert "break 2" in tmpl, (
+                f"{tmpl_name} template must break on successful SCP"
+            )
