@@ -503,11 +503,11 @@ def test_install_os_post_install_ssh_reachable(host):
         pytest.skip(f"Config validation failed: {config_result['error']}")
 
     config = config_result.get("config", {})
-    target_admin_ip = config.get("target_admin_ip", "")
+    target_admin_ip = config.get("target_admin_ipv4") or config.get("target_admin_ip", "")
 
     if not target_admin_ip:
-        tl.skipped("target_admin_ip not configured")
-        pytest.skip("target_admin_ip not configured")
+        tl.skipped("target_admin_ipv4 not configured")
+        pytest.skip("target_admin_ipv4 not configured")
 
     ssh_key_path = _resolve_ssh_private_key_path(config)
     key_exists = check_file_exists(host, ssh_key_path)
@@ -552,11 +552,11 @@ def test_install_os_post_install_os_version(host):
         pytest.skip(f"Config validation failed: {config_result['error']}")
 
     config = config_result.get("config", {})
-    target_admin_ip = config.get("target_admin_ip", "")
+    target_admin_ip = config.get("target_admin_ipv4") or config.get("target_admin_ip", "")
 
     if not target_admin_ip:
-        tl.skipped("target_admin_ip not configured")
-        pytest.skip("target_admin_ip not configured")
+        tl.skipped("target_admin_ipv4 not configured")
+        pytest.skip("target_admin_ipv4 not configured")
 
     ssh_key_path = _resolve_ssh_private_key_path(config)
     key_exists = check_file_exists(host, ssh_key_path)
@@ -607,11 +607,11 @@ def test_install_os_post_install_gui_packages(host):
         pytest.skip(f"Config validation failed: {config_result['error']}")
 
     config = config_result.get("config", {})
-    target_admin_ip = config.get("target_admin_ip", "")
+    target_admin_ip = config.get("target_admin_ipv4") or config.get("target_admin_ip", "")
 
     if not target_admin_ip:
-        tl.skipped("target_admin_ip not configured")
-        pytest.skip("target_admin_ip not configured")
+        tl.skipped("target_admin_ipv4 not configured")
+        pytest.skip("target_admin_ipv4 not configured")
 
     ssh_key_path = _resolve_ssh_private_key_path(config)
     key_exists = check_file_exists(host, ssh_key_path)
@@ -727,11 +727,11 @@ def test_install_os_post_install_build_identifier(host):
         pytest.skip(f"Config validation failed: {config_result['error']}")
 
     config = config_result.get("config", {})
-    target_admin_ip = config.get("target_admin_ip", "")
+    target_admin_ip = config.get("target_admin_ipv4") or config.get("target_admin_ip", "")
 
     if not target_admin_ip:
-        tl.skipped("target_admin_ip not configured")
-        pytest.skip("target_admin_ip not configured")
+        tl.skipped("target_admin_ipv4 not configured")
+        pytest.skip("target_admin_ipv4 not configured")
 
     ssh_key_path = _resolve_ssh_private_key_path(config)
     key_exists = check_file_exists(host, ssh_key_path)

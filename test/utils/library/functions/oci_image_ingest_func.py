@@ -877,7 +877,7 @@ def get_registry_info(host) -> Dict[str, Any]:
     # Build endpoint from hostname/port if not present
     # regctl expects hostname:port without protocol
     if not endpoint:
-        hostname = reg.get("registry_hostname", "")
+        hostname = reg.get("registry_host") or reg.get("registry_hostname", "")
         port = reg.get("registry_port", 443)
         endpoint = f"{hostname}:{port}"
     else:
@@ -1478,7 +1478,9 @@ def run_fault_scenario(host, name: str, timeout: int = 1800) -> Dict[str, Any]:
             cfg = validate_oci_config_structure(host)["config"]
             import copy
             bad = copy.deepcopy(cfg)
-            bad["registries"][0]["registry_hostname"] = "192.0.2.1"
+            # Set the unreachable host on whichever key the config uses
+            _host_key = "registry_host" if "registry_host" in bad["registries"][0] else "registry_hostname"
+            bad["registries"][0][_host_key] = "192.0.2.1"
             out["result"] = run_pipeline_with_fault(host, bad, timeout=timeout)
         else:
             bad_cfg = os.path.join(shim_dir, "bad.s3cfg")

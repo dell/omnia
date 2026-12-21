@@ -74,7 +74,46 @@
     - not (_mode_credentials_only | bool)
     - _config_file_stat.stat.exists | default(false)
 
-# Step 5: Set top-level facts from config for downstream roles
+# Step 5: Resolve deprecated aliases (FR-3.1, ER-UTIL-002)
+# target_bmc_ip -> target_bmc_ipv4, target_admin_ip -> target_admin_ipv4
+# Both old and new names are accepted; the old name emits a deprecation
+# warning. If both are set with different values, validation fails.
+- name: Fail if target_bmc_ip and target_bmc_ipv4 have different values
+  ansible.builtin.fail:
+    msg: "{{ target_bmc_alias_conflict_msg }}"
+  when:
+    - install_os_config is defined
+    - install_os_config.target_bmc_ip | default('') | length > 0
+    - install_os_config.target_bmc_ipv4 | default('') | length > 0
+    - install_os_config.target_bmc_ip != install_os_config.target_bmc_ipv4
+
+- name: Warn if deprecated target_bmc_ip is used
+  ansible.builtin.debug:
+    msg: "{{ target_bmc_deprecated_msg }}"
+  when:
+    - install_os_config is defined
+    - install_os_config.target_bmc_ip | default('') | length > 0
+    - install_os_config.target_bmc_ipv4 | default('') | length == 0
+
+- name: Fail if target_admin_ip and target_admin_ipv4 have different values
+  ansible.builtin.fail:
+    msg: "{{ target_admin_alias_conflict_msg }}"
+  when:
+    - install_os_config is defined
+    - install_os_config.target_admin_ip | default('') | length > 0
+    - install_os_config.target_admin_ipv4 | default('') | length > 0
+    - install_os_config.target_admin_ip != install_os_config.target_admin_ipv4
+
+- name: Warn if deprecated target_admin_ip is used
+  ansible.builtin.debug:
+    msg: "{{ target_admin_deprecated_msg }}"
+  when:
+    - install_os_config is defined
+    - install_os_config.target_admin_ip | default('') | length > 0
+    - install_os_config.target_admin_ipv4 | default('') | length == 0
+
+# Step 5b: Set top-level facts from config for downstream roles
+# Prefer the new _ipv4 names; fall back to the old names for compatibility.
 - name: Set install_os facts from config
   when: install_os_config is defined
   ansible.builtin.set_fact:
@@ -84,9 +123,15 @@
     kickstart_delivery_method: "{{ install_os_config.kickstart_delivery_method | default('embedded') }}"
     kickstart_file: "{{ install_os_config.kickstart_file | default('') }}"
     kickstart_template: "{{ install_os_config.kickstart_template | default('rhel10') }}"
-    target_bmc_ip: "{{ install_os_config.target_bmc_ip | default('') }}"
+    target_bmc_ip: >-
+      {{ install_os_config.target_bmc_ipv4
+         | default(install_os_config.target_bmc_ip, true)
+         | default('', true) }}
     target_hostname: "{{ install_os_config.target_hostname | default('') }}"
-    target_admin_ip: "{{ install_os_config.target_admin_ip | default('') }}"
+    target_admin_ip: >-
+      {{ install_os_config.target_admin_ipv4
+         | default(install_os_config.target_admin_ip, true)
+         | default('', true) }}
     target_architecture: "{{ install_os_config.target_architecture | default('') }}"
     network_device: "{{ install_os_config.network_device | default('') }}"
     netmask: "{{ install_os_config.netmask | default('255.255.255.0') }}"

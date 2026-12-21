@@ -319,6 +319,141 @@ def test_collect_functional_groups_valid(host):
     )
 
 
+@pytest.mark.sanity
+@pytest.mark.collect
+@pytest.mark.order(13)
+def test_collect_node_addresses_valid(host):
+    """FR-2.1: Verify every node address in collect_pxe.yml is a valid IPv4, IPv6, or hostname."""
+    import ipaddress as _ipaddress
+    import re as _re
+
+    tc = TC["collect_node_addresses_valid"]
+    tl = TestLogger(tc["title"], tc["id"])
+
+    input_path = get_utils_input_path(host)
+    file_path = f"{input_path}/{COLLECT_PXE_FILE}"
+
+    yaml_result = validate_yaml_file(host, file_path)
+    if not yaml_result["success"]:
+        tl.skipped(f"Cannot read {file_path}: {yaml_result['error']}")
+        pytest.skip(f"Cannot read {file_path}")
+
+    data = yaml_result["data"]
+
+    # Collect all addresses across all groups
+    all_addresses = []
+    for group, entries in data.items():
+        if isinstance(entries, list):
+            for addr in entries:
+                if isinstance(addr, str) and addr.strip():
+                    all_addresses.append((group, addr.strip()))
+
+    if not all_addresses:
+        tl.skipped("No node addresses configured in collect_pxe.yml")
+        pytest.skip("No node addresses configured")
+
+    _hostname_re = _re.compile(
+        r"^(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+        r"(?:\.(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+    )
+
+    def _is_valid_address(value):
+        # IPv4
+        try:
+            ipv4 = _ipaddress.IPv4Address(value)
+            return not (
+                ipv4.is_loopback or ipv4.is_unspecified
+                or value == "255.255.255.255"
+            )
+        except (ValueError, _ipaddress.AddressValueError):
+            pass
+        # A zone index (fd00::1%eth0) is never a valid node address
+        if "%" in value:
+            return False
+        # Allowed IPv6 (global unicast 2000::/3 or unique-local fc00::/7)
+        try:
+            addr = _ipaddress.IPv6Address(value)
+            fb = addr.packed[0]
+            if (0x20 <= fb <= 0x3F) or fb in (0xFC, 0xFD):
+                return True
+            return False
+        except (ValueError, _ipaddress.AddressValueError):
+            pass
+        # RFC 1123 hostname; digits-and-dots-only values (999.1.1.1, 10.0.0)
+        # are malformed IPv4 literals, not hostnames
+        if _re.fullmatch(r"[0-9.]+", value):
+            return False
+        if value and len(value) <= 253 and _hostname_re.match(value):
+            return True
+        return False
+
+    invalid = []
+    for group, addr in all_addresses:
+        if not _is_valid_address(addr):
+            invalid.append(f"{group}: {addr}")
+
+    if invalid:
+        detail = "; ".join(invalid)
+        tl.failed(f"Invalid node addresses found: {detail}")
+    else:
+        tl.passed(f"All {len(all_addresses)} node address(es) are valid")
+
+    assert not invalid, (
+        f"collect_pxe.yml contains invalid node addresses: {invalid}. "
+        "Accepted forms: IPv4, global-unicast/unique-local IPv6, or RFC 1123 hostname."
+    )
+
+
+@pytest.mark.sanity
+@pytest.mark.collect
+@pytest.mark.order(14)
+def test_collect_no_duplicate_addresses(host):
+    """FR-2.1: Verify no duplicate node addresses exist across functional groups."""
+    tc = TC["collect_no_duplicate_addresses"]
+    tl = TestLogger(tc["title"], tc["id"])
+
+    input_path = get_utils_input_path(host)
+    file_path = f"{input_path}/{COLLECT_PXE_FILE}"
+
+    yaml_result = validate_yaml_file(host, file_path)
+    if not yaml_result["success"]:
+        tl.skipped(f"Cannot read {file_path}: {yaml_result['error']}")
+        pytest.skip(f"Cannot read {file_path}")
+
+    data = yaml_result["data"]
+
+    # Build address -> list of groups mapping
+    addr_groups = {}
+    for group, entries in data.items():
+        if isinstance(entries, list):
+            for addr in entries:
+                if isinstance(addr, str) and addr.strip():
+                    key = addr.strip()
+                    addr_groups.setdefault(key, []).append(group)
+
+    if not addr_groups:
+        tl.skipped("No node addresses configured in collect_pxe.yml")
+        pytest.skip("No node addresses configured")
+
+    duplicates = {
+        addr: groups for addr, groups in addr_groups.items() if len(groups) > 1
+    }
+
+    if duplicates:
+        detail = "; ".join(
+            f"{addr} in [{', '.join(groups)}]" for addr, groups in duplicates.items()
+        )
+        tl.failed(f"Duplicate addresses across groups: {detail}")
+    else:
+        tl.passed(f"No duplicates among {len(addr_groups)} unique address(es)")
+
+    assert not duplicates, (
+        f"collect_pxe.yml contains duplicate node addresses across groups: {duplicates}. "
+        "Each node should be listed once; listing the same address in multiple groups "
+        "causes duplicate log collection."
+    )
+
+
 # =============================================================================
 # OUTPUT VERIFICATION
 # =============================================================================

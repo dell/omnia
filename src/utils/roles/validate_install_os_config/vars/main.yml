@@ -30,11 +30,23 @@ custom_iso_path_format_msg: >-
 source_iso_missing_msg: >-
   'source_iso_path' is required for build_iso and generate_ks modes but is not set.
 target_bmc_missing_msg: >-
-  'target_bmc_ip' is required for deploy mode but is not set.
+  'target_bmc_ipv4' (or 'target_bmc_ip') is required for deploy mode but is not set.
 target_hostname_missing_msg: >-
   'target_hostname' is required for build operations but is not set.
 target_admin_ip_missing_msg: >-
-  'target_admin_ip' is required for deploy mode but is not set.
+  'target_admin_ipv4' (or 'target_admin_ip') is required for deploy mode but is not set.
+target_bmc_alias_conflict_msg: >-
+  install_os_config.yml has both 'target_bmc_ip' and 'target_bmc_ipv4' with
+  different values. Remove 'target_bmc_ip' (deprecated) and keep 'target_bmc_ipv4'.
+target_admin_alias_conflict_msg: >-
+  install_os_config.yml has both 'target_admin_ip' and 'target_admin_ipv4' with
+  different values. Remove 'target_admin_ip' (deprecated) and keep 'target_admin_ipv4'.
+target_bmc_deprecated_msg: >-
+  DEPRECATION WARNING: 'target_bmc_ip' is deprecated and will be removed in a
+  future release. Use 'target_bmc_ipv4' instead.
+target_admin_deprecated_msg: >-
+  DEPRECATION WARNING: 'target_admin_ip' is deprecated and will be removed in a
+  future release. Use 'target_admin_ipv4' instead.
 invalid_architecture_msg: >-
   'target_architecture' must be 'x86_64' or 'aarch64'. Got: '{{ _os_arch }}'
 invalid_ks_delivery_msg: >-

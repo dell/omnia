@@ -59,7 +59,7 @@
 
 - name: Add dynamic hosts for k8s masters
   ansible.builtin.add_host:
-    name: "k8s_master_{{ item | replace('.', '_') }}"
+    name: "k8s_master_{{ item | regex_replace('[^A-Za-z0-9_-]', '_') }}"
     ansible_host: "{{ item }}"
     groups: k8s_masters
   loop: "{{ k8s_masters }}"
@@ -73,7 +73,7 @@
 
 - name: Add dynamic hosts for k8s workers
   ansible.builtin.add_host:
-    name: "k8s_worker_{{ item | replace('.', '_') }}"
+    name: "k8s_worker_{{ item | regex_replace('[^A-Za-z0-9_-]', '_') }}"
     ansible_host: "{{ item }}"
     groups: k8s_workers
   loop: "{{ k8s_workers }}"
@@ -87,7 +87,7 @@
 
 - name: Add dynamic hosts for slurm controllers
   ansible.builtin.add_host:
-    name: "slurm_ctl_{{ item | replace('.', '_') }}"
+    name: "slurm_ctl_{{ item | regex_replace('[^A-Za-z0-9_-]', '_') }}"
     ansible_host: "{{ item }}"
     groups: slurm_controllers
   loop: "{{ slurm_controllers }}"
@@ -101,7 +101,7 @@
 
 - name: Add dynamic hosts for slurm nodes
   ansible.builtin.add_host:
-    name: "slurm_node_{{ item | replace('.', '_') }}"
+    name: "slurm_node_{{ item | regex_replace('[^A-Za-z0-9_-]', '_') }}"
     ansible_host: "{{ item }}"
     groups: slurm_nodes
   loop: "{{ slurm_nodes }}"
@@ -115,7 +115,7 @@
 
 - name: Add dynamic hosts for login nodes
   ansible.builtin.add_host:
-    name: "login_{{ item | replace('.', '_') }}"
+    name: "login_{{ item | regex_replace('[^A-Za-z0-9_-]', '_') }}"
     ansible_host: "{{ item }}"
     groups: login_nodes
   loop: "{{ login_nodes }}"
@@ -129,7 +129,7 @@
 
 - name: Add dynamic hosts for login compiler nodes
   ansible.builtin.add_host:
-    name: "login_compiler_{{ item | replace('.', '_') }}"
+    name: "login_compiler_{{ item | regex_replace('[^A-Za-z0-9_-]', '_') }}"
     ansible_host: "{{ item }}"
     groups: login_compiler_nodes
   loop: "{{ login_compiler_nodes }}"
@@ -162,7 +162,7 @@
     name: >-
       {{
         (item.0.key | regex_replace('^(fg_[a-zA-Z0-9_-]+?)(?:_(?:rhel|rocky|ubuntu|sles)(?:_[0-9]+)+)?_(?:x86_64|aarch64)$', '\\1'))
-      }}_{{ item.1 | replace('.', '_') }}
+      }}_{{ item.1 | regex_replace('[^A-Za-z0-9_-]', '_') }}
     ansible_host: "{{ item.1 }}"
     groups:
       - flexible_nodes
