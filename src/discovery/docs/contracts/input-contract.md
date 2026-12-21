@@ -22,17 +22,17 @@ connection used for server discovery.
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `discovery_mechanism` | string | No | `ome` | Console to query: `ome` (Dell OpenManage Enterprise) or `omrs` (Dell OpenManage Rack Scale (OMRS)) |
-| `ome_ip` | string | When `discovery_mechanism` is `ome` | — | IP address of the Dell OME appliance |
-| `omrs_ip` | string | When `discovery_mechanism` is `omrs` | — | IP address of the Dell OpenManage Rack Scale (OMRS) appliance |
+| `discovery_mechanism` | string | No | `ome` | Console to query: `ome` (Dell OpenManage Enterprise), `omrs` (Dell OpenManage Rack Scale (OMRS)) or `idrac` (iDRACs over Redfish, no console) |
+| `ome_host` | string | When `discovery_mechanism` is `ome` | — | Hostname, IPv4 or IPv6 address of the Dell OME appliance (deprecated alias: `ome_ip`) |
+| `omrs_host` | string | When `discovery_mechanism` is `omrs` | — | Hostname, IPv4 or IPv6 address of the Dell OpenManage Rack Scale (OMRS) appliance (deprecated alias: `omrs_ip`) |
 
-Each mechanism selects the IP key, the credential keys, and the REST API prefix
+Each console mechanism selects the address key, the credential keys, and the REST API prefix
 the console serves:
 
-| `discovery_mechanism` | IP key | Credential keys | REST API prefix |
+| `discovery_mechanism` | Address key | Credential keys | REST API prefix |
 |-----------------------|--------|-----------------|-----------------|
-| `ome` | `ome_ip` | `ome_username`, `ome_password` | `/api` |
-| `omrs` | `omrs_ip` | `omrs_username`, `omrs_password` | `/api/v1` |
+| `ome` | `ome_host` | `ome_username`, `ome_password` | `/api` |
+| `omrs` | `omrs_host` | `omrs_username`, `omrs_password` | `/api/v1` |
 
 ### Validation Rules
 
@@ -68,7 +68,7 @@ the console serves:
 |-------|------|----------|-------------|
 | `Networks[].admin_network.subnet` | string | Yes | Admin network prefix used for ADMIN_IP derivation (e.g., `172.16.107.0`) |
 | `Networks[].ib_network.ipv4_subnet` | string | No | InfiniBand IPv4 subnet for IB_IPV4 derivation (new format) |
-| `Networks[].ib_network.ipv6_subnet` | string | No | InfiniBand IPv6 subnet for IB_IPV6 derivation (e.g., `fd00:1b::`) |
+| `Networks[].ib_network.ipv6_subnet` | string | No | InfiniBand IPv6 subnet for IB_IPV6 derivation from `BMC_IPV6` (e.g., `fd00:1b::`); used only when `admin_addr_mode` is `dual-stack` |
 | `Networks[].ib_network.subnet` | string | No | InfiniBand subnet for IB IP derivation (legacy format, fallback) |
 
 ### Validation Rules
