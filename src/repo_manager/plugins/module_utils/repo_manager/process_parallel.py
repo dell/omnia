@@ -109,7 +109,7 @@ class TransientDockerHubError(RuntimeError):
 def _retry_after_seconds(response):
     """Return the Retry-After seconds of ``response`` (whole seconds only), capped; else 0."""
     value = str(response.headers.get("Retry-After", "")).strip()
-    return min(int(value), DOCKER_HUB_LOGIN_RETRY_AFTER_CAP_SECONDS) if value.isdigit() else 0
+    return min(int(value), DOCKER_HUB_LOGIN_RETRY_AFTER_CAP_SECONDS) if value.isdecimal() else 0
 
 
 def validate_docker_hub_login(docker_username, docker_secret_token):

@@ -107,7 +107,7 @@ class DockerHubLoginRetryTests(unittest.TestCase):
     def test_unusable_retry_after_falls_back_to_the_delay(self):
         """A missing, date-form, shorter or invalid Retry-After keeps the fixed delay."""
         first = process_parallel.DOCKER_HUB_LOGIN_RETRY_DELAYS[0]
-        for header in (None, "Wed, 21 Oct 2026 07:28:00 GMT", "-5", "1"):
+        for header in (None, "Wed, 21 Oct 2026 07:28:00 GMT", "-5", "1", "\u00b2"):
             with self.subTest(header=header):
                 _, sleep, _ = self._load([_response(429, header), _response(200)])
                 sleep.assert_called_once_with(first)
