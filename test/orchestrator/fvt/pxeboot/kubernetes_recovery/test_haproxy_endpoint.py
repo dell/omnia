@@ -25,6 +25,7 @@ from library.functions import (
     TestLogger,
     check_kubernetes_haproxy_api_server_failover,
     check_kubernetes_haproxy_config_reload,
+    check_kubernetes_haproxy_reboot_invalid_config,
     check_kubernetes_haproxy_reboot_recovery,
 )
 from library.vars import TEST_CASES as TC
@@ -60,3 +61,17 @@ def test_kubernetes_haproxy_reboot_recovery(host):
     tc = TC["kubernetes_haproxy_reboot_recovery"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_kubernetes_haproxy_reboot_recovery)
+
+
+@pytest.mark.reboot
+@pytest.mark.fault_injection
+@pytest.mark.kubernetes
+@pytest.mark.order(42206)
+def test_kubernetes_haproxy_reboot_invalid_config(host):
+    """Story open question: a worker reboots while the shared haproxy.cfg is invalid.
+
+    Needs both opt-in markers: ``--marker reboot,fault_injection``.
+    """
+    tc = TC["kubernetes_haproxy_reboot_invalid_config"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_pxeboot(test_log, tc, host, check_kubernetes_haproxy_reboot_invalid_config)

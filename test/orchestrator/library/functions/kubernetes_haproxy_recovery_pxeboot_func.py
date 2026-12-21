@@ -39,6 +39,7 @@ from ..vars.pxeboot_vars import (
     KUBERNETES_CONTROL_PLANE_PREFIX,
     KUBERNETES_HAPROXY_CONFIG_BACKUP,
     KUBERNETES_HAPROXY_FAILOVER_WINDOW_SECONDS,
+    KUBERNETES_HAPROXY_INVALID_BOOT_OBSERVE_SECONDS,
     KUBERNETES_HAPROXY_RELOAD_WINDOW_SECONDS,
     KUBERNETES_LOCAL_ENDPOINT_URL,
     PXEBOOT_COMMANDS,
@@ -512,3 +513,115 @@ def check_kubernetes_haproxy_after_ordered_reboot(host) -> Dict[str, Any]:
         return runtime_result(not failed, summary, fields, error)
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)
+
+
+def _observe_invalid_boot(host, row) -> tuple[bool, str]:
+    """Watch a node that booted with an invalid shared haproxy.cfg.
+
+    Return whether its local endpoint ever answered and the last HAProxy container state.
+    """
+    answered = False
+    state = ""
+    started = time.monotonic()
+    while True:
+        answered = answered or not _endpoint_problems(host, row)
+        result = remote_command(host, row, PXEBOOT_COMMANDS["kubernetes_haproxy_container_state"])
+        state = result.stdout.strip() or "no container"
+        if time.monotonic() - started >= KUBERNETES_HAPROXY_INVALID_BOOT_OBSERVE_SECONDS:
+            return answered, state
+        time.sleep(RECOVERY_POLL_SECONDS)
+
+
+def _others_unaffected(host, rows, victim) -> list[str]:
+    """Return the other nodes whose local endpoint is unhealthy."""
+    return [
+        r["HOSTNAME"]
+        for r in rows
+        if r["HOSTNAME"] != victim["HOSTNAME"] and _endpoint_problems(host, r)
+    ]
+
+
+def _invalid_boot_phase(host, rows, control, victim) -> tuple[list, list[str]]:
+    """Write the invalid file, reboot the worker, observe it, and check the other nodes."""
+    append = PXEBOOT_COMMANDS["kubernetes_haproxy_config_append"] % _INVALID_RELOAD_LINE
+    if remote_command(host, control, append).rc != 0:
+        raise RuntimeError("Could not write the shared haproxy.cfg")
+    boot = remote_command(host, victim, PXEBOOT_COMMANDS["node_boot_id"])
+    previous = boot.stdout.strip()
+    if boot.rc != 0 or not previous:
+        raise RuntimeError(f"Could not read the boot identity of {victim['HOSTNAME']}")
+    if remote_command(host, victim, PXEBOOT_COMMANDS["node_reboot"]).rc not in {0, 255}:
+        raise RuntimeError(f"The reboot request failed on {victim['HOSTNAME']}")
+    if not _wait_for_new_boot(host, victim, previous):
+        raise RuntimeError(f"{victim['HOSTNAME']} did not return after the reboot")
+    answered, state = _observe_invalid_boot(host, victim)
+    unaffected = _others_unaffected(host, rows, victim)
+    fields = [
+        (
+            "Observed window",
+            f"{KUBERNETES_HAPROXY_INVALID_BOOT_OBSERVE_SECONDS}s after the node returned",
+        ),
+        ("Local endpoint with the invalid file", "answered" if answered else "DOWN"),
+        ("HAProxy container state", state),
+    ]
+    errors = [f"other nodes lost their endpoint: {', '.join(unaffected)}"] if unaffected else []
+    return fields, errors
+
+
+def _back_up_valid_config(host, control) -> str:
+    """Return the checksum of the valid shared haproxy.cfg after backing it up."""
+    values, _config = _central_config(host, control)
+    original_md5 = values.get("config_md5") or ""
+    if not original_md5 or values.get("config_valid") != "ok":
+        raise RuntimeError("The shared haproxy.cfg must be present and valid before the test")
+    if remote_command(host, control, PXEBOOT_COMMANDS["kubernetes_haproxy_config_backup"]).rc:
+        raise RuntimeError(f"Could not back up to {KUBERNETES_HAPROXY_CONFIG_BACKUP}")
+    return original_md5
+
+
+def _invalid_boot_result(summary: str, victim, phase: tuple, restored: bool, recovery: list):
+    """Build the result of the reboot with an invalid configuration."""
+    fields, errors = phase
+    errors = list(errors)
+    if recovery:
+        errors.append(f"{victim['HOSTNAME']} did not recover: {'; '.join(recovery)}")
+    if not restored:
+        errors.append(f"restore {KUBERNETES_HAPROXY_CONFIG_BACKUP} over the shared haproxy.cfg")
+    fields = [
+        ("Rebooted worker", f"{victim['HOSTNAME']} ({victim['ADMIN_IP']})"),
+        *fields,
+        ("Original configuration restored", "passed" if restored else "FAILED"),
+        ("Worker recovered after the restore", "FAILED" if recovery else "passed"),
+    ]
+    return runtime_result(not errors, summary, fields, "; ".join(errors))
+
+
+def check_kubernetes_haproxy_reboot_invalid_config(host) -> Dict[str, Any]:
+    """Reboot a worker while the shared haproxy.cfg is invalid; record behavior and recovery."""
+    summary = "Kubernetes worker reboot with an invalid shared haproxy.cfg"
+    backed_up = False
+    try:
+        reason, rows, control = _gate(host, "reboot", "a node reboot")
+        if not reason and not marker_is_authorized("fault_injection"):
+            reason = "Select the fault_injection marker as well to authorize the invalid file"
+        if reason:
+            return _skip(summary, reason)
+        workers = [r for r in rows if not _is_control(r)]
+        if not workers:
+            return _skip(summary, "At least one worker is required")
+        victim = workers[0]
+        original_md5 = _back_up_valid_config(host, control)
+        backed_up = True
+        node_name = _cluster_node_name(host, control, victim)
+        try:
+            phase = _invalid_boot_phase(host, rows, control, victim)
+        finally:
+            restore = remote_command(
+                host, control, PXEBOOT_COMMANDS["kubernetes_haproxy_config_restore"]
+            )
+            backed_up = restore.rc != 0
+        recovery = _post_reboot_problems(host, victim, control, node_name, original_md5)
+        return _invalid_boot_result(summary, victim, phase, not backed_up, recovery)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        hint = f"; restore {KUBERNETES_HAPROXY_CONFIG_BACKUP} over haproxy.cfg" if backed_up else ""
+        return runtime_exception(summary, RuntimeError(f"{exc}{hint}"))

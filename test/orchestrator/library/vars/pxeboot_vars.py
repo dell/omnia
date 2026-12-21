@@ -189,6 +189,7 @@ KUBERNETES_HAPROXY_FAILOVER_WINDOW_SECONDS = 45
 KUBERNETES_APISERVER_STOP_TIMEOUT_SECONDS = 90
 KUBERNETES_APISERVER_RESTORE_TIMEOUT_SECONDS = 180
 KUBERNETES_HAPROXY_RELOAD_WINDOW_SECONDS = 120
+KUBERNETES_HAPROXY_INVALID_BOOT_OBSERVE_SECONDS = 90
 KUBERNETES_HAPROXY_CONFIG_BACKUP = "/root/.omnia_fvt_haproxy.cfg.original"
 # Static pod hostPath directory that holds the shared haproxy.cfg.
 _HAPROXY_CONFIG_DIR_PROBE = (
@@ -489,6 +490,10 @@ PXEBOOT_COMMANDS: dict[str, str] = {
         f"{_HAPROXY_CONFIG_DIR_PROBE}; cp -p {KUBERNETES_HAPROXY_CONFIG_BACKUP} "
         "\"$D/haproxy.cfg.fvt-new\" && mv -f \"$D/haproxy.cfg.fvt-new\" \"$D/haproxy.cfg\" "
         f"&& rm -f {KUBERNETES_HAPROXY_CONFIG_BACKUP}"
+    ),
+    "kubernetes_haproxy_container_state": (
+        "C=$(crictl ps -a --name '^haproxy$' -q | head -1); "
+        "[ -n \"$C\" ] && crictl inspect -o go-template --template '{{.status.state}}' \"$C\""
     ),
     "kubernetes_haproxy_container_id": "crictl ps --name '^haproxy$' -q | head -1",
     "kubernetes_storage_classes": (

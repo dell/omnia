@@ -163,6 +163,8 @@ class FakeCluster:  # pylint: disable=too-few-public-methods
                 f"reloader_last={self.reloader_last}\n"
             )
             return SimpleNamespace(rc=0, stdout=out, stderr="")
+        if command == cmds["kubernetes_haproxy_container_state"]:
+            return SimpleNamespace(rc=0, stdout="CONTAINER_RUNNING\n", stderr="")
         if command == cmds["kubernetes_haproxy_container_id"]:
             return SimpleNamespace(rc=0, stdout="container-1\n", stderr="")
         raise AssertionError(f"unexpected command: {command}")
@@ -309,9 +311,8 @@ def test_reload_does_not_start_when_the_shared_configuration_is_invalid(cluster,
     assert not any("fvt-new" in command for _name, command in fake.log)
 
 
-def test_reboot_recovery_reboots_one_worker_and_one_secondary_control_plane(cluster, monkeypatch):
-    """ORCH_UT_550: The primary control plane is never rebooted; its observer stays up."""
-    fake = cluster()
+def _patch_reboot(monkeypatch, fake):
+    """Stub the reboot boundaries and return the list of rebooted node names."""
     rebooted = []
     original = fake.remote
 
@@ -329,11 +330,80 @@ def test_reboot_recovery_reboots_one_worker_and_one_secondary_control_plane(clus
     monkeypatch.setattr(recovery, "wait_for_cloud_init", lambda *args: (True, ""))
     monkeypatch.setattr(recovery, "wait_for_remote_command", lambda *args: (True, ""))
     monkeypatch.setattr(recovery, "_wait_for_etcd_health", lambda host: {"success": True})
-    fake.md5 = ORIGINAL_MD5
+    monkeypatch.setattr(recovery, "KUBERNETES_HAPROXY_INVALID_BOOT_OBSERVE_SECONDS", 0)
     fake.reloader_last = f"reloaded haproxy through the master socket (md5 {ORIGINAL_MD5})"
+    return rebooted
+
+
+def test_reboot_recovery_reboots_one_worker_and_one_secondary_control_plane(cluster, monkeypatch):
+    """ORCH_UT_550: The primary control plane is never rebooted; its observer stays up."""
+    fake = cluster()
+    rebooted = _patch_reboot(monkeypatch, fake)
     result = recovery.check_kubernetes_haproxy_reboot_recovery(None)
     assert result["success"], result["error"]
     assert rebooted == ["worker-1", "cp-2"]
+
+
+def test_reboot_with_invalid_config_needs_both_opt_in_markers(cluster):
+    """ORCH_UT_552: The invalid-file reboot needs both reboot and fault_injection."""
+    for markers in ("reboot", "fault_injection", ""):
+        fake = cluster(markers=markers)
+        result = recovery.check_kubernetes_haproxy_reboot_invalid_config(None)
+        assert result["success"] and result["skipped"]
+        assert fake.log == []
+
+
+def test_reboot_with_invalid_config_records_behavior_and_restores(cluster, monkeypatch):
+    """ORCH_UT_553: One worker reboots with the invalid file, then the original is restored."""
+    fake = cluster()
+    rebooted = _patch_reboot(monkeypatch, fake)
+    result = recovery.check_kubernetes_haproxy_reboot_invalid_config(None)
+    assert result["success"], result["error"]
+    assert rebooted == ["worker-1"]
+    assert fake.md5 == ORIGINAL_MD5
+    fields = str(result["details"]["fields"])
+    assert "Local endpoint with the invalid file" in fields and "CONTAINER_RUNNING" in fields
+
+
+def test_reboot_with_invalid_config_fails_when_another_node_loses_its_endpoint(
+    cluster, monkeypatch
+):
+    """ORCH_UT_554: An invalid file that downs a node that did not reboot fails the case."""
+    fake = cluster()
+    _patch_reboot(monkeypatch, fake)
+    monkeypatch.setattr(recovery, "_others_unaffected", lambda host, rows, victim: ["worker-2"])
+    result = recovery.check_kubernetes_haproxy_reboot_invalid_config(None)
+    assert not result["success"] and "worker-2" in result["error"]
+    assert fake.md5 == ORIGINAL_MD5
+
+
+def test_reboot_with_invalid_config_restores_the_file_when_the_reboot_fails(cluster, monkeypatch):
+    """ORCH_UT_555: A worker that never returns still gets the original haproxy.cfg back."""
+    fake = cluster()
+    _patch_reboot(monkeypatch, fake)
+    monkeypatch.setattr(recovery, "_wait_for_new_boot", lambda host, row, previous: False)
+    result = recovery.check_kubernetes_haproxy_reboot_invalid_config(None)
+    assert not result["success"] and "did not return" in result["error"]
+    assert fake.md5 == ORIGINAL_MD5
+
+
+def test_every_disruptive_case_carries_an_opt_in_marker():
+    """ORCH_UT_556: Every failover, reload and reboot case carries an opt-in marker."""
+    # pylint: disable=import-outside-toplevel
+    import conftest
+    from fvt.pxeboot.kubernetes_recovery import test_haproxy_endpoint as cases
+    from fvt.reboot import test_k8s_reboot as reboot_cases
+
+    names = [
+        (cases, "test_kubernetes_haproxy_api_server_failover"),
+        (cases, "test_kubernetes_haproxy_config_reload"),
+        (cases, "test_kubernetes_haproxy_reboot_recovery"),
+        (cases, "test_kubernetes_haproxy_reboot_invalid_config"),
+        (reboot_cases, "test_kubernetes_haproxy_after_ordered_reboot"),
+    ]
+    for module, name in names:
+        marks = {mark.name for mark in getattr(module, name).pytestmark}
+        assert marks & set(conftest.OPT_IN_MARKERS), name
 
 
 def test_after_ordered_reboot_reports_every_failed_check(cluster, monkeypatch):

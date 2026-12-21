@@ -723,6 +723,7 @@ storage entry. LDAP scratch checks use the `ldap_username` test credential.
 | 42203 | `ORCH_FVT_PXEBOOT_V918` | `test_kubernetes_haproxy_api_server_failover` | `kubernetes_recovery` | `fault_injection`, `kubernetes` | TC-FVT-017: in a multi-subnet cluster, stop one non-primary API server and, from every other node, run `kubectl get nodes` through `127.0.0.1:16443` and read the HAProxy log for the backend going DOWN. | Every other node reaches the API and logs the backend DOWN within the window; the API server is restored and HAProxy marks it UP. |
 | 42204 | `ORCH_FVT_PXEBOOT_V919` | `test_kubernetes_haproxy_config_reload` | `kubernetes_recovery` | `fault_injection`, `kubernetes` | TC-FVT-030: append a valid line, then an invalid directive, to the shared `haproxy.cfg` and read each node's config-reloader. | The valid change is reloaded on every node without restarting the HAProxy container; the invalid change is rejected and the running configuration is kept; the original file is restored and every node reports its checksum. |
 | 42205 | `ORCH_FVT_PXEBOOT_V920` | `test_kubernetes_haproxy_reboot_recovery` | `kubernetes_recovery` | `kubernetes`, `reboot` | AC-022: reboot one worker and one non-primary control plane of a multi-subnet cluster. | Each node returns with a new boot ID, finished cloud-init, Kubernetes Ready, a verified local endpoint, the central `haproxy.cfg` checksum and, for the control plane, healthy etcd. |
+| 42206 | `ORCH_FVT_PXEBOOT_V922` | `test_kubernetes_haproxy_reboot_invalid_config` | `kubernetes_recovery` | `fault_injection`, `kubernetes`, `reboot` | Open question of the HAProxy reboot story: reboot one worker while the shared `haproxy.cfg` is invalid, record whether its local endpoint answers and the HAProxy container state, then restore the file. | The other nodes keep their endpoint; the original file is restored; the worker returns Ready with a verified endpoint and the central checksum. The observed behavior is reported, not asserted. Needs both markers: `--marker reboot,fault_injection`. |
 
 The first two cases require two control planes and observe readiness from a node
 that is not rebooted. After the reboot they wait, within bounded limits,
@@ -731,7 +732,7 @@ endpoints. The local-etcd case also requires `etcd-fstab-update.sh` to
 finish on the new boot, `etcd-disk-setup.sh` not to run again, and the
 mount source and UUID to be unchanged.
 
-The three HAProxy cases skip in a cluster whose control planes share one
+The HAProxy cases skip in a cluster whose control planes share one
 admin subnet (kube-vip), whatever the worker placement. The fault cases
 restore the API server or the shared `haproxy.cfg` before they finish and
 print the manual restore step when that fails. Keep other reboots and

@@ -601,6 +601,14 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         ),
         "component": "Kubernetes HAProxy reboot recovery",
     },
+    "kubernetes_haproxy_reboot_invalid_config": {
+        "id": "ORCH_FVT_PXEBOOT_V922",
+        "title": (
+            "Record how a worker that reboots with an invalid shared haproxy.cfg behaves "
+            "and recovers"
+        ),
+        "component": "Kubernetes HAProxy reboot with an invalid configuration",
+    },
     "kubernetes_haproxy_after_ordered_reboot": {
         "id": "ORCH_FVT_PXEBOOT_V921",
         "title": (
