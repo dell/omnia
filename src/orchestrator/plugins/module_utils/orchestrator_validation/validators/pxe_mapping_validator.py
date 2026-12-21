@@ -240,6 +240,16 @@ def _validate_unique_values(
         values = [row.get(field, "") for _, row in rows]
         if field == "ADMIN_MAC":
             values = [value.lower().replace("-", ":") for value in values]
+        elif field == "HOSTNAME":
+            # Normalize NID hostnames to canonical unpadded form (e.g. nid001 -> nid1)
+            # so that entries mapping to the same integer NID are detected as duplicates.
+            normalized = []
+            for value in values:
+                if value and NID_FORMAT_PATTERN.fullmatch(value):
+                    normalized.append(f"nid{int(value[3:])}")
+                else:
+                    normalized.append(value)
+            values = normalized
         elif field == "IB_IPV6":
             # Normalize IPv6 addresses to canonical form before duplicate check
             normalized = []
@@ -735,7 +745,8 @@ def _load_dns_enabled(
 ) -> bool:
     """Resolve dns_enabled from config_data or orchestrator_config.yml (default: True)."""
     if "dns_enabled" in config_data:
-        return config_data["dns_enabled"] is True
+        val = config_data["dns_enabled"]
+        return val is True or str(val).strip().lower() in ("true", "yes", "1")
     orchestrator_config_path = os.path.realpath(
         os.path.join(input_project_dir, "orchestrator_config.yml")
     )
@@ -744,7 +755,8 @@ def _load_dns_enabled(
             with open(orchestrator_config_path, "r", encoding="utf-8") as config_file:
                 data = yaml.safe_load(config_file)
             if isinstance(data, dict) and "dns_enabled" in data:
-                return data["dns_enabled"] is True
+                val = data["dns_enabled"]
+                return val is True or str(val).strip().lower() in ("true", "yes", "1")
         except (OSError, UnicodeError, yaml.YAMLError):
             pass
     return True
