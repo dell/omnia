@@ -27,6 +27,7 @@ from ..vars.pxeboot_vars import (
     KUBERNETES_HAPROXY_BIND_PATTERN,
     KUBERNETES_HAPROXY_CONFIG_SEPARATOR,
     KUBERNETES_HAPROXY_RELOADER_MD5_PATTERN,
+    KUBERNETES_HAPROXY_SERVER_STATE_PATTERN,
     KUBERNETES_LOCAL_ENDPOINT_HOST,
     KUBERNETES_LOCAL_ENDPOINT_PORT,
     KUBERNETES_LOCAL_ENDPOINT_URL,
@@ -322,3 +323,25 @@ def haproxy_sync_problems(values: Mapping[str, str], central_md5: str) -> list[s
         )
     return problems
 
+
+def haproxy_backend_state(log_line: str) -> str:
+    """Return ``up``, ``down`` or empty for the last backend state line HAProxy logged."""
+    match = KUBERNETES_HAPROXY_SERVER_STATE_PATTERN.search(log_line or "")
+    return match.group(1).lower() if match else ""
+
+
+def reloader_outcome(log_text: str, md5: str) -> str:
+    """Return what the config-reloader did with one checksum.
+
+    ``reloaded`` when it logged a successful reload of ``md5``, ``invalid`` when it
+    rejected ``md5`` and kept the running configuration, otherwise empty.
+    """
+    outcome = ""
+    for line in (log_text or "").splitlines():
+        if md5 not in line:
+            continue
+        if line.startswith("reloaded haproxy"):
+            outcome = "reloaded"
+        elif line.startswith("invalid config"):
+            outcome = "invalid"
+    return outcome

@@ -320,6 +320,12 @@ from .kubernetes_endpoint_pxeboot_func import (
     check_kubernetes_haproxy_central_config,
     check_kubernetes_haproxy_config_sync,
 )
+from .kubernetes_haproxy_recovery_pxeboot_func import (
+    check_kubernetes_haproxy_after_ordered_reboot,
+    check_kubernetes_haproxy_api_server_failover,
+    check_kubernetes_haproxy_config_reload,
+    check_kubernetes_haproxy_reboot_recovery,
+)
 from .kubernetes_pxeboot_func import (
     check_kubernetes_control_plane,
     check_kubernetes_local_etcd,
@@ -806,7 +812,11 @@ __all__ = [
     "check_kubernetes_cross_rack_pod_networking",
     "check_kubernetes_endpoint_clients",
     "check_kubernetes_haproxy_central_config",
+    "check_kubernetes_haproxy_after_ordered_reboot",
+    "check_kubernetes_haproxy_api_server_failover",
+    "check_kubernetes_haproxy_config_reload",
     "check_kubernetes_haproxy_config_sync",
+    "check_kubernetes_haproxy_reboot_recovery",
     "check_kubernetes_workload_scheduling",
     "check_kubernetes_kafka_disk_status",
     "check_kubernetes_kafka_node_label",

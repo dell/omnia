@@ -720,13 +720,31 @@ storage entry. LDAP scratch checks use the `ldap_username` test credential.
 |---:|---|---|---|---|---|---|
 | 42201 | `ORCH_FVT_PXEBOOT_V021` | `test_kubernetes_local_etcd_recovery` | `kubernetes_recovery` | `kubernetes`, `reboot` | Reboot a control plane and prove its local-etcd UUID is preserved. | The node returns within the bounded wait and every stated post-reboot check passes. |
 | 42202 | `ORCH_FVT_PXEBOOT_V022` | `test_kubernetes_control_plane_recovery` | `kubernetes_recovery` | `kubernetes`, `reboot` | Reboot the VIP owner and verify control-plane recovery. | The node returns within the bounded wait and every stated post-reboot check passes. |
+| 42203 | `ORCH_FVT_PXEBOOT_V918` | `test_kubernetes_haproxy_api_server_failover` | `kubernetes_recovery` | `fault_injection`, `kubernetes` | TC-FVT-017: in a multi-subnet cluster, stop one non-primary API server and, from every other node, run `kubectl get nodes` through `127.0.0.1:16443` and read the HAProxy log for the backend going DOWN. | Every other node reaches the API and logs the backend DOWN within the window; the API server is restored and HAProxy marks it UP. |
+| 42204 | `ORCH_FVT_PXEBOOT_V919` | `test_kubernetes_haproxy_config_reload` | `kubernetes_recovery` | `fault_injection`, `kubernetes` | TC-FVT-030: append a valid line, then an invalid directive, to the shared `haproxy.cfg` and read each node's config-reloader. | The valid change is reloaded on every node without restarting the HAProxy container; the invalid change is rejected and the running configuration is kept; the original file is restored and every node reports its checksum. |
+| 42205 | `ORCH_FVT_PXEBOOT_V920` | `test_kubernetes_haproxy_reboot_recovery` | `kubernetes_recovery` | `kubernetes`, `reboot` | AC-022: reboot one worker and one non-primary control plane of a multi-subnet cluster. | Each node returns with a new boot ID, finished cloud-init, Kubernetes Ready, a verified local endpoint, the central `haproxy.cfg` checksum and, for the control plane, healthy etcd. |
 
-Both cases require two control planes and observe readiness from a node
+The first two cases require two control planes and observe readiness from a node
 that is not rebooted. After the reboot they wait, within bounded limits,
 for a new boot ID, cloud-init, Kubernetes Ready, and healthy etcd
 endpoints. The local-etcd case also requires `etcd-fstab-update.sh` to
 finish on the new boot, `etcd-disk-setup.sh` not to run again, and the
 mount source and UUID to be unchanged.
+
+The three HAProxy cases skip in a cluster whose control planes share one
+admin subnet (kube-vip), whatever the worker placement. The fault cases
+restore the API server or the shared `haproxy.cfg` before they finish and
+print the manual restore step when that fails. Keep other reboots and
+configuration changes away from the cluster while they run: during the
+invalid-configuration window a node that restarts would read the invalid
+file.
+
+### Ordered Kubernetes reboot (`k8s_ordered_reboot`)
+
+| Order | TC ID | Test | Suite | Markers | Validation | Pass criteria |
+|---:|---|---|---|---|---|---|
+| 42361 | `ORCH_FVT_PXEBOOT_V901` | `test_k8s_ordered_reboot` | `k8s_ordered_reboot` | `functional`, `kubernetes`, `reboot` | Shut down all Kubernetes nodes in order and power them on with per-group verification. | Every group returns and the cluster is healthy. |
+| 42362 | `ORCH_FVT_PXEBOOT_V921` | `test_kubernetes_haproxy_after_ordered_reboot` | `k8s_ordered_reboot` | `kubernetes`, `reboot` | In a multi-subnet cluster, repeat the local endpoint, central `haproxy.cfg` and per-node configuration checks after the all-node reboot. | The three checks pass; it skips in a kube-vip cluster. |
 
 ### Slurm recovery (`slurm_recovery`)
 

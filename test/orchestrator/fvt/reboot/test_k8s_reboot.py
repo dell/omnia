@@ -18,6 +18,7 @@ import pytest
 from library.functions import (
     TestLogger,
     check_k8s_ordered_reboot,
+    check_kubernetes_haproxy_after_ordered_reboot,
 )
 from library.vars import TEST_CASES as TC
 
@@ -33,3 +34,13 @@ def test_k8s_ordered_reboot(host):
     tc = TC["k8s_ordered_reboot"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_k8s_ordered_reboot)
+
+
+@pytest.mark.reboot
+@pytest.mark.kubernetes
+@pytest.mark.order(42362)
+def test_kubernetes_haproxy_after_ordered_reboot(host):
+    """Verify the node-local HAProxy endpoint and shared configuration after the all-node reboot."""
+    tc = TC["kubernetes_haproxy_after_ordered_reboot"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_pxeboot(test_log, tc, host, check_kubernetes_haproxy_after_ordered_reboot)
