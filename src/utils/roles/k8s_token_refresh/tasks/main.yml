@@ -111,10 +111,12 @@
 - name: Validate TTL is non-zero (VRT-68125)
   ansible.builtin.assert:
     that:
-      - _tr_token_ttl | trim | regex_search('^0+[hms]?$|^(0+[hms])+$') is none
+      - _tr_token_ttl | trim | regex_search('^([0-9]+(\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$') is not none
+      - _tr_token_ttl | trim | regex_search('[1-9]') is not none
     fail_msg: >-
-      k8s_bootstrap_token_ttl cannot be zero. VRT-68125 prohibits non-expiring
-      bootstrap tokens. Current value: {{ _tr_token_ttl }}
+      k8s_bootstrap_token_ttl must be a valid non-zero Go duration (e.g. 2h, 30m, 1h30m).
+      VRT-68125 prohibits non-expiring bootstrap tokens.
+      Current value: {{ _tr_token_ttl }}
     quiet: true
 
 # -------------------------------------------------------------------------
