@@ -29,6 +29,8 @@ import secrets
 import time
 from typing import Any
 
+import yaml
+
 from ..vars.pxeboot_vars import (
     ETCD_HEALTH_WAIT_TIMEOUT_SECONDS,
     KUBERNETES_LOCAL_ENDPOINT_PORT,
@@ -62,6 +64,21 @@ _VALIDATION_TIMEOUT_SECONDS = 60
 # Reference envelope size; used to build a large-mapping acceptance test.
 # The validator must ACCEPT this count, not reject it (AC-017).
 _REFERENCE_ENVELOPE_NODES = 50
+
+
+def _free_admin_ips(net_spec_text: str, used: set[str]) -> list[str]:
+    """Free host addresses in the declared admin subnets, excluding DHCP ranges and ``used``."""
+    free: list[str] = []
+    for item in (yaml.safe_load(net_spec_text) or {}).get("Networks", []):
+        adm = item.get("admin_network") if isinstance(item, dict) else None
+        if not isinstance(adm, dict) or not adm.get("subnet"):
+            continue
+        net = ipaddress.ip_network(f"{adm['subnet']}/{adm.get('netmask_bits', 24)}", strict=False)
+        lo, _, hi = str(adm.get("dynamic_range", "")).partition("-")
+        dhcp = (ipaddress.ip_address(lo.strip()), ipaddress.ip_address(hi.strip())) if hi else None
+        free += [str(h) for h in net.hosts()
+                 if str(h) not in used and not (dhcp and dhcp[0] <= h <= dhcp[1])]
+    return free
 
 
 def _nft_result(
@@ -158,76 +175,23 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
     # --- sub-case (b): large mapping (>reference envelope) must be ACCEPTED (AC-017) ---
     # Each extra row gets unique HOSTNAME, SERVICE_TAG, MAC, and ADMIN_IP so the
     # validator cannot reject it for any duplicate-field reason; rc must be 0.
-    # IPs are drawn from within the declared admin subnet(s) to avoid
-    # "IP outside declared subnet" rejection.
-    _used_ips: set[int] = set()
-    for dl in data_lines:
-        _dl_cols = list(csv.reader(io.StringIO(dl)))[0]
-        if len(_dl_cols) >= 7 and _dl_cols[6].strip():
-            try:
-                _used_ips.add(int(ipaddress.IPv4Address(_dl_cols[6].strip())))
-            except (ValueError, TypeError):
-                pass
-
-    # Read admin subnets and DHCP ranges from network_spec on the OIM
-    _net_spec_res = run_on_host(host, "cat %s/network_spec.yml 2>/dev/null", input_path)
-    _admin_hosts: list[ipaddress.IPv4Address] = []
-    if _net_spec_res.rc == 0 and _net_spec_res.stdout.strip():
-        import yaml  # pylint: disable=import-outside-toplevel
-        try:
-            _ns = yaml.safe_load(_net_spec_res.stdout)
-            for _ni in (_ns or {}).get("Networks", []):
-                _adm = _ni.get("admin_network", {}) if isinstance(_ni, dict) else {}
-                if not isinstance(_adm, dict):
-                    continue
-                _sub = _adm.get("subnet", "")
-                _bits = _adm.get("netmask_bits", "")
-                _dhcp = _adm.get("dynamic_range", "")
-                if _sub and _bits:
-                    _net = ipaddress.ip_network(f"{_sub}/{_bits}", strict=False)
-                    # Exclude DHCP range, network and broadcast addresses
-                    _dhcp_ips: set[int] = set()
-                    if _dhcp and "-" in _dhcp:
-                        _ds, _de = _dhcp.split("-", 1)
-                        try:
-                            _dhcp_ips = set(range(
-                                int(ipaddress.IPv4Address(_ds.strip())),
-                                int(ipaddress.IPv4Address(_de.strip())) + 1,
-                            ))
-                        except (ValueError, TypeError):
-                            pass
-                    for _h in _net.hosts():
-                        if int(_h) not in _used_ips and int(_h) not in _dhcp_ips:
-                            _admin_hosts.append(_h)
-        except Exception:
-            pass
-
+    # IPs come from free addresses inside the declared admin subnet(s) (outside DHCP).
+    used = {c[6].strip() for c in csv.reader(io.StringIO("\n".join(data_lines))) if len(c) >= 7}
+    ns_res = run_on_host(host, "cat %s/network_spec.yml 2>/dev/null", input_path)
+    free_ips = _free_admin_ips(ns_res.stdout or "", used)
     target_b, extra_b = _REFERENCE_ENVELOPE_NODES + 5, []
-    _ip_idx = 0
     for ln in k8s_lines * ((target_b // max(len(k8s_lines), 1)) + 2):
         if len(extra_b) + len(data_lines) >= target_b:
             break
         cols = list(csv.reader(io.StringIO(ln)))[0]
-        if len(cols) >= 7:
+        if len(cols) >= 12 and free_ips:
             seq = len(extra_b)
-            cols[2] = f"NFT-{seq:04d}"
-            cols[4] = f"nft-scale-{seq:04d}"
+            cols[2], cols[4] = f"NFT-{seq:04d}", f"nft-scale-{seq:04d}"
             cols[5] = f"02:00:00:00:{seq >> 8 & 0xff:02x}:{seq & 0xff:02x}"
-            # Use an IP from the declared admin subnet(s) so the validator accepts it
-            if _ip_idx < len(_admin_hosts):
-                cols[6] = str(_admin_hosts[_ip_idx])
-                _ip_idx += 1
-            else:
-                # Fallback: use a high-offset IP within a common private range
-                _fb = 60 + seq
-                cols[6] = f"10.42.{_fb // 256}.{_fb % 256}"
-                _ip_idx += 1
-            # Blank IB columns to avoid unique-value violations
-            if len(cols) >= 11:
-                cols[10] = ""  # IB_IPV4
-            if len(cols) >= 12:
-                cols[11] = ""  # IB_IPV6
+            cols[6], cols[10], cols[11] = free_ips.pop(0), "", ""
             extra_b.append(",".join(cols))
+    if len(extra_b) + len(data_lines) < target_b:
+        failures.append("(b) not enough free admin-subnet addresses to build the scale mapping")
     total_b = len(data_lines) + len(extra_b)
     rc_b, out_b = _write_and_validate_scratch(
         host, omnia_data_path, "omnia_nft_scale",
