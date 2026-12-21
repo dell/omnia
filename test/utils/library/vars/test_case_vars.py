@@ -175,6 +175,14 @@ TEST_CASES = {
         "id": "TC_FVT_utils_013",
         "title": "Verify Utils flexible group log collection with role-prefix routing and evidence",
     },
+    "collect_node_addresses_valid": {
+        "id": "UTILS_FVT_COLLECT_V015",
+        "title": "Verify collect_pxe.yml node addresses are valid IPv4, IPv6 or hostname",
+    },
+    "collect_no_duplicate_addresses": {
+        "id": "UTILS_FVT_COLLECT_V016",
+        "title": "Verify no duplicate node addresses across functional groups",
+    },
 
     # ══════════════════════════════════════════════════════════════════════════
     # NEGATIVE TEST CASES - COLLECT
@@ -904,6 +912,10 @@ TEST_CASES = {
     "ut_cleanup_handler": {
         "id": "UTILS_UT_OCI_IMAGE_INGEST_U007",
         "title": "Cleanup handler",
+    },
+    "ut_registry_host_alias": {
+        "id": "UTILS_UT_OCI_IMAGE_INGEST_U009",
+        "title": "registry_host alias, deprecation warning and conflict",
     },
     "ut_orchestrator_build_type_allow_list": {
         "id": "UTILS_UT_OCI_IMAGE_INGEST_U008",

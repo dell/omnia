@@ -33,3 +33,6 @@
     name: orchestrator_common
     tasks_from: configure_s3_access.yml
   when: s3_configurations is not defined
+
+- name: Check IPv6 forwarding for dual-stack container services
+  ansible.builtin.include_tasks: check_ipv6_forwarding.yml

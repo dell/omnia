@@ -55,13 +55,27 @@
         - path: /etc/chrony.conf
           permissions: '0644'
           content: |
+{% if admin_dual_stack | default(false) | bool %}
+            server {{ oim_canonical_name }} iburst
+{% else %}
             server {{ cluster_boot_ip }} iburst
+{% endif %}
 
             driftfile /var/lib/chrony/drift
             rtcsync
             makestep 1.0 3
             logdir /var/log/chrony
             cmdport 0
+{% if admin_dual_stack | default(false) | bool and not (dns_enabled | default(true) | bool) %}
+
+        - path: /etc/hosts
+          append: true
+          content: |
+            # omnia-oim-begin
+            {{ cluster_boot_ip }} {{ oim_canonical_name }}
+            {{ admin_ipv6 }} {{ oim_canonical_name }}
+            # omnia-oim-end
+{% endif %}
 
       runcmd:
         - "systemctl enable chronyd"

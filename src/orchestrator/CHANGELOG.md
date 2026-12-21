@@ -59,6 +59,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deployments are not redeployed. haproxy is not pinned: upstream only
   publishes `latest`.
 
+- Node-side references to OIM services use the OIM name instead of the admin
+  IPv4 address (ER-ORCH-013 FR-6.1 to FR-6.4). `pulp_mirror`
+  (registries.conf), pip `--trusted-host` and the HPC and Slurm helper scripts use
+  the `repo_manager.hostname` published in `repo_status.yml`, and the admin IPv4
+  address when it has none. On a dual-stack admin network (`admin_addr_mode:
+  dual-stack`) nodes also list the OIM IPv6 resolver, sync chrony from
+  `server <oim-name> iburst`, and use the OIM name in SSSD and `ldap.conf` with
+  `lookup_family_order = ipv6_first`. The OIM chrony allows the admin IPv6 prefix,
+  and `ntp_servers` reachability is checked per address family. IPv4-only output
+  keeps the IPv4 values. The OIM name is `SYSTEM_OIM_HOSTNAME`, else
+  `SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME`; with `dns_enabled` and dual-stack,
+  provisioning stops when it is not the name CoreDNS serves.
+- In SSL connection mode `/etc/openldap/ldap.conf` now writes
+  `URI ldaps://<oim-name-or-ip>:636` in every address mode; it wrote
+  `ldap://<ip>:636`. TLS mode is unchanged.
+- The `validate` phase fails on a dual-stack OIM when
+  `net.ipv6.conf.all.forwarding` is not 1. With forwarding off, IPv6 from nodes to
+  the container-published ports (Pulp, OpenLDAP, registry, MinIO) is dropped and
+  nodes silently use IPv4. netavark enables forwarding when it creates a Podman
+  bridge, not when an IPv6 subnet is added to an existing one, so recreate the
+  bridge or set and persist the value (see `accept_ra` in the failure message).
+
+### Upgrade notes
+- OpenLDAP certificate (dual-stack only). The server certificate now carries the
+  OIM name, the IPv4 address and, when declared, the IPv6 address. An existing
+  `auth/tls_certs/ldapserver.crt` that lacks one of them is never regenerated: the
+  deploy stops before any change and prints the missing identities and the current
+  SHA-256 fingerprint. To continue: remove `ldapserver.crt` and `ldapserver.key`
+  from `<OMNIA_DATA_PATH>/auth/tls_certs` (or move them aside), then rerun. The
+  rerun generates the full certificate, restarts `omnia_auth` when it is already
+  running, and prints the new fingerprint. Every holder of the old certificate
+  must then be refreshed: the OIM trust store is updated by the run, while
+  node images and provisioned nodes that carry `/etc/openldap/certs/ldapserver.crt`
+  must be rebuilt or re-provisioned, and external LDAP clients must trust the new
+  certificate. IPv4-only deployments are not stopped (only the IPv4 address is
+  required).
 ### Known limitations
 - Digest pinning of Kubernetes core images is applied at control plane init
   and join only; a later `kubeadm upgrade` does not re-apply the kubeadm

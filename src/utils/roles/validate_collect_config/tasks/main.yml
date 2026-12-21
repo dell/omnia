@@ -76,43 +76,57 @@
   vars:
     invalid_group: "{{ _invalid_groups[0] }}"
 
-# Step 6: Validate IP address formats
-- name: Validate IP address formats
+# Step 6: Validate node address formats
+# Accepts DNS hostnames (RFC 1123), IPv4 addresses and IPv6 addresses.
+# Only global unicast (2000::/3) and unique-local (fc00::/7) IPv6 addresses
+# are accepted (ER-MAIN-002 FR-1.1 allowlist); link-local, loopback,
+# multicast, unspecified, IPv4-mapped, site-local and IETF-reserved ranges
+# are rejected.
+- name: Collect all node addresses
   ansible.builtin.set_fact:
-    _all_ips: >-
+    _all_addresses: >-
       {{ collect_pxe_config.values()
          | flatten
          | select('string')
          | list }}
-    _invalid_ips: []
+    _invalid_addresses: []
   when: collect_pxe_config is defined
 
-- name: Check each IP address format
+# IPv4 pattern: dotted quad, each octet 0-255; loopback, 0.0.0.0 and
+# 255.255.255.255 are never node addresses
+# IPv6 pattern: valid address in global unicast (2000::/3) or unique-local
+# (fc00::/7); no zone index
+# DNS hostname pattern: RFC 1123 (labels up to 63 chars, total up to 253)
+- name: Check each node address format
   ansible.builtin.set_fact:
-    _invalid_ips: >-
-      {{ _invalid_ips + [item] }}
+    _invalid_addresses: >-
+      {{ _invalid_addresses + [item] }}
   when:
     - collect_pxe_config is defined
     - item is string
     - item | length > 0
-    - not (item is regex('^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$'))
-  loop: "{{ _all_ips }}"
+    - >-
+      (item is regex(_ipv4_reserved_pattern)) or
+      not (item is regex(_ipv4_pattern)
+           or item is regex(_ipv6_pattern)
+           or item is regex(_hostname_pattern))
+  loop: "{{ _all_addresses }}"
   loop_control:
     loop_var: item
 
-- name: Fail if invalid IP addresses found
+- name: Fail if invalid node addresses found
   ansible.builtin.fail:
-    msg: "{{ invalid_ip_format_msg }}"
+    msg: "{{ invalid_address_format_msg }}"
   when:
     - collect_pxe_config is defined
-    - _invalid_ips | length > 0
+    - _invalid_addresses | length > 0
   vars:
-    invalid_ip: "{{ _invalid_ips[0] }}"
+    invalid_address: "{{ _invalid_addresses[0] }}"
 
-# Step 7: Check if at least one group has IPs
-- name: Count total IPs in config
+# Step 7: Check if at least one group has addresses
+- name: Count total addresses in config
   ansible.builtin.set_fact:
-    _total_ip_count: "{{ _all_ips | length }}"
+    _total_ip_count: "{{ _all_addresses | length }}"
   when: collect_pxe_config is defined
 
 - name: Get non-empty groups

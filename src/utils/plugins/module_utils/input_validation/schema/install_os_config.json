@@ -31,7 +31,11 @@
     },
     "target_bmc_ip": {
       "type": "string",
-      "description": "iDRAC/BMC IP address for deploy mode"
+      "description": "Deprecated: use target_bmc_ipv4. iDRAC/BMC IPv4 address for deploy mode"
+    },
+    "target_bmc_ipv4": {
+      "type": "string",
+      "description": "iDRAC/BMC IPv4 address for deploy mode"
     },
     "target_hostname": {
       "type": "string",
@@ -39,7 +43,11 @@
     },
     "target_admin_ip": {
       "type": "string",
-      "description": "Admin network IP address for the installed OS"
+      "description": "Deprecated: use target_admin_ipv4. Admin network IPv4 address for the installed OS"
+    },
+    "target_admin_ipv4": {
+      "type": "string",
+      "description": "Admin network IPv4 address for the installed OS"
     },
     "target_architecture": {
       "type": "string",
