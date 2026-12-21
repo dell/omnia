@@ -110,7 +110,7 @@ def fixture_oim(monkeypatch):
 
 
 def test_floating_vip_used_without_probing(oim):
-    """TEL_UT_218: A set kube_vip_group address is used as-is, no probes."""
+    """TEL_UT_242: A set kube_vip_group address is used as-is, no probes."""
     fake = oim(_inventory("10.0.0.10", primary=["10.0.1.1"]))
     assert tf.resolve_kube_vip_ip(None) == "10.0.0.10"
     assert not fake.probed
@@ -119,14 +119,14 @@ def test_floating_vip_used_without_probing(oim):
 @pytest.mark.parametrize("kube_vip", ["", None, "None"],
                          ids=["blank", "group-absent", "none-string"])
 def test_missing_vip_uses_primary_control_plane(oim, kube_vip):
-    """TEL_UT_219: Blank, absent or "None" VIP selects the primary control plane."""
+    """TEL_UT_243: Blank, absent or "None" VIP selects the primary control plane."""
     fake = oim(_inventory(kube_vip, primary=["10.0.1.1"], secondary=["10.0.2.1"]))
     assert tf.resolve_kube_vip_ip(None) == "10.0.1.1"
     assert fake.probed == ["10.0.1.1"]
 
 
 def test_yaml_null_vip_uses_control_plane(oim):
-    """TEL_UT_220: A YAML null kube_vip_group address falls back to the chain."""
+    """TEL_UT_244: A YAML null kube_vip_group address falls back to the chain."""
     text = yaml.safe_dump(_inventory("", primary=["10.0.1.1"])).replace("ansible_host: ''",
                                                                         "ansible_host:", 1)
     oim(text)
@@ -134,7 +134,7 @@ def test_yaml_null_vip_uses_control_plane(oim):
 
 
 def test_chain_skips_unreachable_primary(oim):
-    """TEL_UT_221: A down primary falls through to the next control plane."""
+    """TEL_UT_245: A down primary falls through to the next control plane."""
     fake = oim(_inventory("", primary=["10.0.1.1"], secondary=["10.0.2.1", "10.0.3.1"]))
     fake.ssh_down = {"10.0.1.1"}
     assert tf.resolve_kube_vip_ip(None) == "10.0.2.1"
@@ -142,14 +142,14 @@ def test_chain_skips_unreachable_primary(oim):
 
 
 def test_prefers_control_plane_with_working_kubectl(oim):
-    """TEL_UT_222: An SSH-only node is skipped when a later one has working kubectl."""
+    """TEL_UT_246: An SSH-only node is skipped when a later one has working kubectl."""
     fake = oim(_inventory("", primary=["10.0.1.1"], secondary=["10.0.2.1"]))
     fake.kubectl_down = {"10.0.1.1"}
     assert tf.resolve_kube_vip_ip(None) == "10.0.2.1"
 
 
 def test_ssh_only_control_plane_used_when_no_kubectl_works(oim):
-    """TEL_UT_223: Without any working kubectl, the first SSH-reachable node is used."""
+    """TEL_UT_247: Without any working kubectl, the first SSH-reachable node is used."""
     fake = oim(_inventory("", primary=["10.0.1.1"], secondary=["10.0.2.1", "10.0.3.1"]))
     fake.ssh_down = {"10.0.1.1"}
     fake.kubectl_down = {"10.0.2.1", "10.0.3.1"}
@@ -157,14 +157,14 @@ def test_ssh_only_control_plane_used_when_no_kubectl_works(oim):
 
 
 def test_all_down_reports_first_candidate(oim):
-    """TEL_UT_224: With every control plane down, the first is returned for reporting."""
+    """TEL_UT_248: With every control plane down, the first is returned for reporting."""
     fake = oim(_inventory("", primary=["10.0.1.1"], secondary=["10.0.2.1"]))
     fake.ssh_down = {"10.0.1.1", "10.0.2.1"}
     assert tf.resolve_kube_vip_ip(None) == "10.0.1.1"
 
 
 def test_candidate_order_and_safety():
-    """TEL_UT_225: Primary first, inventory order, duplicates and unsafe values dropped."""
+    """TEL_UT_249: Primary first, inventory order, duplicates and unsafe values dropped."""
     inventory = {"all": {"children": {
         SECONDARY: {"hosts": {
             "s0": {"ansible_host": "10.0.2.1"},
@@ -183,13 +183,13 @@ def test_candidate_order_and_safety():
 @pytest.mark.parametrize("inventory", [None, "not: [valid", "- just\n- a list\n"],
                          ids=["unreadable", "bad-yaml", "not-a-mapping"])
 def test_unusable_inventory_resolves_empty(oim, inventory):
-    """TEL_UT_226: Missing, invalid or non-mapping inventories resolve to ""."""
+    """TEL_UT_250: Missing, invalid or non-mapping inventories resolve to ""."""
     oim(inventory)
     assert tf.resolve_kube_vip_ip(None) == ""
 
 
 def test_no_control_planes_resolves_empty(oim):
-    """TEL_UT_227: No VIP and no control-plane groups resolves to "" without probes."""
+    """TEL_UT_251: No VIP and no control-plane groups resolves to "" without probes."""
     fake = oim(_inventory(""))
     assert tf.resolve_kube_vip_ip(None) == ""
     assert not fake.probed
@@ -197,13 +197,13 @@ def test_no_control_planes_resolves_empty(oim):
 
 @pytest.mark.parametrize("config_value", ["", "None"], ids=["empty", "none-string"])
 def test_empty_cluster_inventory_uses_default_path(oim, config_value):
-    """TEL_UT_228: Empty or null cluster_inventory falls back to the default path."""
+    """TEL_UT_252: Empty or null cluster_inventory falls back to the default path."""
     oim(_inventory("10.0.0.10"), config_value=config_value)
     assert tf._cluster_inventory_path(None) == INVENTORY_PATH  # pylint: disable=protected-access
 
 
 def test_resolution_is_cached(oim):
-    """TEL_UT_229: The chosen control plane is probed once and then cached."""
+    """TEL_UT_253: The chosen control plane is probed once and then cached."""
     fake = oim(_inventory("", primary=["10.0.1.1"]))
     tf.resolve_kube_vip_ip(None)
     tf.resolve_kube_vip_ip(None)
@@ -211,7 +211,7 @@ def test_resolution_is_cached(oim):
 
 
 def test_run_fails_over_when_chosen_control_plane_dies(oim):
-    """TEL_UT_230: A stand-in control plane that drops mid-run is replaced once."""
+    """TEL_UT_254: A stand-in control plane that drops mid-run is replaced once."""
     fake = oim(_inventory("", primary=["10.0.1.1"], secondary=["10.0.2.1"]))
     assert tf.run_on_kube_vip(None, "kubectl get pods").rc == 0
     fake.ssh_down = {"10.0.1.1"}
@@ -222,7 +222,7 @@ def test_run_fails_over_when_chosen_control_plane_dies(oim):
 
 
 def test_floating_vip_outage_is_not_masked(oim):
-    """TEL_UT_231: An unreachable floating VIP is reported, never swapped."""
+    """TEL_UT_255: An unreachable floating VIP is reported, never swapped."""
     fake = oim(_inventory("10.0.0.10", primary=["10.0.1.1"]))
     fake.ssh_down = {"10.0.0.10"}
     assert tf.run_on_kube_vip(None, "kubectl get pods").rc == 255
@@ -231,7 +231,7 @@ def test_floating_vip_outage_is_not_masked(oim):
 
 
 def test_failover_returns_failure_when_no_other_node(oim):
-    """TEL_UT_232: With no other control plane alive, the original failure is returned."""
+    """TEL_UT_256: With no other control plane alive, the original failure is returned."""
     fake = oim(_inventory("", primary=["10.0.1.1"], secondary=["10.0.2.1"]))
     tf.resolve_kube_vip_ip(None)
     fake.ssh_down = {"10.0.1.1", "10.0.2.1"}
@@ -239,7 +239,7 @@ def test_failover_returns_failure_when_no_other_node(oim):
 
 
 def test_non_connection_failures_do_not_fail_over(oim):
-    """TEL_UT_233: A failing command (rc != 255) is returned without re-resolving."""
+    """TEL_UT_257: A failing command (rc != 255) is returned without re-resolving."""
     fake = oim(_inventory("", primary=["10.0.1.1"], secondary=["10.0.2.1"]))
     original = fake.run
 
