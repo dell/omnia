@@ -262,8 +262,22 @@
         },
         "speakers": {
           "type": "array",
-          "items": {"type": "string"},
-          "uniqueItems": true
+          "description": "Speaker nodes as [admin_ip_or_hostname, bgp_id] pairs (AC-026, AC-027).",
+          "items": {
+            "type": "array",
+            "description": "Two-element list: [admin_ip_or_hostname, bgp_id]. bgp_id is the BGP router ID in IPv4 dotted-decimal form.",
+            "items": [
+              {"type": "string", "description": "Speaker node admin IP or hostname."},
+              {
+                "type": "string",
+                "description": "BGP router ID in IPv4 dotted-decimal form. Must be unique across all speakers.",
+                "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "additionalItems": false
+          }
         }
       },
       "additionalProperties": false

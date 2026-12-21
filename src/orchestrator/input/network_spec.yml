@@ -98,17 +98,19 @@ Networks:
 # - my_asn:    ASN of the cluster, the same on every speaker node (required).
 # - peer_asn:  ASN shared by all ToR switches (required). Per-rack switch ASNs (peers[]) are not
 #              supported in this release and are rejected by input validation.
-# - speakers:  BGP speaker nodes by admin IP or hostname (required). Every subnet that holds
-#              Kubernetes worker nodes needs at least one speaker and at most two; more than two
-#              is rejected to stay within ToR switch BGP session limits. A subnet with only
-#              control-plane nodes needs none. One speaker only warns (no redundancy); two is the
-#              recommended setup. Each speaker is one BGP session on the rack's switch.
+# - speakers:  BGP speaker nodes as [admin_ip_or_hostname, bgp_id] pairs (required, AC-026,
+#              AC-027). Every subnet that holds Kubernetes worker nodes needs at least one speaker
+#              and at most two; more than two is rejected to stay within ToR switch BGP session
+#              limits. A subnet with only control-plane nodes needs none. One speaker only warns
+#              (no redundancy); two is the recommended setup. Each speaker is one BGP session on
+#              the rack's switch. bgp_id is the BGP router ID in IPv4 dotted-decimal form; it must
+#              be unique across all speakers and must not be 0.0.0.0 or 255.255.255.255.
 # The switches need an explicit neighbor for every speaker IP and allowas-in 2 when they share an ASN.
 # k8s_bgp:
 #   my_asn: 64513
 #   peer_asn: 65000
 #   speakers:
-#     - 10.40.2.11
-#     - 10.40.2.12
-#     - 10.40.3.11
-#     - 10.40.3.12
+#     - [10.40.2.11, 10.255.2.11]
+#     - [10.40.2.12, 10.255.2.12]
+#     - [10.40.3.11, 10.255.3.11]
+#     - [10.40.3.12, 10.255.3.12]

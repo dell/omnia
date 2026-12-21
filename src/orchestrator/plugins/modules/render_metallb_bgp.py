@@ -27,7 +27,8 @@ DOCUMENTATION = r'''
 module: render_metallb_bgp
 short_description: Publish MetalLB BGP resources for a multi-subnet Kubernetes cluster
 description:
-  - Resolves one BGP peer per Kubernetes-active subnet from the subnet routers and C(k8s_bgp).
+  - Resolves one BGP peer per speaker from the subnet routers and C(k8s_bgp) (AC-026, FR-7).
+  - Validates the C(bgp_id) of every speaker before any change (AC-027).
   - Restricts the upstream FRR-K8s manifest to speaker nodes with memory-backed FRR volumes.
   - Writes the patched manifest, C(bgp-resources.yaml) and C(node-labels.txt) only when their content changes.
 options:
@@ -82,10 +83,13 @@ EXAMPLES = r'''
 
 RETURN = r'''
 peers:
-  description: One entry per BGP peer.
+  description: One entry per BGP peer (subnet-level resolution).
   type: list
 speakers:
   description: Speaker admin IPs per subnet.
+  type: dict
+bgp_id_map:
+  description: BGP router ID per speaker admin IP.
   type: dict
 '''
 
@@ -130,14 +134,19 @@ def main():
         k8s_bgp = params["k8s_bgp"] or {}
         bgp.check_supported_input(k8s_bgp)
         peers = bgp.resolve_peers(declared, active, k8s_bgp)
-        speakers, warnings = bgp.resolve_speakers(rows, declared, k8s_bgp.get("speakers"))
+        speakers, bgp_id_map, warnings = bgp.resolve_speakers(
+            rows, declared, k8s_bgp.get("speakers")
+        )
         warnings += bgp.peer_warnings(active, peers, k8s_bgp)
         plan = bgp.node_label_plan(rows, declared, speakers)
         with open(params["manifest_src"], encoding="utf-8") as handle:
             manifest = bgp.patch_frr_manifest(handle.read())
+        bgp_resources = bgp.render_bgp_resources(
+            params["pool"], peers, speakers, bgp_id_map
+        )
         outputs = {
             params["manifest_dest"]: manifest,
-            os.path.join(params["dest_dir"], "bgp-resources.yaml"): bgp.render_bgp_resources(params["pool"], peers),
+            os.path.join(params["dest_dir"], "bgp-resources.yaml"): bgp_resources,
             os.path.join(params["dest_dir"], "node-labels.txt"): bgp.render_label_plan(plan),
         }
     except (ValueError, KeyError, OSError) as exc:
@@ -156,6 +165,7 @@ def main():
         peers=[{"name": p["name"], "address": p["address"], "my_asn": p["my_asn"], "peer_asn": p["peer_asn"],
                 "subnet": str(p["subnet"])} for p in peers],
         speakers={str(network): ips for network, ips in speakers.items()},
+        bgp_id_map=bgp_id_map,
     )
 
 
