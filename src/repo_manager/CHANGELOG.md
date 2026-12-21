@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (#2209: sync pinned images by digest)
+- A pinned image is synced into Pulp by its catalog `digest` instead of its
+  `tag`, so the catalog keeps working after the upstream registry moves the
+  tag, for as long as the registry still serves the digest. The image remote
+  lists the digest; a remote that still lists the pinned tag is changed to the
+  digest on the next run. Images without a digest are still synced by tag.
+- After the sync, Repo Manager checks the digest for the target architecture,
+  sets the catalog tag on it in Pulp (`pulp container repository tag`) and then
+  publishes the distribution, so pulls by tag receive the pinned image.
+- Pinned images skip the upstream tag check. A digest the registry no longer
+  serves fails the image with the digest and the registry named in the log.
+- A `name:tag` pinned to different digests in two selected catalogs mirrors
+  both digests instead of failing; pinned and unpinned entries for one
+  `name:tag` still fail catalog resolution.
+- A digest-mismatch failure now means the synced digest does not serve the
+  target architecture; the report and action messages say so.
+
 ### Added
 - Catalog image entries carry an optional `digest` (`sha256:<64 hex>`) next to
   `tag` (multi-arch manifest list / OCI index digest, or the x86_64 manifest

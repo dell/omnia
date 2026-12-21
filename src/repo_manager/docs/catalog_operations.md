@@ -239,21 +239,35 @@ Update procedure for an image:
 
 #### How Repo Manager uses the digest
 
-Repo Manager still mirrors each image into Pulp by its `tag` (Pulp container
-remotes can filter by tag only), and then verifies the pinned `digest`:
+Repo Manager mirrors a pinned image into Pulp by its `digest`, not by its
+`tag`. The catalog digest decides what is downloaded, so a catalog keeps
+working after the upstream registry moves the tag to another image, for as
+long as the registry still serves the pinned digest. Images without a `digest`
+are still mirrored by `tag`.
 
-- An image is reused from Pulp only when the pinned digest is served for the
-  target architecture; a present tag alone is not enough.
+- The image's Pulp remote lists the pinned digest instead of the tag (Pulp
+  syncs a `sha256:` include as that exact manifest). A remote created by an
+  earlier release that still lists the pinned tag is changed to the digest on
+  the next run, so a moved upstream tag can no longer be synced.
+- The upstream tag is not checked before the sync. A digest the registry no
+  longer serves fails the sync; the worker log names the digest and the
+  registry, the image is reported `Failed`, and the other packages continue.
+- After the sync, the pinned digest must be present for the target
+  architecture. Repo Manager then sets the catalog `tag` on that digest in
+  Pulp (`pulp container repository tag`) and publishes the distribution, so
+  nodes that pull by tag receive the pinned image.
+- An image is reused from Pulp only when its tag in Pulp points to the pinned
+  digest and that digest serves the target architecture. A tag that points
+  elsewhere (for example after an earlier tag sync) is set to the digest again.
 - A malformed `digest` (not `sha256:` and 64 lowercase hex characters) fails
   the image before anything is downloaded.
-- After a sync, the pinned digest must be present for the target architecture
-  before the Pulp distribution is published. If it is absent, the catalog
-  digest is wrong or the upstream tag has moved, and in the same run:
+- If the synced digest does not serve the target architecture, in the same
+  run:
   - The Pulp repository version created by that sync is destroyed, so Pulp
     returns to its state before the sync. Other images, and tags of the same
     image that were already in Pulp, are not changed.
-  - A tag that had no earlier copy in Pulp is removed from the image remote,
-    and an image whose first sync failed is deleted from Pulp.
+  - A digest that had no earlier copy in Pulp is removed from the image
+    remote, and an image whose first sync failed is deleted from Pulp.
   - The image is reported `Failed` in `status.csv` and the group table, with
     the reason in the worker log and in `pulp_mirror_index.json`; the other
     packages of the context continue.
@@ -262,21 +276,23 @@ remotes can filter by tag only), and then verifies the pinned `digest`:
   - At the end of the run, the images that failed digest verification are
     listed and `repo_manager.yml` fails.
 
-  Re-pin the catalog with the procedure above and rerun; only those images are
-  processed again. If the automatic removal fails, the worker log says so;
-  remove the image with `--tags cleanup_repos -e "cleanup_containers=<image>"`
-  before rerunning.
+  Correct the catalog digest (or the image's `architecture` sources) and
+  rerun; only those images are processed again. If the automatic removal
+  fails, the worker log says so; remove the image with
+  `--tags cleanup_repos -e "cleanup_containers=<image>"` before rerunning.
 - `pulp_mirror_index.json` records the digest of each pinned image, so changing
   only the digest of an existing tag re-mirrors that image on the next run.
-- One `name:tag` with different digests in the selected catalogs fails before
-  any Pulp work. An entry without a digest counts as different from a pinned
-  entry, so pin the image in every selected catalog or in none.
-- Image entries without a `tag` are rejected; a digest-only Pulp remote would
-  mirror every upstream tag.
+- One `name:tag` pinned to different digests in the selected catalogs mirrors
+  both digests; both are pullable by digest, and the tag in Pulp points to the
+  digest synced last. A `name:tag` pinned in one selected catalog and unpinned
+  in another fails before any Pulp work, so pin the image in every selected
+  catalog or in none.
+- Image entries without a `tag` are rejected; a pinned image is published
+  under its tag.
 
 Pulp stores manifests unchanged, so `<image>@<digest>` pulled through the Pulp
-mirror resolves to the same digest. Nodes still pre-pull by tag in this
-release.
+mirror resolves to the same digest, and `<image>:<tag>` resolves to the pinned
+digest.
 
 ---
 
