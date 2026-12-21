@@ -178,7 +178,7 @@ def _write_two_subnet_inputs(tmp_path, rows):
 
 
 def test_api_endpoint_mode_follows_node_subnets_and_flat_keeps_vip(tmp_path):
-    """ORCH_UT_390: one node subnet keeps the VIP path; several select HAProxy."""
+    """ORCH_UT_390: one control-plane subnet keeps the VIP path; several select HAProxy."""
     control_plane = "service_kube_control_plane_rhel_10_2_x86_64"
     worker = "service_kube_node_rhel_10_2_x86_64"
     networks = [
@@ -189,8 +189,10 @@ def test_api_endpoint_mode_follows_node_subnets_and_flat_keeps_vip(tmp_path):
         {"FUNCTIONAL_GROUP_NAME": control_plane, "ADMIN_IP": "192.0.2.10"},
         {"FUNCTIONAL_GROUP_NAME": worker, "ADMIN_IP": "192.0.2.11"},
     ]
-    split = flat + [{"FUNCTIONAL_GROUP_NAME": worker, "ADMIN_IP": "198.51.100.11"}]
+    workers_elsewhere = flat + [{"FUNCTIONAL_GROUP_NAME": worker, "ADMIN_IP": "198.51.100.11"}]
+    split = flat + [{"FUNCTIONAL_GROUP_NAME": control_plane, "ADMIN_IP": "198.51.100.10"}]
     assert k8s_ha_validator.resolve_api_endpoint_mode(flat, networks) == "vip"
+    assert k8s_ha_validator.resolve_api_endpoint_mode(workers_elsewhere, networks) == "vip"
     assert k8s_ha_validator.resolve_api_endpoint_mode(split, networks) == "haproxy"
 
     _write_two_subnet_inputs(
@@ -207,7 +209,7 @@ def test_multi_subnet_does_not_require_vip(tmp_path):
     control_plane = "service_kube_control_plane_rhel_10_2_x86_64"
     worker = "service_kube_node_rhel_10_2_x86_64"
     _write_two_subnet_inputs(
-        tmp_path, [(control_plane, "192.0.2.10"), (worker, "198.51.100.11")]
+        tmp_path, [(control_plane, "192.0.2.10"), (control_plane, "198.51.100.10")]
     )
     assert not k8s_ha_validator.validate_deployed_cluster_ha(
         {"deployment": True, "enable_k8s_ha": True}, str(tmp_path)
@@ -217,7 +219,7 @@ def test_multi_subnet_does_not_require_vip(tmp_path):
         tmp_path,
         [
             (control_plane, "192.0.2.10"),
-            (worker, "198.51.100.11"),
+            (control_plane, "198.51.100.10"),
             (worker, "203.0.113.5"),
         ],
     )
@@ -250,7 +252,12 @@ def test_multi_subnet_with_enable_k8s_ha_false_is_rejected(tmp_path):
     control_plane = "service_kube_control_plane_rhel_10_2_x86_64"
     worker = "service_kube_node_rhel_10_2_x86_64"
     _write_two_subnet_inputs(
-        tmp_path, [(control_plane, "192.0.2.10"), (worker, "198.51.100.11")]
+        tmp_path,
+        [
+            (control_plane, "192.0.2.10"),
+            (control_plane, "198.51.100.10"),
+            (worker, "198.51.100.11"),
+        ],
     )
     errors = k8s_ha_validator.validate_deployed_cluster_ha(
         {"deployment": True, "enable_k8s_ha": False}, str(tmp_path)
@@ -277,7 +284,12 @@ def test_multi_subnet_with_enable_k8s_ha_true_is_accepted(tmp_path):
     control_plane = "service_kube_control_plane_rhel_10_2_x86_64"
     worker = "service_kube_node_rhel_10_2_x86_64"
     _write_two_subnet_inputs(
-        tmp_path, [(control_plane, "192.0.2.10"), (worker, "198.51.100.11")]
+        tmp_path,
+        [
+            (control_plane, "192.0.2.10"),
+            (control_plane, "198.51.100.10"),
+            (worker, "198.51.100.11"),
+        ],
     )
     errors = k8s_ha_validator.validate_deployed_cluster_ha(
         {"deployment": True, "enable_k8s_ha": True}, str(tmp_path)
@@ -296,7 +308,12 @@ def test_multi_subnet_with_enable_k8s_ha_absent_is_rejected(tmp_path):
     control_plane = "service_kube_control_plane_rhel_10_2_x86_64"
     worker = "service_kube_node_rhel_10_2_x86_64"
     _write_two_subnet_inputs(
-        tmp_path, [(control_plane, "192.0.2.10"), (worker, "198.51.100.11")]
+        tmp_path,
+        [
+            (control_plane, "192.0.2.10"),
+            (control_plane, "198.51.100.10"),
+            (worker, "198.51.100.11"),
+        ],
     )
     errors = k8s_ha_validator.validate_deployed_cluster_ha(
         {"deployment": True}, str(tmp_path)

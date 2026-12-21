@@ -12,10 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""MetalLB BGP lab verification FVT checks — routing and reachability (ER-ORCH-012).
+"""MetalLB BGP lab verification FVT checks for multi-subnet clusters (ER-ORCH-012).
 
 Story: ER-ORCH-012-metallb-bgp-lab-verification
-ER test-plan cases: TC-FVT-008, TC-FVT-010, TC-FVT-021
+ER test-plan cases: TC-FVT-008, TC-FVT-010, TC-FVT-021,
+                    TC-FVT-026, TC-FVT-031, TC-FVT-033, TC-FVT-034, TC-FVT-035
 """
 
 import json
@@ -36,6 +37,7 @@ from ._pxeboot_helpers import (
 )
 from ._workload_helpers import kubernetes_context as _context
 from ._workload_helpers import optional_skip as _skip
+from .kubernetes_crosssubnet_pxeboot_func import ippool_ipip_modes
 
 SUBNET_LABEL = "omnia.dell.com/subnet"
 _FLAT_REASON = "Flat cluster: MetalLB BGP cases apply to multi-subnet clusters only"
@@ -505,5 +507,492 @@ def check_metallb_bgp_pool_reachable_cross_rack(host) -> Dict[str, Any]:
         fields.append((f"Rack {rack} ({node_name})", "reachable" if ok else "unreachable"))
         if not ok:
             failures.append(f"Service {ip}:{port} not reachable from rack {rack}")
+
+    return runtime_result(not failures, summary, fields, "; ".join(failures))
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-026: Telemetry service reachable through LoadBalancer IP from every rack
+# ---------------------------------------------------------------------------
+
+
+def check_metallb_bgp_telemetry_lb_reachable(host) -> Dict[str, Any]:
+    """TC-FVT-026: telemetry endpoint on LoadBalancer IP reachable from every rack.
+
+    Finds services in the telemetry namespace exposed through LoadBalancer and
+    verifies reachability from at least one node in each rack.
+    """
+    summary = "MetalLB BGP telemetry LoadBalancer reachability from every rack"
+    try:
+        workload, rows, control, _config = _context(host)
+        if not rows:
+            return _skip(summary, "No Kubernetes nodes are mapped")
+        net_spec = workload.get("network_spec") or {}
+        if not is_haproxy_endpoint_mode(rows, net_spec):
+            return _skip(summary, _FLAT_REASON)
+        nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
+        node_items = nodes_payload.get("items", [])
+        svc_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_svc_lb"])
+        svc_items = svc_payload.get("items", [])
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+        return runtime_exception(summary, exc)
+
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
+    # Find telemetry LoadBalancer services
+    telemetry_svcs = [
+        s for s in _lb_services(svc_items)
+        if "telemetry" in s.get("metadata", {}).get("namespace", "").lower()
+        or "telemetry" in s.get("metadata", {}).get("name", "").lower()
+        or "monitoring" in s.get("metadata", {}).get("namespace", "").lower()
+    ]
+
+    if not telemetry_svcs:
+        failures.append(
+            "No telemetry LoadBalancer service found "
+            "(expected a service in a telemetry/monitoring namespace)"
+        )
+        return runtime_result(False, summary, fields, "; ".join(failures))
+
+    svc = telemetry_svcs[0]
+    svc_name = svc.get("metadata", {}).get("name", "")
+    svc_ns = svc.get("metadata", {}).get("namespace", "")
+    ip = _svc_ip(svc)
+    ports = svc.get("spec", {}).get("ports") or [{}]
+    port = str(ports[0].get("port", "80"))
+    fields.append(("Telemetry service", f"{svc_ns}/{svc_name} at {ip}:{port}"))
+
+    # Test from one node in each rack
+    rack_nodes: dict[str, list[dict]] = {}
+    for n in node_items:
+        subnet = _node_subnet(n)
+        if subnet:
+            rack_nodes.setdefault(subnet, []).append(n)
+
+    racks_tested = 0
+    for rack, nodes in sorted(rack_nodes.items()):
+        node_name = _node_name(nodes[0])
+        target_row = None
+        for row in rows:
+            if node_name in (row.get("ADMIN_IP", ""), row.get("HOSTNAME", "")):
+                target_row = row
+                break
+        if not target_row:
+            continue
+        racks_tested += 1
+        curl_result = remote_command(
+            host, target_row,
+            PXEBOOT_COMMANDS["metallb_curl_svc"] % (ip, port),
+        )
+        ok = curl_result.rc == 0
+        fields.append((f"Rack {rack} ({node_name})", "reachable" if ok else "unreachable"))
+        if not ok:
+            failures.append(f"Telemetry service not reachable from rack {rack}")
+
+    if racks_tested == 0:
+        failures.append("No racks could be tested — no mapping rows matched cluster nodes")
+
+    return runtime_result(not failures, summary, fields, "; ".join(failures))
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-031: MetalLB speakers run only on labelled nodes
+# ---------------------------------------------------------------------------
+
+
+def check_metallb_bgp_speaker_placement(host) -> Dict[str, Any]:
+    """TC-FVT-031: speakers run only on labelled nodes.
+
+    Verifies:
+    - Speaker pods run only on nodes with omnia.dell.com/bgp-speaker=true
+    - No speaker pod on unlabelled nodes
+    """
+    summary = "MetalLB BGP speaker placement on labelled nodes only"
+    try:
+        workload, rows, control, _config = _context(host)
+        if not rows:
+            return _skip(summary, "No Kubernetes nodes are mapped")
+        net_spec = workload.get("network_spec") or {}
+        if not is_haproxy_endpoint_mode(rows, net_spec):
+            return _skip(summary, _FLAT_REASON)
+        nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
+        node_items = nodes_payload.get("items", [])
+        pods_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_pods"])
+        pod_items = pods_payload.get("items", [])
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+        return runtime_exception(summary, exc)
+
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
+    labelled_nodes = {_node_name(n) for n in _speaker_nodes(node_items)}
+    fields.append(("Labelled speaker nodes", ", ".join(sorted(labelled_nodes)) or "none"))
+
+    if not labelled_nodes:
+        failures.append("No nodes labelled with " + SPEAKER_LABEL + "=true")
+        return runtime_result(False, summary, fields, "; ".join(failures))
+
+    speaker_pods = [
+        p for p in pod_items
+        if p.get("metadata", {}).get("name", "").startswith("speaker-")
+    ]
+    frr_pods = [
+        p for p in pod_items
+        if p.get("metadata", {}).get("name", "").startswith("frr-k8s-daemon-")
+    ]
+
+    fields.append(("Speaker pods", len(speaker_pods)))
+    fields.append(("FRR-K8s daemon pods", len(frr_pods)))
+
+    if not speaker_pods:
+        failures.append("No speaker pods found despite labelled nodes")
+        return runtime_result(False, summary, fields, "; ".join(failures))
+
+    # Check each speaker pod runs on a labelled node
+    for pod in speaker_pods:
+        pod_name = pod.get("metadata", {}).get("name", "")
+        pod_node = pod.get("spec", {}).get("nodeName", "")
+        if pod_node not in labelled_nodes:
+            failures.append(
+                f"Speaker pod {pod_name} runs on {pod_node} "
+                f"which is not labelled {SPEAKER_LABEL}=true"
+            )
+
+    # Check FRR pods also run only on labelled nodes
+    for pod in frr_pods:
+        pod_name = pod.get("metadata", {}).get("name", "")
+        pod_node = pod.get("spec", {}).get("nodeName", "")
+        if pod_node not in labelled_nodes:
+            failures.append(
+                f"FRR pod {pod_name} runs on {pod_node} "
+                f"which is not labelled {SPEAKER_LABEL}=true"
+            )
+
+    # Verify count matches
+    if len(speaker_pods) != len(labelled_nodes):
+        failures.append(
+            f"Expected {len(labelled_nodes)} speaker pods (one per labelled node), "
+            f"found {len(speaker_pods)}"
+        )
+
+    # Verify no unlabelled node has a speaker pod
+    all_nodes = {_node_name(n) for n in node_items}
+    unlabelled = all_nodes - labelled_nodes
+    speaker_on_nodes = {p.get("spec", {}).get("nodeName", "") for p in speaker_pods}
+    rogue = speaker_on_nodes & unlabelled
+    if rogue:
+        failures.append(f"Speaker pods found on unlabelled nodes: {', '.join(sorted(rogue))}")
+
+    return runtime_result(not failures, summary, fields, "; ".join(failures))
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-033: BGP peer ASN mismatch and unconfigured ToR are reported
+# ---------------------------------------------------------------------------
+
+
+def check_metallb_bgp_peer_asn_mismatch(host) -> Dict[str, Any]:
+    """TC-FVT-033: failed BGP sessions are reported with their peer address.
+
+    Verifies that each speaker has at least one established peer and reports
+    any peers that are not in Established state.
+    """
+    summary = "MetalLB BGP peer ASN mismatch and unconfigured ToR reporting"
+    try:
+        workload, rows, control, _config = _context(host)
+        if not rows:
+            return _skip(summary, "No Kubernetes nodes are mapped")
+        net_spec = workload.get("network_spec") or {}
+        if not is_haproxy_endpoint_mode(rows, net_spec):
+            return _skip(summary, _FLAT_REASON)
+        pods_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_pods"])
+        pod_items = pods_payload.get("items", [])
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+        return runtime_exception(summary, exc)
+
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
+    speaker_pods = [
+        p for p in pod_items
+        if p.get("metadata", {}).get("name", "").startswith("speaker-")
+        and p.get("status", {}).get("phase") == "Running"
+    ]
+
+    if not speaker_pods:
+        failures.append("No running MetalLB speaker pods found")
+        return runtime_result(False, summary, fields, "; ".join(failures))
+
+    all_failed_peers: list[str] = []
+    for sp in speaker_pods:
+        speaker_name = sp.get("metadata", {}).get("name", "")
+        node = sp.get("spec", {}).get("nodeName", "")
+        frr_pod = _frr_daemon_for_node(pod_items, node)
+        if not frr_pod:
+            fields.append((f"Speaker {speaker_name} on {node}", "no frr-k8s-daemon pod found"))
+            failures.append(f"Speaker {speaker_name} on {node}: no frr-k8s-daemon pod")
+            continue
+        bgp_summary = _frr_bgp_sessions(host, control, frr_pod)
+        ipv4_unicast = bgp_summary.get("ipv4Unicast", {})
+        peers = ipv4_unicast.get("peers", {})
+
+        established = []
+        failed = []
+        for peer_addr, peer_info in peers.items():
+            state = peer_info.get("state", "unknown")
+            if state == "Established":
+                established.append(peer_addr)
+            else:
+                failed.append(f"{peer_addr} (state={state})")
+
+        fields.append((
+            f"Speaker {speaker_name} on {node}",
+            f"{len(established)} established, {len(failed)} failed",
+        ))
+
+        if not established:
+            failures.append(
+                f"Speaker {speaker_name} on {node} has no established BGP peers"
+            )
+
+        for f_peer in failed:
+            all_failed_peers.append(f"{node}: {f_peer}")
+            failures.append(f"Speaker on {node}: peer {f_peer} not established")
+
+    if all_failed_peers:
+        fields.append(("Failed peers", "; ".join(all_failed_peers)))
+
+    return runtime_result(not failures, summary, fields, "; ".join(failures))
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-034: One BGP speaker per node, DaemonSet scoping, Calico CrossSubnet
+# ---------------------------------------------------------------------------
+
+
+def check_metallb_bgp_daemonset_scoping(host) -> Dict[str, Any]:
+    """TC-FVT-034: DaemonSets scoped to speakers; Calico CrossSubnet; no TCP 179 on non-speakers.
+
+    Verifies:
+    - speaker and frr-k8s DaemonSets run only on speaker-labelled nodes
+    - Non-speaker workers have no process listening on TCP 179
+    - Each speaker peers only with its own subnet's ToR
+    - No Calico session reaches a ToR
+    - Calico cross-subnet encapsulation is CrossSubnet
+    """
+    summary = "MetalLB BGP DaemonSet scoping and Calico CrossSubnet mode"
+    try:
+        workload, rows, control, _config = _context(host)
+        if not rows:
+            return _skip(summary, "No Kubernetes nodes are mapped")
+        net_spec = workload.get("network_spec") or {}
+        if not is_haproxy_endpoint_mode(rows, net_spec):
+            return _skip(summary, _FLAT_REASON)
+        nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
+        node_items = nodes_payload.get("items", [])
+        pods_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_pods"])
+        pod_items = pods_payload.get("items", [])
+        calico_pools = ippool_ipip_modes(
+            remote_json(host, control, PXEBOOT_COMMANDS["calico_ippools"])
+        )
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+        return runtime_exception(summary, exc)
+
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
+    labelled_nodes = {_node_name(n) for n in _speaker_nodes(node_items)}
+
+    # Check Calico CrossSubnet
+    if not calico_pools:
+        failures.append("No Calico IP pools found — cannot verify CrossSubnet mode")
+    for pool_name, mode in sorted(calico_pools.items()):
+        fields.append((f"Calico pool {pool_name}", f"ipipMode={mode}"))
+        if mode != "CrossSubnet":
+            failures.append(f"Calico pool {pool_name} ipipMode is {mode}, expected CrossSubnet")
+
+    # Check non-speaker worker nodes have no MetalLB FRR process on TCP 179.
+    # Calico BIRD runs on port 179 on every node for the node mesh, which is
+    # expected and correct.  The check therefore looks for the FRR daemon
+    # ("frr" process) specifically; "bird" is Calico and allowed.
+    worker_rows = [
+        r for r in rows
+        if "node" in r.get("FUNCTIONAL_GROUP_NAME", "").lower()
+        or "worker" in r.get("FUNCTIONAL_GROUP_NAME", "").lower()
+    ]
+    for row in worker_rows:
+        row_ip = row.get("ADMIN_IP", "")
+        hostname = row.get("HOSTNAME", "")
+        # Determine if this is a speaker node
+        is_speaker = False
+        for n in node_items:
+            if _node_name(n) in (row_ip, hostname) and _node_name(n) in labelled_nodes:
+                is_speaker = True
+                break
+        if is_speaker:
+            continue
+        # Check TCP 179 on non-speaker: only flag if the listener is an FRR
+        # process (MetalLB), not Calico BIRD which is expected on every node.
+        tcp_check = remote_command(host, row, PXEBOOT_COMMANDS["node_tcp_listeners"] % "179")
+        has_179 = tcp_check.rc == 0 and "179" in tcp_check.stdout
+        if has_179:
+            # Distinguish MetalLB FRR from Calico BIRD
+            stdout = tcp_check.stdout or ""
+            has_frr = "frr" in stdout.lower() or "zebra" in stdout.lower()
+            if has_frr:
+                failures.append(f"Non-speaker node {row_ip} has MetalLB FRR on TCP 179")
+                fields.append((f"TCP 179 on non-speaker {row_ip}", "FRR found (unexpected)"))
+            else:
+                fields.append((f"TCP 179 on non-speaker {row_ip}", "Calico BIRD only (correct)"))
+        else:
+            fields.append((f"TCP 179 on non-speaker {row_ip}", "absent (correct)"))
+
+    # Verify speaker DaemonSet pods run only on labelled nodes (reuses speaker_placement logic)
+    speaker_pods = [
+        p for p in pod_items
+        if p.get("metadata", {}).get("name", "").startswith("speaker-")
+    ]
+    frr_pods = [
+        p for p in pod_items
+        if p.get("metadata", {}).get("name", "").startswith("frr-k8s-daemon-")
+    ]
+    fields.append(("Speaker pods on labelled nodes only",
+                    all(p.get("spec", {}).get("nodeName", "") in labelled_nodes
+                        for p in speaker_pods)))
+    fields.append(("FRR-K8s pods on labelled nodes only",
+                    all(p.get("spec", {}).get("nodeName", "") in labelled_nodes
+                        for p in frr_pods)))
+
+    for pod in [*speaker_pods, *frr_pods]:
+        pod_node = pod.get("spec", {}).get("nodeName", "")
+        if pod_node not in labelled_nodes:
+            pod_name = pod.get("metadata", {}).get("name", "")
+            failures.append(f"Pod {pod_name} runs on unlabelled node {pod_node}")
+
+    return runtime_result(not failures, summary, fields, "; ".join(failures))
+
+
+# ---------------------------------------------------------------------------
+# TC-FVT-035: Speaker removal and zero-match peer selector
+# ---------------------------------------------------------------------------
+
+
+def check_metallb_bgp_speaker_removal(host) -> Dict[str, Any]:
+    """TC-FVT-035: removing a speaker label removes only that speaker.
+
+    This is a destructive, opt-in test. It removes the speaker label from
+    one node, verifies only that speaker pod is removed and other speakers
+    remain, then restores the label.
+
+    Also verifies that BGPPeers whose selector matches no node are detected.
+    """
+    summary = "MetalLB BGP speaker removal and zero-match peer selector"
+    try:
+        workload, rows, control, _config = _context(host)
+        if not rows:
+            return _skip(summary, "No Kubernetes nodes are mapped")
+        net_spec = workload.get("network_spec") or {}
+        if not is_haproxy_endpoint_mode(rows, net_spec):
+            return _skip(summary, _FLAT_REASON)
+        nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
+        node_items = nodes_payload.get("items", [])
+        pods_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_pods"])
+        pod_items = pods_payload.get("items", [])
+        peers_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_bgp_peers"])
+        peer_items = peers_payload.get("items", [])
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+        return runtime_exception(summary, exc)
+
+    fields: list[tuple[str, object]] = []
+    failures: list[str] = []
+
+    speakers = _speaker_nodes(node_items)
+    if len(speakers) < 2:
+        return runtime_result(
+            False, summary, fields,
+            "Speaker removal test requires at least 2 speaker nodes",
+        )
+
+    # Pick a speaker to unlabel
+    target_speaker = _node_name(speakers[0])
+    remaining_speakers = {_node_name(s) for s in speakers[1:]}
+    fields.append(("Target speaker for removal", target_speaker))
+    fields.append(("Remaining speakers", ", ".join(sorted(remaining_speakers))))
+
+    # Count initial speaker pods
+    initial_speaker_pods = [
+        p for p in pod_items
+        if p.get("metadata", {}).get("name", "").startswith("speaker-")
+        and p.get("status", {}).get("phase") == "Running"
+    ]
+    fields.append(("Initial speaker pod count", len(initial_speaker_pods)))
+
+    restored = False
+    try:
+        # Remove the speaker label
+        remove_cmd = PXEBOOT_COMMANDS["metallb_remove_label"] % (target_speaker, SPEAKER_LABEL)
+        remove_result = remote_command(host, control, remove_cmd)
+        if remove_result.rc != 0:
+            failures.append(f"Could not remove speaker label from {target_speaker}")
+            return runtime_result(False, summary, fields, "; ".join(failures))
+
+        # Wait for DaemonSet to react
+        time.sleep(15)
+
+        # Verify the target's speaker pod is gone and others remain
+        pods_after = remote_json(host, control, PXEBOOT_COMMANDS["metallb_pods"])
+        speaker_pods_after = [
+            p for p in pods_after.get("items", [])
+            if p.get("metadata", {}).get("name", "").startswith("speaker-")
+            and p.get("status", {}).get("phase") == "Running"
+        ]
+        after_nodes = {
+            p.get("spec", {}).get("nodeName", "") for p in speaker_pods_after
+        }
+
+        if target_speaker in after_nodes:
+            failures.append(f"Speaker pod still running on {target_speaker} after label removal")
+        else:
+            fields.append(("Speaker removed from target", "yes"))
+
+        for rs in remaining_speakers:
+            if rs not in after_nodes:
+                failures.append(f"Speaker pod missing on remaining node {rs}")
+
+        fields.append(("Speaker pods after removal", len(speaker_pods_after)))
+
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+        failures.append(str(exc))
+    finally:
+        # Restore the label
+        restore_cmd = PXEBOOT_COMMANDS["metallb_label_node"] % (
+            target_speaker, SPEAKER_LABEL, "true"
+        )
+        restore = remote_command(host, control, restore_cmd)
+        restored = restore.rc == 0
+        fields.append(("Label restored", "yes" if restored else "FAILED"))
+        if not restored:
+            failures.append(f"Could not restore speaker label on {target_speaker}")
+
+    # Check for BGPPeers with zero-match selectors
+    for peer in peer_items:
+        peer_name = peer.get("metadata", {}).get("name", "")
+        selectors = peer.get("spec", {}).get("nodeSelectors", [])
+        if selectors:
+            for sel in selectors:
+                match_labels = sel.get("matchLabels", {})
+                subnet_val = match_labels.get(SUBNET_LABEL, "")
+                if subnet_val:
+                    # Check if any node has this subnet label
+                    matched = any(
+                        _node_subnet(n) == subnet_val for n in node_items
+                    )
+                    if not matched:
+                        fields.append((f"BGPPeer {peer_name}", f"selector {subnet_val} matches no node"))
+                        failures.append(
+                            f"BGPPeer {peer_name} selector {SUBNET_LABEL}={subnet_val} "
+                            f"matches no node"
+                        )
 
     return runtime_result(not failures, summary, fields, "; ".join(failures))

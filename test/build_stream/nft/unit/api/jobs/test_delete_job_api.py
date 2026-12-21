@@ -17,6 +17,13 @@
 # pylint: disable=too-few-public-methods
 # pylint: disable=duplicate-code
 
+import uuid
+from unittest.mock import MagicMock
+
+import pytest
+
+from core.cleanup.exceptions import CleanupSubmissionFailedError
+
 
 
 class TestDeleteJobSuccess:
@@ -163,3 +170,30 @@ class TestDeleteJobClientIsolation:
         }
         verify_response = client.get(f"/api/v1/jobs/{job_id}", headers=verify_headers)
         assert verify_response.status_code == 200
+
+
+@pytest.mark.unit
+class TestDeleteJobQueueUnavailable:
+    """A configured queue that rejects cleanup returns a retryable 503."""
+
+    def test_submission_failure_returns_503(self, client, auth_headers):
+        from api.cleanup.dependencies import (  # pylint: disable=import-outside-toplevel
+            get_cleanup_job_use_case,
+        )
+        from main import app  # pylint: disable=import-outside-toplevel
+
+        use_case = MagicMock()
+        use_case.execute.side_effect = CleanupSubmissionFailedError("group-1")
+        app.dependency_overrides[get_cleanup_job_use_case] = lambda: use_case
+
+        response = client.delete(
+            f"/api/v1/jobs/{uuid.uuid4()}",
+            headers={
+                "Authorization": auth_headers["Authorization"],
+                "X-Correlation-Id": auth_headers["X-Correlation-Id"],
+            },
+        )
+
+        assert response.status_code == 503
+        assert response.json()["detail"]["error"] == "CLEANUP_SUBMISSION_FAILED"
+        use_case.execute.assert_called_once()

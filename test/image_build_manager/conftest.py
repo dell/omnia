@@ -131,6 +131,8 @@ _TC_ID_MAP.update(
         "test_s3_naming_image_thrillhouse_x86_64": TEST_CASES[
             "s3_naming_th_x86_64"
         ]["id"],
+        "test_target_config_validates_on_oim": TEST_CASES["oci_target_config"]["id"],
+        "test_external_registry_variant": TEST_CASES["oci_registry_variants"]["id"],
     }
 )
 
@@ -154,7 +156,7 @@ def _registered_test_case_id(item):
         deploy_key = f"deploy_{deploy_tag}" if deploy_tag else "deploy_full"
         return TEST_CASES.get(deploy_key, {}).get("id", "")
 
-    return _TC_ID_MAP.get(item.name, "")
+    return _TC_ID_MAP.get(item.name) or _TC_ID_MAP.get(getattr(item, "originalname", ""), "")
 
 
 # =============================================================================
