@@ -458,11 +458,7 @@ def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
     if etcd_healthy:
         fields.append(("etcd recovery time", f"≤{elapsed_etcd:.0f}s"))
     elif etcd_pod:
-        # Only add the timeout failure when we actually tried to poll etcd
-        failures.append(
-            f"etcd did not become fully healthy within "
-            f"{ETCD_HEALTH_WAIT_TIMEOUT_SECONDS}s after the rebooted node rejoined"
-        )
+        failures.append(f"etcd not healthy within {ETCD_HEALTH_WAIT_TIMEOUT_SECONDS}s after the node rejoined")
 
     return _nft_result(not failures, summary, fields, "; ".join(failures))
 
@@ -496,32 +492,21 @@ def check_no_credentials_in_logs(host) -> dict[str, Any]:
             "find %s/%s -name '*.yml' -o -name '*.yaml' 2>/dev/null",
             omnia_data_path, src_dir,
         )
-        task_files = [
-            line.strip()
-            for line in (find_result.stdout or "").splitlines()
-            if line.strip()
-        ]
+        task_files = [ln.strip() for ln in (find_result.stdout or "").splitlines() if ln.strip()]
         fields.append((f"Ansible task files scanned ({src_dir})", len(task_files)))
 
         if not task_files:
-            failures.append(
-                f"No Ansible task files found under {omnia_data_path}/{src_dir} — "
-                "cannot verify no_log compliance (check that the orchestrator source is installed)"
-            )
+            failures.append(f"No Ansible task files under {omnia_data_path}/{src_dir}; cannot verify no_log")
 
         violations: list[str] = []
         for task_file in task_files:
             cat_result = run_on_host(host, "cat %s 2>/dev/null", task_file)
             if cat_result.rc != 0:
                 continue
-            content = cat_result.stdout or ""
-            blocks = re.split(r'\n(?=\s*-\s+name:)', content)
-            for block in blocks:
-                if _CREDENTIAL_TASK_PATTERN.search(block):
-                    if not _NO_LOG_PATTERN.search(block):
-                        name_match = re.search(r'-\s+name:\s+(.+)', block)
-                        task_name = name_match.group(1).strip() if name_match else "(unnamed)"
-                        violations.append(f"{task_file}: task '{task_name}'")
+            for block in re.split(r'\n(?=\s*-\s+name:)', cat_result.stdout or ""):
+                if _CREDENTIAL_TASK_PATTERN.search(block) and not _NO_LOG_PATTERN.search(block):
+                    name_match = re.search(r'-\s+name:\s+(.+)', block)
+                    violations.append(f"{task_file}: task '{name_match.group(1).strip() if name_match else '(unnamed)'}'")
 
         if violations:
             fields.append(("Tasks missing no_log", len(violations)))
