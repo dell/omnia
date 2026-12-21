@@ -40,7 +40,7 @@
 # Step 1: Validate the host and Pulp state before cleanup.
 - name: Validate Pulp cleanup prerequisites
   hosts: oim
-  connection: ssh
+  connection: local
   gather_facts: false
   tags: always
   vars_files:
