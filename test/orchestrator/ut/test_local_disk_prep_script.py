@@ -447,7 +447,7 @@ def test_nfs_not_mounted_fails_before_touching_a_disk(node):
 
     result = node.run(*node.args("kafka"))
 
-    _failed(node, result, f"the NFS mount {NFS_DIR} could not be confirmed")
+    _failed(node, result, f"the NFS mount {node.root} could not be confirmed")
 
 
 def test_node_missing_from_the_map_fails_by_name(node):
