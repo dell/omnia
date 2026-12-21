@@ -18,8 +18,14 @@ Story: ER-ORCH-012-external-ip-range-validation
 Parent issue: #6125
 ER test-plan cases:
   TC-UT-008  pod_external_ip_range: disjoint, list-value, overlap-DHCP, overlap-mapped-node
-  TC-UT-012  Overlap checks: pod/service CIDR, declared network (BGP mode)
-  TC-UT-013  Boundary cases: adjacent, /32, host-bits, equal-to-subnet, supernet, gateway
+  TC-UT-012  Overlap checks: pod/service CIDR
+  TC-UT-013  Boundary cases: adjacent, /32, host-bits, equal-to-subnet, supernet
+
+NOT YET COVERED (validator does not implement these checks):
+  TC-UT-012  overlap with declared BGP network (V823) — the validator only compares
+             the external range against OIM, mapped-node and DHCP addresses, not
+             against declared admin subnets themselves.
+  TC-UT-013  gateway address conflict — no gateway-overlap check exists in the validator.
 
 NOTE: These tests validate the validator as it stands today (single-CIDR string input).
 ER-ORCH-012 revision 13 changes pod_external_ip_range to a list of named pools (FR-3);
@@ -110,7 +116,7 @@ def _make_project(
     pxe_mapping = _PXE_MAPPING_TEMPLATE.format(
         admin_ip=admin_ip, worker_ip=worker_ip,
     )
-    orch_config = _ORCHESTRATOR_CONFIG_TEMPLATE.format(project_dir=str(tmp_path))
+    orch_config = _ORCHESTRATOR_CONFIG_TEMPLATE.format(project_dir=Path(tmp_path).as_posix())
     for name, content in (
         ("network_spec.yml", network_spec),
         ("omnia_config.yml", omnia_config),
@@ -163,6 +169,10 @@ def _run_validation(
     ]
     # Load mapping rows so ADMIN_IP and BMC_IP conflicts are checked
     mapping_rows = load_pxe_mapping_rows(project_dir)
+    assert mapping_rows, (
+        f"Mapping rows failed to load from {project_dir} — "
+        "address-conflict tests require at least one row"
+    )
     _validate_k8s_networks(clusters, project_dir, mapping_rows, errors, None)
     return errors
 
@@ -173,7 +183,7 @@ def _run_validation(
 
 
 class TestPodExternalIpRangeFormat:
-    """ORCH_UT_530: pod_external_ip_range must be a string; list values are rejected."""
+    """ORCH_UT_533: pod_external_ip_range must be a string; list values are rejected."""
 
     def test_valid_cidr_produces_no_errors(self, tmp_path):
         """TC-UT-008 (a): a well-formed disjoint CIDR passes validation."""
@@ -289,7 +299,7 @@ class TestPodExternalIpRangeFormat:
 
 
 class TestPodExternalIpRangeOverlapChecks:
-    """ORCH_UT_531: external pool must not overlap pod CIDR, service CIDR, or declared nets."""
+    """ORCH_UT_534: external pool must not overlap pod CIDR, service CIDR, or declared nets."""
 
     def test_overlapping_pod_cidr_rejected(self, tmp_path):
         """TC-UT-012 (a): external pool overlapping pod CIDR is rejected naming both fields."""
@@ -341,6 +351,7 @@ class TestPodExternalIpRangeOverlapChecks:
 
     @pytest.mark.xfail(
         strict=True,
+        raises=AssertionError,
         reason=(
             "FR-3 host-bits rejection not yet implemented in the validator. "
             "The validator currently normalises 192.168.10.5/24 to 192.168.10.0/24 silently "
@@ -406,7 +417,7 @@ class TestPodExternalIpRangeOverlapChecks:
 
 
 class TestPodExternalIpRangeBoundaryCases:
-    """ORCH_UT_532: boundary inputs for pod_external_ip_range."""
+    """ORCH_UT_535: boundary inputs for pod_external_ip_range."""
 
     def test_pool_equal_to_declared_node_subnet_rejected(self, tmp_path):
         """TC-UT-013 (a): pool matching a declared node subnet overlaps mapped IPs."""
@@ -426,6 +437,12 @@ class TestPodExternalIpRangeBoundaryCases:
             "Expected a validation error for external pool matching the node subnet "
             "(OIM, DHCP or mapped-node conflicts)"
         )
+        combined = " ".join(errors)
+        # The pool covers the entire subnet so it must catch OIM, DHCP or mapped-node conflicts
+        assert any(
+            fragment in combined
+            for fragment in ("192.168.10.10", "192.168.10.1", "192.168.10.100")
+        ), f"Error must name a conflicting address (OIM, DHCP or mapped node): {errors}"
 
     def test_adjacent_non_overlapping_ranges_pass(self, tmp_path):
         """TC-UT-013 (b): adjacent non-overlapping ranges produce no errors.
@@ -505,6 +522,12 @@ class TestPodExternalIpRangeBoundaryCases:
             service_cidr="10.96.0.0/12",
         )
         assert errors, "Expected errors for supernet pool conflicting with node addresses"
+        combined = " ".join(errors)
+        # The supernet covers everything — must catch at least OIM or mapped-node conflict
+        assert any(
+            fragment in combined
+            for fragment in ("192.168.10.10", "192.168.10.1", "192.168.10.100")
+        ), f"Error must name a conflicting address: {errors}"
 
     def test_pool_equal_to_service_cidr_rejected(self, tmp_path):
         """TC-UT-013 (f): pool equal to service CIDR is rejected naming both fields."""
