@@ -140,7 +140,9 @@ _CAUSE_MAX_CHARS = 240
 def _short_cause(*texts) -> str:
     """Return a short, redacted, one-line cause from an error or details text.
 
-    The pytest ``E`` line wins, otherwise the first non-empty line is used.
+    The pytest ``E`` line wins, otherwise the first non-empty line is used. The
+    ``Teardown error:`` header that ``record_teardown_failure`` writes is skipped, so
+    the cause is the failure under it and not the header.
     """
     for text in texts:
         lines = [
@@ -150,9 +152,12 @@ def _short_cause(*texts) -> str:
         ]
         if not lines:
             continue
+        prefix = ""
+        if lines[0] == "Teardown error:" and len(lines) > 1:
+            prefix, lines = "Teardown error: ", lines[1:]
         pytest_lines = [ln for ln in lines if ln.startswith("E ")]
         line = pytest_lines[-1][2:].strip() if pytest_lines else lines[0]
-        return _redact_sensitive(line)[:_CAUSE_MAX_CHARS]
+        return _redact_sensitive(prefix + line)[:_CAUSE_MAX_CHARS]
     return ""
 
 
@@ -169,19 +174,24 @@ def _redact_report_fields(report: Dict[str, Any]):
     Server keys, IPs and hostnames stay as they are: they identify the target.
     """
     def redact(container, key):
-        if isinstance(container.get(key), str):
+        if isinstance(container, dict) and isinstance(container.get(key), str):
             container[key] = _redact_sensitive(container[key])
 
+    def entries(container, key):
+        """Return the dict entries of a list of a loaded (possibly older) report."""
+        items = container.get(key) if isinstance(container, dict) else None
+        return [item for item in items or [] if isinstance(item, dict)]
+
     for server in (report.get("servers") or {}).values():
-        for run in server.get("runs", []):
-            for module in run.get("modules", []):
+        for run in entries(server, "runs"):
+            for module in entries(run, "modules"):
                 redact(module, "playbook_logs")
-                for result in module.get("results", []):
+                for result in entries(module, "results"):
                     redact(result, "details")
                     redact(result, "error")
-                    for field in result.get("detail_fields") or []:
+                    for field in entries(result, "detail_fields"):
                         redact(field, "value")
-                    for attempt in result.get("previous_attempts") or []:
+                    for attempt in entries(result, "previous_attempts"):
                         redact(attempt, "cause")
 
 

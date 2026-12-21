@@ -371,7 +371,9 @@ def pytest_runtest_makereport(item, call):
     if result.when == "teardown":
         # A fixture teardown error arrives after the test body already passed.
         if result.failed and get_current_report():
-            get_current_report().record_teardown_failure(item.name, str(result.longrepr))
+            get_current_report().record_teardown_failure(
+                item.name, str(result.longrepr), node_id=item.nodeid
+            )
         return
 
     # Record the call, a skipped setup, and a failed setup (a passed setup is silent).
@@ -391,6 +393,7 @@ def pytest_runtest_makereport(item, call):
             report.add_result({
                 "tc_id": tc_id,
                 "test_name": item.name,
+                "node_id": item.nodeid,
                 "status": status,
                 "duration": getattr(result, "duration", 0),
                 "details": get_test_output(),
