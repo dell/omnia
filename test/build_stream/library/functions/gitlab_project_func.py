@@ -36,6 +36,7 @@ from library.functions.gitlab_ssh_func import (
     get_gitlab_config,
     get_gitlab_root_token,
     gitlab_tls,
+    url_host,
 )
 from library.vars.common_vars import (
     GITLAB_API_VERSION,
@@ -243,7 +244,7 @@ def _api_context(host, gitlab_config: Dict[str, str]) -> Dict[str, Any]:
         return {"error": str(exc)}
     project_name = gitlab_config.get("gitlab_project_name", "omnia-catalog")
     return {
-        "api_url": (f"https://{gitlab_config.get('gitlab_host', '')}:"
+        "api_url": (f"https://{url_host(gitlab_config.get('gitlab_host', ''))}:"
                     f"{gitlab_config.get('gitlab_https_port', '443')}/api/{GITLAB_API_VERSION}"),
         "headers": {"PRIVATE-TOKEN": token_result["token"]},
         "tls": tls,
