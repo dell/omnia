@@ -29,6 +29,7 @@ from library.vars.pxeboot_vars import (
 )
 
 CONTROL = "service_kube_control_plane_first_rhel_10_2_x86_64"
+CONTROL_SECONDARY = "service_kube_control_plane_rhel_10_2_x86_64"
 WORKER = "service_kube_node_rhel_10_2_x86_64"
 NETWORK_SPEC = {
     "Networks": [
@@ -58,17 +59,20 @@ def _row(name, address, group=WORKER):
     }
 
 
-MULTI_SUBNET_ROWS = [
+WORKERS_ELSEWHERE_ROWS = [
     _row("cp-1", "192.0.2.10", CONTROL),
     _row("worker-1", "198.51.100.20"),
     _row("worker-2", "203.0.113.30"),
 ]
+MULTI_SUBNET_ROWS = [*WORKERS_ELSEWHERE_ROWS, _row("cp-2", "198.51.100.30", CONTROL_SECONDARY)]
 FLAT_ROWS = [_row("cp-1", "192.0.2.10", CONTROL), _row("worker-1", "192.0.2.20")]
 
 
 def test_endpoint_mode_follows_node_subnets():
-    """ORCH_UT_399: One node subnet is vip; several node subnets are haproxy."""
+    """ORCH_UT_399: One control-plane subnet is vip (workers anywhere); several are haproxy."""
     assert helpers.api_endpoint_mode(FLAT_ROWS, NETWORK_SPEC) == "vip"
+    assert helpers.api_endpoint_mode(WORKERS_ELSEWHERE_ROWS, NETWORK_SPEC) == "vip"
+    assert not helpers.is_haproxy_endpoint_mode(WORKERS_ELSEWHERE_ROWS, NETWORK_SPEC)
     assert helpers.api_endpoint_mode(MULTI_SUBNET_ROWS, NETWORK_SPEC) == "haproxy"
     assert helpers.is_haproxy_endpoint_mode(MULTI_SUBNET_ROWS, NETWORK_SPEC)
     assert not helpers.is_haproxy_endpoint_mode(FLAT_ROWS, NETWORK_SPEC)
@@ -257,6 +261,7 @@ frontend apiserver
 backend apiservers
   default-server inter 3s fall 3 rise 2 check check-ssl verify none
   server cp-1 192.0.2.10:6443
+  server cp-2 198.51.100.30:6443
 """
 HEALTHY_SYNC = (
     f"config_md5={CENTRAL_MD5}\nhaproxy=running\nreloader=running\n"
@@ -292,7 +297,7 @@ def test_haproxy_config_parser_ignores_timeout_server():
     """ORCH_UT_486: Only `server <name> <ip>:<port>` lines are backends, not `timeout server`."""
     config = helpers.parse_haproxy_config(CENTRAL_CONFIG)
     assert config["binds"] == ["127.0.0.1:16443"]
-    assert config["backends"] == [("cp-1", "192.0.2.10", 6443)]
+    assert config["backends"] == [("cp-1", "192.0.2.10", 6443), ("cp-2", "198.51.100.30", 6443)]
     values, text = helpers.split_haproxy_config_probe(_central_output())
     assert values["config_md5"] == CENTRAL_MD5 and values["config_valid"] == "ok"
     assert text.startswith("defaults")
