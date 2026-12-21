@@ -23,8 +23,15 @@ they accept and reject the same values with the same message.
 Hosted GitLab narrows that rule: ``gitlab_mode: hosted`` refuses an IPv6
 literal, because GitLab Omnibus cannot serve one (``hosted_host_error``).
 
-The same module holds the external GitLab URL rule (FR-5.1: hostname, IPv4
-or bracketed IPv6) and the hosted GitLab identity plan (FR-3.1: IP entry for
+The module also holds a separate rule for ``gitlab_external_url`` (FR-5.1).
+That field is the HTTPS URL of an external GitLab application, not a host
+value: ``external_url_error`` checks the scheme, the host part (a hostname,
+an IPv4 address or a bracketed IPv6 address), the port and the path, and is
+used only in ``gitlab_mode: external``. It shares only the address checks of
+its host part with the host rule; ``gitlab_host`` is never checked as a URL
+and ``gitlab_external_url`` is never checked as a host.
+
+The module also holds the hosted GitLab identity plan (FR-3.1: IP entry for
 a literal, DNS entry for a hostname, OIM identities only when GitLab runs on
 the OIM).
 
@@ -323,7 +330,8 @@ def gitlab_base_url(gitlab_host: str, port: object = 443) -> str:
 
 
 # --------------------------------------------------------------------------
-# External GitLab URL (ER-BSM-006 FR-5.1, ER-BSM-003 external mode)
+# External GitLab URL (ER-BSM-006 FR-5.1, ER-BSM-003 external mode).
+# A separate rule from the gitlab_host rule above: the value is a URL.
 # --------------------------------------------------------------------------
 EXTERNAL_URL_FIELD = "gitlab_external_url"
 EXTERNAL_URL_BRACKET_RULE = "IPv6 literals must be bracketed"

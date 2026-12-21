@@ -22,7 +22,10 @@ _NAMESPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_
 
 
 def external_url_error(value: str) -> str:
-    """Return why gitlab_external_url is rejected, or an empty string (shared host rule).
+    """Return why gitlab_external_url is rejected, or an empty string.
+
+    Uses the external GitLab URL rule of host_rule.py, which is separate from
+    the gitlab_host rule.
 
     A hostname, an IPv4 address or a bracketed IPv6 address is accepted; an
     unbracketed IPv6 literal fails with "IPv6 literals must be bracketed".

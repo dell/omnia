@@ -21,7 +21,9 @@ Validates cross-field constraints that cannot be expressed in JSON Schema:
     IPv6 (ER-BSM-006 FR-2.1, FR-7.2; see host_rule.py)
   - gitlab_mode hosted requires gitlab_host and refuses an IPv6 literal, which
     GitLab Omnibus cannot serve (see host_rule.hosted_host_error); external requires
-    gitlab_external_url and gitlab_project_namespace (ER-BSM-003)
+    gitlab_external_url and gitlab_project_namespace (ER-BSM-003); gitlab_external_url
+    is checked as an HTTPS URL by the separate URL rule (host_rule.external_url_error),
+    not by the host rule
   - gitlab_ca_cert_path, when set, must be an existing PEM CA bundle
   - Port numbers must be valid
   - The same-host warning compares resolved addresses, not strings

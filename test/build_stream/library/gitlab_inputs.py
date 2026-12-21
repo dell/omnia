@@ -41,7 +41,9 @@ GITLAB_BLOCK_KEYS = {"expected_mode", "token_min_days_remaining"}
 
 _NAMESPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*$")
 
-# The product host rule (ER-BSM-006 FR-2.1): hostname, IPv4 or unbracketed IPv6.
+# The product rules in host_rule.py: the gitlab_host rule (ER-BSM-006 FR-2.1:
+# hostname, IPv4 or unbracketed IPv6) and the separate gitlab_external_url rule
+# (FR-5.1: an HTTPS URL).
 # host_rule.py uses the standard library only, so this module stays dependency-free.
 _HOST_RULE_PATH = (
     Path(__file__).resolve().parents[3] / "src" / "build_stream" / "plugins" / "module_utils"
