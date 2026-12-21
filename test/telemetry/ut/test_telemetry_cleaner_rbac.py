@@ -88,18 +88,28 @@ def test_telemetry_cleaner_rbac_no_cluster_roles():
 
 
 def test_telemetry_cleaner_rbac_permissions():
-    """Verify Role rules restrict operations to pods and PVCs in telemetry."""
+    """Verify Role rules restrict operations to exact pods and PVCs in telemetry."""
     docs = _render_rbac_docs()
     role = next(doc for doc in docs if doc.get("kind") == "Role")
     rules = role.get("rules", [])
+
+    assert len(rules) == 2, f"Expected exactly 2 rules in pod-cleaner-role, found {len(rules)}"
 
     rule_resources = {
         tuple(sorted(r.get("resources", []))): set(r.get("verbs", []))
         for r in rules
     }
 
+    assert set(rule_resources.keys()) == {("pods",), ("persistentvolumeclaims",)}, (
+        "Rules must only cover 'pods' and 'persistentvolumeclaims'"
+    )
+
     pods_verbs = rule_resources.get(("pods",), set())
-    assert {"get", "list", "create", "patch", "delete"}.issubset(pods_verbs)
+    assert pods_verbs == {"get", "list", "create", "patch", "delete"}, (
+        f"Unexpected verbs on pods: {pods_verbs}"
+    )
 
     pvc_verbs = rule_resources.get(("persistentvolumeclaims",), set())
-    assert {"get", "list"}.issubset(pvc_verbs)
+    assert pvc_verbs == {"get", "list"}, (
+        f"Unexpected verbs on PVCs: {pvc_verbs}"
+    )
