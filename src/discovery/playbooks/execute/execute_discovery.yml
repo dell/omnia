@@ -15,7 +15,7 @@
 # execute_discovery.yml -- Execute BMC discovery.
 # Routes the BMC discovery pipeline by the discovery_mechanism selected in
 # discovery_config.yml: ome (default) or omrs run the console role
-# (ome_discovery); magellan runs direct iDRAC Redfish (magellan_discovery).
+# (ome_discovery); idrac (formerly magellan) runs direct iDRAC Redfish (magellan_discovery).
 #
 # Standalone usage:
 #   cd src/discovery/playbooks/execute
@@ -37,7 +37,7 @@
         name: discovery_credentials
       when: not (discovery_setup_done | default(false) | bool)
 
-- name: Execute BMC Discovery (OME, OMRS or Magellan)
+- name: Execute BMC Discovery (OME, OMRS or iDRAC)
   hosts: localhost
   connection: local
   gather_facts: true
@@ -47,12 +47,12 @@
         name: ome_discovery
       when: (discovery_mechanism | default('ome')) in ['ome', 'omrs']
 
-    - name: Include Magellan discovery role (direct iDRAC Redfish)
+    - name: Include iDRAC discovery role (direct iDRAC Redfish)
       ansible.builtin.include_role:
         name: magellan_discovery
-      when: (discovery_mechanism | default('ome')) == 'magellan'
+      when: (discovery_mechanism | default('ome')) == 'idrac'
 
     - name: Fail on unsupported discovery mechanism
       ansible.builtin.fail:
-        msg: "Unsupported discovery_mechanism: '{{ discovery_mechanism | default('ome') }}'. Use 'ome', 'omrs' or 'magellan'."
-      when: (discovery_mechanism | default('ome')) not in ['ome', 'omrs', 'magellan']
+        msg: "Unsupported discovery_mechanism: '{{ discovery_mechanism | default('ome') }}'. Use 'ome', 'omrs' or 'idrac'."
+      when: (discovery_mechanism | default('ome')) not in ['ome', 'omrs', 'idrac']

@@ -128,11 +128,11 @@ class TestRepoStructure:
 class TestInputTemplateContent:
     """Validate the content of input template files."""
 
-    def test_discovery_config_has_ome_ip(self):
-        """discovery_config.yml must define the ome_ip field."""
+    def test_discovery_config_has_ome_host(self):
+        """discovery_config.yml must define the ome_host field."""
         config_file = SRC_DIR / "input" / "discovery_config.yml"
         data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
-        assert "ome_ip" in data, "discovery_config.yml missing ome_ip field"
+        assert "ome_host" in data, "discovery_config.yml missing ome_host field"
 
     def test_network_spec_has_networks(self):
         """network_spec.yml must define the Networks list."""

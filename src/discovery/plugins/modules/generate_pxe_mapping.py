@@ -105,7 +105,7 @@ options:
         type: bool
         default: false
     discovery_mechanism:
-        description: Discovery mechanism (ome or magellan). Controls how FUNCTIONAL_GROUP_NAME and GROUP_NAME are resolved.
+        description: Discovery mechanism (ome, omrs or idrac). Controls how FUNCTIONAL_GROUP_NAME and GROUP_NAME are resolved.
         required: false
         type: str
         default: "ome"
@@ -574,7 +574,7 @@ def main() -> None:
             # Select the functional-group SOURCE field based on discovery mechanism.
             # Magellan reads a dedicated FUNCTIONAL_GROUP column from admin_inventory.csv;
             # OME uses the device's static group name.
-            if discovery_mechanism == "magellan":
+            if discovery_mechanism == "idrac":
                 server_group = server.get('functional_group', '').strip()
             else:
                 server_group = server.get('group_name', '').strip()
@@ -612,7 +612,7 @@ def main() -> None:
                 resolved_functional_group = fallback_fg
 
             # Derive GROUP_NAME (Scalable Unit).
-            if discovery_mechanism == "magellan":
+            if discovery_mechanism == "idrac":
                 # Magellan provides GROUP_NAME directly from admin_inventory.csv.
                 resolved_group_name = server.get('group_name', '').strip() or group_name
             else:

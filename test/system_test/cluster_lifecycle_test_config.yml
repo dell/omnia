@@ -44,10 +44,10 @@ use_discovery_mapping: true
 # THEME SETTINGS  (written into the FVT suites' test_config.yml by --configure)
 # =============================================================================
 cluster_lifecycle:
-  # Discovery mechanism: "ome", "omrs", or "magellan".
+  # Discovery mechanism: "ome", "omrs", or "idrac".
   # Written into test/discovery/test_config.yml by --configure.
   # Only the selected mechanism's console/iDRAC access and credentials are
-  # required. Set to match the lab: "magellan" on clusters with no console,
+  # required. Set to match the lab: "idrac" on clusters with no console,
   # "omrs" where OMRS is available, "ome" (default) elsewhere.
   discovery_mechanism: "ome"
 

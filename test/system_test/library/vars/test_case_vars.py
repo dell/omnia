@@ -414,14 +414,14 @@ TEST_CASES = {
         "step": (_TEL, ("deploy", "verify", "--suite", "sources", "--marker", "sfm")),
     },
     # ============================================================ theme cluster_lifecycle
-    # Discovery: run the selected mechanism (ome/omrs/magellan), then verify
+    # Discovery: run the selected mechanism (ome/omrs/idrac), then verify
     # the mapping, XNAME column, status and mechanism-specific outputs.
     # Runs before SVT_CLUSTER_LIFECYCLE_014 (use_discovery_mapping), which
     # copies the mapping to the orchestrator input.
     "cluster_lifecycle_discovery_exec": {
         "id": "SVT_CLUSTER_LIFECYCLE_019", "order": 3001, "stage": "deploy_slurm_cluster",
         "title": "Discovery: execute the selected mechanism "
-                 "(ome, omrs or magellan)",
+                 "(ome, omrs or idrac)",
         "step": ("discovery", ("execute", "exec")),
         "skip_unless": "use_discovery_mapping",
     },

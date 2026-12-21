@@ -29,12 +29,13 @@ oim_ssh_port: 22
 clone_path: "/root/omnia"
 
 # Discovery mechanism under test: "ome" (Dell OpenManage Enterprise),
-# "omrs" (Dell OpenManage Rack Scale), or "magellan" (direct iDRAC Redfish).
+# "omrs" (Dell OpenManage Rack Scale), or "idrac" (direct iDRAC Redfish;
+# "magellan" is no longer accepted).
 # Passed to discovery.yml as -e discovery_mechanism and used by FVT to
 # decide which verification tests run and which are skipped.
-# Console mechanisms (ome/omrs) use REST API checks; magellan verifies
+# Console mechanisms (ome/omrs) use REST API checks; idrac verifies
 # admin inventory, Redfish config and direct iDRAC collection outputs.
-# The console IP (ome_ip / omrs_ip) and its credentials come from
+# The console address (ome_host / omrs_host) and its credentials come from
 # discovery_config.yml and discovery_credentials.yml on the target.
 discovery_mechanism: "ome"
 

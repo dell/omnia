@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for the discovery_mechanism (ome | omrs | magellan) parameter.
+"""Unit tests for the discovery_mechanism (ome | omrs | idrac) parameter.
 
 Covers the live L2 validation flow, the per-mechanism behavior of the
 inventory client (REST API prefix, labels, session handling), and the
@@ -70,56 +70,73 @@ inventory = _load_module(
 class TestLiveValidationFlow:
     """The flow module is the validator the Ansible module actually calls."""
 
-    def test_default_mechanism_requires_ome_ip(self):
-        errors = flow.validate_discovery_config({}, LOGGER)
+    def test_default_mechanism_requires_ome_host(self):
+        errors, _warnings = flow.validate_discovery_config({}, LOGGER)
         assert errors == [
-            "discovery_config: ome_ip is required when discovery_mechanism is 'ome'."
+            "discovery_config: ome_host is required when discovery_mechanism is 'ome'."
         ]
 
-    def test_omrs_mechanism_requires_omrs_ip(self):
-        errors = flow.validate_discovery_config(
-            {"discovery_mechanism": "omrs", "ome_ip": "10.0.0.1"}, LOGGER
+    def test_omrs_mechanism_requires_omrs_host(self):
+        errors, _warnings = flow.validate_discovery_config(
+            {"discovery_mechanism": "omrs", "ome_host": "10.0.0.1"}, LOGGER
         )
         assert errors == [
-            "discovery_config: omrs_ip is required when discovery_mechanism "
+            "discovery_config: omrs_host is required when discovery_mechanism "
             "is 'omrs'."
         ]
 
-    def test_omrs_mechanism_ignores_ome_ip(self):
+    def test_omrs_mechanism_ignores_ome_host(self):
         config = {
             "discovery_mechanism": "omrs",
-            "omrs_ip": "192.168.1.101",
-            "ome_ip": "",
+            "omrs_host": "192.168.1.101",
+            "ome_host": "",
         }
-        assert not flow.validate_discovery_config(config, LOGGER)
+        errors, _warnings = flow.validate_discovery_config(config, LOGGER)
+        assert not errors
 
-    def test_magellan_mechanism_needs_no_console_ip(self):
-        # magellan discovers iDRACs directly over Redfish; it has no console IP,
+    def test_idrac_mechanism_needs_no_console_ip(self):
+        # idrac discovers iDRACs directly over Redfish; it has no console IP,
         # so a config with only the mechanism set is valid (ER FR-1.2).
-        assert not flow.validate_discovery_config(
+        errors, warnings = flow.validate_discovery_config(
+            {"discovery_mechanism": "idrac"}, LOGGER
+        )
+        assert not errors
+        assert not warnings
+
+    def test_magellan_was_renamed_idrac_and_is_rejected(self):
+        errors, _warnings = flow.validate_discovery_config(
             {"discovery_mechanism": "magellan"}, LOGGER
         )
+        assert len(errors) == 1
+        assert "'magellan' is no longer supported" in errors[0]
+        assert "use 'idrac' instead" in errors[0]
+        # ...and it is not offered as an allowed value
+        errors, _warnings = flow.validate_discovery_config(
+            {"discovery_mechanism": "bogus"}, LOGGER
+        )
+        assert "magellan" not in errors[0]
 
     def test_magellan_mechanism_ignores_console_ips(self):
-        # A stray, empty ome_ip/omrs_ip must not make magellan require anything.
+        # A stray, empty ome_host/omrs_host must not make magellan require anything.
         config = {
-            "discovery_mechanism": "magellan",
-            "ome_ip": "",
-            "omrs_ip": "",
+            "discovery_mechanism": "idrac",
+            "ome_host": "",
+            "omrs_host": "",
         }
-        assert not flow.validate_discovery_config(config, LOGGER)
+        errors, _warnings = flow.validate_discovery_config(config, LOGGER)
+        assert not errors
 
     def test_unsupported_mechanism_is_reported(self):
-        errors = flow.validate_discovery_config(
-            {"discovery_mechanism": "bogus", "ome_ip": "10.0.0.1"}, LOGGER
+        errors, _warnings = flow.validate_discovery_config(
+            {"discovery_mechanism": "bogus", "ome_host": "10.0.0.1"}, LOGGER
         )
         assert len(errors) == 1
         assert "'bogus' is not supported" in errors[0]
-        assert "ome, omrs, magellan" in errors[0]
+        assert "ome, omrs, idrac" in errors[0]
 
     @pytest.mark.parametrize(
         "target",
-        [("ome", "ome_ip", "OME"), ("omrs", "omrs_ip", "OMRS")],
+        [("ome", "ome_host", "OME"), ("omrs", "omrs_host", "OMRS")],
     )
     @pytest.mark.parametrize(
         ("address", "description"),
@@ -133,12 +150,86 @@ class TestLiveValidationFlow:
     )
     def test_unusable_addresses_are_rejected(self, target, address, description):
         mechanism, ip_key, label = target
-        errors = flow.validate_discovery_config(
+        errors, _warnings = flow.validate_discovery_config(
             {"discovery_mechanism": mechanism, ip_key: address}, LOGGER
         )
         assert len(errors) == 1
         assert description in errors[0]
-        assert f"Provide the actual {label} appliance IP." in errors[0]
+        assert f"Provide the actual {label} appliance address." in errors[0]
+
+    @pytest.mark.parametrize(
+        "address",
+        ["192.168.1.100", "ome.site.example", "fd00::100", "2600:1f18::1"],
+    )
+    def test_valid_addresses_accepted_by_flow(self, address):
+        errors, _warnings = flow.validate_discovery_config({"ome_host": address}, LOGGER)
+        assert not errors
+
+    @pytest.mark.parametrize(
+        "address",
+        ["192.168.1.101", "omrs.omnia.test", "fd00::101", "2600:1f18::2"],
+    )
+    def test_omrs_valid_addresses_accepted_by_flow(self, address):
+        errors, _warnings = flow.validate_discovery_config(
+            {"discovery_mechanism": "omrs", "omrs_host": address}, LOGGER
+        )
+        assert not errors
+
+    @pytest.mark.parametrize(
+        ("address", "keyword"),
+        [
+            ("fe80::100", "link-local"),
+            ("ff02::1", "multicast"),
+            ("::1", "loopback"),
+        ],
+    )
+    def test_unusable_ipv6_rejected_by_flow(self, address, keyword):
+        errors, _warnings = flow.validate_discovery_config({"ome_host": address}, LOGGER)
+        assert len(errors) == 1
+        assert keyword in errors[0]
+
+    @pytest.mark.parametrize(
+        ("address", "keyword"),
+        [
+            ("fe80::101", "link-local"),
+            ("ff02::2", "multicast"),
+            ("::1", "loopback"),
+        ],
+    )
+    def test_omrs_unusable_ipv6_rejected_by_flow(self, address, keyword):
+        errors, _warnings = flow.validate_discovery_config(
+            {"discovery_mechanism": "omrs", "omrs_host": address}, LOGGER
+        )
+        assert len(errors) == 1
+        assert keyword in errors[0]
+
+    def test_invalid_string_rejected_by_flow(self):
+        errors, _warnings = flow.validate_discovery_config(
+            {"ome_host": "not an ip!!"}, LOGGER
+        )
+        assert len(errors) == 1
+        assert "not a valid hostname" in errors[0]
+
+    def test_omrs_invalid_string_rejected_by_flow(self):
+        errors, _warnings = flow.validate_discovery_config(
+            {"discovery_mechanism": "omrs", "omrs_host": "not an ip!!"}, LOGGER
+        )
+        assert len(errors) == 1
+        assert "not a valid hostname" in errors[0]
+
+    def test_deprecated_ome_ip_accepted_with_warning(self):
+        errors, warnings = flow.validate_discovery_config(
+            {"ome_ip": "10.0.0.1"}, LOGGER
+        )
+        assert not errors
+        assert any("ome_ip" in w and "deprecated" in w.lower() for w in warnings)
+
+    def test_both_names_different_values_fails(self):
+        errors, _warnings = flow.validate_discovery_config(
+            {"ome_host": "10.0.0.1", "ome_ip": "10.0.0.2"}, LOGGER
+        )
+        assert errors
+        assert any("ome_ip" in e and "ome_host" in e for e in errors)
 
 
 # ─── Inventory client (ome_server_inventory.py) ──────────────────────────────
@@ -269,9 +360,10 @@ class TestMechanismContract:
         assert console_mechanisms <= set(profiles)
         assert set(profiles) == set(flow.DISCOVERY_MECHANISMS)
         for name, profile in profiles.items():
-            # "no console IP" is spelled "" in common_vars (YAML) and None in the
-            # flow registry (Python); both are falsy and mean the same thing.
-            assert (profile["ip_var"] or None) == flow.DISCOVERY_MECHANISMS[name]["ip_key"]
+            # "no console address" is spelled "" in common_vars (YAML) and None
+            # in the flow registry (Python); both are falsy and mean the same.
+            assert (profile["host_var"] or None) == flow.DISCOVERY_MECHANISMS[name]["host_key"]
+            assert (profile["alias_var"] or None) == flow.DISCOVERY_MECHANISMS[name]["alias_key"]
             assert profile["label"] == flow.DISCOVERY_MECHANISMS[name]["label"]
             if name in console_mechanisms:
                 assert profile["label"] == inventory.DISCOVERY_MECHANISMS[name]["label"]
@@ -297,13 +389,11 @@ class TestMechanismContract:
         properties = schema["properties"]
         # The selector enum lists every selectable mechanism (the full registry),
         # not just the console subset handled by ome_server_inventory.
-        assert set(properties["discovery_mechanism"]["enum"]) == set(
-            flow.DISCOVERY_MECHANISMS
-        )
+        assert set(properties["discovery_mechanism"]["enum"]) == set(flow.DISCOVERY_MECHANISMS)
         for profile in _common_vars()["discovery_mechanism_profiles"].values():
-            # Non-console mechanisms (magellan) have no console IP var.
-            if profile["ip_var"]:
-                assert profile["ip_var"] in properties
+            # Non-console mechanisms (idrac) have no console address var.
+            if profile["host_var"]:
+                assert profile["host_var"] in properties
 
     def test_input_template_defaults_to_ome(self):
         data = yaml.safe_load(
@@ -311,9 +401,9 @@ class TestMechanismContract:
         )
         assert data["discovery_mechanism"] == "ome"
         for profile in _common_vars()["discovery_mechanism_profiles"].values():
-            # Non-console mechanisms (magellan) have no console IP var to template.
-            if profile["ip_var"]:
-                assert profile["ip_var"] in data
+            # Non-console mechanisms (idrac) have no console address var.
+            if profile["host_var"]:
+                assert profile["host_var"] in data
 
     def test_credential_template_has_every_mechanism(self):
         template = (
@@ -365,7 +455,7 @@ class TestSelectedAddressGuard:
     def test_address_check_runs_before_the_probe(self):
         tasks = yaml.safe_load(CONNECTIVITY_TASKS.read_text(encoding="utf-8"))
         names = [task["name"] for task in tasks]
-        guard = names.index("Validate the selected discovery console address is a usable IPv4 address")
+        guard = names.index("Validate the selected discovery console address is a usable hostname, IPv4 or IPv6 address")
         assert guard < names.index("Probe discovery console HTTPS port")
 
     @pytest.mark.parametrize(
