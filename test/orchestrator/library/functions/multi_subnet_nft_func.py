@@ -153,12 +153,18 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
     omnia_data_path = read_remote_env(host, "ORCHESTRATOR_DATA_PATH", required=False) or (read_remote_env(host, "OMNIA_DATA_PATH", required=False) or "/opt/omnia") + "/orchestrator"
 
     # --- sub-case (b): large mapping (>reference envelope) must be ACCEPTED (AC-017) ---
+    # Each extra row gets unique HOSTNAME, SERVICE_TAG, MAC, and ADMIN_IP so the
+    # validator cannot reject it for any duplicate-field reason; rc must be 0.
     target_b, extra_b, ip_b = _REFERENCE_ENVELOPE_NODES + 5, [], 60
     for ln in k8s_lines * ((target_b // max(len(k8s_lines), 1)) + 2):
         if len(extra_b) + len(data_lines) >= target_b:
             break
         cols = list(csv.reader(io.StringIO(ln)))[0]
         if len(cols) >= 7:
+            seq = len(extra_b)
+            cols[2] = f"NFT-{seq:04d}"
+            cols[4] = f"nft-scale-{seq:04d}"
+            cols[5] = f"02:00:00:00:{seq >> 8 & 0xff:02x}:{seq & 0xff:02x}"
             cols[6] = f"10.42.{ip_b // 256}.{ip_b % 256}"
             ip_b += 1
             extra_b.append(",".join(cols))
@@ -170,10 +176,8 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
     fields.append(("(b) nodes / validate rc", f"{total_b} / {rc_b}"))
     if rc_b == -99:
         fields.append(("(b)", "skipped — could not create scratch project"))
-    elif rc_b not in (0, 2):
-        failures.append(f"(b) validate did not complete (rc={rc_b})")
-    elif rc_b == 2 and any(p in out_b.lower() for p in ("node count", "too many node", "node.*limit")):
-        failures.append(f"(b) validator rejected {total_b}-node mapping on node count (violates AC-017)")
+    elif rc_b != 0:
+        failures.append(f"(b) validator rejected {total_b}-node mapping (rc={rc_b}); output: {out_b[:200]}")
 
     # --- sub-case (c): duplicate admin IP must be rejected naming the IP ---
     if not k8s_lines:
