@@ -173,7 +173,7 @@ def _run_validation(
 
 
 class TestPodExternalIpRangeFormat:
-    """ORCH_UT_030: pod_external_ip_range must be a string; list values are rejected."""
+    """ORCH_UT_530: pod_external_ip_range must be a string; list values are rejected."""
 
     def test_valid_cidr_produces_no_errors(self, tmp_path):
         """TC-UT-008 (a): a well-formed disjoint CIDR passes validation."""
@@ -289,7 +289,7 @@ class TestPodExternalIpRangeFormat:
 
 
 class TestPodExternalIpRangeOverlapChecks:
-    """ORCH_UT_031: external pool must not overlap pod CIDR, service CIDR, or declared nets."""
+    """ORCH_UT_531: external pool must not overlap pod CIDR, service CIDR, or declared nets."""
 
     def test_overlapping_pod_cidr_rejected(self, tmp_path):
         """TC-UT-012 (a): external pool overlapping pod CIDR is rejected naming both fields."""
@@ -406,7 +406,7 @@ class TestPodExternalIpRangeOverlapChecks:
 
 
 class TestPodExternalIpRangeBoundaryCases:
-    """ORCH_UT_032: boundary inputs for pod_external_ip_range."""
+    """ORCH_UT_532: boundary inputs for pod_external_ip_range."""
 
     def test_pool_equal_to_declared_node_subnet_rejected(self, tmp_path):
         """TC-UT-013 (a): pool matching a declared node subnet overlaps mapped IPs."""
