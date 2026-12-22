@@ -1,0 +1,109 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-DOCKER-001.3, CG-DOCKER-001.5, CG-SECRETS-001.5,
+# CG-CERT-001.1, CG-CICD-001.2, CG-K8S-001.7, CG-LOGGING-001.2
+# ****
+---
+# RTI-1: dedicated non-login account with subordinate IDs, lingering and cgroup v2
+# delegation so its rootless Podman can enforce CPU, memory and PID limits (RTI-9).
+- name: Look up the OIM Runner service account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ oim_runner_account }}"
+    fail_key: false
+
+- name: Refuse an existing account that Omnia does not own
+  ansible.builtin.fail:
+    msg: "{{ oim_runner_unowned_account_msg }}"
+  when:
+    - ansible_facts.getent_passwd[oim_runner_account] is not none
+    - not _ogr_owned_runtime | bool
+
+- name: Record the OIM runtime before creating it
+  ansible.builtin.include_role:
+    name: external_gitlab
+    tasks_from: record.yml
+  vars:
+    _egl_res: {type: oim_runtime, name: "{{ oim_runner_account }}", action: created, state: applied}
+  when: ansible_facts.getent_passwd[oim_runner_account] is none
+
+- name: Create the unprivileged, non-login Runner service account
+  ansible.builtin.user:
+    name: "{{ oim_runner_account }}"
+    comment: "Omnia OIM GitLab Runner (rootless)"
+    shell: "{{ oim_runner_shell | quote }}"
+    home: "{{ oim_runner_home }}"
+    create_home: true
+    password: "!"
+    system: false
+  register: _ogr_user
+
+- name: Remember the service account UID
+  ansible.builtin.set_fact:
+    _ogr_uid: "{{ _ogr_user.uid }}"
+    _ogr_runtime_dir: "/run/user/{{ _ogr_user.uid }}"
+
+- name: Restrict the service account home
+  ansible.builtin.file:
+    path: "{{ oim_runner_home }}"
+    state: directory
+    owner: "{{ oim_runner_account }}"
+    group: "{{ oim_runner_account }}"
+    mode: "0700"
+
+- name: Check the subordinate ID ranges of the service account
+  ansible.builtin.command:
+    argv: [getsubids, "{{ oim_runner_account }}"]
+  register: _ogr_subuids
+  changed_when: false
+  failed_when: false
+
+- name: Check the subordinate group ID range of the service account
+  ansible.builtin.command:
+    argv: [getsubids, -g, "{{ oim_runner_account }}"]
+  register: _ogr_subgids
+  changed_when: false
+  failed_when: false
+
+- name: Fail when rootless Podman has no subordinate ID range
+  ansible.builtin.fail:
+    msg: "{{ oim_runner_subids_msg }}"
+  when: _ogr_subuids.rc != 0 or _ogr_subgids.rc != 0 or _ogr_subuids.stdout | length == 0
+
+- name: Create the user manager drop-in directory
+  ansible.builtin.file:
+    path: "/etc/systemd/system/user@{{ _ogr_uid }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Delegate CPU, memory and PID control and require the egress rule for the user manager
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/user@{{ _ogr_uid }}.service.d/{{ oim_runner_delegate_dropin }}"
+    content: |
+      # Managed by Omnia (ER-BSM-005 RTI-9, RTI-10). Do not edit.
+      [Unit]
+      Requires={{ oim_runner_firewall_service }}
+      After={{ oim_runner_firewall_service }}
+
+      [Service]
+      Delegate=cpu cpuset io memory pids
+    owner: root
+    group: root
+    mode: "0644"
+  register: _ogr_delegate

@@ -28,9 +28,58 @@
   failed_when: false
   when: _egl_journal_path is defined
 
+# ER-BSM-005: an OIM Runner record reconciled (not created) in this run gets its
+# previous attributes back, so a failed policy change leaves the prior state.
+- name: Restore the previous attributes of the reconciled OIM Runner
+  ansible.builtin.uri:
+    url: "{{ _egl_url }}/api/v4/runners/{{ _egl_oim_runner_id }}"
+    method: PUT
+    headers: "{{ _egl_headers }}"
+    ca_path: "{{ _egl_ca | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    body_format: json
+    body: "{{ _ogr_runner_previous }}"
+    status_code: [200]
+  register: _egl_comp_restore
+  failed_when: false
+  no_log: true
+  when:
+    - _egl_oim_runner_id | default('') | length > 0
+    - not (_ogr_runner_created | default(false) | bool)
+    - _ogr_runner_previous | default({}) | length > 0
+
+- name: Log the OIM Runner attribute restore
+  ansible.builtin.set_fact:
+    _egl_comp_log: >-
+      {{ _egl_comp_log + ['oim_runner ' ~ _egl_oim_runner_id ~ ' attributes restored: '
+         ~ ('ok' if (_egl_comp_restore.status | default(0)) == 200 else 'FAILED')] }}
+  when: _egl_comp_restore is not skipped and _egl_comp_restore is defined
+
+# Local-first (HLD 5.4): the OIM runtime created in this run is removed before the
+# Runner record, so a restarting service never uses a deleted registration.
+- name: Remove the OIM runtime created in this run
+  ansible.builtin.include_role:
+    name: oim_gitlab_runner
+    tasks_from: remove.yml
+  when: _egl_plan.plan | default([]) | selectattr('type', 'equalto', 'oim_runtime') | list | length > 0
+
+- name: Record the OIM runtime compensation
+  when: _egl_plan.plan | default([]) | selectattr('type', 'equalto', 'oim_runtime') | list | length > 0
+  block:
+    - name: Log the OIM runtime compensation result
+      ansible.builtin.set_fact:
+        _egl_comp_log: "{{ _egl_comp_log + ['oim_runtime: ' ~ ('ok' if _ogr_local_removed | bool else 'FAILED')] }}"
+
+    - name: Drop the removed OIM runtime from the journal
+      ansible.builtin.include_tasks: forget.yml
+      vars:
+        _egl_res: {type: oim_runtime, name: "{{ _egl_plan.plan | selectattr('type', 'equalto', 'oim_runtime') | map(attribute='name') | first }}"}
+      when: _ogr_local_removed | bool
+
 - name: Roll back created resources in reverse order
   ansible.builtin.include_tasks: compensate_resource.yml
-  loop: "{{ _egl_plan.plan | default([]) | rejectattr('type', 'equalto', 'file') | list }}"
+  loop: "{{ _egl_plan.plan | default([]) | rejectattr('type', 'in', ['file', 'oim_runtime']) | list }}"
   loop_control:
     loop_var: _egl_item
     label: "{{ _egl_item.type }}"
