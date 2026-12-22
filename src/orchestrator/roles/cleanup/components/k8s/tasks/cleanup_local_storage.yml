@@ -51,12 +51,16 @@
         )
       }}
 
-- name: Kafka Local Storage | Resolve kube_vip from omnia_config
+# The floating address is only a candidate. Which hosts cleanup tries, and in what order,
+# is decided by resolve_cleanup_api_hosts below.
+- name: Local Storage | Resolve the configured floating address
   ansible.builtin.set_fact:
-    cleanup_kube_vip: >-
+    _cleanup_configured_vip: >-
       {{
-        (cleanup_k8s_omnia_config.service_k8s_cluster | default([]) | first | default({})).virtual_ip_address
-        | default((cleanup_k8s_omnia_config.service_k8s_cluster | default([]) | first | default({})).kube_vip | default('', true), true)
+        (
+          (cleanup_k8s_omnia_config.service_k8s_cluster | default([]) | first | default({})).virtual_ip_address
+          | default((cleanup_k8s_omnia_config.service_k8s_cluster | default([]) | first | default({})).kube_vip | default('', true), true)
+        ) | string | trim
       }}
   when:
     - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
@@ -88,157 +92,98 @@
       (_cleanup_etcd_disk_entries | default([]) | length) > 0
     - pxe_mapping_file_path | default('') | length > 0
 
-# In HAProxy (multi-subnet) mode there is no floating VIP on the network.
-# The virtual_ip_address from omnia_config.yml exists in config but no host
-# answers on that IP, so delegating kubectl/helm to it would time out.
-# Detect the mode from the cluster marker files (advertisement_mode: bgp)
-# and override cleanup_kube_vip with a real control-plane node IP.
-- name: Local Storage | Detect HAProxy mode from cluster markers
-  ansible.builtin.shell: |
-    set -o pipefail
-    for f in {{ _cleanup_k8s_local_share_dir }}/cluster_state/cluster_initialized_*; do
-      [ -f "$f" ] || continue
-      if grep -q 'advertisement_mode:.*bgp' "$f" 2>/dev/null; then
-        echo "haproxy"
-        exit 0
-      fi
-    done
-    if [ -f "{{ _cleanup_k8s_local_share_dir }}/haproxy/haproxy.cfg" ]; then
-      echo "haproxy"
-      exit 0
-    fi
-    echo "vip"
-  args:
-    executable: /bin/bash
-  register: _cleanup_detected_api_mode
-  changed_when: false
-  failed_when: false
-  when:
-    - _cleanup_k8s_local_share_dir | default('') | length > 0
-    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
-      (_cleanup_etcd_disk_entries | default([]) | length) > 0
-
-# Resolve a real control-plane node IP for HAProxy mode. We use the PXE
-# mapping CSV as the authoritative source because it identifies control-plane
-# nodes by functional group name (service_kube_control_plane_*). The marker
-# files (cluster_initialized_*) cover ALL nodes (workers included) and sort
-# alphabetically, so picking the first one could land on a worker that has
-# no /etc/kubernetes/admin.conf — causing the API reachability check to fail
-# and silently skipping all kubectl/helm cleanup.
-- name: Local Storage | Find a real control-plane node IP for HAProxy mode
-  ansible.builtin.set_fact:
-    _cleanup_haproxy_cp_ip: >-
+# Cleanup never depends on the floating address alone. The mode comes from the cluster as
+# built (the persisted markers) when they are conclusive, otherwise from the PXE mapping and
+# network_spec.yml with the provisioning rule: only the control-plane subnets decide. The
+# control-plane nodes are always candidates; the floating address is first only in vip mode.
+- name: Local Storage | Resolve the Kubernetes API host candidates
+  resolve_cleanup_api_hosts:
+    mapping_path: "{{ pxe_mapping_file_path }}"
+    network_spec_path: "{{ hostvars['localhost']['omnia_project_input_dir'] }}/network_spec.yml"
+    state_dir: >-
+      {{ (_cleanup_k8s_local_share_dir ~ '/cluster_state')
+         if (_cleanup_k8s_local_share_dir | default('') | length > 0) else '' }}
+    configured_vip: "{{ _cleanup_configured_vip | default('') }}"
+    control_plane_prefixes: >-
       {{
         (
-          (_pxe_mapping_raw.content | default('') | b64decode).splitlines()
-          | map('trim')
-          | reject('match', '^$')
-          | reject('match', '^#')
-          | select('match', _haproxy_cp_pattern)
-          | map('regex_replace', '^(?:[^,]*,){6}([^,]+).*$', '\1')
-          | list
-        )
-        | first
-        | default('')
-      }}
-  vars:
-    _haproxy_cp_pattern: >-
-      ^({{
-        (
-          _cleanup_etcd_disk_entries
-          | map(attribute='functional_group_prefix')
-          | flatten
-          | list
+          _cleanup_etcd_disk_entries | default([])
+          | selectattr('functional_group_prefix', 'defined')
+          | map(attribute='functional_group_prefix') | flatten | select | list
         )
         | default(['service_kube_control_plane'], true)
-        | join('|')
-      }})
+      }}
+  register: _cleanup_api_hosts
   when:
-    - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
-    - _pxe_mapping_raw is defined
-    - _pxe_mapping_raw.content is defined
-    - _pxe_mapping_raw.content | length > 0
+    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
+      (_cleanup_etcd_disk_entries | default([]) | length) > 0
+    - pxe_mapping_file_path | default('') | length > 0
 
-- name: Local Storage | Override VIP with real CP node in HAProxy mode
-  ansible.builtin.set_fact:
-    cleanup_kube_vip: "{{ _cleanup_haproxy_cp_ip | trim }}"
-  when:
-    - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
-    - (_cleanup_haproxy_cp_ip | default('') | trim) | length > 0
-
-- name: Local Storage | HAProxy mode notice
+- name: Local Storage | Report the API endpoint mode and the candidate order
   ansible.builtin.debug:
     msg: >-
-      HAProxy (multi-subnet) mode detected. Using control-plane node
-      '{{ cleanup_kube_vip }}' instead of the configured VIP for
-      kubectl/helm operations.
-  when:
-    - (_cleanup_detected_api_mode.stdout | default('vip') | trim) == 'haproxy'
-    - cleanup_kube_vip | default('') | length > 0
+      Kubernetes API endpoint mode for cleanup: {{ _cleanup_api_hosts.mode }}
+      (from {{ _cleanup_api_hosts.mode_source }}). API hosts to try, in order:
+      {{ _cleanup_api_hosts.candidates | map(attribute='host') | join(', ') | default('none', true) }}.
+  when: _cleanup_api_hosts is defined and _cleanup_api_hosts.candidates is defined
 
-- name: Local Storage | Add control plane to in-memory inventory
+- name: Local Storage | Warn when the cluster markers and the inputs disagree
+  ansible.builtin.debug:
+    msg: "[WARNING] {{ item }}"
+  loop: "{{ _cleanup_api_hosts.warnings | default([]) }}"
+  when: _cleanup_api_hosts is defined and _cleanup_api_hosts.warnings is defined
+
+- name: Local Storage | Add the API host candidates to the in-memory inventory
   ansible.builtin.add_host:
-    name: "{{ cleanup_kube_vip }}"
+    name: "{{ item.host }}"
     groups: _cleanup_control_plane
     ansible_user: root
     ansible_connection: ssh
+  loop: "{{ _cleanup_api_hosts.candidates | default([]) }}"
+  loop_control:
+    label: "{{ item.host }}"
   changed_when: false
-  when: cleanup_kube_vip | default('') | length > 0
+  when: _cleanup_api_hosts is defined and _cleanup_api_hosts.candidates is defined
 
-# Probe the K8s API server. In VIP mode this delegates to the floating VIP;
-# in HAProxy mode it delegates to a real control-plane node IP (overridden
-# above). On a re-run after a previous full teardown the cluster is already
-# down and every kubectl/helm call would fail or hang. Recording the result
-# lets later tasks skip API-dependent work gracefully while still executing
-# the SSH-based disk wipe.
-#
-# The block/rescue wrapper is needed because Ansible's `timeout:` directive
-# raises a TimedOutException that `failed_when: false` does NOT catch. Without
-# rescue, a timeout here is fatal and aborts the entire cleanup.
-- name: Local Storage | Probe K8s API server availability
+# Probe the candidates in order and keep the first whose API answers. On a re-run after a
+# previous full teardown the cluster is already down and every kubectl/helm call would fail or
+# hang. Recording the result lets later tasks skip API-dependent work gracefully while still
+# executing the SSH-based disk wipe.
+- name: Local Storage | Initialise the API host result
+  ansible.builtin.set_fact:
+    cleanup_k8s_api_host: ""
+    _k8s_api_available: false
+    _cleanup_kubectl_server_arg: ""
+    _cleanup_helm_server_arg: ""
+    _cleanup_api_tried: []
+
+# The loop visits every candidate; probe_api_host.yml skips the ones after the first that answered.
+- name: Local Storage | Probe the API host candidates in order
+  ansible.builtin.include_tasks: probe_api_host.yml
+  loop: "{{ _cleanup_api_hosts.candidates | default([]) }}"
+  loop_control:
+    loop_var: _cleanup_candidate
+    label: "{{ _cleanup_candidate.host }}"
   when:
     - not (_local_storage_preserve | bool)
     - not dry_run | default(false) | bool
-    - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
-      (_cleanup_etcd_disk_entries | default([]) | length) > 0
-    - cleanup_kube_vip | default('') | length > 0
-  block:
-    - name: Local Storage | Check whether the K8s API server is reachable
-      ansible.builtin.command:
-        cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf cluster-info
-      delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
-      register: _k8s_api_reachable
-      changed_when: false
-      failed_when: false
-      ignore_unreachable: true
-      timeout: 15
+    - _cleanup_api_hosts is defined
+    - _cleanup_api_hosts.candidates is defined
 
-    - name: Local Storage | Fail into rescue if delegate host was unreachable
-      ansible.builtin.fail:
-        msg: "SSH to delegate host {{ cleanup_kube_vip }} was unreachable"
-      when: _k8s_api_reachable.unreachable | default(false)
-
-  rescue:
-    - name: Local Storage | Handle API server probe failure
-      ansible.builtin.set_fact:
-        _k8s_api_reachable:
-          rc: 1
-          msg: "API server probe timed out or SSH to delegate host failed"
-
-- name: Local Storage | Record API server availability
-  ansible.builtin.set_fact:
-    _k8s_api_available: >-
-      {{ (_k8s_api_reachable.rc | default(1)) == 0 }}
-
-- name: Local Storage | Warn when K8s API is unreachable (re-run after teardown)
+- name: Local Storage | Report that no Kubernetes API host answered
   ansible.builtin.debug:
     msg: >-
-      K8s API server is not reachable via VIP '{{ cleanup_kube_vip | default('') }}'.
-      This is expected on a re-run after a previous full teardown. Skipping
-      kubectl/helm operations; SSH-based disk wipe will still execute if
-      volume groups remain.
+      {{ '[WARNING] The cluster markers exist but no' if (_cleanup_api_hosts.markers_found | default(false) | bool)
+         else 'No' }}
+      Kubernetes API host answered (tried: {{ _cleanup_api_tried | join('; ') | default('none', true) }}).
+      {{ 'Kubernetes resources (Kafka volumes, TopoLVM) were NOT cleaned.'
+         if (_cleanup_api_hosts.markers_found | default(false) | bool)
+         else 'This is expected on a re-run after a previous full teardown.' }}
+      kubectl/helm operations are skipped; the SSH-based disk wipe will still execute if volume
+      groups remain.
   when:
     - not (_local_storage_preserve | bool)
+    - not dry_run | default(false) | bool
     - not (_k8s_api_available | bool)
     - (_cleanup_kafka_disk_entries | default([]) | length) > 0 or
       (_cleanup_etcd_disk_entries | default([]) | length) > 0
@@ -250,7 +195,7 @@
 - name: Local Storage | Read approved disk map (shared by Kafka and etcd teardown)
   ansible.builtin.slurp:
     src: "{{ cleanup_k8s_mount_point }}/local_disk_mapping/disk-map.approved.json"
-  delegate_to: "{{ cleanup_kube_vip if (_k8s_api_available | default(false) | bool) else 'localhost' }}"
+  delegate_to: "{{ cleanup_k8s_api_host if (_k8s_api_available | default(false) | bool) else 'localhost' }}"
   register: _disk_map_raw
   failed_when: false
   when:
@@ -271,21 +216,23 @@
     - _k8s_api_available | bool
   block:
 
-    - name: Kafka Local Storage | Fail closed when kube_vip cannot be resolved
+    - name: Kafka Local Storage | Fail closed when no Kubernetes API host is resolved
       ansible.builtin.fail:
         msg: >-
-          Cannot resolve Kubernetes control-plane VIP (virtual_ip_address or kube_vip)
-          from omnia_config.yml. Refusing to proceed with local storage teardown.
-      when: cleanup_kube_vip | default('') | length == 0
+          Cannot resolve a Kubernetes API host (no control-plane node in the PXE mapping
+          and no virtual_ip_address in omnia_config.yml). Refusing to proceed with local
+          storage teardown.
+      when: cleanup_k8s_api_host | default('') | length == 0
 
     - name: Kafka Local Storage | Query active Kafka PVCs
       ansible.builtin.command: >
-        kubectl get pvc -A -o jsonpath='{range .items[?(@.spec.storageClassName=="omnia-kafka-local")]}{.metadata.name}{"\n"}{end}'
-      delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+        kubectl {{ _cleanup_kubectl_server_arg | default('') }} get pvc -A
+        -o jsonpath='{range .items[?(@.spec.storageClassName=="omnia-kafka-local")]}{.metadata.name}{"\n"}{end}'
+      delegate_to: "{{ cleanup_k8s_api_host | default('localhost', true) }}"
       register: _active_kafka_local_pvcs
       changed_when: false
       failed_when: false
-      when: cleanup_kube_vip | default('') | length > 0
+      when: cleanup_k8s_api_host | default('') | length > 0
 
     - name: Kafka Local Storage | Fail closed when PVC query failed
       ansible.builtin.fail:
@@ -321,13 +268,14 @@
 
         - name: Kafka Local Storage | Discover Kafka-labelled nodes before label removal
           ansible.builtin.command: >
-            kubectl get nodes -l omnia.dell.com/kafka-storage=true -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
-          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+            kubectl {{ _cleanup_kubectl_server_arg | default('') }} get nodes -l omnia.dell.com/kafka-storage=true
+            -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
+          delegate_to: "{{ cleanup_k8s_api_host | default('localhost', true) }}"
           register: _kafka_labelled_nodes
           changed_when: false
           failed_when: false
           when:
-            - cleanup_kube_vip | default('') | length > 0
+            - cleanup_k8s_api_host | default('') | length > 0
             - _k8s_api_available | bool
 
         # Kafka does NOT use PXE mapping for node discovery because:
@@ -396,46 +344,46 @@
 
             - name: Kafka Local Storage | Delete StorageClass
               ansible.builtin.command: >
-                kubectl delete storageclass omnia-kafka-local --ignore-not-found=true
-              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+                kubectl {{ _cleanup_kubectl_server_arg | default('') }} delete storageclass omnia-kafka-local --ignore-not-found=true
+              delegate_to: "{{ cleanup_k8s_api_host | default('localhost', true) }}"
               register: _sc_delete_res
               changed_when: true
               failed_when: _sc_delete_res.rc != 0
               when:
-                - cleanup_kube_vip | default('') | length > 0
+                - cleanup_k8s_api_host | default('') | length > 0
                 - _k8s_api_available | bool
 
             - name: Kafka Local Storage | Remove node label omnia.dell.com/kafka-storage
               ansible.builtin.command: >
-                kubectl label nodes -l omnia.dell.com/kafka-storage=true omnia.dell.com/kafka-storage-
-              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+                kubectl {{ _cleanup_kubectl_server_arg | default('') }} label nodes -l omnia.dell.com/kafka-storage=true omnia.dell.com/kafka-storage-
+              delegate_to: "{{ cleanup_k8s_api_host | default('localhost', true) }}"
               register: _label_delete_res
               changed_when: true
               failed_when: _label_delete_res.rc != 0
               when:
-                - cleanup_kube_vip | default('') | length > 0
+                - cleanup_k8s_api_host | default('') | length > 0
                 - _k8s_api_available | bool
 
             - name: Kafka Local Storage | Uninstall TopoLVM release
               ansible.builtin.command: >
-                helm uninstall topolvm -n topolvm-system --wait --ignore-not-found
-              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+                helm {{ _cleanup_helm_server_arg | default('') }} uninstall topolvm -n topolvm-system --wait --ignore-not-found
+              delegate_to: "{{ cleanup_k8s_api_host | default('localhost', true) }}"
               register: _helm_uninstall_res
               changed_when: true
               failed_when: _helm_uninstall_res.rc != 0
               when:
-                - cleanup_kube_vip | default('') | length > 0
+                - cleanup_k8s_api_host | default('') | length > 0
                 - _k8s_api_available | bool
 
             - name: Kafka Local Storage | Delete TopoLVM namespace
               ansible.builtin.command: >
-                kubectl delete namespace topolvm-system --ignore-not-found=true --wait=true
-              delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+                kubectl {{ _cleanup_kubectl_server_arg | default('') }} delete namespace topolvm-system --ignore-not-found=true --wait=true
+              delegate_to: "{{ cleanup_k8s_api_host | default('localhost', true) }}"
               register: _ns_delete_res
               changed_when: true
               failed_when: _ns_delete_res.rc != 0
               when:
-                - cleanup_kube_vip | default('') | length > 0
+                - cleanup_k8s_api_host | default('') | length > 0
                 - _k8s_api_available | bool
 
             - name: Kafka Local Storage | Resolve distinct Kafka volume groups
@@ -535,22 +483,27 @@
         - not (_local_storage_preserve | bool)
         - not dry_run | default(false) | bool
       block:
-        - name: Etcd Local Storage | Fail closed when kube_vip cannot be resolved
+        # Etcd fails closed on purpose, unlike the Kafka teardown above, which skips the
+        # Kubernetes steps and still wipes the disks. Wiping the etcd disks while the API
+        # cannot be asked about the control-plane nodes risks destroying the data of a live
+        # control plane, so the run stops until an API host answers.
+        - name: Etcd Local Storage | Fail closed when no Kubernetes API host is resolved
           ansible.builtin.fail:
-            msg: "{{ k8s_cleanup_etcd_no_vip_fail_msg }}"
-          when: cleanup_kube_vip | default('') | length == 0
+            msg: "{{ k8s_cleanup_etcd_no_api_host_fail_msg }}"
+          when: cleanup_k8s_api_host | default('') | length == 0
 
         # _disk_map_raw is read once at the top of this file (shared read).
 
         - name: Etcd Local Storage | Discover control-plane nodes from Kubernetes API
           ansible.builtin.command: >
-            kubectl get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
-          delegate_to: "{{ cleanup_kube_vip | default('localhost', true) }}"
+            kubectl {{ _cleanup_kubectl_server_arg | default('') }} get nodes -l node-role.kubernetes.io/control-plane
+            -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
+          delegate_to: "{{ cleanup_k8s_api_host | default('localhost', true) }}"
           register: _etcd_k8s_control_nodes
           changed_when: false
           failed_when: false
           when:
-            - cleanup_kube_vip | default('') | length > 0
+            - cleanup_k8s_api_host | default('') | length > 0
             - _k8s_api_available | bool
 
         - name: Etcd Local Storage | Discover control-plane nodes from PXE mapping CSV

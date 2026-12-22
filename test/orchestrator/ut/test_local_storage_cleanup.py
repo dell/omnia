@@ -20,7 +20,8 @@ Covers:
 - FR-5.1: Full teardown removes StorageClass, node labels, TopoLVM, and Volume Groups.
 - FR-5.1: Etcd teardown wipes control-plane volume groups after Kafka teardown.
 - FR-5.1: Shared K8s API reachability check enables idempotent re-runs.
-- FR-5.1: HAProxy mode detects multi-subnet deployment and overrides VIP with real CP node.
+- FR-5.1: The Kubernetes API host is resolved from an ordered candidate list and probed; the floating
+  address is never the only candidate.
 - FR-5.2: Export-safe local path skips PowerScale/Isilon REST API export deletions.
 """
 
@@ -37,6 +38,7 @@ ORCH_ROLES = REPO_ROOT / "src" / "orchestrator" / "roles"
 TELEMETRY_ROLES = REPO_ROOT / "src" / "telemetry" / "roles"
 K8S_CLEANUP_TASKS = ORCH_ROLES / "cleanup" / "components" / "k8s" / "tasks"
 TELEMETRY_CLEANUP_KAFKA = TELEMETRY_ROLES / "cleanup" / "tasks" / "kafka.yml"
+PROBE_TASKS = K8S_CLEANUP_TASKS / "probe_api_host.yml"
 
 GUARD_BLOCK_NAME = "Kafka Local Storage | Ordering safety guard (FR-5.1)"
 
@@ -236,27 +238,108 @@ def test_teardown_truthful_failure_handling(
 # ---------------------------------------------------------------------------
 
 
-def test_api_reachability_check_exists(cleanup_local_storage_tasks):
-    """TC-UT-009: K8s API reachability check is present for idempotent re-runs."""
-    api_check = next(
-        (t for t in cleanup_local_storage_tasks
-         if "Check whether the K8s API server is reachable" in t.get("name", "")),
-        None,
-    )
-    assert api_check is not None, "API reachability check task must exist"
-    assert api_check.get("failed_when") is False, "API check must not fail on unreachable"
+def _by_name(tasks, fragment):
+    return next((t for t in tasks if fragment in t.get("name", "")), None)
 
 
-def test_api_availability_recorded_as_fact(cleanup_local_storage_tasks):
-    """TC-UT-009: API availability is recorded as a set_fact for downstream gating."""
-    record_task = next(
-        (t for t in cleanup_local_storage_tasks
-         if "Record API server availability" in t.get("name", "")),
-        None,
+@pytest.fixture
+def probe_tasks():
+    """Load probe_api_host.yml tasks."""
+    assert PROBE_TASKS.exists(), f"probe_api_host.yml not found at {PROBE_TASKS}"
+    with open(PROBE_TASKS, encoding="utf-8") as handle:
+        return yaml.safe_load(handle)
+
+
+def test_api_probe_is_included_per_candidate_in_order(cleanup_local_storage_tasks):
+    """TC-UT-009: Candidates are probed one by one, stopping once one answered."""
+    task = _by_name(cleanup_local_storage_tasks, "Probe the API host candidates in order")
+    assert task is not None, "Candidate probe loop must exist"
+    assert task.get("ansible.builtin.include_tasks") == "probe_api_host.yml"
+    assert "_cleanup_api_hosts.candidates" in str(task.get("loop"))
+    assert task.get("loop_control", {}).get("loop_var") == "_cleanup_candidate"
+    when_conds = [str(c) for c in task.get("when", [])]
+    assert any("dry_run" in c for c in when_conds)
+    assert any("_local_storage_preserve" in c for c in when_conds)
+
+
+def test_api_probe_is_read_only_and_survives_unreachable_hosts(probe_tasks):
+    """TC-UT-009: The probe never fails the run: unreachable hosts and timeouts are caught."""
+    block = probe_tasks[0]
+    assert "not (_k8s_api_available | bool)" in str(block.get("when")), (
+        "An include loop is expanded before it runs, so the block itself must skip the "
+        "candidates after the first that answered"
     )
-    assert record_task is not None
-    set_fact = record_task.get("ansible.builtin.set_fact", {})
-    assert "_k8s_api_available" in set_fact
+    assert "rescue" in block, "A timeout raises TimedOutException and needs a rescue"
+    default_probe = _by_name(block["block"], "through the node's admin kubeconfig")
+    assert default_probe is not None
+    command = default_probe["ansible.builtin.command"]["cmd"]
+    assert "get --raw=/readyz" in command
+    assert default_probe.get("failed_when") is False
+    assert default_probe.get("ignore_unreachable") is True
+    assert default_probe.get("timeout")
+
+
+def test_api_probe_falls_back_to_the_nodes_own_api_server(probe_tasks):
+    """TC-UT-009: A floating address or local HAProxy that is down does not hide a live API server."""
+    block = probe_tasks[0]["block"]
+    direct = _by_name(block, "node's own API server directly")
+    assert direct is not None
+    command = direct["ansible.builtin.command"]["cmd"]
+    assert "--server https://{{ _cleanup_candidate.host }}:6443" in command
+    when_conds = [str(c) for c in direct.get("when", [])]
+    assert any("control_plane" in c for c in when_conds), (
+        "The direct probe applies to control-plane nodes only, never to the floating address"
+    )
+    record = _by_name(block, "Record the candidate that answered")
+    facts = record["ansible.builtin.set_fact"]
+    for key in ("cleanup_k8s_api_host", "_k8s_api_available",
+                "_cleanup_kubectl_server_arg", "_cleanup_helm_server_arg"):
+        assert key in facts, f"The answering candidate must set {key}"
+    assert "--kube-apiserver" in str(facts["_cleanup_helm_server_arg"])
+
+
+def test_api_result_is_initialised_before_probing(cleanup_local_storage_tasks):
+    """TC-UT-009: The API result starts as unavailable so an empty candidate list skips kubectl/helm."""
+    init = _by_name(cleanup_local_storage_tasks, "Initialise the API host result")
+    assert init is not None
+    facts = init["ansible.builtin.set_fact"]
+    assert facts["_k8s_api_available"] is False
+    assert facts["cleanup_k8s_api_host"] == ""
+    names = [t.get("name", "") for t in cleanup_local_storage_tasks]
+    assert names.index(init["name"]) < names.index(
+        next(n for n in names if "Probe the API host candidates in order" in n)
+    )
+
+
+def test_unavailable_api_message_separates_a_live_cluster_from_a_finished_teardown(
+    cleanup_local_storage_tasks,
+):
+    """TC-UT-009: With markers present the skipped cleanup is a warning that lists the hosts tried."""
+    task = _by_name(cleanup_local_storage_tasks, "Report that no Kubernetes API host answered")
+    assert task is not None
+    msg = str(task["ansible.builtin.debug"]["msg"])
+    assert "markers_found" in msg and "_cleanup_api_tried" in msg
+    assert "NOT cleaned" in msg and "previous full teardown" in msg
+
+
+def test_kubectl_and_helm_carry_the_server_override(cleanup_local_storage_tasks):
+    """TC-UT-009: Every kubectl/helm command honours the override chosen by the probe."""
+    text = (K8S_CLEANUP_TASKS / "cleanup_local_storage.yml").read_text(encoding="utf-8")
+    commands = [
+        line.strip() for line in text.splitlines()
+        if line.strip().startswith(("kubectl ", "helm "))
+    ]
+    assert len(commands) >= 7, "kubectl and helm commands were not found"
+    for command in commands:
+        arg = "_cleanup_kubectl_server_arg" if command.startswith("kubectl") else "_cleanup_helm_server_arg"
+        assert arg in command, f"{command[:60]} does not carry {arg}"
+
+
+def test_floating_address_is_no_longer_the_api_host_variable(cleanup_local_storage_tasks):
+    """TC-UT-009: Nothing is delegated to a variable named after the floating address."""
+    text = (K8S_CLEANUP_TASKS / "cleanup_local_storage.yml").read_text(encoding="utf-8")
+    assert "cleanup_kube_vip" not in text
+    assert "delegate_to: \"{{ cleanup_k8s_api_host" in text
 
 
 def test_shared_disk_map_read_exists(cleanup_local_storage_tasks):
@@ -361,83 +444,38 @@ def test_etcd_node_parsing_includes_pxe_mapping(cleanup_local_storage_tasks):
     )
 
 
-def test_haproxy_mode_detection_exists(cleanup_local_storage_tasks):
-    """TC-UT-009: HAProxy mode detection task exists and reads cluster markers."""
-    task = next(
-        (t for t in cleanup_local_storage_tasks
-         if "Detect HAProxy mode from cluster markers" in t.get("name", "")),
-        None,
-    )
-    assert task is not None, "HAProxy mode detection task must exist"
-    shell_content = str(task.get("ansible.builtin.shell", ""))
-    assert "advertisement_mode" in shell_content, "Must check advertisement_mode in marker files"
-    assert "bgp" in shell_content, "Must detect bgp as the HAProxy indicator"
+def test_resolver_receives_mapping_network_spec_markers_and_floating_address(
+    cleanup_local_storage_tasks,
+):
+    """TC-UT-009: The candidate order is computed from the inputs, the markers and the configured address."""
+    task = _by_name(cleanup_local_storage_tasks, "Resolve the Kubernetes API host candidates")
+    assert task is not None, "API host resolver task must exist"
+    args = task["resolve_cleanup_api_hosts"]
+    assert "pxe_mapping_file_path" in str(args["mapping_path"])
+    assert "network_spec.yml" in str(args["network_spec_path"])
+    assert "cluster_state" in str(args["state_dir"])
+    assert "_cleanup_configured_vip" in str(args["configured_vip"])
+    assert "service_kube_control_plane" in str(args["control_plane_prefixes"])
 
 
-def test_haproxy_cp_node_uses_pxe_mapping(cleanup_local_storage_tasks):
-    """TC-UT-009: HAProxy CP node selection uses PXE mapping CSV, not marker file glob."""
-    task = next(
-        (t for t in cleanup_local_storage_tasks
-         if "Find a real control-plane node IP for HAProxy mode" in t.get("name", "")),
-        None,
-    )
-    assert task is not None, "HAProxy CP node selection task must exist"
-    task_expr = str(task)
-    assert "service_kube_control_plane" in task_expr, (
-        "Must filter PXE mapping for service_kube_control_plane groups to guarantee "
-        "a real control-plane node is selected (not a worker)"
-    )
-    assert "_pxe_mapping_raw" in task_expr, (
-        "Must use the PXE mapping CSV as the data source"
-    )
-
-
-def test_haproxy_vip_override_exists(cleanup_local_storage_tasks):
-    """TC-UT-009: VIP override task replaces cleanup_kube_vip with real CP node in HAProxy mode."""
-    override_task = next(
-        (t for t in cleanup_local_storage_tasks
-         if "Override VIP with real CP node" in t.get("name", "")),
-        None,
-    )
-    assert override_task is not None, "HAProxy VIP override task must exist"
-    when_conds = override_task.get("when", [])
-    assert any("haproxy" in str(c) for c in when_conds), (
-        "VIP override must only trigger in HAProxy mode"
-    )
-    fact = override_task.get("ansible.builtin.set_fact", {})
-    assert "cleanup_kube_vip" in fact, "Override must set cleanup_kube_vip"
-
-
-def test_pxe_read_precedes_haproxy_detection(cleanup_local_storage_tasks):
-    """TC-UT-009: PXE mapping CSV is read before HAProxy detection so CP node selection can use it."""
+def test_candidates_are_added_to_the_inventory_before_probing(cleanup_local_storage_tasks):
+    """TC-UT-009: Every candidate is in the in-memory inventory before it is delegated to."""
     names = [t.get("name", "") for t in cleanup_local_storage_tasks]
-    pxe_idx = next(
-        i for i, n in enumerate(names)
-        if "Read PXE mapping CSV for node discovery" in n
-    )
-    detect_idx = next(
-        i for i, n in enumerate(names)
-        if "Detect HAProxy mode" in n
-    )
-    assert pxe_idx < detect_idx, (
-        "PXE mapping read must precede HAProxy detection"
-    )
+    resolve_idx = next(i for i, n in enumerate(names) if "Resolve the Kubernetes API host candidates" in n)
+    add_idx = next(i for i, n in enumerate(names) if "Add the API host candidates to the in-memory inventory" in n)
+    probe_idx = next(i for i, n in enumerate(names) if "Probe the API host candidates in order" in n)
+    assert resolve_idx < add_idx < probe_idx
+    add_task = cleanup_local_storage_tasks[add_idx]
+    assert "_cleanup_api_hosts.candidates" in str(add_task.get("loop"))
+    assert add_task["ansible.builtin.add_host"]["groups"] == "_cleanup_control_plane"
 
 
-def test_haproxy_detection_precedes_add_host(cleanup_local_storage_tasks):
-    """TC-UT-009: HAProxy detection and VIP override run before add_host for control plane."""
+def test_pxe_read_precedes_the_resolver(cleanup_local_storage_tasks):
+    """TC-UT-009: The shared PXE read stays before the resolver so the etcd node discovery can reuse it."""
     names = [t.get("name", "") for t in cleanup_local_storage_tasks]
-    detect_idx = next(
-        i for i, n in enumerate(names)
-        if "Detect HAProxy mode" in n
-    )
-    add_host_idx = next(
-        i for i, n in enumerate(names)
-        if "Add control plane to in-memory inventory" in n
-    )
-    assert detect_idx < add_host_idx, (
-        "HAProxy detection must precede add_host so the overridden IP is used"
-    )
+    pxe_idx = next(i for i, n in enumerate(names) if "Read PXE mapping CSV for node discovery" in n)
+    resolve_idx = next(i for i, n in enumerate(names) if "Resolve the Kubernetes API host candidates" in n)
+    assert pxe_idx < resolve_idx
 
 
 def test_kafka_kubectl_tasks_gated_on_api_available(cleanup_local_storage_tasks):
@@ -539,17 +577,17 @@ def test_etcd_teardown_honors_preserve_flag(cleanup_local_storage_tasks):
     )
 
 
-def test_etcd_fail_closed_when_no_vip(cleanup_local_storage_tasks):
-    """TC-UT-009: Etcd teardown fails closed when VIP cannot be resolved."""
+def test_etcd_fail_closed_when_no_api_host(cleanup_local_storage_tasks):
+    """TC-UT-009: Etcd teardown fails closed when no API host can be resolved."""
     outer_tasks, _cp_tasks = _get_etcd_teardown_tasks(cleanup_local_storage_tasks)
     fail_task = next(
         (t for t in outer_tasks
-         if "Fail closed when kube_vip cannot be resolved" in t.get("name", "")),
+         if "Fail closed when no Kubernetes API host is resolved" in t.get("name", "")),
         None,
     )
     assert fail_task is not None
     fail_msg = fail_task.get("ansible.builtin.fail", {}).get("msg", "")
-    assert "k8s_cleanup_etcd_no_vip_fail_msg" in fail_msg
+    assert "k8s_cleanup_etcd_no_api_host_fail_msg" in fail_msg
 
 
 def test_etcd_teardown_contains_wipe_and_verify(cleanup_local_storage_tasks):
@@ -618,19 +656,14 @@ def test_etcd_wipe_stops_kubelet_and_crio(cleanup_local_storage_tasks):
     assert "systemctl stop kubelet crio" in shell_script
 
 
-def test_kube_vip_resolves_for_kafka_or_etcd(cleanup_local_storage_tasks):
-    """TC-UT-009: kube_vip resolution triggers when either Kafka or etcd entries exist."""
-    vip_task = next(
-        (t for t in cleanup_local_storage_tasks
-         if t.get("name") == "Kafka Local Storage | Resolve kube_vip from omnia_config"),
-        None,
-    )
-    assert vip_task is not None
-    when_conds = vip_task.get("when", [])
-    # The when should include both kafka and etcd
-    combined = " ".join(str(c) for c in when_conds)
-    assert "_cleanup_kafka_disk_entries" in combined
-    assert "_cleanup_etcd_disk_entries" in combined
+def test_api_host_resolution_triggers_for_kafka_or_etcd(cleanup_local_storage_tasks):
+    """TC-UT-009: API host resolution triggers when either Kafka or etcd entries exist."""
+    for fragment in ("Resolve the configured floating address", "Resolve the Kubernetes API host candidates"):
+        task = _by_name(cleanup_local_storage_tasks, fragment)
+        assert task is not None, fragment
+        combined = " ".join(str(c) for c in task.get("when", []))
+        assert "_cleanup_kafka_disk_entries" in combined, fragment
+        assert "_cleanup_etcd_disk_entries" in combined, fragment
 
 
 # ---------------------------------------------------------------------------
@@ -1316,3 +1349,56 @@ def test_telemetry_cleanup_skips_isilon_exports_for_local_storage(
     assert any(
         "not (_kafka_on_local_storage | bool)" in cond for cond in when_conds
     )
+
+
+CLEANUP_VARS = ORCH_ROLES / "cleanup" / "vars" / "main.yml"
+
+
+def _render_control_plane_prefixes(cleanup_local_storage_tasks, entries):
+    """Render the resolver's control_plane_prefixes expression for the given disk entries."""
+    import jinja2  # pylint: disable=import-outside-toplevel
+
+    task = _by_name(cleanup_local_storage_tasks, "Resolve the Kubernetes API host candidates")
+    expression = str(task["resolve_cleanup_api_hosts"]["control_plane_prefixes"])
+    env = jinja2.Environment()
+    env.filters["flatten"] = lambda seq: [
+        item for part in seq for item in (part if isinstance(part, list) else [part])
+    ]
+    return yaml.safe_load(
+        env.from_string(expression).render(_cleanup_etcd_disk_entries=entries)
+    )
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        ([{"functional_group_prefix": ["a_cp", "b_cp"]}, {"name": "x"}], ["a_cp", "b_cp"]),
+        ([{"functional_group_prefix": "c_cp"}, {"functional_group_prefix": None}], ["c_cp"]),
+        ([{"name": "no-prefix"}], ["service_kube_control_plane"]),
+        ([], ["service_kube_control_plane"]),
+    ],
+)
+def test_control_plane_prefixes_tolerate_entries_without_a_prefix(
+    cleanup_local_storage_tasks, entries, expected
+):
+    """TC-UT-009: An etcd entry without functional_group_prefix cannot break the resolver call."""
+    assert _render_control_plane_prefixes(cleanup_local_storage_tasks, entries) == expected
+
+
+def test_probe_reads_the_admin_kubeconfig_from_a_variable():
+    """TC-UT-009: The admin kubeconfig path is one role variable, not a literal in the probe."""
+    probe_text = PROBE_TASKS.read_text(encoding="utf-8")
+    assert "/etc/kubernetes/admin.conf" not in probe_text
+    assert probe_text.count("{{ k8s_cleanup_admin_kubeconfig }}") == 2
+    with open(CLEANUP_VARS, encoding="utf-8") as handle:
+        role_vars = yaml.safe_load(handle)
+    assert role_vars["k8s_cleanup_admin_kubeconfig"] == "/etc/kubernetes/admin.conf"
+
+
+def test_etcd_failure_message_explains_the_fail_closed_choice():
+    """TC-UT-009: The message names both causes and says etcd, unlike Kafka, is not wiped."""
+    with open(CLEANUP_VARS, encoding="utf-8") as handle:
+        message = " ".join(yaml.safe_load(handle)["k8s_cleanup_etcd_no_api_host_fail_msg"].split())
+    assert "every candidate was tried and none answered" in message
+    assert "no control-plane node is in the PXE mapping" in message
+    assert "unlike Kafka local storage, etcd is not wiped without an API answer" in message
