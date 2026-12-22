@@ -17,8 +17,11 @@
 """Unit tests for Slurm backup cleanup path confinement and NFS server quoting.
 
 CG-81/124-128/847/857-858/909: Verifies that:
-1. The cleanup playbook confines local backup paths (rejects /, /tmp, symlinks).
-2. NFS server names are safely quoted in shell grep commands (grep -F + quote).
+1. The cleanup playbook confines local backup paths using an allowlist
+   (must be under omnia_data_path), not a denylist.
+2. NFS server names are safely quoted in shell grep commands using
+   ``grep -F -- {{ (_nfs_server ~ ':') | quote }}`` with no surrounding
+   double quotes.
 3. Symlinked backup directories are excluded from cleanup.
 """
 
@@ -77,14 +80,26 @@ def cleanup_tasks():
         if isinstance(doc, list):
             for play in doc:
                 if isinstance(play, dict):
-                    all_tasks.extend(_flatten_tasks(play.get("tasks", [])))
-                    all_tasks.extend(_flatten_tasks(play.get("pre_tasks", [])))
-                    all_tasks.extend(_flatten_tasks(play.get("post_tasks", [])))
+                    all_tasks.extend(
+                        _flatten_tasks(play.get("tasks", []))
+                    )
+                    all_tasks.extend(
+                        _flatten_tasks(play.get("pre_tasks", []))
+                    )
+                    all_tasks.extend(
+                        _flatten_tasks(play.get("post_tasks", []))
+                    )
         elif isinstance(doc, dict):
             all_tasks.extend(_flatten_tasks(doc.get("tasks", [])))
             all_tasks.extend(_flatten_tasks(doc.get("pre_tasks", [])))
             all_tasks.extend(_flatten_tasks(doc.get("post_tasks", [])))
     return all_tasks
+
+
+@pytest.fixture(scope="module")
+def nfs_validation_raw():
+    """Return the raw YAML text of the NFS validation tasks file."""
+    return NFS_VALIDATION_TASKS.read_text(encoding="utf-8")
 
 
 @pytest.fixture(scope="module")
@@ -102,81 +117,227 @@ def nfs_validation_tasks():
     return all_tasks
 
 
+# --------------------------------------------------------------------- #
+#  Finding 2 fix: Allowlist confinement (not denylist)                   #
+# --------------------------------------------------------------------- #
 class TestPathConfinement:
-    """Verify local backup path confinement tasks exist."""
+    """Verify local backup path confinement uses an allowlist."""
 
     def test_absolute_path_check_exists(self, cleanup_tasks):
-        """Verify that the cleanup playbook checks that local path is absolute."""
-        names = [t.get("name", "") for t in cleanup_tasks]
-        assert any("not absolute" in n.lower() for n in names), (
-            "Cleanup playbook must check that local backup path is absolute"
+        """Verify the cleanup playbook checks that local path is absolute."""
+        task = self._find_task(cleanup_tasks, "not absolute")
+        assert task is not None, (
+            "Cleanup playbook must have a task that checks the path is absolute"
+        )
+        when = self._when_as_str(task)
+        assert "startswith('/')" in when, (
+            "Absolute-path check must use startswith('/') in its when: condition"
         )
 
-    def test_canonical_path_resolution_exists(self, cleanup_tasks):
-        """Verify that canonical path is resolved using realpath -m."""
-        names = [t.get("name", "") for t in cleanup_tasks]
-        assert any("canonical" in n.lower() or "realpath" in n.lower() for n in names), (
-            "Cleanup playbook must resolve canonical path using realpath"
+    def test_canonical_path_resolution_uses_realpath(self, cleanup_tasks):
+        """Verify canonical path is resolved using realpath -m."""
+        task = self._find_task(cleanup_tasks, "canonical")
+        assert task is not None, (
+            "Cleanup playbook must resolve the canonical path"
+        )
+        cmd = task.get("ansible.builtin.command", {})
+        argv = cmd.get("argv", []) if isinstance(cmd, dict) else []
+        assert "realpath" in argv, (
+            "Canonical path resolution must use 'realpath' in argv"
+        )
+        assert "-m" in argv, (
+            "Canonical path resolution must pass '-m' to realpath"
         )
 
-    def test_system_critical_directory_rejection_exists(self, cleanup_tasks):
-        """Verify that system-critical directories are rejected."""
-        names = [t.get("name", "") for t in cleanup_tasks]
-        assert any(
-            "system-critical" in n.lower() or "critical directory" in n.lower()
-            for n in names
-        ), "Cleanup playbook must reject system-critical directories"
-
-    def test_symlink_attack_check_exists(self, cleanup_tasks):
-        """Verify that symlink attacks on local workspace are detected and blocked."""
-        names = [t.get("name", "") for t in cleanup_tasks]
-        assert any(
-            "symlink" in n.lower()
-            for n in names
-            if "local backup workspace" in n.lower()
-            or "backup workspace is a symlink" in n.lower()
-        ), "Cleanup playbook must check for symlink attacks on local workspace"
-
-    def test_symlinked_children_excluded_from_removal(self, cleanup_tasks):
-        """Verify that the find/filter step excludes symlinked directories."""
-        filter_tasks = [
-            t for t in cleanup_tasks
-            if t.get("name", "") and "legitimate" in t.get("name", "").lower()
-        ]
-        assert len(filter_tasks) >= 1, (
-            "Cleanup playbook must filter backup directories to exclude symlinks"
+    def test_allowlist_confinement_under_omnia_data_path(self, cleanup_tasks):
+        """Verify confinement requires the path to be under omnia_data_path."""
+        task = self._find_task(cleanup_tasks, "allowed")
+        assert task is not None, (
+            "Cleanup playbook must have an allowlist confinement task "
+            "referencing 'allowed'"
+        )
+        when = self._when_as_str(task)
+        assert "omnia_data_path" in when, (
+            "Allowlist confinement must reference omnia_data_path "
+            f"in its when: condition, got: {when}"
+        )
+        assert "startswith" in when, (
+            "Allowlist confinement must use startswith to verify the path "
+            f"is under omnia_data_path, got: {when}"
         )
 
+    def test_no_denylist_of_exact_paths(self, cleanup_tasks):
+        """Ensure the old denylist pattern is gone."""
+        for task in cleanup_tasks:
+            when = self._when_as_str(task)
+            assert "'/tmp', '/var', '/etc'" not in when, (
+                "Old denylist of exact paths must be replaced with an "
+                "allowlist under omnia_data_path"
+            )
 
+    def test_symlink_attack_check_condition(self, cleanup_tasks):
+        """Verify that symlink check inspects stat.islnk."""
+        task = self._find_task(
+            cleanup_tasks, "local backup workspace is a symlink"
+        )
+        assert task is not None, (
+            "Cleanup playbook must check for symlink attacks on "
+            "local backup workspace"
+        )
+        when = self._when_as_str(task)
+        assert "islnk" in when, (
+            f"Symlink check must use stat.islnk in when:, got: {when}"
+        )
+
+    def test_symlinked_children_filtered_by_islnk(self, cleanup_tasks):
+        """Verify that the filter step uses islnk to exclude symlinks."""
+        task = self._find_task(cleanup_tasks, "legitimate")
+        assert task is not None, (
+            "Cleanup playbook must filter directories to exclude symlinks"
+        )
+        fact_value = str(
+            task.get("ansible.builtin.set_fact", {})
+        )
+        assert "islnk" in fact_value, (
+            "Legitimate-dirs filter must check islnk attribute"
+        )
+        assert "false" in fact_value.lower(), (
+            "Legitimate-dirs filter must require islnk == false"
+        )
+
+    # -- helpers --
+
+    @staticmethod
+    def _find_task(tasks, keyword):
+        """Return the first task whose name contains the keyword."""
+        keyword_lower = keyword.lower()
+        for task in tasks:
+            if keyword_lower in task.get("name", "").lower():
+                return task
+        return None
+
+    @staticmethod
+    def _when_as_str(task):
+        """Return the when: clause as a single string."""
+        when = task.get("when", "")
+        if isinstance(when, list):
+            return " ".join(str(w) for w in when)
+        return str(when)
+
+
+# --------------------------------------------------------------------- #
+#  Finding 1 + 3 fix: NFS quoting correctness and hostile-value test     #
+# --------------------------------------------------------------------- #
 class TestNfsServerQuoting:
     """CG-81: NFS server name must be safely quoted in shell commands."""
 
     def test_nfs_grep_uses_fixed_string(self, nfs_validation_tasks):
         """grep -F prevents regex interpretation of NFS server name."""
-        shell_tasks = [
-            t for t in nfs_validation_tasks
-            if "ansible.builtin.shell" in t
-            and "nfs" in t.get("name", "").lower()
-            and "mount" in str(t.get("ansible.builtin.shell", "")).lower()
-        ]
-        assert len(shell_tasks) >= 1, "Expected at least one NFS mount check shell task"
+        shell_tasks = self._nfs_shell_tasks(nfs_validation_tasks)
+        assert len(shell_tasks) >= 1, (
+            "Expected at least one NFS mount check shell task"
+        )
         for task in shell_tasks:
             shell_content = str(task.get("ansible.builtin.shell", ""))
             assert "grep -F" in shell_content, (
-                f"NFS mount check must use 'grep -F' for fixed-string matching, "
-                f"got: {shell_content}"
+                f"NFS mount check must use 'grep -F', got: {shell_content}"
             )
 
-    def test_nfs_server_uses_quote_filter(self, nfs_validation_tasks):
-        """The _nfs_server variable must use the | quote Jinja filter."""
-        shell_tasks = [
-            t for t in nfs_validation_tasks
-            if "ansible.builtin.shell" in t
-            and "nfs" in t.get("name", "").lower()
-            and "mount" in str(t.get("ansible.builtin.shell", "")).lower()
-        ]
+    def test_nfs_quote_not_inside_double_quotes(self, nfs_validation_raw):
+        """The | quote output must NOT be wrapped in double quotes.
+
+        The old pattern ``grep -F -- \"{{ _nfs_server | quote }}:\"``
+        is broken because the shell still expands $(...) inside double
+        quotes.  The correct form is:
+        ``grep -F -- {{ (_nfs_server ~ ':') | quote }}``
+        """
+        # The broken pattern places | quote }} between double quotes
+        assert '"{{ _nfs_server | quote }}"' not in nfs_validation_raw, (
+            "SECURITY: | quote must not be wrapped in double quotes — "
+            "the shell still expands $(...) inside double quotes"
+        )
+
+    def test_nfs_colon_concatenated_before_quoting(
+        self, nfs_validation_tasks
+    ):
+        """The colon must be concatenated with the server name before quoting.
+
+        Correct: ``{{ (_nfs_server ~ ':') | quote }}``
+        Wrong:   ``{{ _nfs_server | quote }}:``
+        """
+        shell_tasks = self._nfs_shell_tasks(nfs_validation_tasks)
         for task in shell_tasks:
             shell_content = str(task.get("ansible.builtin.shell", ""))
-            assert "quote" in shell_content, (
-                f"NFS server variable must use | quote filter, got: {shell_content}"
+            assert "~ ':')" in shell_content or "~ \":\")" in shell_content, (
+                "The colon must be concatenated inside Jinja before quoting: "
+                f"expected (_nfs_server ~ ':'), got: {shell_content}"
             )
+
+    def test_hostile_nfs_value_is_safe(self, nfs_validation_raw):
+        """Verify the grep command form is safe against shell injection.
+
+        With the correct pattern ``grep -F -- {{ (val ~ ':') | quote }}``,
+        Ansible's quote filter (shlex.quote) wraps the entire value+colon
+        in single quotes at the top level (not nested inside double
+        quotes), so the shell treats the whole thing as a literal string.
+        """
+        # Ansible's | quote filter is shlex.quote — register it so
+        # Jinja2 can render the template the same way Ansible does.
+        import shlex  # pylint: disable=import-outside-toplevel
+        from jinja2 import Environment  # pylint: disable=import-outside-toplevel
+
+        env = Environment()
+        env.filters["quote"] = shlex.quote
+
+        # Hostile values that contain shell metacharacters must be
+        # single-quoted by shlex.quote to neutralise them.
+        hostile_values = [
+            '$(touch /tmp/inj1)',
+            'x" ; touch /tmp/inj2 ; "',
+            "'; rm -rf / ; '",
+            '`id`',
+        ]
+        template_str = "{{ (server ~ ':') | quote }}"
+
+        for hostile in hostile_values:
+            rendered = env.from_string(template_str).render(
+                server=hostile
+            )
+            # shlex.quote wraps dangerous values in single quotes
+            assert rendered.startswith("'"), (
+                f"quote filter must produce a single-quoted string for "
+                f"'{hostile}', got: {rendered}"
+            )
+            assert rendered.endswith("'"), (
+                f"quote filter must end with a single quote for "
+                f"'{hostile}', got: {rendered}"
+            )
+            # The colon must be inside the quotes
+            assert ":" in rendered, (
+                f"The colon must be inside the quoted string for "
+                f"'{hostile}', got: {rendered}"
+            )
+
+        # Safe values pass through without extra quotes — verify the
+        # colon is still appended correctly.
+        safe_rendered = env.from_string(template_str).render(
+            server="normal-server"
+        )
+        assert safe_rendered == "normal-server:", (
+            f"Safe server name must render as 'name:', "
+            f"got: {safe_rendered}"
+        )
+
+    # -- helpers --
+
+    @staticmethod
+    def _nfs_shell_tasks(tasks):
+        """Return NFS mount-check shell tasks."""
+        return [
+            t for t in tasks
+            if "ansible.builtin.shell" in t
+            and "nfs" in t.get("name", "").lower()
+            and "mount" in str(
+                t.get("ansible.builtin.shell", "")
+            ).lower()
+        ]

@@ -90,13 +90,13 @@
           ansible.builtin.set_fact:
             slurm_backup_path_canonical: "{{ _backup_realpath.stdout | trim }}"
 
-        - name: Fail if canonical path is a system-critical directory
+        - name: Fail if canonical path is not under the allowed Omnia data root
           ansible.builtin.fail:
             msg: >-
               Security violation: resolved backup path '{{ slurm_backup_path_canonical }}'
-              is a system-critical directory. Cleanup is confined to Omnia project
-              output directories.
-          when: slurm_backup_path_canonical in ['/', '/tmp', '/var', '/etc', '/home', '/root', '/usr', '/bin', '/sbin', '/opt']
+              is not under the allowed Omnia data root '{{ omnia_data_path }}'.
+              Cleanup is confined to directories under omnia_data_path.
+          when: not slurm_backup_path_canonical.startswith(omnia_data_path + '/')
 
         - name: Check local backup workspace for symlink attacks
           ansible.builtin.stat:
