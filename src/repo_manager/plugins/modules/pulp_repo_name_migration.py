@@ -1790,8 +1790,11 @@ def run_module():
 
     os_type = module.params["cluster_os_type"].lower()
     os_version = module.params["cluster_os_version"]
-    validate_os_type(os_type)
-    validate_os_version(os_version)
+    try:
+        validate_os_type(os_type)
+        validate_os_version(os_version)
+    except ValueError as exc:
+        module.fail_json(msg=str(exc))
     base_path = module.params["base_path"]
     dry_run = module.params["dry_run"] or module.check_mode
     log_dir = module.params["log_dir"]

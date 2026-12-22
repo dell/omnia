@@ -166,7 +166,8 @@ def validate_positional_argument(value, field_name="value"):
 def validate_os_type(value):
     """Return a validated OS type safe for use as a single path segment.
 
-    Accepts lowercase alphabetic identifiers such as ``rhel`` or ``ubuntu2404``.
+    Accepts lowercase alphanumeric identifiers matching ``[a-z][a-z0-9]*``
+    such as ``rhel`` or ``ubuntu2404``.
     Rejects path separators, ``..``, glob characters and whitespace so the
     value can be interpolated into file paths and glob patterns without risk
     of traversal or unintended expansion.

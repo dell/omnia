@@ -1050,6 +1050,17 @@ UT_TEST_CASE_IDS = {
         {
             560: "test_cache_path_rejects_traversal_os_type",
             561: "test_cache_path_rejects_glob_os_version",
+            562: "test_cache_path_rejects_traversal_package_manager",
+            563: "test_cache_path_rejects_slash_architecture",
+            564: "test_cache_path_accepts_valid_values",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "CleanupContentDirectoryValidationTests",
+        {
+            565: "test_bad_os_type_returns_failed_result",
+            566: "test_bad_os_version_returns_failed_result",
         },
     ),
 }

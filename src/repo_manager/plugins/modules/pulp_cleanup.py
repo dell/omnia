@@ -1748,8 +1748,12 @@ def cleanup_content_directory(content_name: str, content_type: str,
         return result
 
     if os_type and os_version:
-        validate_os_type(os_type)
-        validate_os_version(os_version)
+        try:
+            validate_os_type(os_type)
+            validate_os_version(os_version)
+        except ValueError as exc:
+            result["message"] = str(exc)
+            return result
 
     # If content_type is None (e.g., from cleanup_files=all when detect_file_type fails),
     # search all known type directories to find and delete the content

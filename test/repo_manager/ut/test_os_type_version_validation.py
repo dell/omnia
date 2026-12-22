@@ -656,7 +656,7 @@ class RpmRepoContextDigitTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class PackageManagerCachePathValidationTests(unittest.TestCase):
-    """get_package_manager_cache_path must reject unsafe os_type/os_version."""
+    """get_package_manager_cache_path must reject unsafe values."""
 
     def test_cache_path_rejects_traversal_os_type(self):
         """Path traversal in os_type is rejected."""
@@ -671,6 +671,71 @@ class PackageManagerCachePathValidationTests(unittest.TestCase):
             get_package_manager_cache_path(
                 "/store", "dnf", "rhel", "10.*", "x86_64"
             )
+
+    def test_cache_path_rejects_traversal_package_manager(self):
+        """Path traversal in package_manager is rejected."""
+        with self.assertRaises(ValueError):
+            get_package_manager_cache_path(
+                "/store", "../evil", "rhel", "10.0", "x86_64"
+            )
+
+    def test_cache_path_rejects_slash_architecture(self):
+        """Slash in architecture is rejected."""
+        with self.assertRaises(ValueError):
+            get_package_manager_cache_path(
+                "/store", "dnf", "rhel", "10.0", "x86_64/../../etc"
+            )
+
+    def test_cache_path_accepts_valid_values(self):
+        """All valid segments produce a correct path."""
+        result = get_package_manager_cache_path(
+            "/store", "dnf", "rhel", "10.0", "x86_64"
+        )
+        self.assertIn("dnf", result)
+        self.assertIn("rhel", result)
+        self.assertIn("10.0", result)
+        self.assertIn("x86_64", result)
+
+
+# ---------------------------------------------------------------------------
+# cleanup_content_directory: returns result dict on bad os_type (Issue 2)
+# ---------------------------------------------------------------------------
+
+class CleanupContentDirectoryValidationTests(unittest.TestCase):
+    """cleanup_content_directory must return a failed result dict, not raise."""
+
+    def _make_dist_root(self, tmpdir):
+        """Create the distribution root directory the function expects."""
+        from ansible.module_utils.repo_manager.repo_settings import (
+            PULP_DISTRIBUTION_ROOT_PARTS,
+        )
+        dist_root = Path(tmpdir).joinpath(*PULP_DISTRIBUTION_ROOT_PARTS)
+        dist_root.mkdir(parents=True, exist_ok=True)
+        return dist_root
+
+    def test_bad_os_type_returns_failed_result(self):
+        """Invalid os_type returns a result dict with Failed status."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._make_dist_root(tmpdir)
+            logger = logging.getLogger("test_cleanup")
+            result = pulp_cleanup.cleanup_content_directory(
+                "some-artifact", "tarball", tmpdir, logger,
+                os_type="../../etc", os_version="10.0",
+            )
+        self.assertEqual(result["status"], "Failed")
+        self.assertIn("unsupported characters", result["message"])
+
+    def test_bad_os_version_returns_failed_result(self):
+        """Invalid os_version returns a result dict with Failed status."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._make_dist_root(tmpdir)
+            logger = logging.getLogger("test_cleanup")
+            result = pulp_cleanup.cleanup_content_directory(
+                "some-artifact", "tarball", tmpdir, logger,
+                os_type="rhel", os_version="10.*",
+            )
+        self.assertEqual(result["status"], "Failed")
+        self.assertIn("unsupported characters", result["message"])
 
 
 if __name__ == "__main__":
