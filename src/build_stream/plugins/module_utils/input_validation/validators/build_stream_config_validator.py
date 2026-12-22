@@ -19,6 +19,8 @@ Validates cross-field constraints that cannot be expressed in JSON Schema:
   - gitlab_mode hosted requires gitlab_host; external requires
     gitlab_external_url and gitlab_project_namespace (ER-BSM-003)
   - gitlab_ca_cert_path, when set, must be an existing PEM CA bundle
+  - gitlab_runner_mode must match gitlab_mode and gitlab_runner_tags must be a
+    valid strict routing policy for external GitLab (ER-BSM-005 FR-1)
   - Port numbers must be valid
   - Host IP addresses must be non-empty strings
   - log_tail_lines_default and log_ci_preview_lines must not exceed log_tail_lines_max
@@ -84,6 +86,8 @@ def validate(config_data, logger=None) -> List[str]:
             _warn(logger, msg.external_params_ignored_warning_msg())
     else:
         errors.extend(_validate_external(config_data, logger, msg))
+    if gitlab_mode in GITLAB_MODES:
+        errors.extend(_validate_runner_routing(config_data, gitlab_mode, logger, msg))
 
     # Validate GitLab HTTPS port
     gitlab_port = config_data.get("gitlab_https_port", 443)
@@ -166,6 +170,30 @@ def _warn(logger, text) -> None:
     """Log a warning when a logger is available."""
     if logger:
         logger.warning(text)
+
+
+def _validate_runner_routing(config_data, gitlab_mode, logger, msg) -> List[str]:
+    """Runner mode and tag policy checks shared with the setup role (ER-BSM-005 FR-1)."""
+    # pylint: disable=C0415
+    from ansible.module_utils.external_gitlab.runner_routing import (
+        normalize_tags,
+        resolve_runner_mode,
+    )
+
+    errors = []
+    _, mode_error = resolve_runner_mode(gitlab_mode, config_data.get("gitlab_runner_mode"))
+    if mode_error:
+        errors.append(msg.invalid_runner_routing_msg(mode_error))
+    raw_tags = config_data.get("gitlab_runner_tags")
+    if gitlab_mode == "hosted":
+        if raw_tags not in (None, "", []):
+            _warn(logger, msg.runner_tags_ignored_warning_msg())
+        return errors
+    tags, tag_errors = normalize_tags(raw_tags)
+    errors.extend(msg.invalid_runner_routing_msg(error) for error in tag_errors)
+    if not tags and not tag_errors:
+        _warn(logger, msg.untagged_external_warning_msg())
+    return errors
 
 
 def _validate_external(config_data, logger, msg) -> List[str]:

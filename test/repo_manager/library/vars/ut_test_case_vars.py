@@ -905,6 +905,24 @@ UT_TEST_CASE_IDS = {
         "ContainerReconciliationTests",
         {431: "test_digest_only_image_is_rejected_before_pulp_mutation"},
     ),
+    # ── Docker Hub login retry ──────────────────────────────────────────────
+    **_class_cases(
+        "test_docker_hub_login_retry.py",
+        "DockerHubLoginRetryTests",
+        {
+            432: "test_anonymous_access_does_not_contact_docker_hub",
+            433: "test_invalid_credentials_are_not_retried",
+            434: "test_persistent_failure_stops_after_configured_attempts",
+            435: "test_rate_limit_and_server_error_are_retried",
+            436: "test_success_logs_in_once_without_sleep",
+            437: "test_timeout_is_retried_then_succeeds",
+            438: "test_persistent_rate_limit_and_server_error_keep_their_messages",
+            439: "test_tls_and_url_errors_are_not_retried",
+            440: "test_jitter_is_added_to_every_delay",
+            441: "test_retry_after_longer_than_the_delay_is_honored_up_to_the_cap",
+            442: "test_unusable_retry_after_falls_back_to_the_delay",
+        },
+    ),
     # ── HTML report escaping ────────────────────────────────────────────────
     **_class_cases(
         "test_catalog_html_report_escaping.py",
@@ -1061,6 +1079,23 @@ UT_TEST_CASE_IDS = {
         {
             565: "test_bad_os_type_returns_failed_result",
             566: "test_bad_os_version_returns_failed_result",
+        },
+    ),
+    # ── SSH host-key checking ───────────────────────────────────────────────
+    **_class_cases(
+        "test_ssh_host_key_checking.py",
+        "HostKeyCheckingTests",
+        {
+            567: "test_no_ansible_cfg_disables_host_key_checking",
+            568: "test_at_least_one_ansible_cfg_exists",
+            569: "test_no_strict_host_key_checking_disabled",
+        },
+    ),
+    **_class_cases(
+        "test_ssh_host_key_checking.py",
+        "PlaybookLocalConnectionTests",
+        {
+            570: "test_all_plays_use_localhost_or_local_connection",
         },
     ),
 }

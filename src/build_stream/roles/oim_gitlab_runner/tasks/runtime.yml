@@ -1,0 +1,122 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-SECRETS-001.4, CG-SECRETS-001.5, CG-DOCKER-001.3,
+# CG-DOCKER-001.5, CG-DOCKER-001.7, CG-PATH-001.1
+# ****
+---
+# Rootless runtime of the Runner account: configuration on local storage (mode
+# 0700/0600, NFR-4.3), its own user Quadlet units (RTI-2) in the root-owned
+# system-administrator location, so the account cannot rewrite its own unit.
+- name: Create the Runner configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ oim_runner_account }}"
+    group: "{{ oim_runner_account }}"
+    mode: "0700"
+  loop:
+    - "{{ oim_runner_config_dir }}"
+    - "{{ oim_runner_config_dir }}/certs"
+    - "{{ oim_runner_home }}/.config"
+    - "{{ oim_runner_home }}/.config/containers"
+
+- name: Install the external GitLab CA for the Runner and its helper
+  ansible.builtin.copy:
+    src: "{{ _egl_ca }}"
+    dest: "{{ oim_runner_config_dir }}/certs/{{ oim_runner_ca_file_name }}"
+    remote_src: true
+    owner: "{{ oim_runner_account }}"
+    group: "{{ oim_runner_account }}"
+    mode: "0644"
+  register: _ogr_ca
+  when: _egl_ca | length > 0
+
+- name: Write the Runner configuration holding the authentication token
+  ansible.builtin.template:
+    src: config.toml.j2
+    dest: "{{ oim_runner_config_file }}"
+    owner: "{{ oim_runner_account }}"
+    group: "{{ oim_runner_account }}"
+    mode: "0600"
+  register: _ogr_config
+  no_log: true
+
+- name: Drop the token from memory
+  ansible.builtin.set_fact:
+    _ogr_runner_token: ""
+    _ogr_local_token: ""
+  no_log: true
+
+- name: Limit PIDs of every container of the Runner account
+  ansible.builtin.template:
+    src: containers.conf.j2
+    dest: "{{ oim_runner_home }}/.config/containers/containers.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  register: _ogr_containers_conf
+
+- name: Create the user Quadlet directory of the Runner account
+  ansible.builtin.file:
+    path: "{{ oim_runner_quadlet_root }}/{{ _ogr_uid }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Deploy the Runner network and container Quadlet units
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ oim_runner_quadlet_root }}/{{ _ogr_uid }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {src: runner.network.j2, dest: "{{ oim_runner_network_unit }}"}
+    - {src: runner.container.j2, dest: "{{ oim_runner_container_name }}.container"}
+  register: _ogr_quadlet
+
+- name: Reload the user manager of the Runner account
+  ansible.builtin.command:
+    argv: [systemctl, --user, -M, "{{ oim_runner_account }}@", daemon-reload]
+  changed_when: false
+
+- name: Decide whether the Runner must restart
+  ansible.builtin.set_fact:
+    _ogr_restart: >-
+      {{ _ogr_config.changed or _ogr_quadlet.changed or _ogr_containers_conf.changed
+         or (_ogr_ca.changed | default(false)) }}
+
+- name: Start or restart the rootless Runner
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - --user
+      - -M
+      - "{{ oim_runner_account }}@"
+      - "{{ 'restart' if _ogr_restart | bool else 'start' }}"
+      - "{{ oim_runner_service }}"
+  changed_when: _ogr_restart | bool
+
+- name: Verify the rootless Runner service is active
+  ansible.builtin.command:
+    argv: [systemctl, --user, -M, "{{ oim_runner_account }}@", is-active, "{{ oim_runner_service }}"]
+  register: _ogr_active
+  retries: 6
+  delay: 5
+  until: _ogr_active.stdout | trim == 'active'
+  changed_when: false
