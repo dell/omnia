@@ -461,11 +461,16 @@ def run_module() -> None:
             config_data = data
 
     # --- L2: Cross-field logic validation ---
+    all_warnings = []
     if isinstance(config_data, dict):
-        l2_errors = validate_discovery_config(config_data, logger)
+        l2_errors, l2_warnings = validate_discovery_config(config_data, logger)
         if l2_errors:
             all_errors.extend(l2_errors)
             logger.error(f"L2 validation errors: {l2_errors}")
+        if l2_warnings:
+            all_warnings.extend(l2_warnings)
+            for w in l2_warnings:
+                logger.warning(w)
 
     logger.info("=== Discovery Validation End ===")
 
@@ -485,6 +490,7 @@ def run_module() -> None:
         error_msg=message,
         log_file=log_file,
         errors=all_errors,
+        warnings=all_warnings,
         valid_files=valid_files,
         invalid_files=invalid_files,
         unvalidated_files=unvalidated_files,

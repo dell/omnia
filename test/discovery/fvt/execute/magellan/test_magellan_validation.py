@@ -19,7 +19,7 @@ These tests verify Magellan-specific discovery outputs: admin inventory
 expansion, Redfish configuration, direct iDRAC collection, credential
 handling, group mapping and location-based XNAME derivation.
 
-They run only when discovery_mechanism is "magellan" in test_config.yml
+They run only when discovery_mechanism is "idrac" in test_config.yml
 and are skipped for OME/OMRS.
 
 Test Cases:
@@ -36,7 +36,7 @@ Test Cases:
 - DISCOVERY_FVT_EXECUTE_V035: Verify XNAMEs derived from location data
 - DISCOVERY_FVT_EXECUTE_V036: Verify status records magellan mechanism
 
-Note: These tests are skipped if discovery_mechanism is not "magellan".
+Note: These tests are skipped if discovery_mechanism is not "idrac".
 """
 
 import pytest
@@ -65,9 +65,9 @@ from library.vars.test_case_vars import TEST_CASES as TC
 
 
 def _skip_unless_magellan(tl):
-    """Log skip and raise pytest.skip if mechanism is not magellan."""
+    """Log skip and raise pytest.skip if mechanism is not idrac (formerly magellan)."""
     mechanism = get_discovery_mechanism()
-    if mechanism != "magellan":
+    if mechanism != "idrac":
         msg = LOG["magellan_skipped"].format(mechanism=mechanism)
         tl.skipped(msg, f"Current mechanism: {mechanism}")
         pytest.skip(msg)
@@ -437,7 +437,7 @@ def test_magellan_status_mechanism(host):
 
     if result["success"]:
         mechanism = result.get("mechanism", "")
-        if mechanism == "magellan":
+        if mechanism == "idrac":
             tl.passed(
                 LOG["status_mechanism_ok"].format(mechanism=mechanism),
                 result["details"],
@@ -445,13 +445,13 @@ def test_magellan_status_mechanism(host):
         else:
             tl.failed(
                 LOG["status_mechanism_mismatch"].format(
-                    actual=mechanism, expected="magellan"
+                    actual=mechanism, expected="idrac"
                 ),
                 result["details"],
             )
             result["success"] = False
             result["error"] = (
-                f"Expected discovery_mechanism=magellan, got {mechanism}"
+                f"Expected discovery_mechanism=idrac, got {mechanism}"
             )
     else:
         tl.failed(

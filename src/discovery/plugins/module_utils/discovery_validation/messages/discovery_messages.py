@@ -25,16 +25,32 @@ DISCOVERY_MECHANISM_INVALID_MSG = (
     "discovery_config: discovery_mechanism '{}' is not supported. "
     "Allowed values: {}."
 )
+DISCOVERY_MECHANISM_REMOVED_MSG = (
+    "discovery_config: discovery_mechanism 'magellan' is no longer supported; "
+    "use 'idrac' instead."
+)
 CONSOLE_IP_REQUIRED_MSG = (
     "discovery_config: {key} is required when discovery_mechanism is "
     "'{mechanism}'."
 )
-CONSOLE_IP_LOOPBACK_MSG = (
-    "discovery_config: {key} '{value}' is a loopback address. "
-    "Provide the actual {label} appliance IP."
-)
 CONSOLE_IP_INVALID_MSG = (
-    "discovery_config: {key} '{value}' is not a valid IPv4 address."
+    "discovery_config: {key} '{value}' is not a valid hostname, "
+    "IPv4 or IPv6 address."
+)
+CONSOLE_HOST_UNUSABLE_MSG = (
+    "discovery_config: {key} '{value}' is {description} address. "
+    "Provide the actual {label} appliance address."
+)
+
+# ── Deprecated alias messages (FR-5.1) ───────────────────────────────────────
+
+DEPRECATED_ALIAS_WARNING_MSG = (
+    "discovery_config: '{old_name}' is deprecated; use '{new_name}' instead."
+)
+DEPRECATED_ALIAS_CONFLICT_MSG = (
+    "discovery_config: '{old_name}' and '{new_name}' are both set with "
+    "different values ('{old_value}' vs '{new_value}'). "
+    "Remove '{old_name}' and keep '{new_name}' only."
 )
 
 # ── Engine messages ──────────────────────────────────────────────────────────

@@ -537,7 +537,7 @@ THEMES: Dict[str, Dict] = {
         "state_probe": None,
         "fvt_settings": {
             "discovery_mechanism": ("discovery", "", "discovery_mechanism",
-                                  "choice:ome,omrs,magellan"),
+                                  "choice:ome,omrs,idrac"),
         },
     },
     "external_contract": {
