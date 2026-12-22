@@ -172,27 +172,10 @@ def test_multi_subnet_first_control_plane_installs_frr_k8s_and_bgp_resources():
         and "ipaddress_pool.yaml" not in out
     )
     assert "nohup setsid /usr/local/bin/k8s-label-nodes.sh" in out
-    assert out.count("systemctl enable --now omnia-metallb-bgp-sync.timer") == 2
+    assert "omnia-metallb-bgp-sync" not in out and "k8s-metallb-bgp-sync" not in out
     cloud_config = yaml.safe_load(yaml.safe_load(out)[0]["file"]["content"])
     files = {f["path"]: f["content"] for f in cloud_config["write_files"]}
-    assert "ExecStart=/usr/local/bin/k8s-metallb-bgp-sync.sh" in files[
-        "/etc/systemd/system/omnia-metallb-bgp-sync.service"
-    ]
-    assert "OnUnitActiveSec=5min" in files["/etc/systemd/system/omnia-metallb-bgp-sync.timer"]
-    assert "k8s-metallb-bgp-sync.sh.j2" in files["/usr/local/bin/k8s-metallb-bgp-sync.sh"]
-
-
-def test_sync_reapplies_bgp_resources_and_labels_nodes_in_one_pass():
-    """ORCH_UT_450: nodes and racks added later get their BGP peer and labels from the timer."""
-    source = (TEMPLATES / "k8s-scripts" / "k8s-metallb-bgp-sync.sh.j2").read_text(encoding="utf-8")
-    sync = Environment(autoescape=False).from_string(source).render(  # nosec B701
-        k8s_client_mount_path="/mnt/k8s"
-    )
-    assert sync.startswith("#!/bin/bash\n") and "set -euo pipefail" in sync
-    assert "kubectl get crd bgppeers.metallb.io" in sync
-    assert 'RESOURCES="/mnt/k8s/metallb/bgp-resources.yaml"' in sync
-    assert 'kubectl apply -f "$RESOURCES"' in sync
-    assert "LABEL_WAIT_SECONDS=0 /usr/local/bin/k8s-label-nodes.sh" in sync
+    assert "/usr/local/bin/k8s-label-nodes.sh" in files
 
 
 def test_peers_follow_the_subnet_routers_with_a_shared_asn():

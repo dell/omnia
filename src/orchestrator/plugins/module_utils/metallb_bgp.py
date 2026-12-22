@@ -64,7 +64,7 @@ BGP_HOLD_TIME_BFD_ON = "90s"
 BGP_KEEPALIVE_TIME_BFD_ON = "30s"
 BGP_HOLD_TIME_BFD_OFF = "9s"
 BGP_KEEPALIVE_TIME_BFD_OFF = "3s"
-# Marks the BGPPeers Omnia owns so stale peers can be identified during pruning.
+# Marks the BGPPeers Omnia owns, so Omnia-owned BGPPeers can be told apart from any others.
 MANAGED_BY_LABEL = "app.kubernetes.io/managed-by"
 MANAGED_BY = "omnia"
 MAX_ASN = 4294967294

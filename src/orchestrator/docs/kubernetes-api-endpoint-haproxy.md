@@ -94,20 +94,19 @@ Multi-subnet nodes open the following ports in the `trusted` firewall zone. Thes
 
 A failed MetalLB or FRR-K8s manifest install (`kubectl create`) stops the first-boot init and sets exit 1.
 The init-complete marker is written only at the end, so any failure causes a full reset on the next boot
-(`kubeadm reset --force`, etcd/kubelet/kubernetes state wiped, then retry). The sync timer is enabled after
-a successful install, not before. Install logs are written to `<k8s_mount>/metallb/logs/install.log` on the
+(`kubeadm reset --force`, etcd/kubelet/kubernetes state wiped, then retry). Install logs are written to `<k8s_mount>/metallb/logs/install.log` on the
 NFS share so they survive a reboot.
 
-### Sync timer
+### Node labelling
 
-The first control plane applies the manifest and resources, then labels the nodes with `k8s-label-nodes.sh` after a worker
-is Ready. `omnia-metallb-bgp-sync.timer` then re-applies `bgp-resources.yaml` and the labels every five minutes (and after
-every reboot), so nodes and racks added by a later orchestrator run get their labels and `BGPPeer` without a reboot.
-The sync timer only runs `kubectl apply`; it does not prune stale peers. A `BGPPeer` from a removed speaker or a subnet
-that no longer holds Kubernetes nodes must be deleted manually (`kubectl delete bgppeer <name>`). The FRR-K8s manifest
-must be in the catalog and the local repository; the run stops before any node change when it is missing. The switches
-need an explicit neighbor for every speaker IP; when BFD is enabled, BFD timers must match the configured intervals,
-and `allowas-in 2` is needed when all ToRs share an ASN.
+The first control plane applies the manifest and resources, then labels the nodes with `k8s-label-nodes.sh` as they join
+(it waits up to 30 minutes for the others to register). There is no periodic re-sync: nodes added after that window must
+be labelled by running `/usr/local/bin/k8s-label-nodes.sh` on the first control plane, and `bgp-resources.yaml` re-applied
+with `kubectl apply`. `kubectl apply` does not prune: a `BGPPeer` from a removed speaker or a subnet that no longer holds
+Kubernetes nodes must be deleted manually (`kubectl delete bgppeer <name>`). The FRR-K8s manifest must be in the catalog
+and the local repository; the run stops before any node change when it is missing. The switches need an explicit neighbor
+for every speaker IP; when BFD is enabled, BFD timers must match the configured intervals, and `allowas-in 2` is needed
+when all ToRs share an ASN.
 
 ### Log locations
 
