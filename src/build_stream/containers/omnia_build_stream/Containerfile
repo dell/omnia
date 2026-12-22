@@ -17,7 +17,7 @@
 # at runtime via Quadlet Volume directives (see build_stream.j2).
 
 ARG WOLFI_TAG=latest
-ARG WOLFI_DIGEST=sha256:bc76fa39ddd1482dd56a761b3331e03ba8f0e093ebb525618a56d014b480da88
+ARG WOLFI_DIGEST=sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200
 FROM cgr.dev/chainguard/wolfi-base:${WOLFI_TAG}@${WOLFI_DIGEST}
 
 # Metadata - OCI Standard Labels
