@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # pylint: disable=import-error,no-name-in-module
-"""Ansible module: read the PXE mapping file for the Build Stream restart path (ER-BSM-006 FR-8.1)."""
+"""Ansible module: read the PXE mapping file of the Build Stream restart path (FR-8.1)."""
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.node_registration import mapping_reader
@@ -39,7 +39,6 @@ EXAMPLES = r'''
 - name: Read the PXE mapping file
   bsm_pxe_mapping_reader:
     path: "{{ input_dir }}/pxe_mapping_file.csv"
-  register: bsm_pxe_csv_data
 '''
 
 RETURN = r'''
@@ -48,7 +47,7 @@ list:
   type: list
   returned: success
 header:
-  description: Column names as written in the file (columns holds the canonical names in that order).
+  description: Column names as written in the file (columns has the canonical names).
   type: list
   returned: always
 '''

@@ -162,7 +162,8 @@ class NfsInputRepository(BuildStreamConfigRepository):
         config_path = self._config_file_path
 
         if not config_path.exists():
-            log_secure_info('warning', f"{config_path.name} not found at {config_path} (job {job_id})")
+            log_secure_info(
+                'warning', f"{config_path.name} not found at {config_path} (job {job_id})")
             return None
 
         try:
@@ -172,7 +173,8 @@ class NfsInputRepository(BuildStreamConfigRepository):
             log_secure_info('error', f"Failed to parse {config_path.name} for job {job_id}")
             return None
         except Exception:  # pylint: disable=broad-exception-caught
-            log_secure_info('error', f"Unexpected error reading {config_path.name} for job {job_id}")
+            log_secure_info(
+                'error', f"Unexpected error reading {config_path.name} for job {job_id}")
             return None
 
         if not isinstance(config, dict) or not config:

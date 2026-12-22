@@ -12,14 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""
-Build Stream — Test Case Registry: hostname pipeline endpoints (ER-BSM-006).
-
-TC IDs and titles of the ``pipeline_endpoints`` execute suite (TC-FVT-009,
-TC-FVT-010, TC-FVT-011, TC-FVT-013, TC-FVT-019 and TC-FVT-022). Merged into
-``TEST_CASES`` by ``library.vars``. Keys match test function names without the
-``test_`` prefix.
-"""
+"""Build Stream — test case registry of the pipeline_endpoints suite (ER-BSM-006)."""
 
 from typing import Dict
 
@@ -35,7 +28,8 @@ PIPELINE_ENDPOINT_CASES: Dict[str, Dict[str, str]] = {
     },
     "watcher_identity": {
         "id": "BSM_FVT_EXECUTE_V142",
-        "title": "TC-FVT-011: The playbook watcher and the API container carry the OIM name and IPv6",
+        "title": "TC-FVT-011: The playbook watcher and the API container carry the OIM name "
+                 "and IPv6",
     },
     "ipv4_only_listeners": {
         "id": "BSM_FVT_EXECUTE_V143",
@@ -48,7 +42,7 @@ PIPELINE_ENDPOINT_CASES: Dict[str, Dict[str, str]] = {
     },
     "removed_host_field": {
         "id": "BSM_FVT_EXECUTE_V145",
-        "title": "TC-FVT-022: build_stream_host is set, build_stream_host_ip is absent and the removed "
-                 "name fails validation naming both fields",
+        "title": "TC-FVT-022: build_stream_host is set, build_stream_host_ip is absent and the "
+                 "removed name fails validation naming both fields",
     },
 }

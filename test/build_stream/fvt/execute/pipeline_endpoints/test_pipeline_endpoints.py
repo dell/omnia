@@ -12,16 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""
-Execute — Hostname pipeline endpoints, identity propagation and field names (ER-BSM-006).
-
-TC-FVT-009, TC-FVT-010 (FR-4.1), TC-FVT-011 (FR-4.2), TC-FVT-013 (FR-6.1),
-TC-FVT-019 (FR-8.1) and TC-FVT-022 (FR-7.1). Runs after build_stream.yml
---tags execute in both deployment modes and only reads the live deployment.
-A missing prerequisite is a skip with its reason, never a product failure.
-
-Markers: dual_stack and sanity on every test.
-"""
+"""Execute — hostname endpoints, identity and field names (ER-BSM-006, read-only)."""
 
 import pytest
 

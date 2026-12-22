@@ -11,17 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""
-PXE mapping-file reader of the Build Stream node-registration roles (ER-BSM-006 FR-8.1).
-
-Discovery writes the canonical header of ER-ORCH-013 FR-1.2 (``ADMIN_IPV4``,
-``BMC_IPV4`` and the added ``ADMIN_IPV6`` and ``BMC_IPV6`` columns). The old
-names ``ADMIN_IP`` and ``BMC_IP`` are accepted for this release. Columns are
-located by name, so added columns change nothing. The effective CSV, the node
-results and the restart state are keyed on the BMC IPv4 address: a row without
-one (an iDRAC with only an IPv6 address) stops the restart path before any node
-is registered. Build Stream imports no code from another domain.
-"""
+"""PXE mapping-file reader of the node-registration roles (ER-BSM-006 FR-8.1)."""
 
 import csv
 import io
@@ -68,9 +58,11 @@ def row_errors(rows: List[Dict[str, str]]) -> List[str]:
         value = row.get(BMC_KEY, "")
         if not value:
             ipv6 = row.get("BMC_IPV6", "")
-            missing.append(_row_label(row) + (f" has only BMC_IPV6 {ipv6}" if ipv6 else " has no BMC address"))
+            detail = f" has only BMC_IPV6 {ipv6}" if ipv6 else " has no BMC address"
+            missing.append(_row_label(row) + detail)
         elif not _is_ipv4(value):
-            missing.append(_row_label(row) + f" has {BMC_KEY} '{value}', which is not an IPv4 address")
+            missing.append(
+                _row_label(row) + f" has {BMC_KEY} '{value}', which is not an IPv4 address")
     if not missing:
         return []
     return [
@@ -94,10 +86,7 @@ def read_mapping(text: str) -> Dict[str, object]:
         "rows": [], "deprecated": [name for name in header if name in DEPRECATED_ALIASES],
         "errors": [],
     }
-    if not header:
-        result["errors"] = [f"{MAPPING_FILE} is empty."]
-        return result
-    errors = header_errors(header)
+    errors = header_errors(header) if header else [f"{MAPPING_FILE} is empty."]
     if errors:
         result["errors"] = errors
         return result
@@ -118,4 +107,5 @@ def deprecation_warning(deprecated: List[str]) -> str:
     if not deprecated:
         return ""
     pairs = ", ".join(f"{old} (use {DEPRECATED_ALIASES[old]})" for old in deprecated)
-    return f"{MAPPING_FILE} uses deprecated column names: {pairs}. They are accepted in this release."
+    return (f"{MAPPING_FILE} uses deprecated column names: {pairs}. "
+            "They are accepted in this release.")

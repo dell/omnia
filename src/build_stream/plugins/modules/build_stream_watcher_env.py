@@ -25,7 +25,8 @@ module: build_stream_watcher_env
 short_description: Compare the deployed playbook-watcher OIM identity with omnia.env
 description:
   - Parses the Environment of the deployed playbook-watcher unit.
-  - Reports the watcher as stale when SYSTEM_OIM_HOSTNAME or SYSTEM_ADMIN_NIC_IPV6 differ from omnia.env.
+  - Reports the watcher as stale when SYSTEM_OIM_HOSTNAME or SYSTEM_ADMIN_NIC_IPV6 differs
+    from omnia.env.
   - Never changes the system and never fails; the caller decides how to report.
 options:
   unit_environment:
@@ -43,9 +44,9 @@ options:
 '''
 
 EXAMPLES = r'''
-- name: Check the playbook-watcher environment
+- name: Compare the watcher unit with omnia.env
   build_stream_watcher_env:
-    unit_environment: "SYSTEM_OIM_HOSTNAME=oim.omnia.test SYSTEM_ADMIN_NIC_IPV6="
+    unit_environment: "{{ watcher_environment }}"
 '''
 
 RETURN = r'''
@@ -54,7 +55,7 @@ stale:
   type: bool
   returned: always
 message:
-  description: The report for a stale watcher (each differing key with both values), empty otherwise.
+  description: The report for a stale watcher (differing keys, both values), else empty.
   type: str
   returned: always
 '''
@@ -76,7 +77,8 @@ def main():
     if params["unit_loaded"] and expected is not None:
         differences = watcher_env.stale_keys(
             watcher_env.parse_unit_environment(params["unit_environment"]), expected)
-    module.exit_json(changed=False, stale=bool(differences), message=watcher_env.stale_message(differences))
+    module.exit_json(
+        changed=False, stale=bool(differences), message=watcher_env.stale_message(differences))
 
 
 if __name__ == "__main__":
