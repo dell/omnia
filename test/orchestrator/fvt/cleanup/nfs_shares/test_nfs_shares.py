@@ -84,10 +84,10 @@ def _flag(test_log, name):
     return False
 
 
-def _verify_detached(host, case, name, flag):
+def _verify_detached(host, case, name, flag, test_log=None):
     """Check that the share is unmounted and out of fstab, whatever ``flag`` says."""
     tc = TC[case]
-    test_log = TestLogger(tc["title"], tc["id"])
+    test_log = test_log or TestLogger(tc["title"], tc["id"])
     selected = _flag(test_log, name)
     found = _configured_share(host, test_log, name)
     result = check_nfs_share_detached(host, name, found["source"], found["mount_point"])
@@ -106,10 +106,10 @@ def _verify_detached(host, case, name, flag):
         name=name, problems=result["error"])
 
 
-def _empty_share(host, case, name, flag):
+def _empty_share(host, case, name, flag, test_log=None):
     """Empty the share when ``flag`` is true: gate on detachment, empty, verify, re-check."""
     tc = TC[case]
-    test_log = TestLogger(tc["title"], tc["id"])
+    test_log = test_log or TestLogger(tc["title"], tc["id"])
     if not _flag(test_log, name):
         _skip(test_log, NFS_MSGS["flag_off"].format(flag=flag, name=name))
     if not can_run_locally():
@@ -144,7 +144,9 @@ def _empty_share(host, case, name, flag):
 @pytest.mark.order(50701)
 def test_nfs_slurm_share_detached(host):
     """Verify the Slurm NFS share (nfs_slurm) is unmounted and has no fstab entry."""
-    _verify_detached(host, "cleanup_nfs_slurm_detached", "nfs_slurm", "cleanup_slurm")
+    tc = TC["cleanup_nfs_slurm_detached"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    _verify_detached(host, "cleanup_nfs_slurm_detached", "nfs_slurm", "cleanup_slurm", test_log=test_log)
 
 
 @pytest.mark.sanity
@@ -152,7 +154,9 @@ def test_nfs_slurm_share_detached(host):
 @pytest.mark.order(50702)
 def test_nfs_k8s_share_detached(host):
     """Verify the Kubernetes NFS share (nfs_k8s) is unmounted and has no fstab entry."""
-    _verify_detached(host, "cleanup_nfs_k8s_detached", "nfs_k8s", "cleanup_k8s")
+    tc = TC["cleanup_nfs_k8s_detached"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    _verify_detached(host, "cleanup_nfs_k8s_detached", "nfs_k8s", "cleanup_k8s", test_log=test_log)
 
 
 @pytest.mark.sanity
@@ -160,7 +164,9 @@ def test_nfs_k8s_share_detached(host):
 @pytest.mark.order(50703)
 def test_nfs_slurm_share_emptied(host):
     """Empty the Slurm NFS share (nfs_slurm) when cleanup_slurm is true."""
-    _empty_share(host, "cleanup_nfs_slurm", "nfs_slurm", "cleanup_slurm")
+    tc = TC["cleanup_nfs_slurm"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    _empty_share(host, "cleanup_nfs_slurm", "nfs_slurm", "cleanup_slurm", test_log=test_log)
 
 
 @pytest.mark.sanity
@@ -168,4 +174,6 @@ def test_nfs_slurm_share_emptied(host):
 @pytest.mark.order(50704)
 def test_nfs_k8s_share_emptied(host):
     """Empty the Kubernetes NFS share (nfs_k8s) when cleanup_k8s is true."""
-    _empty_share(host, "cleanup_nfs_k8s", "nfs_k8s", "cleanup_k8s")
+    tc = TC["cleanup_nfs_k8s"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    _empty_share(host, "cleanup_nfs_k8s", "nfs_k8s", "cleanup_k8s", test_log=test_log)

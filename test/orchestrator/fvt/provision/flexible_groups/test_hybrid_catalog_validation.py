@@ -31,6 +31,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from library.functions import TestLogger
+from library.vars import TEST_CASES as TC
+
 REPO_ROOT = Path(__file__).resolve().parents[5]
 ORCHESTRATOR_ROOT = REPO_ROOT / "src" / "orchestrator"
 SOURCE_PLUGIN_ROOT = ORCHESTRATOR_ROOT / "plugins"
@@ -100,10 +103,15 @@ def hybrid_build_status():
 class TestTCFVT002HybridFlexibleGroupAccepted:
     """TC-FVT-002: Hybrid flexible group without a catalog entry is accepted (FR-2.1, AC-004)."""
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42701)
     def test_configured_and_mapped_group_is_accepted(
         self, tmp_path, predefined_catalog, hybrid_build_status
     ):
         """Scenario: Configured and mapped group is accepted (AC-004)."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_file = tmp_path / "catalog_rhel.json"
         catalog_file.write_text(json.dumps(predefined_catalog), encoding="utf-8")
 
@@ -144,10 +152,15 @@ class TestTCFVT002HybridFlexibleGroupAccepted:
 
         assert not errors, f"Unexpected validation errors: {errors}"
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42702)
     def test_predefined_and_flexible_images_from_one_config_mode_build(
         self, tmp_path, predefined_catalog, hybrid_build_status
     ):
         """Scenario: Predefined and flexible images from one config-mode build (AC-004)."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_file = tmp_path / "catalog_rhel.json"
         catalog_file.write_text(json.dumps(predefined_catalog), encoding="utf-8")
 
@@ -192,10 +205,15 @@ class TestTCFVT002HybridFlexibleGroupAccepted:
 
         assert not errors, f"Both predefined and flexible groups must match: {errors}"
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42703)
     def test_group_with_complete_image_override_skips_build_status(
         self, tmp_path, predefined_catalog
     ):
         """Scenario: Group with a complete image override (AC-004)."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_file = tmp_path / "catalog_rhel.json"
         catalog_file.write_text(json.dumps(predefined_catalog), encoding="utf-8")
 
@@ -235,10 +253,15 @@ class TestTCFVT002HybridFlexibleGroupAccepted:
 
         assert not errors, f"Override group should skip build_status check: {errors}"
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42704)
     def test_name_violates_flexible_group_rule_fails(
         self, tmp_path, predefined_catalog
     ):
         """Scenario: Name violates the flexible group rule (AC-004)."""
+        tc = TC["flexible_group_identity"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_file = tmp_path / "catalog_rhel.json"
         catalog_file.write_text(json.dumps(predefined_catalog), encoding="utf-8")
 
@@ -262,10 +285,15 @@ class TestTCFVT002HybridFlexibleGroupAccepted:
         assert errors, "Expected validation failure for fg_gpu violating naming rule"
         assert any("fg_gpu" in e and "naming rule" in e for e in errors)
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42705)
     def test_more_than_ten_flexible_groups_fails(
         self, tmp_path, hybrid_build_status
     ):
         """Scenario: More than ten flexible groups (AC-004)."""
+        tc = TC["flexible_group_identity"]
+        test_log = TestLogger(tc["title"], tc["id"])
         # 6 in catalog + 5 in mapping = 11 flexible groups
         cat_fg = [
             {"name": f"fg_cat{i}_rhel_10_0_x86_64"} for i in range(1, 7)
@@ -311,10 +339,15 @@ class TestTCFVT002HybridFlexibleGroupAccepted:
 class TestTCFVT003UnmatchedFlexibleGroup:
     """TC-FVT-003: Unmatched flexible group fails early (FR-2.2, AC-005)."""
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42706)
     def test_group_matches_image_by_prefix_and_arch(
         self, tmp_path, predefined_catalog, hybrid_build_status
     ):
         """Scenario: Group matches its image by prefix and architecture (AC-005)."""
+        tc = TC["flexible_group_routing"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_file = tmp_path / "catalog_rhel.json"
         catalog_file.write_text(json.dumps(predefined_catalog), encoding="utf-8")
 
@@ -348,10 +381,15 @@ class TestTCFVT003UnmatchedFlexibleGroup:
         )
         assert not errors
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42707)
     def test_no_matching_image_fails_early(
         self, tmp_path, predefined_catalog
     ):
         """Scenario: No matching image entry fails naming the group and missing item (AC-005)."""
+        tc = TC["flexible_group_image_fallback"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_file = tmp_path / "catalog_rhel.json"
         catalog_file.write_text(json.dumps(predefined_catalog), encoding="utf-8")
 
@@ -391,10 +429,15 @@ class TestTCFVT003UnmatchedFlexibleGroup:
             for e in errors
         )
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42708)
     def test_no_config_entry_fails_early(
         self, tmp_path, predefined_catalog, hybrid_build_status
     ):
         """Scenario: Mapped group lacking functional_group_config.yml entry fails (AC-005)."""
+        tc = TC["flexible_group_image_fallback"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_file = tmp_path / "catalog_rhel.json"
         catalog_file.write_text(json.dumps(predefined_catalog), encoding="utf-8")
 
@@ -437,10 +480,15 @@ class TestTCFVT003UnmatchedFlexibleGroup:
 class TestTCFVT004CatalogOnlyAndStorageValidation:
     """TC-FVT-004: Catalog-only behavior and storage validation for hybrid case (FR-2.3, AC-006)."""
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42709)
     def test_catalog_only_deployment_is_unchanged(
         self, tmp_path, predefined_catalog
     ):
         """Scenario: Catalog-only deployment is unchanged (AC-006)."""
+        tc = TC["flexible_group_standard_regression"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_file = tmp_path / "catalog_rhel.json"
         catalog_file.write_text(json.dumps(predefined_catalog), encoding="utf-8")
 
@@ -464,10 +512,15 @@ class TestTCFVT004CatalogOnlyAndStorageValidation:
         )
         assert not errors, "Catalog-only deployment must pass without changes"
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42710)
     def test_storage_validation_accepts_valid_hybrid_group(
         self, tmp_path, predefined_catalog, hybrid_build_status
     ):
         """Storage config validator accepts valid hybrid flexible group prefix."""
+        tc = TC["flexible_group_routing"]
+        test_log = TestLogger(tc["title"], tc["id"])
         catalog_file = tmp_path / "catalog_rhel.json"
         catalog_file.write_text(json.dumps(predefined_catalog), encoding="utf-8")
 
@@ -514,8 +567,13 @@ class TestTCFVT004CatalogOnlyAndStorageValidation:
 class TestTCNFT007CommandSafety:
     """TC-NFT-007: Input validation and command safety (NFR-3)."""
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42711)
     def test_shell_metacharacters_rejected(self):
         """Shell metacharacters in group names are rejected before use."""
+        tc = TC["flexible_group_identity"]
+        test_log = TestLogger(tc["title"], tc["id"])
         malicious_names = [
             "fg_gpu;rm -rf /_rhel_10_0_x86_64",
             "fg_$(whoami)_rhel_10_0_x86_64",
@@ -531,8 +589,13 @@ class TestTCNFT007CommandSafety:
 class TestTCNFT014SafeParsingAndPrefixIsolation:
     """TC-NFT-014: Safe parsing, exact group matching and host key verification (NFR-3)."""
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42712)
     def test_safe_parsing_prevents_arbitrary_object_construction(self, tmp_path):
         """YAML safe parsing blocks python object execution tags."""
+        tc = TC["flexible_group_integrated_fixtures"]
+        test_log = TestLogger(tc["title"], tc["id"])
         malicious_yaml = tmp_path / "malicious.yml"
         malicious_yaml.write_text(
             "overall_status: !!python/object/apply:os.system ['echo pwned']\n",
@@ -541,8 +604,13 @@ class TestTCNFT014SafeParsingAndPrefixIsolation:
         data = load_build_status_data(str(malicious_yaml))
         assert data is None, "Malicious object construction tags must safely fail parsing"
 
+    @pytest.mark.fvt
+    @pytest.mark.flexible_groups
+    @pytest.mark.order(42713)
     def test_prefix_isolation_no_cross_group_matches(self):
         """Groups sharing a prefix (fg_gpu vs fg_gpu2) do not cross-match image entries."""
+        tc = TC["flexible_group_routing"]
+        test_log = TestLogger(tc["title"], tc["id"])
         image_entries = [
             {
                 "functional_group": "fg_gpu_rhel_10_0_x86_64",

@@ -34,7 +34,7 @@ import time
 
 import pytest
 
-from library.functions import verify_airgap_network_trace
+from library.functions import TestLogger, verify_airgap_network_trace
 from library.functions.fg_validation_func import (
     NodeValidationRecord,
     ValidationResultAggregator,
@@ -42,6 +42,7 @@ from library.functions.fg_validation_func import (
     resolve_fg_scope,
     verify_installed_packages,
 )
+from library.vars import TEST_CASES as TC
 
 
 def _dummy_stages(status="passed"):
@@ -56,6 +57,8 @@ def _dummy_stages(status="passed"):
 @pytest.mark.order(60201)
 def test_tcnft001_per_node_validation_latency():
     """TC-NFT-001: Per-node verification completes within 60 seconds."""
+    tc = TC["fg_validation_node_latency"]
+    test_log = TestLogger(tc["title"], tc["id"])
     installed = {f"pkg-{i}": f"1.0.{i}" for i in range(500)}
     expected = {f"pkg-{i}": None for i in range(500)}
 
@@ -72,6 +75,8 @@ def test_tcnft001_per_node_validation_latency():
 @pytest.mark.order(60202)
 def test_tcnft002_100_node_group_duration():
     """TC-NFT-002: 100-node group verification completes within 15 minutes."""
+    tc = TC["fg_validation_batch_duration"]
+    test_log = TestLogger(tc["title"], tc["id"])
     start = time.monotonic()
     aggregator = ValidationResultAggregator()
     for i in range(100):
@@ -94,6 +99,8 @@ def test_tcnft002_100_node_group_duration():
 @pytest.mark.order(60203)
 def test_tcnft003_memory_bound_2000_nodes():
     """TC-NFT-003: Aggregator handles 2,000 nodes without memory or performance breach."""
+    tc = TC["fg_validate_stage_limit"]
+    test_log = TestLogger(tc["title"], tc["id"])
     start = time.monotonic()
     aggregator = ValidationResultAggregator()
     for i in range(2000):
@@ -116,6 +123,8 @@ def test_tcnft003_memory_bound_2000_nodes():
 @pytest.mark.order(60204)
 def test_tcnft004_idempotent_rerun_safety():
     """TC-NFT-004: Validation re-run is completely idempotent and produces identical results."""
+    tc = TC["prepare_idempotency"]
+    test_log = TestLogger(tc["title"], tc["id"])
     installed = {"slurm": "24.05.0", "munge": "0.5.15"}
     expected = {"slurm": None, "munge": None}
 
@@ -129,6 +138,8 @@ def test_tcnft004_idempotent_rerun_safety():
 @pytest.mark.order(60205)
 def test_tcnft006_credentials_and_secrets_protection():
     """TC-NFT-006: Redaction replaces passwords, tokens, and keys with [REDACTED]."""
+    tc = TC["fg_validation_redaction_security"]
+    test_log = TestLogger(tc["title"], tc["id"])
     token_val = "dummy_auth_token_value"
     pass_val = "dummy_secret_password_value"
     sample = f"Connecting with token={token_val} and password={pass_val}"
@@ -143,6 +154,8 @@ def test_tcnft006_credentials_and_secrets_protection():
 @pytest.mark.order(60206)
 def test_tcnft007_input_validation_and_command_safety():
     """TC-NFT-007: Shell injection in group names or scopes is safely rejected."""
+    tc = TC["fg_validation_safe_parsing"]
+    test_log = TestLogger(tc["title"], tc["id"])
     malicious_scopes = [
         "fg_gpu; rm -rf /",
         "fg_gpu && echo injected",
@@ -163,6 +176,8 @@ def test_tcnft007_input_validation_and_command_safety():
 @pytest.mark.order(60207)
 def test_tcnft013_output_schema_compliance():
     """TC-NFT-013: Result output schema contains required fields and no credentials."""
+    tc = TC["log_file_permissions"]
+    test_log = TestLogger(tc["title"], tc["id"])
     aggregator = ValidationResultAggregator(schema_version=1)
     record = NodeValidationRecord(
         hostname="nftnode01",
@@ -184,6 +199,8 @@ def test_tcnft013_output_schema_compliance():
 @pytest.mark.order(60208)
 def test_tcnft014_exact_group_matching_isolation():
     """TC-NFT-014: Prefix isolation prevents cross-group matches (e.g. fg_gpu vs fg_gpu2)."""
+    tc = TC["vault_encryption"]
+    test_log = TestLogger(tc["title"], tc["id"])
     rows = [
         {"HOSTNAME": "node1", "EXPECTED_FUNCTIONAL_GROUP": "fg_gpu_rhel_10_0_x86_64"},
         {"HOSTNAME": "node2", "EXPECTED_FUNCTIONAL_GROUP": "fg_gpu2_rhel_10_0_x86_64"},
@@ -198,6 +215,8 @@ def test_tcnft014_exact_group_matching_isolation():
 @pytest.mark.order(60209)
 def test_tcnft015_output_sanitization():
     """TC-NFT-015: Node-supplied findings are sanitized and bounded."""
+    tc = TC["clean_baseline"]
+    test_log = TestLogger(tc["title"], tc["id"])
     aggregator = ValidationResultAggregator()
     record = NodeValidationRecord(
         hostname="sensitivenode99",
@@ -222,6 +241,8 @@ def test_tcnft015_output_sanitization():
 @pytest.mark.order(60212)
 def test_tcnft012_airgap_non_pulp_operation():
     """TC-NFT-012: Unit contract for air-gap network trace evaluator (NFR-5)."""
+    tc = TC["lifecycle_fresh_install"]
+    test_log = TestLogger(tc["title"], tc["id"])
     # Scenario: Budget is satisfied when all network calls match configured customer endpoints
     calls = [
         {"host": "custom-repo.customer.org", "port": 443},
