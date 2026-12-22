@@ -294,6 +294,22 @@ UT_TEST_CASE_IDS = {
             233: "test_transceiver_metrics_pass_when_sfm_and_victoria_have_them",
         },
     ),
+    **_module_cases(
+        "test_validate_bmc_ip_octet_range.py",
+        {
+            244: "test_valid_ipv4_accepted",
+            245: "test_out_of_range_octets_rejected",
+            246: "test_malformed_input_rejected",
+            247: "test_none_input_rejected",
+            248: "test_integer_input_rejected",
+            249: "test_valid_entries_accepted",
+            250: "test_out_of_range_ip_raises_valueerror",
+            251: "test_256_octet_raises_valueerror",
+            252: "test_mixed_valid_and_invalid_reports_all_invalid",
+            253: "test_empty_bmc_data_raises_valueerror",
+            254: "test_no_entries_after_header_raises_valueerror",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
