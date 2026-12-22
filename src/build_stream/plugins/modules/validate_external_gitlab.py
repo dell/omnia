@@ -23,6 +23,7 @@ token user's role on the target namespace. The token is never logged or returned
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.external_gitlab import ca_cert
+from ansible.module_utils.external_gitlab.url_checks import external_url_error
 from ansible.module_utils.external_gitlab.gitlab_client import (
     MIN_NAMESPACE_ACCESS_LEVEL,
     REQUIRED_PAT_SCOPES,
@@ -174,6 +175,11 @@ def run_module():
         supports_check_mode=True,
     )
     params = module.params
+    # ER-BSM-006 FR-5.1: hostname, IPv4 or bracketed IPv6, checked before any
+    # API call; an unbracketed IPv6 literal fails with the shared message.
+    url_error = external_url_error(params["url"])
+    if url_error:
+        module.fail_json(msg=url_error, errors=[url_error], info={})
     errors = []
     ca_path = params["ca_cert_path"] or None
     if ca_path:

@@ -74,7 +74,7 @@ def missing_gitlab_host_msg() -> str:
     """Returns message when gitlab_host is missing."""
     return (
         "gitlab_host is required when enable_build_stream is true. "
-        "Provide the hostname, IPv4 address or IPv6 address of the GitLab server."
+        "Provide the hostname or IPv4 address of the GitLab server."
     )
 
 
@@ -86,14 +86,6 @@ def invalid_gitlab_mode_msg() -> str:
 def missing_external_param_msg(param) -> str:
     """Returns message when a parameter required for external mode is missing."""
     return f"{param} is required when gitlab_mode is 'external'."
-
-
-def invalid_external_url_msg(value) -> str:
-    """Returns message when gitlab_external_url is not an HTTPS URL."""
-    return (
-        f"gitlab_external_url '{value}' is invalid. Provide an HTTPS URL, "
-        "for example https://gitlab.example.com."
-    )
 
 
 def invalid_project_namespace_msg(value) -> str:

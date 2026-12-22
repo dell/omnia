@@ -118,10 +118,22 @@ class TestBuildStreamHost:
 class TestGitlabHost:
     """FR-2.1 in the L2 validator."""
 
-    @pytest.mark.parametrize("value", ["gitlab.omnia.test", "172.16.107.60", "fd00::60"])
+    @pytest.mark.parametrize("value", ["gitlab.omnia.test", "172.16.107.60"])
     def test_valid_forms_pass(self, validator, value):
-        """GIVEN a hostname, IPv4 or IPv6 gitlab_host THEN validation passes."""
+        """GIVEN a hostname or IPv4 gitlab_host THEN validation passes."""
         assert validator.validate(_config(gitlab_host=value)) == []
+
+    @pytest.mark.parametrize("value", ["fd00::60", "2001:db8::60"])
+    def test_hosted_ipv6_literal_is_rejected(self, validator, value):
+        """GIVEN an IPv6 gitlab_host THEN hosted mode rejects it, naming the alternatives.
+
+        GitLab Omnibus brackets the literal in external_url and renders it into
+        gitlab.yml unquoted, where YAML reads host as a list.
+        """
+        errors = validator.validate(_config(gitlab_host=value))
+        assert len(errors) == 1
+        assert errors[0].startswith(f"gitlab_host '{value}' is invalid")
+        assert "hostname" in errors[0] and "IPv4" in errors[0]
 
     @pytest.mark.parametrize("value", ["[fd00::60]", "fe80::1", "gitlab_host.local", "{{ lookup('x') }}"])
     def test_invalid_forms_fail(self, validator, value):

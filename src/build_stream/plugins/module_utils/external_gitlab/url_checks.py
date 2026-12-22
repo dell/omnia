@@ -12,22 +12,30 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Syntax checks for external GitLab URL and namespace inputs (ER-BSM-003)."""
+"""Syntax checks for external GitLab URL and namespace inputs (ER-BSM-003, ER-BSM-006 FR-5.1)."""
 
 import re
 
-_URL_RE = re.compile(
-    r"^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$"
-)
+from ansible.module_utils.input_validation.validators import host_rule
+
 _NAMESPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*$")
+
+
+def external_url_error(value: str) -> str:
+    """Return why gitlab_external_url is rejected, or an empty string.
+
+    Uses the external GitLab URL rule of host_rule.py, which is separate from
+    the gitlab_host rule.
+
+    A hostname, an IPv4 address or a bracketed IPv6 address is accepted; an
+    unbracketed IPv6 literal fails with "IPv6 literals must be bracketed".
+    """
+    return host_rule.external_url_error(value)
 
 
 def is_valid_external_url(value: str) -> bool:
     """True for an HTTPS URL with a valid host, optional port (1-65535) and path."""
-    if not _URL_RE.match(value):
-        return False
-    port = re.search(r"^https://[^/:]+:([0-9]+)", value)
-    return not port or 1 <= int(port.group(1)) <= 65535
+    return not external_url_error(value)
 
 
 def is_valid_namespace(value: str) -> bool:
