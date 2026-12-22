@@ -58,15 +58,17 @@ def _render_config(messagebus_http_port: int = 61613) -> str:
 
 
 def _render_statefulset() -> dict:
-    """Render idrac_telemetry_statefulset.yaml.j2 with test context."""
+    """Render idrac_telemetry_statefulset.yaml.j2 strictly with exact template variables."""
     context = {
         "telemetry_namespace": "telemetry",
-        "idrac_telemetry_namespace": "telemetry",
         "idrac_telemetry_k8s_name": "idrac-telemetry",
+        "idrac_telemetry_service_name": "idrac-telemetry-svc",
+        "idrac_replica_count": 1,
         "mysqldb_secrets_name": "mysqldb-secrets",
         "mysqldb_name": "idrac",
         "mysqldb_container_port1": 3306,
         "mysqldb_container_port2": 33060,
+        "mysqldb_storage": {"size": "50Gi", "storage_class": "nfs-client"},
         "activemq_image": "apache/activemq:6.3.2",
         "idrac_telemetry_receiver_image": "receiver:1.4",
         "kafkapump_image": "kafkapump:1.4",
@@ -74,8 +76,6 @@ def _render_statefulset() -> dict:
         "mysql_image": "mysql:9.7.2",
         "messagebus_http_port": 61613,
         "configui_http_port": 8082,
-        "activemq_storage_size": "50Gi",
-        "mysqldb_storage_size": "50Gi",
         "telemetry_config": {
             "telemetry_sources": {
                 "idrac": {
@@ -96,15 +96,7 @@ def _render_statefulset() -> dict:
                 "requests": {"cpu": "100m", "memory": "256Mi"},
                 "limits": {"cpu": "1", "memory": "1Gi"},
             },
-            "kafkapump": {
-                "requests": {"cpu": "100m", "memory": "256Mi"},
-                "limits": {"cpu": "1", "memory": "1Gi"},
-            },
             "kafka_pump": {
-                "requests": {"cpu": "100m", "memory": "256Mi"},
-                "limits": {"cpu": "1", "memory": "1Gi"},
-            },
-            "victoriapump": {
                 "requests": {"cpu": "100m", "memory": "256Mi"},
                 "limits": {"cpu": "1", "memory": "1Gi"},
             },
@@ -113,12 +105,12 @@ def _render_statefulset() -> dict:
                 "limits": {"cpu": "1", "memory": "1Gi"},
             },
         },
-        "telemetry_storage_class": "nfs-client",
-        "telemetry_sinks": {"kafka": True, "victoria_metrics": True},
-        "kafka_secrets_name": "kafka-secrets",
         "kafka": {"topics": {"idrac": {"name": "idrac"}}},
     }
-    template = jinja2.Template(STATEFULSET_TEMPLATE.read_text(encoding="utf-8"))
+    template = jinja2.Template(
+        STATEFULSET_TEMPLATE.read_text(encoding="utf-8"),
+        undefined=jinja2.StrictUndefined,
+    )
     rendered = template.render(context)
     docs = list(yaml.safe_load_all(rendered))
     return next(d for d in docs if d and d.get("kind") == "StatefulSet")
@@ -147,17 +139,26 @@ def test_activemq_config_has_no_openwire_connector():
 
 
 def test_activemq_config_has_no_wildcard_binds():
-    """TEL_UT_241: Assert that activemq.xml contains no wildcard or external connectors."""
+    """TEL_UT_241: Assert activemq.xml contains no wildcard, hostname, or external connectors."""
     xml = _render_config()
     assert "0.0.0.0" not in xml, f"Insecure wildcard 0.0.0.0 listener found in activemq.xml: {xml}"
     assert "jetty.xml" not in xml, "jetty.xml must not be imported in activemq.xml"
 
-    # Verify all transportConnector URIs strictly use 127.0.0.1
-    connectors = re.findall(r'<transportConnector\s+[^>]*uri=["\']([^"\']+)["\']', xml)
-    assert len(connectors) == 1, f"Expected exactly 1 connector (stomp), found: {connectors}"
-    assert connectors[0].startswith("stomp://127.0.0.1:"), (
-        f"Connector URI must be stomp://127.0.0.1:*, got: {connectors[0]}"
+    # Verify all transportConnector URIs strictly match stomp://127.0.0.1:<port>
+    connectors = re.findall(r'<transportConnector\s+([^>]+)/>', xml)
+    assert len(connectors) == 1, f"Expected exactly 1 connector, found: {connectors}"
+
+    conn_attrs = connectors[0]
+    uri_match = re.search(r'uri=["\']([^"\']+)["\']', conn_attrs)
+    assert uri_match is not None, "transportConnector must define a uri"
+    uri = uri_match.group(1)
+
+    # Strictly assert exact loopback host: must not use hostname, empty host, or other protocols
+    assert re.match(r"^stomp://127\.0\.0\.1:\d+", uri), (
+        f"Connector URI must match 'stomp://127.0.0.1:<port>', got: {uri}"
     )
+    for forbidden in ("openwire", "amqp", "mqtt", "ws", "ssl"):
+        assert f'name="{forbidden}"' not in conn_attrs, f"Forbidden connector type: {forbidden}"
 
 
 def test_statefulset_clients_use_loopback_stomp():
