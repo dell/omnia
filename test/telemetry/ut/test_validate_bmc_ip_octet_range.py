@@ -47,6 +47,7 @@ class TestIsValidIp:
         "172.16.0.100",
     ])
     def test_valid_ipv4_accepted(self, ip):
+        """Verify that standard valid IPv4 addresses pass validation."""
         assert is_valid_ip(ip), f"{ip} should be accepted"
 
     @pytest.mark.parametrize("ip,reason", [
@@ -57,6 +58,7 @@ class TestIsValidIp:
         ("10.0.400.1", "third octet exceeds 255"),
     ])
     def test_out_of_range_octets_rejected(self, ip, reason):
+        """Verify that IPv4 octets outside the 0-255 range are rejected."""
         assert not is_valid_ip(ip), f"{ip} should be rejected ({reason})"
 
     @pytest.mark.parametrize("ip,reason", [
@@ -69,12 +71,15 @@ class TestIsValidIp:
         ("2001:db8::1", "IPv6 address"),
     ])
     def test_malformed_input_rejected(self, ip, reason):
+        """Verify that non-IP, malformed strings and IPv6 are rejected."""
         assert not is_valid_ip(ip), f"{ip} should be rejected ({reason})"
 
     def test_none_input_rejected(self):
+        """Verify that None input returns False without raising an exception."""
         assert not is_valid_ip(None)
 
     def test_integer_input_rejected(self):
+        """Verify that integer input returns False without raising an exception."""
         assert not is_valid_ip(12345)
 
 
@@ -82,22 +87,26 @@ class TestValidateBmcGroupDataIpRange:
     """Integration tests ensuring validate_bmc_group_data rejects out-of-range IPs."""
 
     def test_valid_entries_accepted(self):
+        """Verify that valid BMC IP entries in CSV data are accepted."""
         data = [HEADER_LINE, "10.0.0.1,group1,SVC-001", "10.0.0.2,,"]
         result = validate_bmc_group_data(data, HEADERS, "/tmp/test.csv", ["10.0.0.1", "10.0.0.2"])
         assert result["bmc_dict_list"][0]["BMC_IP"] == "10.0.0.1"
         assert result["bmc_dict_list"][1]["BMC_IP"] == "10.0.0.2"
 
     def test_out_of_range_ip_raises_valueerror(self):
+        """Verify that octets > 255 (e.g. 999.999.999.999) raise ValueError."""
         data = [HEADER_LINE, "999.999.999.999,group1,SVC-001"]
         with pytest.raises(ValueError, match="Invalid BMC_IP.*999.999.999.999"):
             validate_bmc_group_data(data, HEADERS, "/tmp/test.csv", [])
 
     def test_256_octet_raises_valueerror(self):
+        """Verify that boundary value 256.0.0.1 raises ValueError."""
         data = [HEADER_LINE, "256.0.0.1,group1,SVC-001"]
         with pytest.raises(ValueError, match="Invalid BMC_IP.*256.0.0.1"):
             validate_bmc_group_data(data, HEADERS, "/tmp/test.csv", [])
 
     def test_mixed_valid_and_invalid_reports_all_invalid(self):
+        """Verify that all invalid IPs are aggregated into the error message."""
         data = [
             HEADER_LINE,
             "10.0.0.1,group1,SVC-001",
@@ -110,9 +119,11 @@ class TestValidateBmcGroupDataIpRange:
         assert "10.0.300.1" in str(exc_info.value)
 
     def test_empty_bmc_data_raises_valueerror(self):
+        """Verify that completely empty data raises ValueError."""
         with pytest.raises(ValueError, match="BMC group data is empty"):
             validate_bmc_group_data([], HEADERS, "/tmp/test.csv", [])
 
     def test_no_entries_after_header_raises_valueerror(self):
+        """Verify that data with only headers raises ValueError."""
         with pytest.raises(ValueError, match="No BMC entries found"):
             validate_bmc_group_data([HEADER_LINE], HEADERS, "/tmp/test.csv", [])
