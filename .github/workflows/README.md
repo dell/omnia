@@ -12,7 +12,7 @@ All workflows run on pull requests targeting `main`, `release_*`, `issue-*`, `pu
 | 4 | **HPC Compliance Scanner** | `hpc-compliance.yml` | 1 | Mixed | HPC anti-patterns + Checkmarx pre-scan (see below) |
 | 5 | **PR Hygiene** | `pr-hygiene.yml` | 1 | Blocking | Validates PR title format, branch naming, and spec/code separation |
 | 6 | **PR Issue and Network Policy** | `pr-policy.yml` | 1 | Blocking | Requires a linked issue and rejects added `100.x.x.x` IPv4 addresses |
-| 7 | **PR Effective Size** | `line-length.yml` | 1 | Blocking | Measures effective added lines (comments/blank lines stripped); fails above 1000 lines |
+| 7 | **PR Effective Size** | `line-length.yml` | 1 | Blocking | Measures effective added lines under `src/` (comments/blank lines stripped; `test/` excluded); fails above 1000 lines |
 | 8 | **Secret Leak Scan** | `gitleaks.yml` | 1 | Blocking | Scans for secrets and credentials using `gitleaks` with custom `.gitleaks.toml` |
 | 9 | **Dependency Vulnerability Scan** | `pip-audit.yml` | 1 | Blocking | `pip-audit` scans Python dependencies for known CVEs |
 | 10 | **Pylint** | `pylint.yml` | 1 | Blocking | Lint Python code -- minimum score >= 8.0 per file |
@@ -73,7 +73,7 @@ The `hpc-compliance.yml` workflow enforces Omnia-specific HPC rules that `ansibl
 | ShellCheck | `shellcheck` | Zero errors | `ansible.md` §14 |
 | PR Hygiene | `pr-hygiene.yml` | Valid PR title format, branch naming, spec/code separation | `general.md` §11 |
 | PR Policy | `pr-policy.yml` | Linked issue and no added `100.x.x.x` IPv4 addresses | Repository policy |
-| PR Effective Size | `line-length.yml` | Effective added lines <= 1000 | Repository policy |
+| PR Effective Size | `line-length.yml` | Effective added lines under `src/` <= 1000 | Repository policy |
 
 ### Security
 
@@ -121,17 +121,17 @@ The `pr-hygiene.yml` workflow enforces PR-level validation rules:
 
 ## PR Effective Size Details
 
-The `line-length.yml` workflow measures the effective size of a PR by counting added code lines only (removed lines are reported but never counted toward the limit). Comments and blank lines are stripped before counting.
+The `line-length.yml` workflow measures the effective size of a PR by counting added code lines under `src/` only (removed lines are reported but never counted toward the limit). Comments and blank lines are stripped before counting.
 
 | Check | Description | Threshold | Severity |
 |-------|-------------|-----------|----------|
-| **Effective Added Lines** | Counts added lines after stripping comments and blank lines | 1000 lines | ERROR |
+| **Effective Added Lines** | Counts added `src/` lines after stripping comments and blank lines | 1000 lines | ERROR |
 
 **Excluded files:**
+- Everything outside the `src/` directory (including `test/`, `docs/`, and `.github/`)
 - Markdown (`.md`)
 - JSON (`.json`)
 - Binary files (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.ico`, `.pdf`, `.gz`, `.tar`, `.zip`, `.rpm`, `.iso`)
-- `.github/workflows/` directory
 
 **Report output:**
 - Effective added lines (limit: 1000)
@@ -226,7 +226,7 @@ A failing check is waived only when every finding in it is covered.
 | **Commit Hygiene** | Commit author validation, message format, copyright headers, test co-changes |
 | **PR Hygiene** | PR title format, branch naming (`pub/*`), spec/code separation |
 | **PR Issue and Network Policy** | Required issue reference and blocked `100.x.x.x` IPv4 addresses in PR metadata or added lines |
-| **PR Effective Size** | Effective added lines (comments/blank lines stripped); fails above 1000 lines |
+| **PR Effective Size** | Effective added lines under `src/` (comments/blank lines stripped; `test/` excluded); fails above 1000 lines |
 
 Configure **Validate linked issue and IP policy** as a required status check in the
 repository branch ruleset so a failing result prevents merge.

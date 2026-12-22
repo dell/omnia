@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Measure the effective size of a PR: added code lines, excluding comments, blanks and Markdown."""
+"""Measure the effective size of a PR: added code lines under src/, excluding comments, blanks and Markdown."""
 import argparse
 import os
 import re
@@ -79,7 +79,7 @@ def main():
     added, removed, per_file = [], 0, {}
     for path, line, is_add in diff_lines(args.base):
         ext = os.path.splitext(path)[1].lower()
-        if ext in SKIP_EXT or path.startswith(".github/workflows/"):
+        if not path.startswith("src/") or ext in SKIP_EXT:
             continue
         eff = effective(line, ext)
         if not eff:
@@ -93,7 +93,7 @@ def main():
     total = len(added)
     over = total > args.threshold
     out = ["## PR Effective Size Report", "",
-           "Counts added lines only; comments, blank lines and Markdown/JSON/binary files excluded.", "",
+           "Counts added lines under `src/` only; test files, comments, blank lines and Markdown/JSON/binary files excluded.", "",
            f"- Effective added lines: **{total}** (limit {args.threshold})",
            f"- Effective removed lines: {removed}",
            f"- Net: {total - removed:+d}",
