@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# pylint: disable=redefined-outer-name
+
 """Contract tests: Slurm controller PID/log files and StateSaveLocation permissions.
 
 CG-768/769: PID and log files must not be world-readable (0755).
@@ -43,6 +45,7 @@ TEMPLATE_PATH = (
 
 @pytest.fixture(scope="module")
 def template_content():
+    """Read the Slurm control node cloud-init template."""
     return TEMPLATE_PATH.read_text(encoding="utf-8")
 
 
@@ -74,6 +77,7 @@ class TestSlurmdbdPermissions:
     """CG-768/769: SlurmDBD PID and log file permissions."""
 
     def test_pid_file_mode_is_0640(self, slurmdbd_script):
+        """Verify that SlurmDBD PidFile mode is set to 0640."""
         matches = re.findall(r'chmod\s+-v\s+(\S+)\s+.*PidFile', slurmdbd_script)
         assert matches, "No chmod for PidFile found in slurmdbd script"
         for mode in matches:
@@ -83,6 +87,7 @@ class TestSlurmdbdPermissions:
             )
 
     def test_log_file_mode_is_0640(self, slurmdbd_script):
+        """Verify that SlurmDBD LogFile mode is set to 0640."""
         matches = re.findall(r'chmod\s+-v\s+(\S+)\s+.*LogFile', slurmdbd_script)
         assert matches, "No chmod for LogFile found in slurmdbd script"
         for mode in matches:
@@ -96,6 +101,7 @@ class TestSlurmctldPermissions:
     """CG-768/769/417: Slurmctld permissions."""
 
     def test_state_save_location_mode_is_0700(self, slurmctld_script):
+        """Verify that Slurmctld StateSaveLocation mode is set to 0700 (CG-417)."""
         matches = re.findall(
             r'chmod\s+-v\s+(\S+)\s+.*StateSaveLocation', slurmctld_script
         )
@@ -107,6 +113,7 @@ class TestSlurmctldPermissions:
             )
 
     def test_pid_file_mode_is_0640(self, slurmctld_script):
+        """Verify that Slurmctld PidFile mode is set to 0640 (CG-768/769)."""
         matches = re.findall(
             r'chmod\s+-v\s+(\S+)\s+.*SlurmctldPidFile', slurmctld_script
         )
@@ -118,6 +125,7 @@ class TestSlurmctldPermissions:
             )
 
     def test_log_file_mode_is_0640(self, slurmctld_script):
+        """Verify that Slurmctld LogFile mode is set to 0640 (CG-768/769)."""
         matches = re.findall(
             r'chmod\s+-v\s+(\S+)\s+.*SlurmctldLogFile', slurmctld_script
         )
@@ -138,6 +146,7 @@ class TestShellVariableQuoting:
     def test_no_unquoted_variables_in_dangerous_commands(
         self, script_fixture, request
     ):
+        """Verify that all shell variables in mkdir/chown/chmod/touch are quoted."""
         script = request.getfixturevalue(script_fixture)
         violations = []
         for i, line in enumerate(script.splitlines(), 1):
