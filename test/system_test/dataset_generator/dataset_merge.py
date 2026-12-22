@@ -73,6 +73,12 @@ REMOVE_WHEN_EMPTY = ("ib_addr_mode", "powervault_config", "local_storage")
 # Keys the shipped file only has as a comment: created (an empty list that the items are
 # merged into) when user_inputs.yml gives a value, removed again when it is emptied.
 CREATE_WHEN_GIVEN = ("powervault_config", "local_storage")
+# Keys Omnia no longer has: a user_inputs.yml that still sets one gets this hint instead of
+# "check the spelling".
+REMOVED_KEYS = {
+    "etcd_on_local_disk": "ER-ORCH-011 removed it: declare the etcd disk with a local_storage "
+                          "entry (purpose: etcd) under orchestrator.storage_config instead",
+}
 # The user's values of a PowerVault. Without ip the item is ignored (no PowerVault); with an ip
 # the other two are required.
 POWERVAULT_REQUIRED = ("ip", "iscsi_initiator", "volume_id")
@@ -145,6 +151,9 @@ def merge_yaml(node: Any, wanted: Dict[str, Any], changes: List[Change], label: 
             file_key = key
         elif file_key is None and key in REMOVE_WHEN_EMPTY and not has_value(value):
             continue
+        if file_key is None and key in REMOVED_KEYS:
+            raise EditError(f"{label}: '{here}' is no longer a key of this file: "
+                            f"{REMOVED_KEYS[key]}. Remove it from user_inputs.yml")
         if file_key is None:
             raise EditError(f"{label}: '{here}' is not a key of this file (check the spelling)")
         current = node[file_key]

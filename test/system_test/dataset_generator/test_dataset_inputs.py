@@ -12,11 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Hostname rule of the dataset generator must match the orchestrator's HOSTNAME_PATTERN."""
+"""Dataset generator: the hostname rule matches the orchestrator's; removed keys get a hint."""
 
 import pytest
 
 from dataset_generator.dataset_inputs import hostname_problems
+from dataset_generator.dataset_merge import EditError, merge_yaml
 
 
 def _inputs(hostname, dns_enabled=True):
@@ -56,3 +57,17 @@ def test_rule_applies_whatever_dns_enabled(dns_enabled):
     """The orchestrator checks the pattern regardless of dns_enabled."""
     assert len(hostname_problems(_inputs("Worker-01", dns_enabled))) == 1
     assert not hostname_problems(_inputs("worker-01", dns_enabled))
+
+
+def test_removed_key_gets_a_hint():
+    """A key Omnia removed (etcd_on_local_disk) is explained, not reported as a misspelling."""
+    with pytest.raises(EditError) as err:
+        merge_yaml({"cluster_name": "c"}, {"etcd_on_local_disk": False}, [], "omnia_config.yml")
+    assert "etcd_on_local_disk" in str(err.value)
+    assert "local_storage" in str(err.value) and "spelling" not in str(err.value)
+
+
+def test_unknown_key_still_reports_spelling():
+    """A key that never existed keeps the spelling message."""
+    with pytest.raises(EditError, match="check the spelling"):
+        merge_yaml({"cluster_name": "c"}, {"cluster_nmae": "x"}, [], "omnia_config.yml")
