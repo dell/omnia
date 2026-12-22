@@ -91,6 +91,7 @@ class TestKafkaExportDirectoryMode:
     KAFKA_TASKS = TELEMETRY_ROLES / "external_kafka_connect" / "tasks" / "main.yml"
 
     def test_export_directory_mode_is_0700(self):
+        """Verify that the Kafka export directory mode is 0700 (CG-9)."""
         tasks = _flatten_tasks(_load_yaml_tasks(self.KAFKA_TASKS))
         dir_tasks = [
             t for t in tasks
@@ -103,6 +104,7 @@ class TestKafkaExportDirectoryMode:
         )
 
     def test_tls_cert_files_mode_is_0600(self):
+        """Verify that TLS certificate files use mode 0600."""
         tasks = _flatten_tasks(_load_yaml_tasks(self.KAFKA_TASKS))
         cert_tasks = [
             t for t in tasks
@@ -113,6 +115,7 @@ class TestKafkaExportDirectoryMode:
         assert copy_args.get("mode") == "0600"
 
     def test_connection_details_file_mode_is_0600(self):
+        """Verify that Kafka connection details file uses mode 0600."""
         tasks = _flatten_tasks(_load_yaml_tasks(self.KAFKA_TASKS))
         detail_tasks = [
             t for t in tasks
@@ -128,15 +131,17 @@ class TestKafkaExportDirectoryMode:
 class TestCredentialTasksHaveNoLog:
     """CG-26/27/28: Tasks passing BMC/MySQL credentials must set no_log: true."""
 
+    IDRAC_TASKS = TELEMETRY_ROLES / "deploy_idrac_telemetry" / "tasks"
     TASK_FILES = [
-        TELEMETRY_ROLES / "deploy_idrac_telemetry" / "tasks" / "validate_bmcips_reachability.yml",
-        TELEMETRY_ROLES / "deploy_idrac_telemetry" / "tasks" / "retry_unreachable_bmcs.yml",
-        TELEMETRY_ROLES / "deploy_idrac_telemetry" / "tasks" / "initiate_telemetry_service_cluster.yml",
-        TELEMETRY_ROLES / "deploy_idrac_telemetry" / "tasks" / "remove_deleted_nodes.yml",
+        IDRAC_TASKS / "validate_bmcips_reachability.yml",
+        IDRAC_TASKS / "retry_unreachable_bmcs.yml",
+        IDRAC_TASKS / "initiate_telemetry_service_cluster.yml",
+        IDRAC_TASKS / "remove_deleted_nodes.yml",
     ]
 
     @pytest.mark.parametrize("task_file", TASK_FILES, ids=lambda p: p.name)
     def test_credential_tasks_have_no_log(self, task_file):
+        """Verify that all credential-bearing tasks have no_log: true."""
         tasks = _flatten_tasks(_load_yaml_tasks(task_file))
         violations = []
         for task in tasks:
