@@ -56,6 +56,11 @@ ETCD_RAFT_INDEX_DELTA_MAX = 100
 # A rebooted etcd member must resynchronize its raft log before every
 # endpoint reports healthy; five minutes covers a full snapshot transfer.
 ETCD_HEALTH_WAIT_TIMEOUT_SECONDS = 300
+# A rebooted CP node must boot, run cloud-init, start kubelet, and pass the
+# node-ready condition before we declare it rejoined.  RHEL 10.2 bare-metal
+# nodes with cloud-init take longer than the etcd raft resync alone; allow
+# up to 15 minutes for the full OS boot + kubelet start cycle.
+NODE_REJOIN_WAIT_TIMEOUT_SECONDS = 900
 ETCD_MEDIA_TYPES = ("ssd", "hdd", "nvme")
 ETCD_SETUP_LOG = "/var/log/local-disk-prep.log"
 ETCD_UPDATE_LOG = "/var/log/local-disk-prep.log"
