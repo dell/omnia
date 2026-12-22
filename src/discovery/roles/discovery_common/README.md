@@ -8,8 +8,8 @@ invoke this role as a standalone workflow.
 
 - `decrypt_include_encrypt.yml`: decrypt, load, and re-encrypt a Discovery
   credential file.
-- `check_ome_connectivity.yml`: validate that the IP of the selected
-  `discovery_mechanism` (`ome_ip` or `omrs_ip`) is configured and wait for its
+- `check_ome_connectivity.yml`: validate that the address of the selected
+  `discovery_mechanism` (`ome_host` or `omrs_host`) is configured and wait for its
   HTTPS TCP endpoint. This performs no authentication, TLS certificate
   validation, or OME/OMRS API request.
 
