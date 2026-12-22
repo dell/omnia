@@ -409,6 +409,11 @@ def check_kubernetes_haproxy_config_reload(host) -> Dict[str, Any]:
         if remote_command(host, control, PXEBOOT_COMMANDS["kubernetes_haproxy_config_backup"]).rc:
             raise RuntimeError(f"Could not back up to {KUBERNETES_HAPROXY_CONFIG_BACKUP}")
         backed_up = True
+        # The two appends are cumulative on purpose. The first one writes the original file
+        # plus a harmless comment, which every reloader must reload. The second one appends
+        # the invalid directive to that already changed file, so the checksum differs from
+        # both the original and the first change and the reloaders must reject it while the
+        # first change keeps running. Only the final restore returns to the original file.
         valid = _reload_scenario(host, rows, control, _VALID_RELOAD_LINE, "reloaded")
         invalid = _reload_scenario(host, rows, control, _INVALID_RELOAD_LINE, "invalid")
         restored, restore_detail = _restore_shared_config(host, rows, control, original_md5)

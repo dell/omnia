@@ -344,6 +344,30 @@ def test_reboot_recovery_reboots_one_worker_and_one_secondary_control_plane(clus
     assert rebooted == ["worker-1", "cp-2"]
 
 
+def test_post_reboot_problems_report_a_cloud_init_timeout(cluster, monkeypatch):
+    """ORCH_UT_557: A node whose cloud-init never completes is reported, not passed."""
+    fake = cluster()
+    _patch_reboot(monkeypatch, fake)
+    monkeypatch.setattr(recovery, "wait_for_cloud_init", lambda *args: (False, "timed out"))
+    row = MULTI_ROWS[2]
+    problems = recovery._post_reboot_problems(  # pylint: disable=protected-access
+        None, row, MULTI_ROWS[0], row["HOSTNAME"], ORIGINAL_MD5
+    )
+    assert problems == ["cloud-init did not complete"]
+
+
+def test_reboot_recovery_fails_when_cloud_init_times_out(cluster, monkeypatch):
+    """ORCH_UT_558: A cloud-init timeout after the reboot fails the recovery case."""
+    fake = cluster()
+    rebooted = _patch_reboot(monkeypatch, fake)
+    monkeypatch.setattr(recovery, "wait_for_cloud_init", lambda *args: (False, "timed out"))
+    result = recovery.check_kubernetes_haproxy_reboot_recovery(None)
+    assert not result["success"]
+    assert "Recovery failed on: worker-1, cp-2" in result["error"]
+    assert "cloud-init did not complete" in str(result["details"]["fields"])
+    assert rebooted == ["worker-1", "cp-2"]
+
+
 def test_reboot_with_invalid_config_needs_both_opt_in_markers(cluster):
     """ORCH_UT_552: The invalid-file reboot needs both reboot and fault_injection."""
     for markers in ("reboot", "fault_injection", ""):

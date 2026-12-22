@@ -18,6 +18,7 @@
 # This is a data contract file of fixed node commands and constants; the line
 # count reflects the number of verified behaviours, not code complexity.
 
+import os
 import re
 
 ORCHESTRATOR_STATUS = "orchestrator_status.yml"
@@ -187,7 +188,14 @@ KUBERNETES_APISERVER_MANIFEST = "/etc/kubernetes/manifests/kube-apiserver.yaml"
 KUBERNETES_APISERVER_PARKED_MANIFEST = "/etc/kubernetes/kube-apiserver.yaml.fvt-stopped"
 KUBERNETES_HAPROXY_FAILOVER_WINDOW_SECONDS = 45
 KUBERNETES_APISERVER_STOP_TIMEOUT_SECONDS = 90
-KUBERNETES_APISERVER_RESTORE_TIMEOUT_SECONDS = 180
+# Time for a restored API server and its HAProxy backend to come back. It covers the
+# kubelet noticing the returned static pod manifest (file check about 20 s, plus its sync
+# period), the kube-apiserver start and /readyz on a loaded control plane (a minute or
+# more), and HAProxy's "rise 2" at a 3 s interval. 300 s is about three times a normal
+# restore; raise it with OMNIA_FVT_APISERVER_RESTORE_TIMEOUT_SECONDS on a slow lab.
+KUBERNETES_APISERVER_RESTORE_TIMEOUT_SECONDS = int(
+    os.environ.get("OMNIA_FVT_APISERVER_RESTORE_TIMEOUT_SECONDS", "300")
+)
 KUBERNETES_HAPROXY_RELOAD_WINDOW_SECONDS = 120
 KUBERNETES_HAPROXY_INVALID_BOOT_OBSERVE_SECONDS = 90
 KUBERNETES_HAPROXY_CONFIG_BACKUP = "/root/.omnia_fvt_haproxy.cfg.original"
