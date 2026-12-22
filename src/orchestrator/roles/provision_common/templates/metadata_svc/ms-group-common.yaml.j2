@@ -106,8 +106,16 @@
             OIM_IP="{{ cluster_boot_ip }}"
             OIM_HOST="{{ cluster_name }}.{{ cluster_domain }}"
             OIM_PORT="8443"
-            IPV6_PREFIX_LEN="{{ admin_ipv6_netmask_bits | default('64') }}"
-            IPV6_ROUTER="{{ admin_ipv6_router | default('') }}"
+            # IPv6 prefixes of the admin subnet and of every additional subnet, one
+            # per line as prefix|length|router; the one holding the node address wins.
+            IPV6_SUBNETS="
+            {{ admin_ipv6_subnet | default('') }}|{{ admin_ipv6_netmask_bits | default('64') }}|{{ admin_ipv6_router | default('') }}
+{% for extra in hostvars['localhost']['admin_additional_subnets'] | default([]) %}
+{% if extra.ipv6_subnet | default('', true) | length > 0 %}
+            {{ extra.ipv6_subnet }}|{{ extra.ipv6_netmask_bits | default('64', true) }}|{{ extra.ipv6_router | default('', true) }}
+{% endif %}
+{% endfor %}
+            "
 
             # Discover the admin NIC from the route to the OIM; this holds whatever
             # the DHCP router is (the OIM or a separate gateway).
@@ -135,15 +143,23 @@
             }
 
             # Extract admin_ipv6 address — use python3 ipaddress for proper
-            # subnet comparison instead of a fragile text prefix match.
-            IPV6_PREFIX="{{ admin_ipv6_subnet | default('') }}/${IPV6_PREFIX_LEN}"
+            # subnet comparison instead of a fragile text prefix match. The
+            # prefix length and the router are those of the subnet that holds
+            # the address.
             ALL_IPS=$(echo "$RESPONSE" | jq -r '.[0].IPAddresses[].IPAddress' 2>/dev/null)
             MY_IPV6=""
+            IPV6_PREFIX_LEN=""
+            IPV6_ROUTER=""
             for CANDIDATE in $ALL_IPS; do
-                if python3 -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); n=ipaddress.ip_network(sys.argv[2],strict=False); sys.exit(0 if a in n else 1)" "$CANDIDATE" "$IPV6_PREFIX" 2>/dev/null; then
-                    MY_IPV6="$CANDIDATE"
-                    break
-                fi
+                while IFS='|' read -r NET_PREFIX NET_LEN NET_ROUTER; do
+                    [ -n "$NET_PREFIX" ] || continue
+                    if python3 -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); n=ipaddress.ip_network(sys.argv[2],strict=False); sys.exit(0 if a in n else 1)" "$CANDIDATE" "${NET_PREFIX}/${NET_LEN}" 2>/dev/null; then
+                        MY_IPV6="$CANDIDATE"
+                        IPV6_PREFIX_LEN="$NET_LEN"
+                        IPV6_ROUTER="$NET_ROUTER"
+                        break 2
+                    fi
+                done <<< "$IPV6_SUBNETS"
             done
 
             # Find the NetworkManager connection for the admin NIC
