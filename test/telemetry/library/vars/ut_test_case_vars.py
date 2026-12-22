@@ -294,6 +294,18 @@ UT_TEST_CASE_IDS = {
             233: "test_transceiver_metrics_pass_when_sfm_and_victoria_have_them",
         },
     ),
+    **_module_cases(
+        "test_kafka_export_dir_and_nolog.py",
+        {
+            255: "test_export_directory_mode_is_0700",
+            256: "test_tls_cert_files_mode_is_0600",
+            257: "test_connection_details_file_mode_is_0600",
+            258: "test_credential_tasks_have_no_log[validate_bmcips_reachability.yml]",
+            259: "test_credential_tasks_have_no_log[retry_unreachable_bmcs.yml]",
+            260: "test_credential_tasks_have_no_log[initiate_telemetry_service_cluster.yml]",
+            261: "test_credential_tasks_have_no_log[remove_deleted_nodes.yml]",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

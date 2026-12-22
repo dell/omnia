@@ -69,6 +69,7 @@
         db_retries: "{{ db_retries }}"
         db_delay: "{{ db_delay }}"
       register: existing_mysqldb_idracips
+      no_log: true
   rescue:
     - name: Failed to connect to MySQL database
       ansible.builtin.fail:
@@ -193,6 +194,7 @@
         verify_bmc: true
       register: bmc_result
       ignore_errors: true
+      no_log: true
 
     - name: Show verified BMC entries
       when: bmc_result.verified_bmc | length > 0
@@ -221,6 +223,7 @@
         bmc_password: "{{ telemetry_credentials.bmc_password }}"
         min_firmware_version_reqd: "{{ min_firmware_version_reqd }}"
       register: filter_idrac_output
+      no_log: true
       when:
         - bmc_result.verified_bmc is defined
         - bmc_result.verified_bmc | length > 0
@@ -241,6 +244,7 @@
         username: "{{ telemetry_credentials.bmc_username }}"
         password: "{{ telemetry_credentials.bmc_password }}"
       register: enable_telemetry_output
+      no_log: true
       when:
         - telemetry_idrac is defined
         - telemetry_idrac | length > 0
@@ -284,6 +288,7 @@
         db_retries: "{{ db_retries }}"
         db_delay: "{{ db_delay }}"
       register: add_idrac_to_db
+      no_log: true
   rescue:
     - name: Failed to insert iDRAC IPs into MySQL database
       ansible.builtin.fail:

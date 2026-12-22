@@ -1,0 +1,148 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Unit tests for Kafka key export directory mode and no_log on credential tasks.
+
+CG-9:  Kafka client key export directory must use mode 0700 (not 0755).
+CG-26/27/28: Every Ansible task that passes BMC or MySQL credentials
+             must have no_log: true to prevent credential leakage in logs.
+"""
+
+from pathlib import Path
+
+import yaml
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+TELEMETRY_ROLES = REPO_ROOT / "src" / "telemetry" / "roles"
+
+
+def _load_yaml_tasks(task_file: Path) -> list:
+    """Load an Ansible task file and return the list of task dicts."""
+    with open(task_file, "r", encoding="utf-8") as fh:
+        docs = list(yaml.safe_load_all(fh))
+    tasks = []
+    for doc in docs:
+        if isinstance(doc, list):
+            tasks.extend(doc)
+    return tasks
+
+
+def _flatten_tasks(tasks: list) -> list:
+    """Recursively flatten block/rescue/always into a flat task list."""
+    flat = []
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        flat.append(task)
+        for key in ("block", "rescue", "always"):
+            if key in task and isinstance(task[key], list):
+                flat.extend(_flatten_tasks(task[key]))
+    return flat
+
+
+CREDENTIAL_KEYS = {
+    "bmc_username", "bmc_password",
+    "mysqldb_user", "mysqldb_password",
+    "mysql_user", "mysql_password",
+    "username", "password",
+}
+
+
+def _task_passes_credentials(task: dict) -> bool:
+    """Return True if any module argument contains a credential key reference."""
+    for key, val in task.items():
+        if key.startswith("ansible.") or key in (
+            "name", "register", "when", "delegate_to", "no_log",
+            "ignore_errors", "block", "rescue", "always",
+            "loop", "loop_control", "changed_when", "failed_when",
+            "run_once", "connection", "retries", "delay", "until",
+            "tags", "vars", "environment", "notify", "listen",
+        ):
+            continue
+        if isinstance(val, dict):
+            for param_key, param_val in val.items():
+                if param_key in CREDENTIAL_KEYS:
+                    return True
+                if isinstance(param_val, str) and any(
+                    cred in param_val for cred in [
+                        "bmc_password", "bmc_username",
+                        "mysqldb_password", "mysqldb_user",
+                    ]
+                ):
+                    return True
+    return False
+
+
+class TestKafkaExportDirectoryMode:
+    """CG-9: Kafka client key export directory must be 0700."""
+
+    KAFKA_TASKS = TELEMETRY_ROLES / "external_kafka_connect" / "tasks" / "main.yml"
+
+    def test_export_directory_mode_is_0700(self):
+        tasks = _flatten_tasks(_load_yaml_tasks(self.KAFKA_TASKS))
+        dir_tasks = [
+            t for t in tasks
+            if t.get("name") == "Ensure output directory exists"
+        ]
+        assert len(dir_tasks) == 1, "Expected exactly one output directory task"
+        file_args = dir_tasks[0].get("ansible.builtin.file", {})
+        assert file_args.get("mode") == "0700", (
+            f"Kafka export directory mode must be 0700, got {file_args.get('mode')}"
+        )
+
+    def test_tls_cert_files_mode_is_0600(self):
+        tasks = _flatten_tasks(_load_yaml_tasks(self.KAFKA_TASKS))
+        cert_tasks = [
+            t for t in tasks
+            if t.get("name") == "Write TLS certificate files"
+        ]
+        assert len(cert_tasks) == 1
+        copy_args = cert_tasks[0].get("ansible.builtin.copy", {})
+        assert copy_args.get("mode") == "0600"
+
+    def test_connection_details_file_mode_is_0600(self):
+        tasks = _flatten_tasks(_load_yaml_tasks(self.KAFKA_TASKS))
+        detail_tasks = [
+            t for t in tasks
+            if t.get("name") == "Write connection details to file"
+        ]
+        assert len(detail_tasks) == 1
+        copy_args = detail_tasks[0].get("ansible.builtin.copy", {})
+        assert copy_args.get("mode") == "0600", (
+            f"Connection details file must be 0600, got {copy_args.get('mode')}"
+        )
+
+
+class TestCredentialTasksHaveNoLog:
+    """CG-26/27/28: Tasks passing BMC/MySQL credentials must set no_log: true."""
+
+    TASK_FILES = [
+        TELEMETRY_ROLES / "deploy_idrac_telemetry" / "tasks" / "validate_bmcips_reachability.yml",
+        TELEMETRY_ROLES / "deploy_idrac_telemetry" / "tasks" / "retry_unreachable_bmcs.yml",
+        TELEMETRY_ROLES / "deploy_idrac_telemetry" / "tasks" / "initiate_telemetry_service_cluster.yml",
+        TELEMETRY_ROLES / "deploy_idrac_telemetry" / "tasks" / "remove_deleted_nodes.yml",
+    ]
+
+    @pytest.mark.parametrize("task_file", TASK_FILES, ids=lambda p: p.name)
+    def test_credential_tasks_have_no_log(self, task_file):
+        tasks = _flatten_tasks(_load_yaml_tasks(task_file))
+        violations = []
+        for task in tasks:
+            if _task_passes_credentials(task) and not task.get("no_log"):
+                violations.append(task.get("name", "<unnamed>"))
+        assert not violations, (
+            f"Tasks in {task_file.name} pass credentials without no_log: true: "
+            + ", ".join(violations)
+        )
