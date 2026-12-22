@@ -100,13 +100,13 @@
 
         - name: Check local backup workspace for symlink attacks
           ansible.builtin.stat:
-            path: "{{ slurm_backup_path_canonical }}"
+            path: "{{ slurm_backup_path_resolved }}"
           register: _local_workspace_stat
 
         - name: Fail if local backup workspace is a symlink
           ansible.builtin.fail:
             msg: >-
-              Security violation: '{{ slurm_backup_path_canonical }}' is a symlink.
+              Security violation: '{{ slurm_backup_path_resolved }}' is a symlink.
               This may indicate a symlink attack (CWE-59). Use the real path instead.
           when:
             - _local_workspace_stat.stat.exists
