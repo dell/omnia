@@ -238,7 +238,8 @@ def resolve_peers(
     return peers
 
 
-_RESERVED_BGP_IDS = frozenset({"0.0.0.0", "255.255.255.255"})
+# Router IDs that are rejected; not a bind address, so Bandit B104 is a false positive.
+_RESERVED_BGP_IDS = frozenset({"0.0.0.0", "255.255.255.255"})  # nosec B104
 
 
 def _validate_bgp_ids(entries: list) -> dict[str, str]:

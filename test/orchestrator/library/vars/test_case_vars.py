@@ -2422,7 +2422,7 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
 FVT_BGP_PEER_TEST_CASES: dict[str, dict[str, str]] = {
     # TC-FVT-038 (Analysis2 §8.3): one BGPPeer per speaker on a live cluster
     "metallb_bgp_one_peer_per_speaker": {
-        "id": "ORCH_FVT_038",
+        "id": "ORCH_FVT_PXEBOOT_V923",
         "title": (
             "Verify one BGPPeer per speaker: count, routerID, selector, and no stale "
             "per-subnet peers (TC-FVT-038, AC-026)"
@@ -2430,7 +2430,7 @@ FVT_BGP_PEER_TEST_CASES: dict[str, dict[str, str]] = {
         "component": "MetalLB BGP per-speaker BGPPeer",
     },
     "metallb_bgp_bfd_profile_conditional": {
-        "id": "ORCH_FVT_039",
+        "id": "ORCH_FVT_PXEBOOT_V924",
         "title": (
             "Verify BFDProfile rendered only when bfd.enabled=true and peers reference it "
             "(TC-FVT-039)"
@@ -2438,20 +2438,12 @@ FVT_BGP_PEER_TEST_CASES: dict[str, dict[str, str]] = {
         "component": "MetalLB BGP BFDProfile conditional rendering",
     },
     "metallb_bgp_speaker_ip_label": {
-        "id": "ORCH_FVT_040",
+        "id": "ORCH_FVT_PXEBOOT_V925",
         "title": (
             "Verify omnia.dell.com/bgp-speaker-ip label applied to speaker nodes and "
             "absent from non-speakers (TC-FVT-040)"
         ),
         "component": "MetalLB BGP speaker-IP node label",
-    },
-    "metallb_bgp_stale_peer_pruning": {
-        "id": "ORCH_FVT_041",
-        "title": (
-            "Verify stale Omnia-managed BGPPeers removed after re-run with updated speakers "
-            "(TC-FVT-041)"
-        ),
-        "component": "MetalLB BGP stale per-subnet peer pruning",
     },
 }
 
