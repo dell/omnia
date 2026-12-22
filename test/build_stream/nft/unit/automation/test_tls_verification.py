@@ -361,6 +361,9 @@ class TestHostedGitLabCertificates:
             "gitlab_ca_validity_days": 90, "gitlab_cert_validity_days": 90,
             "gitlab_ca_subject": "/O=Omnia/CN=Omnia Internal CA",
             "gitlab_additional_dns_sans": [], "gitlab_additional_ip_sans": [],
+            # Planned by plan_gitlab_identity.yml (ER-BSM-006 FR-3.1): a literal
+            # gitlab_host is an IP entry only.
+            "_gitlab_san_dns": [], "_gitlab_san_ips": [HOST_IP], "_gitlab_cert_subject": HOST_IP,
         }
         (tmp_path / "san.cnf").write_text(
             _render(_text(HOSTED / "templates" / "san.cnf.j2"), **context), encoding="utf-8"
@@ -398,14 +401,22 @@ class TestHostedGitLabCertificates:
             _handshake((generated / f"{HOST_IP}.crt", generated / f"{HOST_IP}.key"),
                        other / "c", HOST_IP)
 
-    def test_san_pattern_drives_reissue(self, generated):
-        """GIVEN the SAN pattern THEN it matches gitlab_host exactly, not a longer address."""
-        role_vars = yaml.safe_load(_text(HOSTED / "vars" / "main.yml"))
-        ext = _extensions(generated / f"{HOST_IP}.crt")
-        pattern = _render(role_vars["gitlab_cert_san_pattern"], gitlab_host=HOST_IP)
-        assert re.search(pattern, ext, re.MULTILINE)
-        longer = _render(role_vars["gitlab_cert_san_pattern"], gitlab_host="127.0.0.12")
-        assert not re.search(longer, ext, re.MULTILINE)
+    def test_openssl_identity_check_drives_reissue(self, generated):
+        """GIVEN the role's openssl identity check THEN it matches gitlab_host exactly, not a
+        longer address (ER-BSM-006 FR-3.1 replaced the SAN text search)."""
+        task = _task(HOSTED / "tasks" / "generate_tls_certs.yml",
+                     "Check the server certificate names every planned identity")
+        context = {"gitlab_cert_dir": str(generated), "gitlab_host": HOST_IP}
+        outputs = {}
+        for value in (HOST_IP, "127.0.0.12"):
+            item = {"flag": "-checkip", "value": value}
+            argv = [_render(part, item=item, **context) for part in task["ansible.builtin.command"]["argv"]]
+            outputs[value] = subprocess.run(  # nosec B603 - fixed openssl argv
+                argv, capture_output=True, text=True, check=False, timeout=60).stdout
+        assert "does match" in outputs[HOST_IP]
+        assert "does match" not in outputs["127.0.0.12"]
+        assert "IP Address:" in _extensions(generated / f"{HOST_IP}.crt")
+        assert "DNS:" not in _extensions(generated / f"{HOST_IP}.crt")
 
     @staticmethod
     def _validity_failures(cert_dir, ca_file):
