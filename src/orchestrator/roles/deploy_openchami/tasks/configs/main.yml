@@ -36,6 +36,3 @@
 
 - name: Import verify task
   ansible.builtin.import_tasks: verify.yml
-
-- name: Import regctl tasks
-  ansible.builtin.import_tasks: regctl.yml
