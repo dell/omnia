@@ -2348,7 +2348,7 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
     "multi_subnet_scale_validation": {
         "id": "ORCH_NFT_022",
         "title": (
-            "Scale validation: ≤60s; >50 nodes rejected; duplicate IP "
+            "Scale validation: ≤60s; >50 nodes accepted; duplicate IP "
             "rejected (TC-NFT-001)"
         ),
     },
