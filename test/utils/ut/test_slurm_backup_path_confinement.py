@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# pylint: disable=redefined-outer-name
+
 """Unit tests for Slurm backup cleanup path confinement and NFS server quoting.
 
 CG-81/124-128/847/857-858/909: Verifies that:
@@ -20,7 +22,6 @@ CG-81/124-128/847/857-858/909: Verifies that:
 3. Symlinked backup directories are excluded from cleanup.
 """
 
-import re
 from pathlib import Path
 
 import yaml
@@ -105,29 +106,35 @@ class TestPathConfinement:
     """Verify local backup path confinement tasks exist."""
 
     def test_absolute_path_check_exists(self, cleanup_tasks):
+        """Verify that the cleanup playbook checks that local path is absolute."""
         names = [t.get("name", "") for t in cleanup_tasks]
         assert any("not absolute" in n.lower() for n in names), (
             "Cleanup playbook must check that local backup path is absolute"
         )
 
     def test_canonical_path_resolution_exists(self, cleanup_tasks):
+        """Verify that canonical path is resolved using realpath -m."""
         names = [t.get("name", "") for t in cleanup_tasks]
         assert any("canonical" in n.lower() or "realpath" in n.lower() for n in names), (
             "Cleanup playbook must resolve canonical path using realpath"
         )
 
     def test_system_critical_directory_rejection_exists(self, cleanup_tasks):
+        """Verify that system-critical directories are rejected."""
         names = [t.get("name", "") for t in cleanup_tasks]
-        assert any("system-critical" in n.lower() or "critical directory" in n.lower() for n in names), (
-            "Cleanup playbook must reject system-critical directories"
-        )
+        assert any(
+            "system-critical" in n.lower() or "critical directory" in n.lower()
+            for n in names
+        ), "Cleanup playbook must reject system-critical directories"
 
     def test_symlink_attack_check_exists(self, cleanup_tasks):
+        """Verify that symlink attacks on local workspace are detected and blocked."""
         names = [t.get("name", "") for t in cleanup_tasks]
         assert any(
             "symlink" in n.lower()
             for n in names
-            if "local backup workspace" in n.lower() or "backup workspace is a symlink" in n.lower()
+            if "local backup workspace" in n.lower()
+            or "backup workspace is a symlink" in n.lower()
         ), "Cleanup playbook must check for symlink attacks on local workspace"
 
     def test_symlinked_children_excluded_from_removal(self, cleanup_tasks):
