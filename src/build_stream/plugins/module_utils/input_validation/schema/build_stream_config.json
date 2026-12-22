@@ -24,6 +24,17 @@
             "enum": ["hosted", "external"],
             "description": "GitLab deployment mode: hosted (Omnia installs GitLab in a container on the OIM) or external (customer-managed GitLab)"
         },
+        "gitlab_runner_mode": {
+            "type": "string",
+            "enum": ["", "gitlab_host", "external", "oim"],
+            "description": "Runner placement (ER-BSM-005): gitlab_host (hosted default), external (customer-provided Runner, external default) or oim (Omnia-managed Runner on the OIM); blank takes the mode default"
+        },
+        "gitlab_runner_tags": {
+            "type": ["array", "null"],
+            "maxItems": 10,
+            "items": {"type": "string", "minLength": 1, "maxLength": 64},
+            "description": "Optional strict Runner routing tags for external GitLab (ER-BSM-005); every BSM-connected job requires all of them"
+        },
         "gitlab_host": {
             "type": "string",
             "description": "Target host IPv4 address for GitLab deployment (hosted mode)"
@@ -280,6 +291,7 @@
             "then": {
                 "required": ["gitlab_host"],
                 "properties": {
+                    "gitlab_runner_mode": {"enum": ["", "gitlab_host"]},
                     "gitlab_host": {
                         "minLength": 1,
                         "pattern": "^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
@@ -298,6 +310,7 @@
             "then": {
                 "required": ["gitlab_external_url", "gitlab_project_namespace"],
                 "properties": {
+                    "gitlab_runner_mode": {"enum": ["", "external", "oim"]},
                     "gitlab_external_url": {
                         "minLength": 1,
                         "pattern": "^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$"
