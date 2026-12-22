@@ -34,7 +34,7 @@ discovery_credentials:
   omrs:
     mandatory:
       - {username: omrs_username, password: omrs_password}
-  magellan:
+  idrac:
     mandatory:
       - {username: bmc_username, password: bmc_password}
 

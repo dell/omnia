@@ -301,14 +301,14 @@ class TestMain:
                 row="2", rack="1", uslot="4",
             )
         ]
-        _, _, output = run_module(servers, discovery_mechanism="magellan")
+        _, _, output = run_module(servers, discovery_mechanism="idrac")
         row = read_rows(output)[0]
         assert row["FUNCTIONAL_GROUP_NAME"] == "fg_gpu_rhel_10_0_x86_64"
         assert row["GROUP_NAME"] == "SU9"
         assert row["XNAME"] == "x1002c1s0b4n0"
 
     def test_magellan_without_a_group_uses_the_module_default(self, run_module):
-        _, _, output = run_module([server("MAG1")], discovery_mechanism="magellan")
+        _, _, output = run_module([server("MAG1")], discovery_mechanism="idrac")
         assert read_rows(output)[0]["GROUP_NAME"] == "grp0"
 
     def test_duplicate_xnames_fail_naming_both_rows(self, run_module):
