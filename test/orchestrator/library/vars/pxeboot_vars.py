@@ -18,6 +18,7 @@
 # This is a data contract file of fixed node commands and constants; the line
 # count reflects the number of verified behaviours, not code complexity.
 
+import os
 import re
 
 ORCHESTRATOR_STATUS = "orchestrator_status.yml"
@@ -179,6 +180,30 @@ KUBERNETES_HAPROXY_BACKEND_PATTERN = re.compile(
 )
 KUBERNETES_HAPROXY_BIND_PATTERN = re.compile(r"^\s*bind\s+(\S+)")
 KUBERNETES_HAPROXY_RELOADER_MD5_PATTERN = re.compile(r"md5 ([0-9a-f]{32})")
+# HAProxy logs backend health changes to stdout ("Server apiservers/<name> is DOWN, ...").
+KUBERNETES_HAPROXY_SERVER_STATE_PATTERN = re.compile(r"Server apiservers/\S+ is (UP|DOWN)\b")
+# Fault-injection and recovery windows. The backend check is inter 3s fall 3
+# (9 s to mark a server down); the config-reloader polls the shared file every 30 s.
+KUBERNETES_APISERVER_MANIFEST = "/etc/kubernetes/manifests/kube-apiserver.yaml"
+KUBERNETES_APISERVER_PARKED_MANIFEST = "/etc/kubernetes/kube-apiserver.yaml.fvt-stopped"
+KUBERNETES_HAPROXY_FAILOVER_WINDOW_SECONDS = 45
+KUBERNETES_APISERVER_STOP_TIMEOUT_SECONDS = 90
+# Time for a restored API server and its HAProxy backend to come back. It covers the
+# kubelet noticing the returned static pod manifest (file check about 20 s, plus its sync
+# period), the kube-apiserver start and /readyz on a loaded control plane (a minute or
+# more), and HAProxy's "rise 2" at a 3 s interval. 300 s is about three times a normal
+# restore; raise it with OMNIA_FVT_APISERVER_RESTORE_TIMEOUT_SECONDS on a slow lab.
+KUBERNETES_APISERVER_RESTORE_TIMEOUT_SECONDS = int(
+    os.environ.get("OMNIA_FVT_APISERVER_RESTORE_TIMEOUT_SECONDS", "300")
+)
+KUBERNETES_HAPROXY_RELOAD_WINDOW_SECONDS = 120
+KUBERNETES_HAPROXY_INVALID_BOOT_OBSERVE_SECONDS = 90
+KUBERNETES_HAPROXY_CONFIG_BACKUP = "/root/.omnia_fvt_haproxy.cfg.original"
+# Static pod hostPath directory that holds the shared haproxy.cfg.
+_HAPROXY_CONFIG_DIR_PROBE = (
+    "D=$(awk '/hostPath:/{f=1} f&&/^ *path:/{print $2; exit}' "
+    "/etc/kubernetes/manifests/haproxy-apiserver.yaml)"
+)
 
 SLURM_CONTROL_PREFIX = "slurm_control_node_"
 SLURM_COMPUTE_PREFIX = "slurm_node_"
@@ -429,6 +454,56 @@ PXEBOOT_COMMANDS: dict[str, str] = {
             "| grep -E 'watching|reloaded|invalid|failed' | tail -1)",
         ]
     ),
+    # TC-FVT-017: stop one API server by parking its static pod manifest, probe
+    # the backend state HAProxy logged, and restore the manifest afterwards.
+    "kubernetes_apiserver_park": (
+        f"test -f {KUBERNETES_APISERVER_MANIFEST} "
+        f"&& mv -f {KUBERNETES_APISERVER_MANIFEST} {KUBERNETES_APISERVER_PARKED_MANIFEST}"
+    ),
+    "kubernetes_apiserver_unpark": (
+        f"if test -f {KUBERNETES_APISERVER_PARKED_MANIFEST}; then "
+        f"mv -f {KUBERNETES_APISERVER_PARKED_MANIFEST} {KUBERNETES_APISERVER_MANIFEST}; fi; "
+        f"test -f {KUBERNETES_APISERVER_MANIFEST}"
+    ),
+    "kubernetes_apiserver_ready": (
+        f"test \"$(curl -sS --max-time 3 --cacert {KUBERNETES_CA_CERT} "
+        f"https://%s:{KUBERNETES_API_SERVER_PORT}/readyz 2>/dev/null)\" = ok"
+    ),
+    "kubernetes_haproxy_backend_state": "; ".join(
+        [
+            "C=$(crictl ps --name '^haproxy$' -q | head -1)",
+            "[ -n \"$C\" ] && crictl logs --tail 500 \"$C\" 2>&1 "
+            "| grep -F 'Server apiservers/%s is ' | tail -1",
+        ]
+    ),
+    "kubernetes_nodes_through_local_endpoint": (
+        f"KUBECONFIG=/etc/kubernetes/admin.conf kubectl --server {KUBERNETES_LOCAL_ENDPOINT_URL} "
+        "get nodes -o name --request-timeout=10s"
+    ),
+    # A kubelet identity may not list nodes (Node authorizer), so workers read /readyz.
+    "kubernetes_readyz_through_kubelet_endpoint": (
+        f"KUBECONFIG={KUBERNETES_KUBELET_KUBECONFIG} "
+        "kubectl get --raw=/readyz --request-timeout=10s"
+    ),
+    # TC-FVT-030: change the shared haproxy.cfg and watch every node's config-reloader.
+    "kubernetes_haproxy_config_backup": (
+        f"{_HAPROXY_CONFIG_DIR_PROBE}; cp -p \"$D/haproxy.cfg\" {KUBERNETES_HAPROXY_CONFIG_BACKUP}"
+    ),
+    "kubernetes_haproxy_config_append": (
+        f"{_HAPROXY_CONFIG_DIR_PROBE}; cp -p \"$D/haproxy.cfg\" \"$D/haproxy.cfg.fvt-new\" "
+        "&& echo '%s' >> \"$D/haproxy.cfg.fvt-new\" "
+        "&& mv -f \"$D/haproxy.cfg.fvt-new\" \"$D/haproxy.cfg\""
+    ),
+    "kubernetes_haproxy_config_restore": (
+        f"{_HAPROXY_CONFIG_DIR_PROBE}; cp -p {KUBERNETES_HAPROXY_CONFIG_BACKUP} "
+        "\"$D/haproxy.cfg.fvt-new\" && mv -f \"$D/haproxy.cfg.fvt-new\" \"$D/haproxy.cfg\" "
+        f"&& rm -f {KUBERNETES_HAPROXY_CONFIG_BACKUP}"
+    ),
+    "kubernetes_haproxy_container_state": (
+        "C=$(crictl ps -a --name '^haproxy$' -q | head -1); "
+        "[ -n \"$C\" ] && crictl inspect -o go-template --template '{{.status.state}}' \"$C\""
+    ),
+    "kubernetes_haproxy_container_id": "crictl ps --name '^haproxy$' -q | head -1",
     "kubernetes_storage_classes": (
         "KUBECONFIG=/etc/kubernetes/admin.conf kubectl get storageclass -o json"
     ),

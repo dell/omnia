@@ -20,12 +20,14 @@ from typing import Any
 
 from ..vars.pxeboot_vars import (
     KUBERNETES_API_SERVER_PORT,
+    KUBERNETES_CONTROL_PLANE_PREFIX,
     KUBERNETES_ENDPOINT_MODE_HAPROXY,
     KUBERNETES_ENDPOINT_MODE_VIP,
     KUBERNETES_HAPROXY_BACKEND_PATTERN,
     KUBERNETES_HAPROXY_BIND_PATTERN,
     KUBERNETES_HAPROXY_CONFIG_SEPARATOR,
     KUBERNETES_HAPROXY_RELOADER_MD5_PATTERN,
+    KUBERNETES_HAPROXY_SERVER_STATE_PATTERN,
     KUBERNETES_LOCAL_ENDPOINT_HOST,
     KUBERNETES_LOCAL_ENDPOINT_PORT,
     KUBERNETES_LOCAL_ENDPOINT_URL,
@@ -101,14 +103,17 @@ def api_endpoint_mode(
     rows: list[Mapping[str, str]],
     network_spec: Mapping[str, Any],
 ) -> str:
-    """Return the expected Kubernetes API endpoint mode from node placement.
+    """Return the expected Kubernetes API endpoint mode from control-plane placement.
 
-    Kubernetes nodes in one admin subnet keep the kube-vip VIP; nodes in more
-    than one admin subnet use the node-local HAProxy. Derived from the desired
-    mapping and network_spec, independently of the product code.
+    Control-plane nodes in one admin subnet keep the kube-vip VIP, even when the
+    workers are in other subnets; control-plane nodes in more than one admin
+    subnet use the node-local HAProxy. Derived from the desired mapping and
+    network_spec, independently of the product code. A mapping without any
+    control-plane row is judged on all of its rows.
     """
     subnets = admin_subnets(network_spec)
     placed: set[ipaddress.IPv4Network] = set()
+    control_placed: set[ipaddress.IPv4Network] = set()
     for row in rows:
         address = ipaddress.ip_address(row["ADMIN_IP"])
         matches = [subnet for subnet in subnets if address in subnet]
@@ -117,7 +122,10 @@ def api_endpoint_mode(
                 f"{row['HOSTNAME']} ({row['ADMIN_IP']}) is not in exactly one admin subnet"
             )
         placed.add(matches[0])
-    if len(placed) > 1:
+        group = row.get("EXPECTED_FUNCTIONAL_GROUP", "")
+        if group.startswith(KUBERNETES_CONTROL_PLANE_PREFIX):
+            control_placed.add(matches[0])
+    if len(control_placed or placed) > 1:
         return KUBERNETES_ENDPOINT_MODE_HAPROXY
     return KUBERNETES_ENDPOINT_MODE_VIP
 
@@ -314,3 +322,26 @@ def haproxy_sync_problems(values: Mapping[str, str], central_md5: str) -> list[s
             "(it polls every 30 s; a recent change may still be pending)"
         )
     return problems
+
+
+def haproxy_backend_state(log_line: str) -> str:
+    """Return ``up``, ``down`` or empty for the last backend state line HAProxy logged."""
+    match = KUBERNETES_HAPROXY_SERVER_STATE_PATTERN.search(log_line or "")
+    return match.group(1).lower() if match else ""
+
+
+def reloader_outcome(log_text: str, md5: str) -> str:
+    """Return what the config-reloader did with one checksum.
+
+    ``reloaded`` when it logged a successful reload of ``md5``, ``invalid`` when it
+    rejected ``md5`` and kept the running configuration, otherwise empty.
+    """
+    outcome = ""
+    for line in (log_text or "").splitlines():
+        if md5 not in line:
+            continue
+        if line.startswith("reloaded haproxy"):
+            outcome = "reloaded"
+        elif line.startswith("invalid config"):
+            outcome = "invalid"
+    return outcome

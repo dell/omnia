@@ -577,6 +577,46 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         ),
         "component": "Kubernetes cross-rack pod networking",
     },
+    "kubernetes_haproxy_api_server_failover": {
+        "id": "ORCH_FVT_PXEBOOT_V918",
+        "title": (
+            "Verify the API stays reachable through the node-local HAProxy when one API server "
+            "stops (TC-FVT-017)"
+        ),
+        "component": "Kubernetes HAProxy API server failover",
+    },
+    "kubernetes_haproxy_config_reload": {
+        "id": "ORCH_FVT_PXEBOOT_V919",
+        "title": (
+            "Verify HAProxy reloads a valid shared configuration and keeps the running one when it "
+            "is invalid (TC-FVT-030)"
+        ),
+        "component": "Kubernetes HAProxy configuration reload",
+    },
+    "kubernetes_haproxy_reboot_recovery": {
+        "id": "ORCH_FVT_PXEBOOT_V920",
+        "title": (
+            "Verify a rebooted worker and control plane recover with the node-local HAProxy "
+            "(AC-022)"
+        ),
+        "component": "Kubernetes HAProxy reboot recovery",
+    },
+    "kubernetes_haproxy_reboot_invalid_config": {
+        "id": "ORCH_FVT_PXEBOOT_V922",
+        "title": (
+            "Record how a worker that reboots with an invalid shared haproxy.cfg behaves "
+            "and recovers"
+        ),
+        "component": "Kubernetes HAProxy reboot with an invalid configuration",
+    },
+    "kubernetes_haproxy_after_ordered_reboot": {
+        "id": "ORCH_FVT_PXEBOOT_V921",
+        "title": (
+            "Verify the node-local HAProxy endpoint and configuration after the ordered "
+            "cluster reboot"
+        ),
+        "component": "Kubernetes HAProxy after ordered reboot",
+    },
     # ── MetalLB BGP lab verification FVT cases (ER-ORCH-012-metallb-bgp-lab-verification) ──
     "metallb_bgp_external_ip_reachable": {
         "id": "ORCH_FVT_PXEBOOT_V907",
