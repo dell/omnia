@@ -140,7 +140,7 @@ from .sfm_func import (
     verify_sfm_omnia_services,
 )
 from .sfm_metrics_func import (
-    verify_sfm_default_metrics_in_victoria,
+    verify_sfm_housekeeping_metrics_in_victoria,
     verify_sfm_metrics_in_victoria,
 )
 
@@ -285,7 +285,7 @@ __all__ = [
     "get_ome_transfer_history",
     "ome_category_attempted",
     "request_ome_telemetry_transfer",
-    "verify_sfm_default_metrics_in_victoria",
+    "verify_sfm_housekeeping_metrics_in_victoria",
     "verify_sfm_metrics_in_victoria",
     # vast
     "configure_vast_syslog_and_trigger",

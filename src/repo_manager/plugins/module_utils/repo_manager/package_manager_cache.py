@@ -8,7 +8,23 @@
 import os
 import re
 
+from ansible.module_utils.repo_manager.security_utils import (
+    validate_os_type,
+    validate_os_version,
+)
+
 _CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_SAFE_PATH_SEGMENT = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
+
+
+def _validate_path_segment(value, label):
+    """Reject values unsafe for a single path component."""
+    s = str(value)
+    if not _SAFE_PATH_SEGMENT.fullmatch(s):
+        raise ValueError(
+            f"{label} contains unsupported characters: {s!r}"
+        )
+    return s
 
 
 def get_package_manager_cache_path(repo_store_path, package_manager, os_type,
@@ -23,6 +39,10 @@ def get_package_manager_cache_path(repo_store_path, package_manager, os_type,
                 "Package-manager cache context values cannot contain "
                 "control characters"
             )
+    validate_os_type(os_type)
+    validate_os_version(os_version)
+    _validate_path_segment(package_manager, "package_manager")
+    _validate_path_segment(architecture, "architecture")
     return os.path.join(
         repo_store_path, ".data", "package_manager_cache",
         str(package_manager), str(os_type), str(os_version), str(architecture)
