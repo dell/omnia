@@ -1,0 +1,164 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-CERT-001.1, CG-CICD-001.2, CG-CICD-001.3,
+# CG-DOCKER-001.3, CG-INPUT-001.3, CG-LOGGING-001.2
+# ****
+---
+# Readiness is declared only after the owned Runner is online with the exact
+# registration policy, the default branch is Maintainer-protected (RTI-8), and a
+# container on the Runner network reaches BSM over verified HTTPS (FR-2, IF-3).
+- name: Wait until the OIM Runner is online
+  ansible.builtin.uri:
+    url: "{{ _egl_url }}/api/v4/runners/{{ _egl_oim_runner_id }}"
+    method: GET
+    headers: "{{ _egl_headers }}"
+    ca_path: "{{ _egl_ca | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    status_code: "{{ oim_runner_status_codes.ok }}"
+    timeout: 15
+  register: _ogr_runner
+  retries: "{{ oim_runner_online_retries }}"
+  delay: "{{ oim_runner_online_delay }}"
+  until: _ogr_runner.json.status | default('') == 'online'
+  failed_when: false
+  no_log: true
+
+- name: Fail when the OIM Runner is not online
+  ansible.builtin.fail:
+    msg: "{{ oim_runner_not_online_msg }}"
+  when: _ogr_runner.json.status | default('') != 'online'
+
+- name: Verify the OIM Runner registration policy
+  ansible.builtin.assert:
+    that:
+      - _ogr_runner.json.runner_type | default('') == 'project_type'
+      - _ogr_runner.json.locked | default(false) | bool
+      - _ogr_runner.json.access_level | default('') == oim_runner_access_level
+      - _ogr_runner.json.run_untagged | default(true) | bool == _egl_policy.run_untagged | bool
+      - (_ogr_runner.json.tag_list | default([]) | sort) == (_egl_policy.tags | sort)
+      - not (_ogr_runner.json.paused | default(false) | bool)
+    fail_msg: "{{ oim_runner_attributes_msg }}"
+    quiet: true
+
+- name: Read the default-branch protection
+  ansible.builtin.uri:
+    url: "{{ _egl_url }}/api/v4/projects/{{ _egl_project_id }}/protected_branches/{{ _egl_branch | urlencode }}"
+    method: GET
+    headers: "{{ _egl_headers }}"
+    ca_path: "{{ _egl_ca | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    status_code: "{{ oim_runner_status_codes.ok }}"
+  register: _ogr_protection
+  no_log: true
+
+# RTI-8: only Maintainer (40), Owner/Admin (60) or "No one" (0) may push or merge;
+# a rule for a specific user, group or deploy key cannot be proven to meet it.
+# GitLab editions differ in whether user_id, group_id and deploy_key_id are present
+# in a rule, so an absent key means no such assignment.
+- name: Refuse a default-branch protection weaker than Maintainer
+  ansible.builtin.fail:
+    msg: "{{ oim_runner_weak_protection_msg }}"
+  when: >-
+    (_ogr_rules | length == 0)
+    or (_ogr_rules | map(attribute='access_level', default=-1) | reject('in', [0, 40, 60]) | list | length > 0)
+    or (_ogr_rules | selectattr('user_id', 'defined') | selectattr('user_id', 'truthy') | list | length > 0)
+    or (_ogr_rules | selectattr('group_id', 'defined') | selectattr('group_id', 'truthy') | list | length > 0)
+    or (_ogr_rules | selectattr('deploy_key_id', 'defined') | selectattr('deploy_key_id', 'truthy') | list | length > 0)
+  vars:
+    _ogr_rules: >-
+      {{ (_ogr_protection.json.push_access_levels | default([]))
+         + (_ogr_protection.json.merge_access_levels | default([])) }}
+
+# RTI-11: setup never grants inbound job-token access or widens the allowlist; it
+# only reports the current state so the operator can review it.
+- name: Read the CI/CD job token scope
+  ansible.builtin.uri:
+    url: "{{ _egl_url }}/api/v4/projects/{{ _egl_project_id }}/job_token_scope"
+    method: GET
+    headers: "{{ _egl_headers }}"
+    ca_path: "{{ _egl_ca | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    status_code: "{{ oim_runner_status_codes.lookup }}"
+  register: _ogr_job_token_scope
+  no_log: true
+
+- name: Warn when inbound job-token access is not restricted to the allowlist
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: the project's CI/CD job token allowlist is disabled, so other projects may use their job tokens
+      against it. Omnia does not change this setting; enable "Limit access to this project" in GitLab.
+  when:
+    - _ogr_job_token_scope.status == 200
+    - not (_ogr_job_token_scope.json.inbound_enabled | default(true) | bool)
+
+- name: Read the BSM API certificate
+  ansible.builtin.slurp:
+    src: "{{ oim_runner_bsm_cert_path }}"
+  register: _ogr_bsm_cert
+
+- name: Probe BSM over verified HTTPS from the Runner network as a confined job
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ oim_runner_account }}"
+      - --
+      - podman
+      - run
+      - --rm
+      - --pull=never
+      - "--network={{ oim_runner_network_name }}"
+      - --cap-drop=all
+      - --security-opt=no-new-privileges
+      - --env=BSM_CA_PEM
+      - --env=BSM_URL
+      - "{{ oim_runner_job_image }}"
+      - sh
+      - -c
+      - >-
+        apk add --no-cache -q curl >/dev/null 2>&1 || exit 3;
+        ca=$(mktemp) && printf '%s\n' "$BSM_CA_PEM" > "$ca" &&
+        curl -fsS -o /dev/null --cacert "$ca" --max-time 15 "$BSM_URL/health"
+    chdir: "{{ oim_runner_home }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ _ogr_runtime_dir }}"
+    HOME: "{{ oim_runner_home }}"
+    BSM_CA_PEM: "{{ _ogr_bsm_cert.content | b64decode }}"
+    BSM_URL: "https://{{ build_stream_host_ip }}:{{ oim_runner_bsm_port }}"
+  register: _ogr_bsm_probe
+  changed_when: false
+  failed_when: false
+  timeout: "{{ oim_runner_bsm_probe_timeout * 6 }}"
+
+- name: Fail when BSM is unreachable from the Runner network
+  ansible.builtin.fail:
+    msg: >-
+      {{ oim_runner_bsm_unreachable_msg }}
+      {{ 'The job image could not install curl from its Alpine package repository.' if _ogr_bsm_probe.rc == 3 else '' }}
+      Probe exit code {{ _ogr_bsm_probe.rc }}: {{ (_ogr_bsm_probe.stderr | default('') | trim)[-500:] }}
+  when: _ogr_bsm_probe.rc != 0
+
+- name: Report OIM Runner readiness
+  ansible.builtin.debug:
+    msg: >-
+      OIM Runner {{ _egl_oim_runner_id }} is online from the OIM (service {{ oim_runner_service }} of
+      {{ oim_runner_account }}, network {{ oim_runner_network_name }}), locked, protected,
+      {{ _egl_policy.tag_count }} tag(s), untagged jobs {{ 'accepted' if _egl_policy.run_untagged else 'rejected' }};
+      BSM reachable over verified HTTPS.
