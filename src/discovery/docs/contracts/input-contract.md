@@ -24,6 +24,7 @@ connection used for server discovery.
 |-------|------|----------|---------|-------------|
 | `discovery_mechanism` | string | No | `ome` | Console to query: `ome` (Dell OpenManage Enterprise) or `omrs` (Dell OpenManage Rack Scale (OMRS)) |
 | `ome_ip` | string | When `discovery_mechanism` is `ome` | — | IP address of the Dell OME appliance |
+| `ome_ca_cert_path` | string (absolute path) | When `discovery_mechanism` is `ome` | — | PEM file with either a trusted CA certificate or the pinned OME server (leaf) certificate; the kind is detected automatically; see section 5 |
 | `omrs_ip` | string | When `discovery_mechanism` is `omrs` | — | IP address of the Dell OpenManage Rack Scale (OMRS) appliance |
 
 Each mechanism selects the IP key, the credential keys, and the REST API prefix
@@ -148,10 +149,55 @@ The `cleanup_credentials` tag removes only the credential file and vault key.
 
 ---
 
-## 5. Dependency Summary
+## 5. OME certificate for TLS verification (`ome_ca_cert_path`)
+
+**Purpose**: Trust input used to verify the HTTPS certificate of OME. Discovery always uses HTTPS and always verifies the
+certificate; there is no option to disable it.
+
+**Input**: `ome_ca_cert_path` in `discovery_config.yml`. Mandatory when
+`discovery_mechanism` is `ome`; ignored for `omrs` and `magellan`.
+
+**Value**: absolute path, on the OIM, of one PEM file holding either:
+
+- a trusted CA certificate (`CA:TRUE`), for example `/root/pscerts/lab-ca.crt`.
+  The console chain, validity dates and IP SAN are verified against it; or
+- the OME server (leaf) certificate, for example `/root/pscerts/ome2-signed.crt`.
+  The console must present exactly this certificate (pinning), and its validity,
+  IP SAN and serverAuth usage are verified. The issuing CA is not needed.
+
+The kind is detected automatically. A file that mixes CA and server
+certificates, or holds several server certificates, is rejected. The console is
+verified in a handshake before any credential is sent, and failures name the
+reason (expired, not yet valid, IP SAN mismatch, wrong CA, wrong pinned leaf,
+replaced certificate, handshake failure). Implementation:
+`plugins/module_utils/tls_trust.py`.
+
+### Validation Rules
+
+- In a CA bundle, expired or not-yet-valid CA members are skipped (the run fails
+  only when no valid CA remains). Limits: provide a root CA (an intermediate-only
+  file is not accepted; pin the OME certificate instead), and a certificate
+  without basicConstraints is treated as a server certificate.
+- The file must be owned by root and must not be writable by group or others;
+  a group- or world-writable trust file is rejected at run time. It is read once,
+  so changing it during a run has no effect on that run.
+
+- Required (non-empty string) for `ome`; ignored for `omrs` and `magellan`.
+- Must be an absolute path to an existing, readable regular file containing a
+  PEM `BEGIN CERTIFICATE` block. Input validation fails otherwise.
+- The `ome_discovery` role re-checks the file before the inventory call.
+- With a CA certificate, OME must present a chain that verifies against it, with
+  `ome_ip` in its subjectAltName. With a pinned leaf, OME must present exactly that
+  certificate. Otherwise the run fails with a TLS verification error naming OME
+  and the reason, before any credential is sent.
+
+---
+
+## 6. Dependency Summary
 
 | Input | Source | Provided By |
 |-------|--------|-------------|
 | `discovery_config.yml` | User-created | User |
 | `network_spec.yml` | User-created | User |
 | `discovery_credentials.yml` | Auto-created | `discovery_credentials` role |
+| Certificate at `ome_ca_cert_path` | PEM file on the OIM (CA certificate or pinned OME leaf) | User |

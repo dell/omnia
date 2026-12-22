@@ -20,6 +20,27 @@ They verify business-logic constraints specific to the discovery domain.
 """
 
 import ipaddress
+import os
+
+try:
+    from .messages.discovery_messages import (
+        CA_CERT_NOT_ABSOLUTE_MSG,
+        CA_CERT_NOT_FOUND_MSG,
+        CA_CERT_NOT_PEM_MSG,
+        CA_CERT_REQUIRED_MSG,
+    )
+except ImportError:
+    # Fallback when this file is loaded directly outside its package (unit tests).
+    import importlib.util as _ilu
+    import pathlib as _pl
+    _msg_path = _pl.Path(__file__).resolve().parent / "messages" / "discovery_messages.py"
+    _msg_spec = _ilu.spec_from_file_location("discovery_messages", str(_msg_path))
+    _msg_mod = _ilu.module_from_spec(_msg_spec)
+    _msg_spec.loader.exec_module(_msg_mod)
+    CA_CERT_NOT_ABSOLUTE_MSG = _msg_mod.CA_CERT_NOT_ABSOLUTE_MSG
+    CA_CERT_NOT_FOUND_MSG = _msg_mod.CA_CERT_NOT_FOUND_MSG
+    CA_CERT_NOT_PEM_MSG = _msg_mod.CA_CERT_NOT_PEM_MSG
+    CA_CERT_REQUIRED_MSG = _msg_mod.CA_CERT_REQUIRED_MSG
 
 # Mechanism used when discovery_mechanism is absent from discovery_config.yml.
 DEFAULT_DISCOVERY_MECHANISM = "ome"
@@ -125,6 +146,43 @@ def validate_console_ip_reachability(config_data, mechanism, errors, logger=None
             return
 
 
+def validate_ca_cert_path(config_data, mechanism, errors, logger=None):
+    """
+    Validate ome_ca_cert_path, the CA used to verify the console HTTPS certificate.
+
+    Rules:
+    - Only applies to the "ome" mechanism; skipped for omrs and magellan.
+    - Required for "ome".
+    - Must be an absolute path to an existing, readable file on the OIM that
+      contains a PEM certificate.
+    """
+    profile = DISCOVERY_MECHANISMS[mechanism]
+    if mechanism != "ome":
+        return
+    value = config_data.get("ome_ca_cert_path", "")
+    if not isinstance(value, str) or not value.strip():
+        _report(
+            errors,
+            CA_CERT_REQUIRED_MSG.format(mechanism=mechanism, label=profile["label"]),
+            logger,
+        )
+        return
+    value = value.strip()
+    if not os.path.isabs(value):
+        _report(errors, CA_CERT_NOT_ABSOLUTE_MSG.format(value=value), logger)
+        return
+    if not (os.path.isfile(value) and os.access(value, os.R_OK)):
+        _report(errors, CA_CERT_NOT_FOUND_MSG.format(value=value), logger)
+        return
+    try:
+        with open(value, "r", encoding="utf-8") as handle:
+            has_cert = "-----BEGIN CERTIFICATE-----" in handle.read()
+    except (OSError, UnicodeDecodeError):
+        has_cert = False
+    if not has_cert:
+        _report(errors, CA_CERT_NOT_PEM_MSG.format(value=value), logger)
+
+
 def validate_discovery_config(config_data, logger=None):
     """
     Run all L2 validation rules on discovery_config.yml data.
@@ -140,4 +198,5 @@ def validate_discovery_config(config_data, logger=None):
     mechanism = validate_discovery_mechanism(config_data, errors, logger)
     if mechanism:
         validate_console_ip_reachability(config_data, mechanism, errors, logger)
+        validate_ca_cert_path(config_data, mechanism, errors, logger)
     return errors

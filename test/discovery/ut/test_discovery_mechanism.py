@@ -33,6 +33,7 @@ import importlib.util
 import json
 import logging
 import sys
+import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -58,10 +59,23 @@ flow = _load_module(
     "discovery_validation_flow_under_test",
     VALIDATION_ROOT / "discovery_validation_flow.py",
 )
+_validate_flow_raw = flow.validate_discovery_config
 inventory = _load_module(
     "ome_server_inventory_under_test",
     SRC_DIR / "plugins" / "modules" / "ome_server_inventory.py",
 )
+
+
+_CA_DIR = tempfile.mkdtemp(prefix="disc_ut_ca_")
+CA_CERT = str(Path(_CA_DIR) / "lab-ca.crt")
+Path(CA_CERT).write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", encoding="utf-8")
+
+
+def _validate_with_ca(config_data, logger=None):
+    """Run the live flow with a valid ome_ca_cert_path unless the test sets it."""
+    if "ome_ca_cert_path" not in config_data:
+        config_data = {**config_data, "ome_ca_cert_path": CA_CERT}
+    return _validate_flow_raw(config_data, logger)
 
 
 # ─── Live L2 validation flow (discovery_validation_flow.py) ──────────────────
@@ -71,13 +85,13 @@ class TestLiveValidationFlow:
     """The flow module is the validator the Ansible module actually calls."""
 
     def test_default_mechanism_requires_ome_ip(self):
-        errors = flow.validate_discovery_config({}, LOGGER)
+        errors = _validate_with_ca({}, LOGGER)
         assert errors == [
             "discovery_config: ome_ip is required when discovery_mechanism is 'ome'."
         ]
 
     def test_omrs_mechanism_requires_omrs_ip(self):
-        errors = flow.validate_discovery_config(
+        errors = _validate_with_ca(
             {"discovery_mechanism": "omrs", "ome_ip": "10.0.0.1"}, LOGGER
         )
         assert errors == [
@@ -91,12 +105,12 @@ class TestLiveValidationFlow:
             "omrs_ip": "192.168.1.101",
             "ome_ip": "",
         }
-        assert not flow.validate_discovery_config(config, LOGGER)
+        assert not _validate_with_ca(config, LOGGER)
 
     def test_magellan_mechanism_needs_no_console_ip(self):
         # magellan discovers iDRACs directly over Redfish; it has no console IP,
         # so a config with only the mechanism set is valid (ER FR-1.2).
-        assert not flow.validate_discovery_config(
+        assert not _validate_with_ca(
             {"discovery_mechanism": "magellan"}, LOGGER
         )
 
@@ -107,10 +121,10 @@ class TestLiveValidationFlow:
             "ome_ip": "",
             "omrs_ip": "",
         }
-        assert not flow.validate_discovery_config(config, LOGGER)
+        assert not _validate_with_ca(config, LOGGER)
 
     def test_unsupported_mechanism_is_reported(self):
-        errors = flow.validate_discovery_config(
+        errors = _validate_with_ca(
             {"discovery_mechanism": "bogus", "ome_ip": "10.0.0.1"}, LOGGER
         )
         assert len(errors) == 1
@@ -133,7 +147,7 @@ class TestLiveValidationFlow:
     )
     def test_unusable_addresses_are_rejected(self, target, address, description):
         mechanism, ip_key, label = target
-        errors = flow.validate_discovery_config(
+        errors = _validate_with_ca(
             {"discovery_mechanism": mechanism, ip_key: address}, LOGGER
         )
         assert len(errors) == 1
@@ -375,3 +389,25 @@ class TestSelectedAddressGuard:
     def test_every_entry_point_reaches_the_guard(self, caller):
         text = (SRC_DIR / caller).read_text(encoding="utf-8")
         assert "check_ome_connectivity.yml" in text
+
+
+class TestCaCertPathFlow:
+    def test_ome_requires_the_ca(self):
+        errors = _validate_flow_raw({"ome_ip": "10.0.0.1"}, LOGGER)
+        assert any("ome_ca_cert_path is required" in e for e in errors)
+
+    def test_omrs_does_not_need_the_ca(self):
+        errors = _validate_flow_raw(
+            {"discovery_mechanism": "omrs", "omrs_ip": "10.0.0.2", "ome_ca_cert_path": ""}, LOGGER)
+        assert not any("ome_ca_cert_path" in e for e in errors)
+
+    def test_missing_or_relative_or_non_pem_ca_is_rejected(self, tmp_path):
+        bogus = tmp_path / "x.crt"
+        bogus.write_text("nope", encoding="utf-8")
+        for value, text in (("rel.crt", "absolute path"), ("/no/such.crt", "does not exist"),
+                            (str(bogus), "not a PEM certificate")):
+            errors = _validate_flow_raw({"ome_ip": "10.0.0.1", "ome_ca_cert_path": value}, LOGGER)
+            assert any(text in e for e in errors), value
+
+    def test_magellan_does_not_need_the_ca(self):
+        assert not _validate_flow_raw({"discovery_mechanism": "magellan"}, LOGGER)
