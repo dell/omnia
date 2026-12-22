@@ -25,7 +25,7 @@ tests.
 | 60014 | `ORCH_NFT_014` | `test_lifecycle_provision_verify` | `lifecycle` | Provision and node state are valid after the fresh-install lifecycle. |
 | 60101 | `ORCH_NFT_015` | `test_ipoib_allocation_validation_latency` | `performance`, `ipoib` | ER-ORCH-005 allocation preflight (schema, semantic, per-node) p95 is below 100 ms/record at 500 records and normalizes every node (TC-NFT-001). |
 | 60102 | `ORCH_NFT_016` | `test_ipoib_artifact_generation_throughput` | `performance`, `ipoib` | ER-ORCH-005 NM/cloud-init/SMD rendering p95 is below 30 s/node at 500 nodes, and identical input keeps a stable `config_hash` (TC-NFT-002). |
-| 60015 | `ORCH_NFT_017` | `test_metallb_rendered_no_credentials` | `security` | ER-ORCH-012 multi-subnet clusters: the published `metallb/bgp-resources.yaml` and `metallb/node-labels.txt` contain no credential key and no `Secret` object (TC-NFT-005). Fails when the files are missing in multi-subnet mode; skipped on flat clusters. |
+| 60015 | `ORCH_NFT_025` | `test_metallb_rendered_no_credentials` | `security` | ER-ORCH-012 multi-subnet clusters: the published `metallb/bgp-resources.yaml` and `metallb/node-labels.txt` contain no credential key and no `Secret` object (TC-NFT-005). Fails when the files are missing in multi-subnet mode; skipped on flat clusters. |
 
 `ORCH_NFT_001` and `ORCH_NFT_006` use the current `precheck` lifecycle. They
 retain the stable IDs formerly associated with the retired standalone

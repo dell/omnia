@@ -173,12 +173,40 @@
         {{ primary_net }}
       {%- endif -%}
 
-# A floating VIP only works inside one layer-2 subnet. When the Kubernetes nodes sit in more
-# than one admin subnet the API endpoint is a node-local HAProxy static pod instead. A single
-# subnet keeps the existing kube-vip behaviour untouched.
+# The mode follows the control-plane subnets only; worker subnets do not change it. Count the
+# admin subnets that hold control-plane nodes (calico_cidr above covers all node subnets and is
+# only used for Calico interface autodetection).
+- name: Determine the control-plane subnets
+  ansible.builtin.set_fact:
+    k8s_control_plane_cidr: >-
+      {%- set kcp_ips = pxe_data_for_cidr.list
+          | selectattr('FUNCTIONAL_GROUP_NAME', 'match', '^service_kube_control_plane')
+          | map(attribute='ADMIN_IP') | list -%}
+      {%- set primary_net = (admin_nic_ip + '/' + admin_netmask_bits) | ansible.utils.ipaddr('network/prefix') -%}
+      {%- set additional = hostvars['localhost']['network_data']['admin_network']['additional_subnets'] | default([]) -%}
+      {%- set found_subnets = [] -%}
+      {%- for ip in kcp_ips -%}
+        {%- if ip | ansible.utils.ipaddr(primary_net) and primary_net not in found_subnets -%}
+          {%- set _ = found_subnets.append(primary_net) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {%- for s in additional -%}
+        {%- set subnet_cidr = (s.subnet + '/' + s.netmask_bits) | ansible.utils.ipaddr('network/prefix') -%}
+        {%- for ip in kcp_ips -%}
+          {%- if ip | ansible.utils.ipaddr(subnet_cidr) and subnet_cidr not in found_subnets -%}
+            {%- set _ = found_subnets.append(subnet_cidr) -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ found_subnets | join(',') if found_subnets else primary_net }}
+
+# A floating VIP only works inside one layer-2 subnet. When the control-plane nodes sit in more
+# than one admin subnet the API endpoint is a node-local HAProxy static pod instead. Control
+# planes in one subnet keep the existing kube-vip behaviour untouched, even with workers in
+# other subnets.
 - name: Resolve Kubernetes API endpoint mode and HAProxy backends
   ansible.builtin.set_fact:
-    k8s_api_endpoint_mode: "{{ 'haproxy' if (calico_cidr.split(',') | length > 1) else 'vip' }}"
+    k8s_api_endpoint_mode: "{{ 'haproxy' if (k8s_control_plane_cidr.split(',') | length > 1) else 'vip' }}"
     k8s_apiserver_lb_port: 16443
     k8s_apiserver_lb_backends: >-
       {%- set ns = namespace(items=[]) -%}

@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A changed `s3_secret_key` is now applied to MinIO the same way instead of
   being ignored while MinIO is running.
 
+### Fixed
+- SEC-05: the compute image S3 backup (`build_compute_image_aarch64.yml`, `build_compute_image_x86_64.yml`) passes its arguments as an `argv` list instead of a templated command string
+
 ## [2.3.0] - 2026-09-01
 
 ### Added

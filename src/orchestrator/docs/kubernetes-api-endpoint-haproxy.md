@@ -3,8 +3,8 @@
 
 The API endpoint mode is derived from the PXE mapping on every run, but a cluster keeps the mode it was
 created with. Each Kubernetes node records `layout` and `advertisement_mode` in
-`<mount>/cluster_state/cluster_initialized_<node-ip>` at first boot (`ipv4` and `l2` for one subnet, `ipv4` and `bgp` for
-several). An empty marker from an older deployment is read as a flat cluster.
+`<mount>/cluster_state/cluster_initialized_<node-ip>` at first boot (`ipv4` and `l2` for control planes in one subnet, `ipv4` and `bgp` for
+control planes in several). An empty marker from an older deployment is read as a flat cluster.
 
 Before anything is published, the `k8s_config` role runs `existing_cluster_mode_guard`, which reads the
 marker of every mapped node from the shared Kubernetes mount (`<mount>/cluster_state/cluster_initialized_<node-ip>`)
@@ -14,8 +14,8 @@ and stops the run when an initialized node differs from the mode derived for thi
 |---|---|
 | No node has a marker (new deployment) | Proceeds |
 | New nodes added to a cluster in the same mode | Proceeds |
-| Flat cluster, inventory now spans several subnets | Stops: converting between flat and multi-subnet is unsupported |
-| Multi-subnet cluster, inventory now in one subnet | Stops |
+| Flat cluster, control-plane nodes now span several subnets | Stops: converting between flat and multi-subnet is unsupported |
+| Multi-subnet cluster, control-plane nodes now in one subnet | Stops |
 | A node already holds cluster state (a persisted `kubelet.conf`) but has no marker | Stops as inconclusive: its mode cannot be determined |
 | A node has neither a marker nor cluster state | Treated as a new node; never blocks |
 
@@ -23,8 +23,8 @@ To grow a flat cluster into another subnet, deploy a new cluster with all subnet
 
 ## MetalLB in multi-subnet mode (BGP)
 
-When the Kubernetes nodes span more than one subnet, service addresses are advertised with BGP instead of layer 2.
-Flat clusters keep the native manifest, the `IPAddressPool` and the `L2Advertisement` exactly as before.
+The mode follows the control-plane subnets only. When the control-plane nodes span more than one subnet, service addresses are advertised with BGP instead of layer 2 and the API endpoint is the node-local HAProxy.
+Control planes in one subnet keep kube-vip and layer 2 even when worker nodes sit in other subnets. Flat clusters keep the native manifest, the `IPAddressPool` and the `L2Advertisement` exactly as before.
 
 | Input | Where | Meaning |
 |---|---|---|
@@ -39,7 +39,7 @@ checks the block before any node changes:
 | Condition | Result |
 |---|---|
 | `enable_k8s_ha` is absent or `false` on a multi-subnet cluster | Error — multi-subnet requires HAProxy, so `enable_k8s_ha: true` is mandatory. Set it before retrying. |
-| Nodes span several subnets and `k8s_bgp` is missing, or `my_asn` is missing | Error |
+| Control-plane nodes span several subnets and `k8s_bgp` is missing, or `my_asn` is missing | Error |
 | `peer_asn` is missing | Error |
 | `peers[]` is given (per-rack switch ASNs are not supported in this release) | Error |
 | `speakers` is empty, names a node that is not a Kubernetes node, or a subnet with worker nodes has no speaker | Error |
