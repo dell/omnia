@@ -99,6 +99,48 @@
       ansible.builtin.fail:
         msg: "{{ gitlab_api_ready_failure_msg }}"
 
+# ER-BSM-006 FR-3.1: GitLab answers HTTPS over each address family of the
+# GitLab host that gitlab_host names. Each address is probed on the GitLab
+# host with certificate verification for gitlab_host; for a hostname the
+# connection is pinned to the address with --resolve.
+- name: Probe GitLab HTTPS on each address of gitlab_host
+  block:
+    - name: Probe GitLab HTTPS on each address of gitlab_host
+      ansible.builtin.command:
+        argv: >-
+          {{ ['curl', '-sS', '-g', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '15',
+              '--cacert', gitlab_ca_cert_file]
+             + ([] if item == (_gitlab_plan.address | default(''))
+                else ['--resolve', gitlab_host ~ ':' ~ gitlab_https_port ~ ':'
+                      ~ (('[' ~ item ~ ']') if ':' in item else item)])
+             + [gitlab_external_url_computed ~ '/api/v4/version'] }}
+      loop: "{{ _gitlab_probe_addresses | default([]) }}"
+      register: _gitlab_family_probe
+      changed_when: false
+      retries: "{{ gitlab_family_probe_retries }}"
+      delay: "{{ gitlab_family_probe_delay }}"
+      until: >-
+        _gitlab_family_probe.stdout | default('')
+        in (gitlab_default_status_codes.api_version | map('string') | list)
+  rescue:
+    - name: Fail when GitLab does not answer on an address of gitlab_host
+      ansible.builtin.fail:
+        msg: "{{ gitlab_family_probe_fail_msg }}"
+      loop: "{{ _gitlab_family_probe.results | default([]) }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: >-
+        item.stdout | default('')
+        not in (gitlab_default_status_codes.api_version | map('string') | list)
+
+- name: Report the addresses hosted GitLab answers on
+  ansible.builtin.debug:
+    msg: >-
+      Hosted GitLab answers HTTPS at {{ gitlab_external_url_computed }} on:
+      {% for address in _gitlab_probe_addresses %}{{ address }} ({{ 'IPv6' if ':' in address else 'IPv4' }}){{
+      '' if loop.last else ', ' }}{% endfor %}
+  when: _gitlab_probe_addresses | default([]) | length > 0
+
 - name: Clean up initial root password file
   ansible.builtin.file:
     path: "{{ gitlab_initial_root_password_path }}"

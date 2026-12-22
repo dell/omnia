@@ -20,6 +20,21 @@ The L2 validator, the playbook checks (``validate_host_value``), the API plan
 (``build_stream_api_plan``) and the cadence scheduler use these functions, so
 they accept and reject the same values with the same message.
 
+Hosted GitLab narrows that rule: ``gitlab_mode: hosted`` refuses an IPv6
+literal, because GitLab Omnibus cannot serve one (``hosted_host_error``).
+
+The module also holds a separate rule for ``gitlab_external_url`` (FR-5.1).
+That field is the HTTPS URL of an external GitLab application, not a host
+value: ``external_url_error`` checks the scheme, the host part (a hostname,
+an IPv4 address or a bracketed IPv6 address), the port and the path, and is
+used only in ``gitlab_mode: external``. It shares only the address checks of
+its host part with the host rule; ``gitlab_host`` is never checked as a URL
+and ``gitlab_external_url`` is never checked as a host.
+
+The module also holds the hosted GitLab identity plan (FR-3.1: IP entry for
+a literal, DNS entry for a hostname, OIM identities only when GitLab runs on
+the OIM).
+
 The module uses the standard library only: the cadence scheduler loads it by
 file path outside Ansible.
 """
@@ -149,6 +164,34 @@ def check_host(field: str, value: object) -> Tuple[Optional[str], str]:
     return kind, ""
 
 
+HOSTED_IPV6_REASON = (
+    "hosted GitLab cannot be reached at an IPv6 literal: external_url must bracket the "
+    "literal, and GitLab Omnibus writes that bracketed value into gitlab.yml unquoted, "
+    "where YAML reads it as a list and 'gitlab-ctl reconfigure' fails"
+)
+HOSTED_IPV6_RULE_TEXT = (
+    "Set gitlab_host to a hostname of the GitLab host (an AAAA record keeps GitLab "
+    "reachable over IPv6) or to its IPv4 address. A bracketed IPv6 URL stays accepted "
+    "for gitlab_mode 'external'."
+)
+
+
+def hosted_host_error(value: object, kind: Optional[str], field: str = "gitlab_host") -> str:
+    """
+    Return why *value* cannot name a hosted GitLab host, or an empty string.
+
+    Hosted mode installs GitLab Omnibus, which derives ``gitlab.yml`` from
+    ``external_url``. An IPv6 literal has to be bracketed there and Omnibus
+    renders it unquoted, so Rails reads ``host`` as a list and the reconfigure
+    aborts. A hostname or an IPv4 address carries no brackets and is accepted;
+    the GitLab host still serves IPv6 (nginx listens on ``[::]``) whenever it
+    has a usable IPv6 address.
+    """
+    if kind != KIND_IPV6:
+        return ""
+    return f"{field} '{value}' is invalid: {HOSTED_IPV6_REASON}. {HOSTED_IPV6_RULE_TEXT}"
+
+
 def normalize_address(value: str) -> str:
     """Return the canonical text of an address, without a zone index."""
     return str(ipaddress.ip_address(str(value).split("%", 1)[0]))
@@ -275,6 +318,215 @@ def url_host(value: str) -> str:
     """Return *value* ready for a URL authority: an IPv6 literal is bracketed."""
     text = str(value)
     return f"[{text}]" if ":" in text and not text.startswith("[") else text
+
+
+def gitlab_base_url(gitlab_host: str, port: object = 443) -> str:
+    """Return the hosted GitLab base URL Build Stream calls: ``https://<host>:<port>``.
+
+    An IPv6 literal is bracketed (ER-BSM-006 FR-3.1), so ``fd00::60`` gives
+    ``https://[fd00::60]:443``.
+    """
+    return f"https://{url_host(gitlab_host)}:{port}"
+
+
+# --------------------------------------------------------------------------
+# External GitLab URL (ER-BSM-006 FR-5.1, ER-BSM-003 external mode).
+# A separate rule from the gitlab_host rule above: the value is a URL.
+# --------------------------------------------------------------------------
+EXTERNAL_URL_FIELD = "gitlab_external_url"
+EXTERNAL_URL_BRACKET_RULE = "IPv6 literals must be bracketed"
+EXTERNAL_URL_RULE_TEXT = (
+    "Provide an HTTPS URL whose host is a hostname, an IPv4 address or a bracketed "
+    "IPv6 address, for example https://gitlab.example.com or https://[fd00::70]."
+)
+_EXTERNAL_URL_RE = re.compile(
+    r"^https://(?P<host>\[[^\]/]*\]|[^/:\[\]]+)(?::(?P<port>[0-9]{1,5}))?"
+    r"(?P<path>/[A-Za-z0-9._~/-]*)?$"
+)
+_EXTERNAL_NAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$")
+
+
+def external_url_error(value: object, field: str = EXTERNAL_URL_FIELD) -> str:
+    """
+    Return why an external GitLab URL is rejected, or an empty string.
+
+    Accepted: ``https://`` followed by a hostname, an IPv4 address or a
+    bracketed IPv6 address (global unicast or unique-local, no zone index),
+    an optional port (1-65535) and an optional path. An unbracketed IPv6
+    literal such as ``https://fd00::70`` is rejected with a message that
+    states that IPv6 literals must be bracketed.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return f"{field} is empty. {EXTERNAL_URL_RULE_TEXT}"
+    text = value.strip()
+    if _TEMPLATE_RE.search(text):
+        return f"{field} '{value}' is invalid: template syntax is not accepted. {EXTERNAL_URL_RULE_TEXT}"
+    if not text.lower().startswith("https://"):
+        return f"{field} '{value}' is invalid: the URL must start with https://. {EXTERNAL_URL_RULE_TEXT}"
+    authority = text[len("https://"):].split("/", 1)[0]
+    if not authority.startswith("[") and authority.count(":") > 1:
+        try:
+            example = f"https://[{ipaddress.IPv6Address(authority.split('%', 1)[0])}]"
+        except ValueError:
+            example = "https://[fd00::70]:8443"
+        return (
+            f"{field}: {EXTERNAL_URL_BRACKET_RULE}. '{value}' names an IPv6 address "
+            f"without brackets; write it as {example}."
+        )
+    match = _EXTERNAL_URL_RE.match(text)
+    if not match:
+        return f"{field} '{value}' is invalid. {EXTERNAL_URL_RULE_TEXT}"
+    port = match.group("port")
+    if port is not None and not 1 <= int(port) <= 65535:
+        return f"{field} '{value}' is invalid: the port must be 1-65535. {EXTERNAL_URL_RULE_TEXT}"
+    host = match.group("host")
+    if host.startswith("["):
+        inner = host[1:-1]
+        if "%" in inner:
+            return f"{field} '{value}' is invalid: an IPv6 zone index (%) is not accepted. {EXTERNAL_URL_RULE_TEXT}"
+        try:
+            address = ipaddress.IPv6Address(inner)
+        except ValueError:
+            return f"{field} '{value}' is invalid: '{inner}' is not a valid IPv6 address. {EXTERNAL_URL_RULE_TEXT}"
+        reason = address_reason(address)
+        if reason:
+            return f"{field} '{value}' is invalid: {reason}. {EXTERNAL_URL_RULE_TEXT}"
+        return ""
+    if not _EXTERNAL_NAME_RE.match(host):
+        return f"{field} '{value}' is invalid. {EXTERNAL_URL_RULE_TEXT}"
+    return ""
+
+
+# --------------------------------------------------------------------------
+# Hosted GitLab identities (ER-BSM-006 FR-3.1, HLD D2)
+# --------------------------------------------------------------------------
+def _host_local_addresses(addresses: Iterable[str]) -> List[str]:
+    """Return the usable addresses of a host in canonical form (prefix and zone dropped)."""
+    result = []
+    for value in addresses or []:
+        try:
+            address = normalize_address(str(value).split("/", 1)[0].strip())
+        except ValueError:
+            continue
+        if not address_reason(ipaddress.ip_address(address)):
+            result.append(address)
+    return _unique(result)
+
+
+def plan_hosted_gitlab(  # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
+    gitlab_host: object,
+    host_addresses: Iterable[str],
+    host_label: str = "the GitLab host",
+    oim_hostname: str = "",
+    oim_ipv4: str = "",
+    oim_ipv6: str = "",
+    additional_dns: Iterable[str] = (),
+    additional_ips: Iterable[str] = (),
+    resolver: Resolver = socket.getaddrinfo,
+) -> Dict[str, object]:
+    """
+    Derive the hosted GitLab identities and listen families from gitlab_host.
+
+    * An IPv6 literal is refused: GitLab Omnibus cannot serve one
+      (``hosted_host_error``).
+    * An IPv4 literal is written as an IP entry only (no DNS entry) and must be
+      assigned on the GitLab host.
+    * A hostname is written as a DNS entry only.
+    * The OIM canonical name and OIM IPv6 are added only when the GitLab host
+      is the OIM (it carries a declared OIM admin address); GitLab normally
+      runs on a separate server reached through ``add_host``.
+    * ``host_ipv6`` is true when the GitLab host has a usable IPv6 address
+      (not loopback or link-local); nginx then also listens on ``[::]``.
+
+    Returns a dictionary with ``errors``, ``warnings``, ``kind``, ``address``,
+    ``on_oim``, ``host_ipv6``, ``host_addresses``, ``resolved_addresses``,
+    ``probe_addresses``, ``san_dns``, ``san_ips``, ``subject`` and
+    ``identity_checks`` (one ``{"flag": "-checkhost"|"-checkip", "value": ...}``
+    per identity, for the openssl reissue check).
+    """
+    plan: Dict[str, object] = {
+        "errors": [], "warnings": [], "kind": "", "address": "", "on_oim": False,
+        "host_ipv6": False, "host_addresses": [], "resolved_addresses": [],
+        "probe_addresses": [], "san_dns": [], "san_ips": [], "subject": "",
+        "identity_checks": [],
+    }
+    errors: List[str] = plan["errors"]  # type: ignore[assignment]
+    warnings: List[str] = plan["warnings"]  # type: ignore[assignment]
+    kind, message = check_host("gitlab_host", gitlab_host)
+    if kind is None:
+        errors.append(message)
+        return plan
+    hosted_message = hosted_host_error(gitlab_host, kind)
+    if hosted_message:
+        errors.append(hosted_message)
+        return plan
+    host = str(gitlab_host)
+    plan["kind"] = kind
+    plan["subject"] = host
+    local = _host_local_addresses(host_addresses)
+    plan["host_addresses"] = local
+    plan["host_ipv6"] = any(":" in address for address in local)
+    plan["on_oim"] = bool(set(admin_addresses(oim_ipv4, oim_ipv6)) & set(local))
+
+    dns: List[str] = []
+    ips: List[str] = []
+    if kind in (KIND_IPV4, KIND_IPV6):
+        address = normalize_address(host)
+        plan["address"] = address
+        plan["resolved_addresses"] = [address]
+        if address not in local:
+            _error(errors, (
+                f"gitlab_host '{host}' is not assigned to an interface of {host_label} "
+                f"(its addresses: {', '.join(local) or 'none'}). Set gitlab_host to an "
+                f"address of {host_label}, or to its hostname."
+            ))
+            return plan
+        plan["probe_addresses"] = [address]
+        ips.append(address)
+    else:
+        resolved = usable_addresses(resolve_host(host, kind, resolver))
+        plan["resolved_addresses"] = resolved
+        if not resolved:
+            _error(errors, (
+                f"gitlab_host '{host}' does not resolve to a usable address from the OIM."
+            ))
+            return plan
+        plan["probe_addresses"] = [address for address in resolved if address in local]
+        foreign = [address for address in resolved if address not in local]
+        if foreign:
+            warnings.append(
+                f"gitlab_host '{host}' resolves to {', '.join(foreign)}, which is not assigned "
+                f"to an interface of {host_label}; clients that use that address cannot reach GitLab."
+            )
+        if plan["host_ipv6"] and not any(":" in address for address in resolved):
+            warnings.append(
+                f"{host_label} has IPv6 ({', '.join(a for a in local if ':' in a)}) but gitlab_host "
+                f"'{host}' has no AAAA record, so clients that use the name reach GitLab over IPv4 only."
+            )
+        dns.append(host.lower())
+
+    if plan["on_oim"]:
+        if _is_set(oim_hostname):
+            dns.append(str(oim_hostname).strip().lower())
+        ips.append(_safe_normalize(oim_ipv6))
+    for name in additional_dns or []:
+        if _is_set(name):
+            dns.append(str(name).strip().lower())
+    for value in additional_ips or []:
+        if not _is_set(value):
+            continue
+        normalized = _safe_normalize(value)
+        if not normalized:
+            _error(errors, f"gitlab_additional_ip_sans entry '{value}' is not an IP address.")
+            continue
+        ips.append(normalized)
+    plan["san_dns"] = _unique(dns)
+    plan["san_ips"] = _unique(ips)
+    plan["identity_checks"] = (
+        [{"flag": "-checkhost", "value": name} for name in plan["san_dns"]]
+        + [{"flag": "-checkip", "value": address} for address in plan["san_ips"]]
+    )
+    return plan
 
 
 def _tcp_connect(address: str, port: int, timeout: float) -> bool:

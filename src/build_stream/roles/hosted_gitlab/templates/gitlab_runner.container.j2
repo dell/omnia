@@ -28,6 +28,14 @@ Image={{ gitlab_runner_image }}
 Network={{ gitlab_runner_network_quadlet }}
 NoNewPrivileges=true
 
+{# ER-BSM-006 FR-3.1: pin gitlab_host to the addresses the GitLab host answers
+   on (IPv4 only, IPv6 only or both), so the runner reaches GitLab without a
+   container DNS lookup. A literal gitlab_host yields no entry. PodmanArgs is
+   used instead of AddHost=, which Quadlet only accepts from Podman 5.0. #}
+{% for entry in _gitlab_runner_host_entries | default([]) %}
+PodmanArgs=--add-host={{ entry }}
+{% endfor %}
+
 # Volume mounts
 Volume={{ gitlab_runner_config_path }}:/etc/gitlab-runner{{ gitlab_runner_volume_suffix | default('') }}
 Volume={{ podman_socket_path }}:{{ docker_socket_path }}{{ gitlab_runner_volume_suffix | default('') }}

@@ -76,12 +76,14 @@ GITLAB_MODE_EXTERNAL = "external"
 # OIM copy of the hosted GitLab CA, published by hosted_gitlab
 # (gitlab_oim_ca_cert_path in roles/hosted_gitlab/vars/main.yml).
 HOSTED_GITLAB_CA_RELATIVE_PATH = Path("build_stream") / "ssl" / "gitlab_ca.crt"
-EXTERNAL_GITLAB_URL_PATTERN = re.compile(
-    r"^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?"
-    r"(/[A-Za-z0-9._~/-]*)?$"
-)
-# One host rule for gitlab_host (ER-BSM-006 FR-2.1): the scheduler applies the
-# same rule and message as the schema validation and the playbook checks.
+# host_rule.py holds two separate rules, one per field and GitLab mode:
+#   gitlab_host (hosted mode) is a host value: hostname, IPv4 or IPv6
+#   (ER-BSM-006 FR-2.1), checked by check_host.
+#   gitlab_external_url (external mode) is the HTTPS URL of the customer GitLab
+#   application (FR-5.1), checked by external_url_error: scheme, host, port
+#   and path.
+# Neither field is checked with the other rule. The scheduler uses the same
+# functions and messages as the schema validation and the playbook checks.
 # host_rule.py uses the standard library only and ships in the source tree
 # that the root watcher runs from.
 HOST_RULE_PATH = (
@@ -428,13 +430,13 @@ def _load_gitlab_config_fields(
         if not isinstance(url, str):
             raise ValueError("gitlab_external_url must be a string")
         url = url.strip().rstrip("/")
-        if data.get("enable_build_stream") is True and not (
-            EXTERNAL_GITLAB_URL_PATTERN.fullmatch(url)
-        ):
-            raise ValueError(
-                "gitlab_external_url must be an HTTPS URL when gitlab_mode "
-                "is external"
-            )
+        # ER-BSM-006 FR-5.1: the external GitLab URL rule, not the gitlab_host
+        # rule: https://, a hostname, IPv4 or bracketed IPv6 host, an optional
+        # port and path, with the same message as the L2 validator.
+        if data.get("enable_build_stream") is True:
+            message = host_rule.external_url_error(url)
+            if message:
+                raise ValueError(message)
         config["gitlab_external_url"] = url
 
         ca_path = data.get("gitlab_ca_cert_path", "")
@@ -774,7 +776,8 @@ def _gitlab_url_from(config: Dict[str, Any]) -> str:
     gitlab_port = config.get("gitlab_https_port", 443)
     if not gitlab_host:
         return ""
-    return f"https://{host_rule.url_host(gitlab_host)}:{gitlab_port}"
+    # ER-BSM-006 FR-3.1: an IPv6 literal is bracketed (https://[fd00::60]:443).
+    return host_rule.gitlab_base_url(gitlab_host, gitlab_port)
 
 
 def _hosted_gitlab_ca_path() -> Path:

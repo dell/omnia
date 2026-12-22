@@ -167,11 +167,17 @@ class TestGitlabUrlsBracketIpv6:
         ("gitlab.omnia.test", 8443, "https://gitlab.omnia.test:8443"),
     ])
     def test_url_brackets_an_ipv6_literal(self, path, name, host, port, expected):
-        """GIVEN each gitlab_host form THEN the computed GitLab URL is well formed."""
+        """GIVEN each gitlab_host form THEN the computed GitLab URL is well formed.
+
+        external_url (configure_gitlab.yml) omits the default port; the playbook and
+        the upload role always name it (ER-BSM-006 FR-3.1: https://[fd00::60]:443).
+        """
         data = _yaml(path)
         tasks = [task for play in data for task in play.get("tasks", [])] if "hosts" in data[0] else data
         task = next(task for task in _flatten(tasks) if task.get("name") == name)
         template = task["ansible.builtin.set_fact"]["gitlab_external_url_computed"]
+        if path.name != "configure_gitlab.yml" and port == 443:
+            expected = f"{expected}:443"
         assert jinja2.Template(template).render(gitlab_host=host, gitlab_https_port=port) == expected
 
 

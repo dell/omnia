@@ -17,6 +17,9 @@
 - name: Validate prerequisites
   ansible.builtin.include_tasks: validate_prerequisites.yml
 
+- name: Plan GitLab identities and address families
+  ansible.builtin.include_tasks: plan_gitlab_identity.yml
+
 - name: Install system packages
   ansible.builtin.include_tasks: install_packages.yml
 

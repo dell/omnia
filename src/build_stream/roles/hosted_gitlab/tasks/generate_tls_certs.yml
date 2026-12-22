@@ -34,6 +34,14 @@
     path: "{{ gitlab_cert_dir }}/{{ gitlab_host }}.key"
   register: _server_key_stat
 
+- name: Read the fingerprint of the installed server certificate
+  ansible.builtin.command:
+    argv: [openssl, x509, -noout, -fingerprint, -sha256, -in, "{{ gitlab_cert_dir }}/{{ gitlab_host }}.crt"]
+  register: _gitlab_cert_fp_before
+  changed_when: false
+  failed_when: false
+  when: _server_cert_stat.stat.exists
+
 - name: Determine if certificates need to be generated
   ansible.builtin.set_fact:
     _certs_need_generation: >-
@@ -98,9 +106,43 @@
   failed_when: false
   when: _server_cert_stat.stat.exists and _ca_cert_stat.stat.exists
 
+# ER-BSM-006 FR-3.1: verify each planned identity with openssl -checkhost
+# (names) or -checkip (addresses). openssl prints an IPv6 SAN in expanded form,
+# so a text search of the SAN list never matches an IPv6 gitlab_host and would
+# reissue the certificate on every run. openssl reports the result in its
+# output ("does match" / "does NOT match"), not in the exit code.
+- name: Check the server certificate names every planned identity
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -noout
+      - -in
+      - "{{ gitlab_cert_dir }}/{{ gitlab_host }}.crt"
+      - "{{ item.flag }}"
+      - "{{ item.value }}"
+  loop: "{{ _gitlab_identity_checks }}"
+  loop_control:
+    label: "{{ item.flag }} {{ item.value }}"
+  register: _server_cert_identity_checks
+  changed_when: false
+  failed_when: false
+  when: _server_cert_stat.stat.exists
+
+# "does NOT match" does not contain "does match", so one search covers a
+# mismatch, an openssl error and an unreadable certificate.
+- name: Collect the identities the server certificate does not name
+  ansible.builtin.set_fact:
+    _server_cert_missing_identities: >-
+      {{ _server_cert_identity_checks.results | default([])
+         | rejectattr('skipped', 'defined')
+         | rejectattr('stdout', 'search', 'does match')
+         | map(attribute='item.value') | list }}
+
 # A server certificate from an earlier release has no CA:FALSE or serverAuth,
 # and one issued for another address does not name gitlab_host. Re-issue it
-# from the existing CA so every trust copy stays valid.
+# from the existing CA so every trust copy stays valid. A certificate that
+# already names every identity (for example an IPv6 literal) is kept.
 - name: Determine if the server certificate must be re-issued
   ansible.builtin.set_fact:
     _server_cert_needs_reissue: >-
@@ -110,7 +152,7 @@
           _server_cert_ext.rc != 0 or
           'CA:FALSE' not in _server_cert_ext.stdout or
           'TLS Web Server Authentication' not in _server_cert_ext.stdout or
-          not (_server_cert_ext.stdout is search(gitlab_cert_san_pattern, multiline=True)) or
+          (_server_cert_missing_identities | length > 0) or
           (_server_cert_validity.results | default([]) | selectattr('rc', 'defined')
            | rejectattr('rc', 'equalto', 0) | list | length > 0)
         )
@@ -191,6 +233,17 @@
     -extfile {{ gitlab_cert_dir }}/san.cnf
   changed_when: true
   when: _certs_need_generation or _server_cert_needs_reissue
+
+# NFR-4: state whether the certificate changed, with the old and new fingerprints.
+- name: Read the fingerprint of the server certificate in use
+  ansible.builtin.command:
+    argv: [openssl, x509, -noout, -fingerprint, -sha256, -in, "{{ gitlab_cert_dir }}/{{ gitlab_host }}.crt"]
+  register: _gitlab_cert_fp_after
+  changed_when: false
+
+- name: Report whether the GitLab server certificate changed
+  ansible.builtin.debug:
+    msg: "{{ gitlab_cert_fingerprint_msg }}"
 
 - name: Install certs to GitLab SSL dir
   ansible.builtin.copy:
