@@ -21,9 +21,10 @@ Mapped test cases:
 - TC-NFT-014: Safe parsing, exact group matching and host key verification (NFR-3)
 """
 
+# pylint: disable=redefined-outer-name,protected-access,wrong-import-position,unused-variable,import-error,unused-argument,line-too-long,too-few-public-methods
+
 from __future__ import annotations
 
-import csv
 import json
 import sys
 from pathlib import Path
@@ -45,7 +46,6 @@ from module_utils.orchestrator_validation.validators import (
     storage_config_validator,
 )
 from module_utils.hybrid_group_resolver import (
-    HybridGroupResolver,
     is_valid_flexible_group_name,
     load_build_status_data,
     match_image_entry,
