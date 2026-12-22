@@ -44,6 +44,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `omnia-cli` shows `bsm_api_url` only when it is set. An address-valued `build_stream_host`
   now needs `SYSTEM_OIM_HOSTNAME`; the run stops before any change without it. Operators who
   read `build_stream_host` from the status file expect a hostname there after upgrading.
+- The API container reaches MinIO by the OIM canonical name (`MINIO_HOST=<SYSTEM_OIM_HOSTNAME>:9000`,
+  else `SYSTEM_HOSTNAME.SYSTEM_DOMAIN_NAME`; the admin IPv4 only when omnia.env declares no name).
+  Inside the container the name is pinned to the OIM admin IPv4 (ER-BSM-006 FR-4.1). After the
+  per-address health checks, the deployment also calls the API by its hostname with certificate
+  verification.
+- The playbook watcher unit and the API container carry `SYSTEM_OIM_HOSTNAME` and
+  `SYSTEM_ADMIN_NIC_IPV6`; the watcher passes them to the Repo Manager, Image Build Manager and
+  Orchestrator runs it starts. The precheck reports "playbook-watcher environment is stale;
+  redeploy Build Stream" when the deployed unit differs from omnia.env (ER-BSM-006 FR-4.2).
+- The node-registration roles of the restart stage read `pxe_mapping_file.csv` by column name:
+  `ADMIN_IPV4`/`BMC_IPV4` (canonical) or `ADMIN_IP`/`BMC_IP` (deprecated, with a warning). A header
+  that mixes an old and a new name, or a row without a usable `BMC_IPV4` (for example an iDRAC
+  with only `BMC_IPV6`), stops the restart before any node is registered, naming the row by
+  service tag. The effective CSV keeps the input header (ER-BSM-006 FR-8.1).
+- The NFS input repository reads the aarch64 build host from `image_build_config.yml`:
+  `aarch64_inventory_host` first, `aarch64_inventory_host_ip` as a deprecated alias with a warning;
+  different values in both fail naming both fields. Hostnames, IPv4 and unbracketed IPv6 values are
+  accepted (ER-BSM-006 FR-8.1). It previously read `build_stream_config.yml`, whose schema does not
+  allow the field.
 - omnia_build_stream and postgres, whose quadlet `Image=` already uses the
   pinned reference, are now also pulled by tag and digest
   (`name:tag@sha256:...`), so the pinned image is present before the service

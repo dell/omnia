@@ -19,6 +19,7 @@
 #   0. System environment cross-validation (validate_system_environment)
 #   1. Required containers are running (pulp, minio-server, registry)
 #   2. Credential files exist
+#   3. The playbook-watcher OIM identity matches omnia.env (reported, not fatal)
 #
 # build_stream consumes no upstream domain output contract; its
 # prerequisites are the prepare-base runtime services checked below.
@@ -126,6 +127,32 @@
   when: (_data_path_fstype.stdout | default('') | trim) is match('^nfs')
 
 # =========================================================================
+# Step 2c: playbook-watcher environment (ER-BSM-006 FR-4.2)
+# =========================================================================
+# The watcher passes the OIM name and IPv6 to the runs it starts. A watcher
+# deployed before omnia.env changed is reported; the prepare step of the
+# full run redeploys it, so this is a report and not a failure.
+- name: Read the deployed playbook-watcher unit
+  ansible.builtin.command:
+    argv: [systemctl, show, "{{ watcher_unit_name }}", -p, LoadState, -p, Environment]
+  register: _watcher_unit_show
+  changed_when: false
+  failed_when: false
+
+- name: Compare the playbook-watcher environment with omnia.env
+  build_stream_watcher_env:
+    unit_loaded: "{{ 'LoadState=loaded' in (_watcher_unit_show.stdout_lines | default([])) }}"
+    unit_environment: >-
+      {{ (_watcher_unit_show.stdout_lines | default([]) | select('match', '^Environment=') | list
+          | first | default('Environment=')) | regex_replace('^Environment=', '') }}
+  register: _watcher_env
+
+- name: Report a stale playbook-watcher environment
+  ansible.builtin.debug:
+    msg: "WARNING: {{ _watcher_env.message }}"
+  when: _watcher_env.stale | default(false) | bool
+
+# =========================================================================
 # Step 3: Summary
 # =========================================================================
 - name: Determine overall result
@@ -159,6 +186,9 @@
       - ""
       - "  --- data path exports ---"
       - "  no_root_squash:   {{ (_unsafe_data_exports | length == 0) | ternary('none', 'UNSAFE: ' ~ (_unsafe_data_exports | join(', '))) }}"
+      - ""
+      - "  --- playbook-watcher ---"
+      - "  environment:      {{ (_watcher_env.stale | default(false) | bool) | ternary('STALE: redeploy Build Stream', 'current') }}"
       - ""
       - "  RESULT: {{ _precheck_pass | bool | ternary('PASS', 'FAIL — run omnia.sh --prepare-base first') }}"
       - "============================================"

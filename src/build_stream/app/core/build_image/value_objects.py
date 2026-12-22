@@ -17,6 +17,7 @@
 All value objects are immutable and defined by their values, not identity.
 """
 
+import ipaddress
 import re
 from dataclasses import dataclass
 from typing import ClassVar, List
@@ -133,10 +134,12 @@ class FunctionalGroups:
 
 @dataclass(frozen=True)
 class InventoryHost:
-    """Inventory host IP address for aarch64 builds.
+    """Inventory host for aarch64 builds (ER-BSM-006 FR-8.1).
 
     Attributes:
-        value: IP address or hostname.
+        value: Hostname, IPv4 address or unbracketed IPv6 address. The value is
+            passed on unchanged; the build runs bracket an IPv6 literal where a
+            tool needs it.
 
     Raises:
         ValueError: If host format is invalid.
@@ -156,11 +159,21 @@ class InventoryHost:
                 f"Inventory host length cannot exceed {self.MAX_LENGTH} "
                 f"characters, got {len(self.value)}"
             )
-        if not re.match(self.HOST_PATTERN, self.value):
+        if not (re.match(self.HOST_PATTERN, self.value) or self._is_ipv6(self.value)):
             raise ValueError(
                 f"Invalid inventory host format: {self.value}. "
-                f"Must contain only alphanumeric characters, dots, and hyphens."
+                f"Use a hostname, an IPv4 address or an unbracketed IPv6 address."
             )
+
+    @staticmethod
+    def _is_ipv6(value: str) -> bool:
+        """True for an unbracketed IPv6 literal without a zone index."""
+        if "%" in value:
+            return False
+        try:
+            return ipaddress.ip_address(value).version == 6
+        except ValueError:
+            return False
 
     def __str__(self) -> str:
         """Return string representation."""

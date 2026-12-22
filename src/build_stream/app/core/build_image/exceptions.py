@@ -44,3 +44,7 @@ class InvalidFunctionalGroupsError(BuildImageDomainError):
 
 class InventoryHostMissingError(BuildImageDomainError):
     """Raised when inventory host is missing from configuration."""
+
+
+class InventoryHostConflictError(BuildImageDomainError):
+    """Raised when aarch64_inventory_host and its deprecated alias hold different values."""
