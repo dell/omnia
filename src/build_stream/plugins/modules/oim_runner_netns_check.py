@@ -49,6 +49,10 @@ EXAMPLES = r'''
 - oim_runner_netns_check: {address: 10.255.255.2, prefix: 24, gateway: 10.255.255.1}
 '''
 
+RETURN = r'''
+network: {description: The verified namespace network., returned: success, type: str}
+'''
+
 HINT = (
     "Set oim_runner_netns_address, oim_runner_netns_prefix and oim_runner_netns_gateway "
     "to a private range that is free on this OIM."
