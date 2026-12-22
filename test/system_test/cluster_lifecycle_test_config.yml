@@ -43,6 +43,24 @@ use_discovery_mapping: true
 # =============================================================================
 # THEME SETTINGS  (written into the FVT suites' test_config.yml by --configure)
 # =============================================================================
+# =============================================================================
+# FLEXIBLE GROUP ENVIRONMENT GATES (BR-21709, fg_environment_matrix stage)
+# =============================================================================
+# SVT_035 (live deployment cell) has no gate: it evaluates the deployment that
+# is running now. The release matrix entry SVT_036 is gated by enable_fg_aarch64:
+# it needs every combination on both architectures on one build.
+# When a gate is false (default), its test is skipped with a recorded reason.
+# Set to true only when the required environment is available.
+#
+# enable_fg_aarch64:  TC-011 — requires ENV-SYS-ARM (physical aarch64 nodes)
+# enable_fg_scale:    TC-012 — requires ENV-SYS-SCALE (10 groups, 2,000 nodes)
+# enable_fg_cross_br: TC-013 — requires RHEL 10.2 repos and images (ER-ORCH-010)
+# enable_fg_airgap:   TC-014 — requires ENV-SYS-AIRGAP (no external network)
+enable_fg_aarch64: false
+enable_fg_scale: false
+enable_fg_cross_br: false
+enable_fg_airgap: false
+
 cluster_lifecycle:
   # Discovery mechanism: "ome", "omrs", or "magellan".
   # Written into test/discovery/test_config.yml by --configure.

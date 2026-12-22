@@ -23,12 +23,14 @@ import pytest
 from fvt.result import verify_pxeboot
 from library.functions import (
     TestLogger,
+    check_fg_active_deployment_cell,
     check_fg_integration_matrix,
 )
 from library.vars import TEST_CASES as TC
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_release_matrix
 @pytest.mark.fvt
 @pytest.mark.order(42710)
 def test_fg_integration_matrix(host):
@@ -36,3 +38,13 @@ def test_fg_integration_matrix(host):
     tc = TC["fg_integration_matrix"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_fg_integration_matrix)
+
+
+@pytest.mark.fg_environment
+@pytest.mark.fvt
+@pytest.mark.order(42712)
+def test_fg_active_deployment_cell(host):
+    """TC-FVT-011 (live cell): Verify the deployed combination and architecture on the build."""
+    tc = TC["fg_active_deployment_cell"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_pxeboot(test_log, tc, host, check_fg_active_deployment_cell)

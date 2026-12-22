@@ -96,7 +96,7 @@ CREDENTIAL_FILES: Dict[str, str] = {
 OMNIA_RUN_TAGS: Dict[str, Tuple[str, ...]] = {
     "repo_manager": ("execute",),
     "image_build_manager": ("build",),
-    "orchestrator": ("provision", "pxeboot"),
+    "orchestrator": ("provision", "pxeboot", "manage-functional-group"),
     "telemetry": ("precheck", "validate", "cleanup", "deploy_sinks", "external_victoria"),
 }
 # Extra variables a RUN step may pass with -e (exact text, per domain): "key=value", or a
@@ -485,23 +485,40 @@ THEMES: Dict[str, Dict] = {
     "cluster_lifecycle": {
         "title": "Cluster Lifecycle (Slurm + Kubernetes)",
         "description": "Cluster lifecycle: discovery, deploy Slurm and Kubernetes clusters, "
-                       "run workloads, remove/add nodes, telemetry and token renewal",
+                       "run workloads, remove/add nodes, flexible-group provisioning and "
+                       "day-2 operations, telemetry and token renewal",
         "profile": "cluster_lifecycle",
         "cleanup_steps": CLEANUP_STEPS,
         "nfs_shares": {"slurm_share": "nfs_slurm", "k8s_share": "nfs_k8s"},
-        "fvt_domains": ("discovery", "orchestrator", "telemetry"),
+        "fvt_domains": ("discovery", "orchestrator", "telemetry",
+                        "image_build_manager", "utils"),
         "credential_domains": ("discovery", "orchestrator"),
         "creds_suite": "build_stream",
         "creds_suites": {"discovery": "discovery"},
         "cleanup_requires": {},
         "cleanup_when_deployed": ("telemetry", "discovery"),
+        # fg_lifecycle (BR-21709): sequential chain add -> cross-domain verification
+        # -> manage operations (configure, override, remove); a failure correctly
+        # skips the rest.
+        # fg_environment_matrix (BR-21709): environment-gated verification
+        # (multi-platform, scale, cross-BR, air-gap); the stage is optional and
+        # off by default.
         "stages": ("deploy_slurm_cluster", "slurm_jobs",
                    "slurm_node_remove", "slurm_node_add",
+                   "fg_lifecycle", "fg_environment_matrix",
                    "deploy_k8s_cluster", "k8s_telemetry",
                    "k8s_token_renew"),
         "soft_stages": ("slurm_jobs", "slurm_node_remove", "slurm_node_add",
+                        "fg_environment_matrix",
                         "k8s_telemetry",
                         "k8s_token_renew"),
+        # fg_environment_matrix is optional and off by default. Enable it
+        # when at least one special environment (aarch64, scale, cross-BR
+        # or air-gap) is available. FVT tests skip internally when their
+        # specific environment is absent.
+        "optional_stages": ("fg_environment_matrix",),
+        "optional_stages_on": (),
+        "run_domains": ("orchestrator",),
         "stage_info": {
             "deploy_slurm_cluster": (
                 "Deploy Slurm Cluster",
@@ -520,6 +537,19 @@ THEMES: Dict[str, Dict] = {
                 "Add Slurm Node",
                 "Restore the removed node, re-provision and verify "
                 "re-addition to Slurm membership"),
+            "fg_lifecycle": (
+                "Flexible Group Lifecycle (BR-21709)",
+                "End-to-end fg_ add pipeline (catalog -> Discovery -> Main -> "
+                "Orchestrator -> OpenCHAMI), cross-domain verification (Discovery "
+                "handoff, config routing, IBM contract, hybrid coexistence, "
+                "predefined regression, Utils log collection), and manage "
+                "operations (configure, image override, remove)"),
+            "fg_environment_matrix": (
+                "Flexible Group Environment Matrix (BR-21709)",
+                "Live deployment cell (the deployed combination and architecture "
+                "on the candidate build) and, when the aarch64 environment is "
+                "enabled, the release matrix: every combination x architecture "
+                "on one build with release-gate and pipeline evidence"),
             "deploy_k8s_cluster": (
                 "Deploy Kubernetes Cluster",
                 "Verify Kubernetes cluster health: node membership, "

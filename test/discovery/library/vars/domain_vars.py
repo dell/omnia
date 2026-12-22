@@ -51,6 +51,7 @@ MARKERS: List[str] = [
     "functional",
     "regression",
     "deploy",
+    "fg_handoff",
 ]
 
 # =====================================================================

@@ -126,6 +126,10 @@ def pytest_configure(config):
         "ome": "OME/OMRS console tests (require console connectivity)",
         "omrs": "OME/OMRS console tests (require console connectivity)",
         "magellan": "Magellan-only tests (require magellan discovery_mechanism)",
+        "fg_handoff": (
+            "Flexible-group Discovery-to-Orchestrator mapping handoff: "
+            "fg_ identity preserved across domain boundary (BR-21709)"
+        ),
     }
     for name, desc in markers.items():
         config.addinivalue_line("markers", f"{name}: {desc}")

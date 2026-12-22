@@ -33,6 +33,7 @@ from library.functions.fg_matrix_func import (
     VERDICT_FAILED,
     VERDICT_NOT_EVIDENCED,
     VERDICT_PASSED,
+    check_fg_active_deployment_cell,
     check_fg_integration_matrix,
     classify_deployment_combination,
     evaluate_integration_matrix_suite,
@@ -394,3 +395,111 @@ class TestTCUT006IntegrationHarnessContract:
             "mixed-build" in result["error"].lower()
             or "not accepted" in result["error"].lower()
         )
+
+    def test_catalog_document_wrapper_is_unwrapped_for_classification(self, monkeypatch):
+        """GIVEN a catalog file shaped {"catalog": {...}}, THEN its fg_ layers classify as mixed."""
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "load_runtime_context",
+            lambda host: {
+                "rows": [
+                    {"EXPECTED_FUNCTIONAL_GROUP": "slurm_node_rhel_10_2_x86_64"},
+                    {"EXPECTED_FUNCTIONAL_GROUP": "fg_custom_rhel_10_2_x86_64"},
+                ]
+            },
+        )
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_build_status",
+            lambda host: {"build_id": "b1", "functional_group_images": []},
+        )
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_catalog",
+            lambda host: {
+                "catalog": {"functionallayer": [{"name": "fg_custom_rhel_10_2_x86_64"}]}
+            },
+        )
+        monkeypatch.setattr(fg_matrix_func, "_resolve_package_groups", lambda host: {})
+        monkeypatch.setattr(fg_matrix_func, "_resolve_image_build_config", lambda host: {})
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_measure_active_stages",
+            lambda *args: {st: VERDICT_PASSED for st in MATRIX_STAGES},
+        )
+
+        result = check_fg_integration_matrix(MagicMock())
+        fields = dict(result["details"]["fields"])
+        assert fields["Active Deployment Combination"] == "mixed"
+
+
+class TestFgActiveDeploymentCell:
+    """The live-cell check evaluates only the deployment that is running now."""
+
+    @staticmethod
+    def _patch(monkeypatch, roles, catalog_layers, source="catalog", build_id_env=None):
+        for key in ("OMNIA_BUILD_ID", "OMNIA_CANDIDATE_BUILD_ID"):
+            monkeypatch.delenv(key, raising=False)
+        if build_id_env:
+            monkeypatch.setenv("OMNIA_BUILD_ID", build_id_env)
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "load_runtime_context",
+            lambda host: {"rows": [{"EXPECTED_FUNCTIONAL_GROUP": r} for r in roles]},
+        )
+        monkeypatch.setattr(fg_matrix_func, "_resolve_build_status", lambda host: {})
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_catalog",
+            lambda host: {
+                "catalog": {
+                    "identifier": "cat-id",
+                    "version": "1.0",
+                    "functionallayer": [{"name": n} for n in catalog_layers],
+                }
+            },
+        )
+        monkeypatch.setattr(fg_matrix_func, "_resolve_package_groups", lambda host: {})
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_image_build_config",
+            lambda host: {"functional_groups_source": source},
+        )
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_measure_active_stages",
+            lambda *args: {st: VERDICT_PASSED for st in MATRIX_STAGES},
+        )
+
+    def test_mixed_catalog_deployment_passes_without_other_cells(self, monkeypatch):
+        """GIVEN a catalog-built mixed deployment, THEN only its own cell is evaluated."""
+        self._patch(
+            monkeypatch,
+            ["slurm_node_rhel_10_2_x86_64", "fg_web_rhel_10_2_x86_64"],
+            ["slurm_node_rhel_10_2_x86_64", "fg_web_rhel_10_2_x86_64"],
+        )
+        result = check_fg_active_deployment_cell(MagicMock())
+        fields = dict(result["details"]["fields"])
+        assert result["success"] is True
+        assert fields["Active Deployment Combination"] == "mixed"
+        assert fields["Candidate Build ID"] == "cat-id-v1.0"
+        assert not any("aarch64" in key for key in fields)
+
+    def test_predefined_only_deployment_is_not_evidenced(self, monkeypatch):
+        """GIVEN no flexible group is deployed, THEN the check fails as not evidenced."""
+        self._patch(monkeypatch, ["slurm_node_rhel_10_2_x86_64"], ["slurm_node_rhel_10_2_x86_64"])
+        result = check_fg_active_deployment_cell(MagicMock())
+        assert result["success"] is False
+        assert "not evidenced" in result["error"]
+
+    def test_config_mode_requires_an_explicit_build_id(self, monkeypatch):
+        """GIVEN a config-mode build with no build ID, THEN the check fails, not guesses."""
+        self._patch(
+            monkeypatch,
+            ["slurm_node_rhel_10_2_x86_64", "fg_web_rhel_10_2_x86_64"],
+            [],
+            source="config",
+        )
+        result = check_fg_active_deployment_cell(MagicMock())
+        assert result["success"] is False
+        assert "Build identity is missing" in result["error"]

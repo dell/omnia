@@ -58,6 +58,7 @@ MARKERS: List[str] = [
     "oci_image_ingest",
     "cleanup",
     "destructive",
+    "fg_log_collection",
 ]
 
 # =====================================================================
