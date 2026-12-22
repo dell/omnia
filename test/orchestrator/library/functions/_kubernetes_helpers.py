@@ -156,8 +156,9 @@ SPEAKER_LABEL = "omnia.dell.com/bgp-speaker"
 def declared_speaker_count(
     rows: list[Mapping[str, str]], network_spec: Mapping[str, Any]
 ) -> int:
-    """Return how many mapped Kubernetes nodes ``k8s_bgp.speakers`` names (by admin IP or hostname)."""
-    declared = {str(entry) for entry in (network_spec.get("k8s_bgp") or {}).get("speakers") or []}
+    """Return how many mapped Kubernetes nodes ``k8s_bgp.speakers`` names (``[admin_ip_or_hostname, bgp_id]`` pairs)."""
+    entries = (network_spec.get("k8s_bgp") or {}).get("speakers") or []
+    declared = {str(entry[0] if isinstance(entry, (list, tuple)) else entry) for entry in entries}
     return sum(row["ADMIN_IP"] in declared or row.get("HOSTNAME") in declared for row in rows)
 
 

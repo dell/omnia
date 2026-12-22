@@ -329,9 +329,15 @@ def test_label_plan_covers_every_kubernetes_node_only():
     text = bgp.render_label_plan(plan)
     # Non-speaker line: 3 fields (no speaker_ip field)
     assert "10.40.2.113 10.40.2.0-24 false\n" in text
-    # Speaker line: 4 fields (speaker_ip appended)
-    assert "10.40.2.114 10.40.2.0-24 true 10.40.2.114\n" in text
+    # Speaker line: 4 fields; the last is the dashed bgp-speaker-ip label value the peer selects on
+    assert "10.40.2.114 10.40.2.0-24 true 10-40-2-114\n" in text
     assert text.count(" true ") == 5
+    selected = {
+        peer_label for peer_label in (
+            line.split()[3] for line in text.splitlines() if line.split()[2] == "true"
+        )
+    }
+    assert selected == {bgp.speaker_ip_label_value(ip) for ips in speakers.values() for ip in ips}
 
 
 def test_bgp_resources_match_the_er():
@@ -694,6 +700,8 @@ def test_per_speaker_bgp_peer_name_is_unique_per_speaker():
     [
         # Unknown key rejected
         ({"enabled": True, "unknown_key": 1}, "unknown key"),
+        # enabled must be a real boolean, not a string such as "false"
+        ({"enabled": "false"}, "enabled"),
         # receive_interval below minimum
         ({"enabled": True, "receive_interval": 9}, "receive_interval"),
         # transmit_interval above maximum

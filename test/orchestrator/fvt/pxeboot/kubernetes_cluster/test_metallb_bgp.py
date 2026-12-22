@@ -44,6 +44,7 @@ from library.functions import (
     check_metallb_bgp_speaker_placement,
     check_metallb_bgp_speaker_removal,
     check_metallb_bgp_telemetry_lb_reachable,
+    to_runtime_result,
 )
 from library.vars import TEST_CASES as TC
 from library.vars.test_case_vars import FVT_BGP_PEER_TEST_CASES as BGP_TC
@@ -242,7 +243,7 @@ def test_metallb_bgp_one_peer_per_speaker(host):
     """
     tc = BGP_TC["metallb_bgp_one_peer_per_speaker"]
     test_log = TestLogger(tc["title"], tc["id"])
-    verify_pxeboot(test_log, tc, host, check_metallb_bgp_one_peer_per_speaker)
+    verify_pxeboot(test_log, tc, host, lambda h: to_runtime_result(check_metallb_bgp_one_peer_per_speaker(h)))
 
 
 # ---------------------------------------------------------------------------
@@ -264,7 +265,7 @@ def test_metallb_bgp_bfd_profile_conditional(host):
     """
     tc = BGP_TC["metallb_bgp_bfd_profile_conditional"]
     test_log = TestLogger(tc["title"], tc["id"])
-    verify_pxeboot(test_log, tc, host, check_metallb_bgp_bfd_profile_conditional)
+    verify_pxeboot(test_log, tc, host, lambda h: to_runtime_result(check_metallb_bgp_bfd_profile_conditional(h)))
 
 
 # ---------------------------------------------------------------------------
@@ -285,4 +286,4 @@ def test_metallb_bgp_speaker_ip_label(host):
     """
     tc = BGP_TC["metallb_bgp_speaker_ip_label"]
     test_log = TestLogger(tc["title"], tc["id"])
-    verify_pxeboot(test_log, tc, host, check_metallb_bgp_speaker_ip_label)
+    verify_pxeboot(test_log, tc, host, lambda h: to_runtime_result(check_metallb_bgp_speaker_ip_label(h)))

@@ -25,7 +25,7 @@ from typing import Any
 
 from ..vars.pxeboot_vars import PXEBOOT_COMMANDS
 from ._kubernetes_helpers import SPEAKER_LABEL, is_haproxy_endpoint_mode
-from ._pxeboot_helpers import remote_command, remote_json
+from ._pxeboot_helpers import remote_command, remote_json, runtime_result
 from ._workload_helpers import kubernetes_context
 from .kubernetes_storage_pxeboot_func import kubernetes_nfs_storage
 
@@ -669,6 +669,14 @@ def check_metallb_bgp_bfd_profile_conditional(host) -> dict[str, Any]:
             )
 
     return _nft_result(not failures, summary, fields, "; ".join(failures))
+
+
+def to_runtime_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Convert an NFT-style checker result to the FVT ``runtime_result`` contract."""
+    if result.get("skipped"):
+        reason = str(result.get("reason", ""))
+        return runtime_result(True, reason, [("Reason", reason)], skipped=True)
+    return runtime_result(result["success"], str(result["details"]), result["fields"], result["error"])
 
 
 # ---------------------------------------------------------------------------

@@ -79,7 +79,9 @@ def resolve_bfd(k8s_bgp: Mapping[str, Any]) -> dict[str, Any] | None:
     unknown = set(bfd_raw) - {"enabled", "receive_interval", "transmit_interval", "detect_multiplier"}
     if unknown:
         raise ValueError(f"k8s_bgp.bfd has unknown key(s): {', '.join(sorted(unknown))}.")
-    enabled = bool(bfd_raw.get("enabled", False))
+    enabled = bfd_raw.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise ValueError(f"k8s_bgp.bfd.enabled {enabled!r}: must be true or false.")
     if not enabled:
         return None
     rx = int(bfd_raw.get("receive_interval", BFD_INTERVAL_MS))
@@ -107,6 +109,14 @@ def subnet_label(network: ipaddress.IPv4Network) -> str:
 
 def _peer_name(network: ipaddress.IPv4Network) -> str:
     return "tor-" + subnet_label(network).replace(".", "-")
+
+
+def speaker_ip_label_value(speaker_ip: str) -> str:
+    """Return the ``SPEAKER_IP_LABEL`` value for a speaker, e.g. ``10-40-2-114``.
+
+    Shared by the node label plan and the BGPPeer selectors so they always agree.
+    """
+    return speaker_ip.replace(".", "-")
 
 
 def _speaker_peer_name(network: ipaddress.IPv4Network, speaker_ip: str) -> str:
@@ -434,7 +444,7 @@ def node_label_plan(
     """Return one entry per Kubernetes node with labelling data.
 
     Fields: ``node`` (admin IP), ``subnet_label``, ``speaker`` (bool),
-    ``speaker_ip`` (admin IP for speaker nodes, empty string otherwise).
+    ``speaker_ip`` (``SPEAKER_IP_LABEL`` value for speaker nodes, empty string otherwise).
     The node name is the admin IP, which is how nodes are registered today.
     """
     plan = []
@@ -446,7 +456,7 @@ def node_label_plan(
             "node": node["ADMIN_IP"],
             "subnet_label": subnet_label(network),
             "speaker": is_speaker,
-            "speaker_ip": node["ADMIN_IP"] if is_speaker else "",
+            "speaker_ip": speaker_ip_label_value(node["ADMIN_IP"]) if is_speaker else "",
         })
     return plan
 
@@ -554,7 +564,7 @@ def render_bgp_resources(
     for peer in peers:
         for speaker_ip in speakers_by_subnet.get(peer["subnet"], []):
             bgp_id = bgp_id_map[speaker_ip]
-            speaker_ip_label_val = speaker_ip.replace(".", "-")
+            speaker_ip_label_val = speaker_ip_label_value(speaker_ip)
             peer_spec: dict[str, Any] = {
                 "myASN": peer["my_asn"],
                 "peerASN": peer["peer_asn"],

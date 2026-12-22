@@ -427,6 +427,7 @@ from .metallb_nft_func import (
     check_metallb_bgp_peer_session_count,
     check_metallb_bgp_rerun_idempotency,
     check_metallb_bgp_speaker_ip_label,
+    to_runtime_result,
     check_metallb_rendered_no_credentials,
 )
 from .external_ip_range_precheck_func import (
@@ -863,6 +864,7 @@ __all__ = [
     "check_metallb_bgp_pool_reachable_cross_rack",
     "check_metallb_bgp_rerun_idempotency",
     "check_metallb_bgp_speaker_ip_label",
+    "to_runtime_result",
     "check_metallb_bgp_speaker_placement",
     "check_metallb_bgp_speaker_removal",
     "check_metallb_bgp_telemetry_lb_reachable",

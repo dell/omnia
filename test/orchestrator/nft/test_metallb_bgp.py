@@ -34,7 +34,6 @@ from library.functions import (
     check_metallb_bgp_rerun_idempotency,
 )
 from library.vars import TEST_CASES as TC
-from library.vars.test_case_vars import FVT_BGP_PEER_TEST_CASES as BGP_TC
 
 from nft.result import verify_nft
 
@@ -141,6 +140,6 @@ def test_metallb_bgp_per_speaker_router_id(host):
     reports all BGP sessions Established with unique local router IDs; the
     ToR switch sees no duplicate router ID events. Skipped on flat clusters.
     """
-    tc = BGP_TC["metallb_bgp_per_speaker_router_id"]
+    tc = TC["metallb_bgp_per_speaker_router_id"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_nft(test_log, tc, host, check_metallb_bgp_one_peer_per_speaker)
