@@ -117,6 +117,8 @@ def test_metallb_bgp_pool_reachable_cross_rack(host):
 
 # ---------------------------------------------------------------------------
 # TC-FVT-026: Service pool IP reachable from the OIM, a control plane and every speaker
+# NOTE: Rewritten from the original telemetry-based check to a throwaway-service probe.
+# A spec PR is needed to update the test plan to reflect this change.
 # ---------------------------------------------------------------------------
 
 
@@ -258,7 +260,7 @@ def test_metallb_bgp_one_peer_per_speaker(host):
 def test_metallb_bgp_bfd_profile_conditional(host):
     """BFDProfile rendered only when bfd.enabled=true; peers reference it only then.
 
-    Covers ER-ORCH-012 TC-FVT-039 (NFR-3):
+    Covers ER-ORCH-012 NFR-3 (sub-check of TC-FVT-038; pending dedicated test-plan ID):
     - bfd.enabled=false (default): no BFDProfile resource; bfdProfile absent from every peer.
     - bfd.enabled=true: exactly one BFDProfile resource; every peer carries bfdProfile.
     - BFDProfile values (receiveInterval, transmitInterval, detectMultiplier) match input.
@@ -270,7 +272,7 @@ def test_metallb_bgp_bfd_profile_conditional(host):
 
 
 # ---------------------------------------------------------------------------
-# TC-FVT-040: bgp-speaker-ip label on speaker nodes only
+# AC-026 FR-7: bgp-speaker-ip label on speaker nodes only (sub-check of TC-FVT-038)
 # ---------------------------------------------------------------------------
 
 
@@ -280,7 +282,7 @@ def test_metallb_bgp_bfd_profile_conditional(host):
 def test_metallb_bgp_speaker_ip_label(host):
     """omnia.dell.com/bgp-speaker-ip present on speaker nodes and absent elsewhere.
 
-    Covers ER-ORCH-012 TC-FVT-040 (AC-026, FR-7):
+    Covers ER-ORCH-012 AC-026 FR-7 (sub-check of TC-FVT-038; pending dedicated test-plan ID):
     - Every speaker node carries bgp-speaker-ip equal to its node name with dots→dashes.
     - Non-speaker Kubernetes nodes do not carry bgp-speaker-ip.
     Skipped on flat clusters.

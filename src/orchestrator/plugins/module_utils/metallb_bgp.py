@@ -253,21 +253,38 @@ _RESERVED_BGP_IDS = frozenset({"0.0.0.0", "255.255.255.255"})  # nosec B104
 def normalize_speaker_entry(entry: Any) -> tuple[str, str | None]:
     """Normalize a speaker entry to ``(node_id, bgp_id_or_none)``.
 
-    Accepted forms:
+    Accepted forms (ER-ORCH-012 AC-026):
     - ``"10.40.2.114"`` — bare string, bgp_id defaults to admin IP later.
     - ``["10.40.2.114"]`` — single-element list, same default.
-    - ``["10.40.2.114", "10.255.2.114"]`` — explicit bgp_id.
-    Extra list elements beyond the second are ignored (schema should enforce maxItems).
+    - ``["10.40.2.114", "10.255.2.114"]`` — explicit bgp_id pair.
+    - ``{node: "10.40.2.114", bgp_id: "10.255.2.114"}`` — structured map (normative).
+    - ``{node: "10.40.2.114"}`` — structured map without bgp_id; defaults to admin IP.
     """
     if isinstance(entry, str):
         return entry.strip(), None
+    if isinstance(entry, Mapping):
+        node_id = str(entry.get("node", "")).strip()
+        if not node_id:
+            raise ValueError(
+                f"k8s_bgp.speakers entry {dict(entry)!r}: structured map must have a 'node' key."
+            )
+        bgp_id = str(entry["bgp_id"]).strip() if entry.get("bgp_id") else None
+        return node_id, bgp_id if bgp_id else None
     if isinstance(entry, (list, tuple)):
         if not entry:
             raise ValueError("k8s_bgp.speakers entry is an empty list.")
+        if len(entry) > 2:
+            raise ValueError(
+                f"k8s_bgp.speakers entry {list(entry)!r}: list must have 1 or 2 elements "
+                "[admin_ip] or [admin_ip, bgp_id]."
+            )
         node_id = str(entry[0]).strip()
         bgp_id = str(entry[1]).strip() if len(entry) >= 2 else None
         return node_id, bgp_id if bgp_id else None
-    raise ValueError(f"k8s_bgp.speakers entry {entry!r}: must be a string or a list.")
+    raise ValueError(
+        f"k8s_bgp.speakers entry {entry!r}: must be a string, a list, or a "
+        "{{node, bgp_id}} map."
+    )
 
 
 def _validate_bgp_ids(

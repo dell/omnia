@@ -273,7 +273,7 @@
         },
         "speakers": {
           "type": "array",
-          "description": "Speaker nodes. Each entry is a bare admin IP string, a single-element [admin_ip] list, or an [admin_ip, bgp_id] pair. bgp_id defaults to the admin IP when omitted.",
+          "description": "Speaker nodes. Each entry is a bare admin IP string, an [admin_ip, bgp_id] list, or a {node, bgp_id} map. bgp_id defaults to the admin IP when omitted.",
           "items": {
             "oneOf": [
               {
@@ -287,12 +287,26 @@
                   {"type": "string", "description": "Speaker node admin IP or hostname."},
                   {
                     "type": "string",
-                    "description": "BGP router ID, IPv4 dotted-decimal. Must be unique across all speakers; not 0.0.0.0 or 255.255.255.255.",
-                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9]{1,2})$"
+                    "description": "BGP router ID, IPv4 dotted-decimal.",
+                    "pattern": "^(?:(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)$"
                   }
                 ],
                 "minItems": 1,
                 "maxItems": 2
+              },
+              {
+                "type": "object",
+                "description": "Structured map {node, bgp_id}. bgp_id defaults to admin IP when omitted.",
+                "required": ["node"],
+                "properties": {
+                  "node": {"type": "string", "description": "Speaker node admin IP or hostname."},
+                  "bgp_id": {
+                    "type": "string",
+                    "description": "BGP router ID, IPv4 dotted-decimal.",
+                    "pattern": "^(?:(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)$"
+                  }
+                },
+                "additionalProperties": false
               }
             ]
           }

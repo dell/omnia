@@ -107,8 +107,10 @@ Networks:
 #   - transmit_interval:  ms, 10-60000 (default: 300). Desired transmit interval.
 #   - detect_multiplier:  2-255 (default: 3). Failover = multiplier x interval (900 ms).
 # - speakers:  BGP speaker nodes (required, AC-026, AC-027). Each entry is one of:
-#              - "10.40.2.114"                  — bare admin IP; bgp_id defaults to admin IP.
-#              - ["10.40.2.114"]                — single-element list; same default.
+#              - {node: "10.40.2.114", bgp_id: "10.255.2.114"} — structured map (normative).
+#              - {node: "10.40.2.114"}           — map without bgp_id; defaults to admin IP.
+#              - "10.40.2.114"                   — bare admin IP; bgp_id defaults to admin IP.
+#              - ["10.40.2.114"]                 — single-element list; same default.
 #              - ["10.40.2.114", "10.255.2.114"] — explicit [admin_ip, bgp_id] pair.
 #              Hostnames are also accepted (resolved to admin IP from PXE mapping).
 #              Every subnet that holds Kubernetes worker nodes needs 1-2 speakers (0 or >2 =

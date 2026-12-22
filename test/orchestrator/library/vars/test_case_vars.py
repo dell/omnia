@@ -2429,19 +2429,21 @@ FVT_BGP_PEER_TEST_CASES: dict[str, dict[str, str]] = {
         ),
         "component": "MetalLB BGP per-speaker BGPPeer",
     },
+    # BFD conditional rendering — ER NFR-3; pending dedicated test-plan ID (spec PR)
     "metallb_bgp_bfd_profile_conditional": {
         "id": "ORCH_FVT_PXEBOOT_V924",
         "title": (
             "Verify BFDProfile rendered only when bfd.enabled=true and peers reference it "
-            "(TC-FVT-039)"
+            "(ER NFR-3, sub-check of TC-FVT-038)"
         ),
         "component": "MetalLB BGP BFDProfile conditional rendering",
     },
+    # Speaker-IP label — AC-026 FR-7; pending dedicated test-plan ID (spec PR)
     "metallb_bgp_speaker_ip_label": {
         "id": "ORCH_FVT_PXEBOOT_V925",
         "title": (
             "Verify omnia.dell.com/bgp-speaker-ip label applied to speaker nodes and "
-            "absent from non-speakers (TC-FVT-040)"
+            "absent from non-speakers (AC-026 FR-7, sub-check of TC-FVT-038)"
         ),
         "component": "MetalLB BGP speaker-IP node label",
     },
