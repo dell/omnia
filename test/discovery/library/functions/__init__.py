@@ -108,6 +108,13 @@ from .ome_func import (
 
 # --- Dual-Stack Input Validation (V004-V012) ---
 from .dual_stack_func import (
+    check_console_address_accepted,
+    check_console_address_rejected,
+    check_dual_stack_network_spec_valid,
+    check_network_spec_rejected,
+    check_omrs_ipv6_url_bracketed,
+    check_idrac_bmc_ipv6_empty,
+    check_canonical_header_layout,
     # Real-input checks (read actual config from target host)
     check_real_console_address,
     check_real_console_address_not_invalid,
@@ -120,12 +127,21 @@ from .dual_stack_func import (
     check_real_alias_conflict,
 )
 
+# --- Dual-Stack Output Validation (ER-DISC-001 V041-V044) ---
+from .discovery_func import (
+    check_ipv6_columns_in_mapping,
+    check_admin_ipv6_derivation,
+    check_discovery_report_ipv6_status,
+    check_bmc_ipv6_column,
+)
+
 # --- Validation ---
 from .validation_func import (
     validate_test_config,
     validate_all,
     ConfigValidationError,
 )
+
 
 def run_playbook(extra_vars=None, **kwargs) -> Dict[str, Any]:
     """Wrapper that injects module-specific playbook and workdir."""

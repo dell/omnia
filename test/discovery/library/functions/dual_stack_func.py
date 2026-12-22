@@ -603,3 +603,362 @@ def check_real_alias_conflict(host) -> Dict[str, Any]:
         "details": "; ".join(details_parts) if details_parts else "No aliases configured",
         "error": "",
     }
+
+
+# =====================================================================
+# TC-FVT-001: Console address accepted (FR-1.1 / AC-001)
+# =====================================================================
+
+def check_console_address_accepted(
+    value: str,
+    mechanism: str = "ome",
+) -> Dict[str, Any]:
+    """Verify that *value* is accepted as a valid console address.
+
+    For IPv4 addresses this always works.  For IPv6 or hostname the
+    validator accepts the form; actual reachability needs the dual-stack
+    lab.
+
+    Returns:
+        Standard FVT result dict.
+    """
+    validator = _config_validator()
+    ip_key = "ome_ip" if mechanism == "ome" else "omrs_ip"
+    config = {"discovery_mechanism": mechanism, ip_key: value}
+    errors: List[str] = []
+    validator.validate(config, errors)
+
+    if not errors:
+        return {
+            "success": True,
+            "details": f"'{value}' accepted for {ip_key}",
+            "error": "",
+        }
+    return {
+        "success": False,
+        "details": f"'{value}' rejected: {'; '.join(errors)}",
+        "error": f"Expected '{value}' to be accepted but got: {errors}",
+    }
+
+
+# =====================================================================
+# TC-FVT-002: Invalid console address rejected (FR-1.1 / AC-001)
+# =====================================================================
+
+def check_console_address_rejected(
+    value: str,
+    expected_keyword: str = "",
+    mechanism: str = "ome",
+) -> Dict[str, Any]:
+    """Verify that *value* is rejected before any console connection.
+
+    Args:
+        value: The invalid address to test.
+        expected_keyword: A substring that must appear in the error
+            (e.g. "link-local", "loopback").  Empty means any error.
+        mechanism: Discovery mechanism ("ome" or "omrs").
+
+    Returns:
+        Standard FVT result dict.
+    """
+    validator = _config_validator()
+    ip_key = "ome_ip" if mechanism == "ome" else "omrs_ip"
+    config = {"discovery_mechanism": mechanism, ip_key: value}
+    errors: List[str] = []
+    validator.validate(config, errors)
+
+    if not errors:
+        return {
+            "success": False,
+            "details": f"'{value}' was accepted — expected rejection",
+            "error": f"Invalid address '{value}' passed validation",
+        }
+
+    error_text = "; ".join(errors)
+    if expected_keyword and expected_keyword not in error_text:
+        return {
+            "success": False,
+            "details": (
+                f"'{value}' rejected but keyword '{expected_keyword}' "
+                f"not in error: {error_text}"
+            ),
+            "error": (
+                f"Expected '{expected_keyword}' in error for '{value}': "
+                f"{error_text}"
+            ),
+        }
+
+    return {
+        "success": True,
+        "details": f"'{value}' correctly rejected: {error_text}",
+        "error": "",
+    }
+
+
+# =====================================================================
+# TC-FVT-003: Dual-stack network_spec valid (FR-2.1 / AC-002)
+# =====================================================================
+
+def check_dual_stack_network_spec_valid(
+    admin_config: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Verify that a dual-stack admin_network block passes L2 validation.
+
+    Args:
+        admin_config: The admin_network dict (e.g. with admin_addr_mode,
+            ipv6_subnet, ipv6_netmask_bits, primary_oim_admin_ipv6).
+
+    Returns:
+        Standard FVT result dict.
+    """
+    validator = _network_spec_validator()
+    config_data = {"Networks": [{"admin_network": admin_config}]}
+    errors: List[str] = []
+    validator.validate(config_data, errors)
+
+    if not errors:
+        mode = admin_config.get("admin_addr_mode", "ipv4-only")
+        return {
+            "success": True,
+            "details": (
+                f"admin_addr_mode='{mode}' network_spec passes L2 validation"
+            ),
+            "error": "",
+        }
+    return {
+        "success": False,
+        "details": f"L2 errors: {'; '.join(errors)}",
+        "error": f"Expected validation to pass but got: {errors}",
+    }
+
+
+def check_network_spec_rejected(
+    admin_config: Dict[str, Any],
+    expected_keyword: str = "",
+) -> Dict[str, Any]:
+    """Verify that the admin_network block is rejected by L2 validation.
+
+    Args:
+        admin_config: The admin_network dict with invalid fields.
+        expected_keyword: Substring that must appear in the error.
+
+    Returns:
+        Standard FVT result dict.
+    """
+    validator = _network_spec_validator()
+    config_data = {"Networks": [{"admin_network": admin_config}]}
+    errors: List[str] = []
+    validator.validate(config_data, errors)
+
+    if not errors:
+        return {
+            "success": False,
+            "details": "Config was accepted — expected rejection",
+            "error": f"Expected rejection for {admin_config} but got no errors",
+        }
+
+    error_text = "; ".join(errors)
+    if expected_keyword and expected_keyword not in error_text:
+        return {
+            "success": False,
+            "details": (
+                f"Rejected but keyword '{expected_keyword}' not in: "
+                f"{error_text}"
+            ),
+            "error": (
+                f"Expected '{expected_keyword}' in error: {error_text}"
+            ),
+        }
+
+    return {
+        "success": True,
+        "details": f"Correctly rejected: {error_text}",
+        "error": "",
+    }
+
+
+# =====================================================================
+# TC-FVT-013 / V010: OMRS IPv6 URL bracketing (FR-1.2 / AC-001)
+# =====================================================================
+
+def check_omrs_ipv6_url_bracketed(
+    ip: str,
+    expected_base: str,
+    expected_api: str,
+) -> Dict[str, Any]:
+    """Verify that OMEClient brackets IPv6 in OMRS URLs.
+
+    Imports OMEClient with mocked requests/urllib3 and checks that
+    base_url and api_url are correctly formed for the OMRS mechanism.
+
+    Args:
+        ip: The console address to pass to OMEClient.
+        expected_base: Expected base_url (e.g. "https://[fd00::101]").
+        expected_api: Expected api_url (e.g. "https://[fd00::101]/api/v1").
+
+    Returns:
+        Standard FVT result dict.
+    """
+    import importlib
+    from unittest.mock import MagicMock
+
+    # Mock requests and urllib3 to prevent real HTTP connections
+    mock_requests = MagicMock()
+    mock_urllib3 = MagicMock()
+
+    import sys as _sys
+    orig_requests = _sys.modules.get("requests")
+    orig_urllib3 = _sys.modules.get("urllib3")
+    orig_ome = _sys.modules.get("ome_server_inventory")
+    _sys.modules["requests"] = mock_requests
+    _sys.modules["urllib3"] = mock_urllib3
+
+    try:
+        mod_path = str(_REPO_ROOT / "src" / "discovery" / "plugins" / "modules")
+        if mod_path not in _sys.path:
+            _sys.path.insert(0, mod_path)
+
+        if "ome_server_inventory" in _sys.modules:
+            del _sys.modules["ome_server_inventory"]
+        ome_mod = importlib.import_module("ome_server_inventory")
+        client = ome_mod.OMEClient(
+            ip, "admin", "pass", discovery_mechanism="omrs",
+        )
+
+        if client.base_url != expected_base:
+            return {
+                "success": False,
+                "details": f"base_url={client.base_url}, expected={expected_base}",
+                "error": f"OMRS base_url mismatch: {client.base_url} != {expected_base}",
+            }
+        if client.api_url != expected_api:
+            return {
+                "success": False,
+                "details": f"api_url={client.api_url}, expected={expected_api}",
+                "error": f"OMRS api_url mismatch: {client.api_url} != {expected_api}",
+            }
+
+        return {
+            "success": True,
+            "details": f"OMRS URL correctly formed: base={client.base_url}, api={client.api_url}",
+            "error": "",
+        }
+    except Exception as exc:
+        return {
+            "success": False,
+            "details": f"Exception during URL check: {exc}",
+            "error": str(exc),
+        }
+    finally:
+        if orig_requests is not None:
+            _sys.modules["requests"] = orig_requests
+        elif "requests" in _sys.modules:
+            del _sys.modules["requests"]
+        if orig_urllib3 is not None:
+            _sys.modules["urllib3"] = orig_urllib3
+        elif "urllib3" in _sys.modules:
+            del _sys.modules["urllib3"]
+        # the module imported above is bound to the mocks: put back the one that was there, or drop it
+        if orig_ome is not None:
+            _sys.modules["ome_server_inventory"] = orig_ome
+        else:
+            _sys.modules.pop("ome_server_inventory", None)
+
+
+# ── iDRAC BMC_IPV6 checks (FR-1.3 / TC-FVT-014) ─────────────────────────────
+
+
+def check_idrac_bmc_ipv6_empty(
+    pxe_mapping_path: str,
+) -> Dict[str, Any]:
+    """Check that BMC_IPV6 is empty for every row in an ipv4-only iDRAC PXE mapping.
+
+    Reads the CSV at *pxe_mapping_path* and asserts that every data row
+    has an empty ``BMC_IPV6`` column.  Returns the standard FVT result
+    dict with ``non_empty_rows`` listing any offending service tags.
+    """
+    import csv
+
+    try:
+        with open(pxe_mapping_path, "r", encoding="utf-8-sig", newline="") as f:
+            reader = csv.DictReader(f)
+            if "BMC_IPV6" not in (reader.fieldnames or []):
+                return {
+                    "success": False,
+                    "details": "BMC_IPV6 column missing from CSV header",
+                    "error": "BMC_IPV6 column missing from CSV header",
+                }
+            non_empty: List[str] = []
+            for row in reader:
+                bmc_ipv6 = row.get("BMC_IPV6", "").strip()
+                if bmc_ipv6:
+                    non_empty.append(
+                        f"{row.get('SERVICE_TAG', '?')}={bmc_ipv6}"
+                    )
+            if non_empty:
+                detail = f"Non-empty BMC_IPV6 in {len(non_empty)} row(s): {non_empty}"
+                return {
+                    "success": False,
+                    "details": detail,
+                    "error": detail,
+                    "non_empty_rows": non_empty,
+                }
+            return {
+                "success": True,
+                "details": "All BMC_IPV6 values are empty",
+                "error": "",
+            }
+    except Exception as exc:
+        return {
+            "success": False,
+            "details": str(exc),
+            "error": str(exc),
+        }
+
+
+def check_canonical_header_layout(
+    pxe_mapping_path: str,
+) -> Dict[str, Any]:
+    """Check that the PXE mapping CSV header includes ADMIN_IPV6 and BMC_IPV6
+    in the canonical order (..., IB_IPV6, ADMIN_IPV6, BMC_IPV6, XNAME).
+    """
+    import csv
+
+    try:
+        with open(pxe_mapping_path, "r", encoding="utf-8-sig", newline="") as f:
+            reader = csv.reader(f)
+            header = next(reader, [])
+
+        for col in ("IB_IPV6", "ADMIN_IPV6", "BMC_IPV6"):
+            if col not in header:
+                return {
+                    "success": False,
+                    "details": f"Missing {col} in header: {header}",
+                    "error": f"Missing {col} in header: {header}",
+                }
+
+        idx_ib = header.index("IB_IPV6")
+        idx_admin = header.index("ADMIN_IPV6")
+        idx_bmc = header.index("BMC_IPV6")
+
+        if not (idx_ib < idx_admin < idx_bmc):
+            return {
+                "success": False,
+                "details": (
+                    f"Column order wrong: IB_IPV6={idx_ib}, "
+                    f"ADMIN_IPV6={idx_admin}, BMC_IPV6={idx_bmc}"
+                ),
+                "error": "Column order does not match canonical layout",
+            }
+
+        return {
+            "success": True,
+            "details": "Header layout matches canonical order",
+            "error": "",
+        }
+    except Exception as exc:
+        return {
+            "success": False,
+            "details": str(exc),
+            "error": str(exc),
+        }
