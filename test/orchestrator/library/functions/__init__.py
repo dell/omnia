@@ -425,6 +425,16 @@ from .external_ip_range_precheck_func import (
     check_external_ip_range_list_rejected,
     check_external_ip_range_flat_mode_placement,
 )
+from .cluster_bootstrap_pxeboot_func import (
+    check_cluster_bootstrap,
+    check_whole_rack_failure_resilience,
+    check_whole_rack_failure_post_evidence,
+)
+from .multi_subnet_nft_func import (
+    check_multi_subnet_scale_validation,
+    check_etcd_stability_during_cp_restart,
+    check_no_credentials_in_logs,
+)
 from .nft_func import (
     check_clean_baseline,
     check_cleanup_idempotency,
@@ -843,6 +853,12 @@ __all__ = [
     "check_external_ip_range_overlap_rejected",
     "check_external_ip_range_list_rejected",
     "check_external_ip_range_flat_mode_placement",
+    "check_cluster_bootstrap",
+    "check_whole_rack_failure_resilience",
+    "check_whole_rack_failure_post_evidence",
+    "check_multi_subnet_scale_validation",
+    "check_etcd_stability_during_cp_restart",
+    "check_no_credentials_in_logs",
     "check_metadata_groups",
     "check_metadata_instances",
     "check_minimal_os_additional_packages",
