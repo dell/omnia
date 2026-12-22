@@ -27,13 +27,17 @@
 
 # The full run, the precheck tag and the standalone execute playbook all reach
 # this task file, and the precheck and standalone paths skip the validation flow,
-# so the selected console address gets the same rule as validation (usable,
-# non-loopback IPv4) here, before any connection is attempted.
-- name: Validate the selected discovery console address is a usable IPv4 address
+# so the selected console address gets the same rule as validation here, before
+# any connection is attempted.  ome_host / omrs_host accept hostname, IPv4 or IPv6.
+- name: Validate the selected discovery console address is a usable hostname, IPv4 or IPv6 address
   ansible.builtin.assert:
     that:
-      - discovery_console_ip | trim is regex(discovery_console_ipv4_pattern)
+      - >-
+        (discovery_console_ip | trim is regex(discovery_console_ipv4_pattern)) or
+        (discovery_console_ip | trim is regex(discovery_console_ipv6_pattern)) or
+        (discovery_console_ip | trim is regex(discovery_console_hostname_pattern))
       - not (discovery_console_ip | trim is regex(discovery_console_loopback_pattern))
+      - not (discovery_console_ip | trim is regex(discovery_console_ipv6_loopback_pattern))
     fail_msg: "{{ discovery_console_ip_invalid_msg }}"
     quiet: true
 

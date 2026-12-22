@@ -662,13 +662,13 @@ class TestConnectivityGuardExecution:
     """The shared connectivity check rejects an unusable address before it probes."""
 
     @pytest.mark.parametrize(
-        "address", ["127.0.0.1", "127.1.2.3", "not-an-ip", "999.1.1.1", "192.168.1"]
+        "address", ["127.0.0.1", "127.1.2.3", "999.1.1.1", "192.168.1", "::1", "fd00::1%eth0"]
     )
     def test_unusable_address_fails_before_the_probe(self, tmp_path, address):
         play_vars = {
             "discovery_console_ip": address,
             "discovery_console_label": "OMRS",
-            "discovery_console_ip_var": "omrs_ip",
+            "discovery_console_ip_var": "omrs_host",
         }
         result = _run(tmp_path, play_vars, GUARD_TASK)
         output = result.stdout + result.stderr
@@ -679,7 +679,7 @@ class TestConnectivityGuardExecution:
         play_vars = {
             "discovery_console_ip": "",
             "discovery_console_label": "OMRS",
-            "discovery_console_ip_var": "omrs_ip",
+            "discovery_console_ip_var": "omrs_host",
         }
         result = _run(tmp_path, play_vars, GUARD_TASK)
         assert result.returncode != 0
