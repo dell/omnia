@@ -914,21 +914,170 @@ UT_TEST_CASE_IDS = {
             424: "test_template_markup_is_still_rendered",
         },
     ),
+    # ── OS type/version validation (CG-74/CG-75) ───────────────────────────
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "ValidateOsTypeTests",
+        {
+            500: "test_valid_rhel",
+            501: "test_valid_ubuntu",
+            502: "test_valid_with_digits",
+            503: "test_rejects_dot_dot",
+            504: "test_rejects_path_separator",
+            505: "test_rejects_glob_star",
+            506: "test_rejects_glob_question",
+            507: "test_rejects_whitespace",
+            508: "test_rejects_leading_dash",
+            509: "test_rejects_uppercase",
+            510: "test_rejects_empty",
+            511: "test_rejects_none",
+            512: "test_rejects_leading_digit",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "ValidateOsVersionTests",
+        {
+            513: "test_valid_major_minor",
+            514: "test_valid_major_only",
+            515: "test_valid_three_part",
+            516: "test_rejects_dot_dot",
+            517: "test_rejects_path_separator",
+            518: "test_rejects_glob_star",
+            519: "test_rejects_whitespace",
+            520: "test_rejects_leading_dash",
+            521: "test_rejects_alpha",
+            522: "test_rejects_empty",
+            523: "test_rejects_none",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "RpmRepositoryContextTests",
+        {
+            524: "test_valid_rhel_10_0",
+            525: "test_valid_aarch64",
+            526: "test_dot_dot_os_type_does_not_match",
+            527: "test_slash_in_os_type_does_not_match",
+            528: "test_glob_star_in_os_type_does_not_match",
+            529: "test_uppercase_in_os_type_does_not_match",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "RemoveFromStatusFilesValidationTests",
+        {
+            530: "test_valid_os_values_work",
+            531: "test_dot_dot_os_type_raises",
+            532: "test_slash_os_type_raises",
+            533: "test_glob_os_version_raises",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "MarkSoftwarePartialValidationTests",
+        {
+            534: "test_valid_os_values_with_tuple_key",
+            535: "test_dot_dot_in_tuple_key_skipped",
+            536: "test_slash_in_version_tuple_key_skipped",
+            537: "test_fallback_path_with_bad_os_type_raises",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "FileExistsInStatusValidationTests",
+        {
+            538: "test_valid_os_values_work",
+            539: "test_dot_dot_os_type_raises",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "FindRpmFileArtifactsValidationTests",
+        {
+            540: "test_valid_repo_name_works",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "DnfDownloadCommandValidationTests",
+        {
+            541: "test_valid_rhel_10_0_unchanged",
+            542: "test_dot_dot_os_type_raises",
+            543: "test_slash_os_type_raises",
+            544: "test_glob_os_version_raises",
+            545: "test_whitespace_os_type_raises",
+            546: "test_leading_dash_os_version_raises",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "DnfInfoCommandValidationTests",
+        {
+            547: "test_valid_rhel_10_0_unchanged",
+            548: "test_dot_dot_os_type_raises",
+            549: "test_glob_os_version_raises",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "TransformYmlArgvTests",
+        {
+            550: "test_transform_task_uses_argv",
+            551: "test_force_toggle_in_argv_expression",
+            555: "test_argv_renders_paths_with_spaces_force_true",
+            556: "test_argv_renders_paths_with_spaces_force_false",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "MarkSoftwarePartialDiskContextTests",
+        {
+            557: "test_skips_invalid_disk_context",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "RpmRepoContextDigitTests",
+        {
+            558: "test_rpm_repository_context_accepts_digits_in_os_type",
+            559: "test_parse_pulp_file_repo_context_accepts_digits_in_os_type",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "PackageManagerCachePathValidationTests",
+        {
+            560: "test_cache_path_rejects_traversal_os_type",
+            561: "test_cache_path_rejects_glob_os_version",
+            562: "test_cache_path_rejects_traversal_package_manager",
+            563: "test_cache_path_rejects_slash_architecture",
+            564: "test_cache_path_accepts_valid_values",
+        },
+    ),
+    **_class_cases(
+        "test_os_type_version_validation.py",
+        "CleanupContentDirectoryValidationTests",
+        {
+            565: "test_bad_os_type_returns_failed_result",
+            566: "test_bad_os_version_returns_failed_result",
+        },
+    ),
     # ── SSH host-key checking ───────────────────────────────────────────────
     **_class_cases(
         "test_ssh_host_key_checking.py",
         "HostKeyCheckingTests",
         {
-            552: "test_no_ansible_cfg_disables_host_key_checking",
-            553: "test_at_least_one_ansible_cfg_exists",
-            554: "test_no_strict_host_key_checking_disabled",
+            567: "test_no_ansible_cfg_disables_host_key_checking",
+            568: "test_at_least_one_ansible_cfg_exists",
+            569: "test_no_strict_host_key_checking_disabled",
         },
     ),
     **_class_cases(
         "test_ssh_host_key_checking.py",
         "PlaybookLocalConnectionTests",
         {
-            555: "test_all_plays_use_localhost_or_local_connection",
+            570: "test_all_plays_use_localhost_or_local_connection",
         },
     ),
 }
