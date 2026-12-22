@@ -107,8 +107,9 @@ Networks:
 #   - transmit_interval:  ms, 10-60000 (default: 300). Desired transmit interval.
 #   - detect_multiplier:  2-255 (default: 3). Failover = multiplier x interval (900 ms).
 # - speakers:  BGP speaker nodes as [admin_ip, bgp_id] pairs (required, AC-026, AC-027).
-#              Every subnet with Kubernetes nodes needs 1-2 speakers (0 = error,
-#              1 = warning/degraded, >2 = error). bgp_id is a 32-bit IPv4 router ID
+#              Every subnet that holds Kubernetes worker nodes needs 1-2 speakers (0 or >2 =
+#              error, 1 = warning, no redundancy). A subnet with only control-plane nodes
+#              needs none. bgp_id is a 32-bit IPv4 router ID
 #              (RFC 4271): must be unique across ALL speakers in the cluster (including
 #              both speakers of the same rack), must not be 0.0.0.0 or 255.255.255.255.
 #              Tip: use an address from a dedicated loopback range (e.g. 10.255.x.y) so

@@ -417,7 +417,7 @@ from .metallb_bgp_pxeboot_func import (
     check_metallb_bgp_pool_reachable_cross_rack,
     check_metallb_bgp_speaker_placement,
     check_metallb_bgp_speaker_removal,
-    check_metallb_bgp_telemetry_lb_reachable,
+    check_metallb_bgp_lb_reachable_from_oim_cp_speakers,
 )
 from .metallb_nft_func import (
     check_metallb_bgp_bfd_profile_conditional,
@@ -867,7 +867,7 @@ __all__ = [
     "to_runtime_result",
     "check_metallb_bgp_speaker_placement",
     "check_metallb_bgp_speaker_removal",
-    "check_metallb_bgp_telemetry_lb_reachable",
+    "check_metallb_bgp_lb_reachable_from_oim_cp_speakers",
     "check_metallb_rendered_no_credentials",
     "check_external_ip_range_dedicated_subnet_passes",
     "check_external_ip_range_overlap_rejected",

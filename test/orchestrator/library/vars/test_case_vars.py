@@ -640,13 +640,13 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         ),
         "component": "MetalLB BGP cross-rack pool reachability",
     },
-    "metallb_bgp_telemetry_lb_reachable": {
+    "metallb_bgp_lb_reachable_from_oim_cp_speakers": {
         "id": "ORCH_FVT_PXEBOOT_V910",
         "title": (
-            "Verify telemetry service is reachable through a LoadBalancer IP "
-            "from every rack (TC-FVT-026)"
+            "Verify a service pool LoadBalancer IP is reachable from the OIM, "
+            "a control plane and every speaker node (TC-FVT-026)"
         ),
-        "component": "MetalLB BGP telemetry LoadBalancer reachability",
+        "component": "MetalLB BGP service pool reachability from OIM, control plane and speakers",
     },
     "metallb_bgp_speaker_placement": {
         "id": "ORCH_FVT_PXEBOOT_V911",

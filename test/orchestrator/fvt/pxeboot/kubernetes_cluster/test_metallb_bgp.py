@@ -18,7 +18,7 @@ Story: ER-ORCH-012-metallb-bgp-lab-verification
   TC-FVT-008  Multi-subnet selects BGP and external IP reachable from every rack
   TC-FVT-010  Failover moves the external IP to another rack
   TC-FVT-021  External pool is reachable from another rack after deployment
-  TC-FVT-026  Telemetry service reachable through LoadBalancer IP from every rack
+  TC-FVT-026  Service pool LoadBalancer IP reachable from the OIM, control plane and speakers
   TC-FVT-031  MetalLB speakers run only on labelled nodes
   TC-FVT-033  BGP peer ASN mismatch and unconfigured ToR are reported
   TC-FVT-034  One BGP speaker per node, DaemonSet scoping, Calico CrossSubnet
@@ -43,7 +43,7 @@ from library.functions import (
     check_metallb_bgp_speaker_ip_label,
     check_metallb_bgp_speaker_placement,
     check_metallb_bgp_speaker_removal,
-    check_metallb_bgp_telemetry_lb_reachable,
+    check_metallb_bgp_lb_reachable_from_oim_cp_speakers,
     to_runtime_result,
 )
 from library.vars import TEST_CASES as TC
@@ -116,23 +116,24 @@ def test_metallb_bgp_pool_reachable_cross_rack(host):
 
 
 # ---------------------------------------------------------------------------
-# TC-FVT-026: Telemetry service reachable through LoadBalancer IP from every rack
+# TC-FVT-026: Service pool IP reachable from the OIM, a control plane and every speaker
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.functional
 @pytest.mark.kubernetes
 @pytest.mark.order(40923)
-def test_metallb_bgp_telemetry_lb_reachable(host):
-    """Telemetry endpoint on LoadBalancer IP reachable from every rack.
+def test_metallb_bgp_lb_reachable_from_oim_cp_speakers(host):
+    """A service pool LoadBalancer IP is reachable from the OIM, control plane and speakers.
 
-    Covers ER-ORCH-012 TC-FVT-026: telemetry endpoints exposed through
-    LoadBalancer IPs are reachable from every rack, including BMC-side
-    collectors. Skipped on flat clusters.
+    Covers ER-ORCH-012 TC-FVT-026 without depending on telemetry, which is deployed after
+    the orchestrator: a throwaway LoadBalancer service is created, probed from the OIM
+    (collector position), every control-plane node and every speaker node, then removed.
+    Skipped on flat clusters.
     """
-    tc = TC["metallb_bgp_telemetry_lb_reachable"]
+    tc = TC["metallb_bgp_lb_reachable_from_oim_cp_speakers"]
     test_log = TestLogger(tc["title"], tc["id"])
-    verify_pxeboot(test_log, tc, host, check_metallb_bgp_telemetry_lb_reachable)
+    verify_pxeboot(test_log, tc, host, check_metallb_bgp_lb_reachable_from_oim_cp_speakers)
 
 
 # ---------------------------------------------------------------------------
