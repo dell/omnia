@@ -295,6 +295,39 @@ PRECHECK_TEST_CASES: dict[str, dict[str, str]] = {
         "title": "Reject a dual-stack row without IB_IPV4",
         "component": "IPoIB input validation",
     },
+    # ── External IP range validation precheck cases (ER-ORCH-012) ──
+    "external_ip_range_dedicated_subnet_passes": {
+        "id": "ORCH_FVT_PRECHECK_V822",
+        "title": (
+            "Verify pod_external_ip_range in a dedicated subnet passes "
+            "network validation in BGP mode (TC-FVT-004)"
+        ),
+        "component": "pod_external_ip_range validation",
+    },
+    "external_ip_range_overlap_rejected": {
+        "id": "ORCH_FVT_PRECHECK_V823",
+        "title": (
+            "Verify pod_external_ip_range overlapping DHCP or mapped node "
+            "is rejected (TC-FVT-005)"
+        ),
+        "component": "pod_external_ip_range validation",
+    },
+    "external_ip_range_list_rejected": {
+        "id": "ORCH_FVT_PRECHECK_V824",
+        "title": (
+            "Verify pod_external_ip_range as a list value is rejected "
+            "naming the field (TC-FVT-006 / AC-005a)"
+        ),
+        "component": "pod_external_ip_range validation",
+    },
+    "external_ip_range_flat_mode_placement": {
+        "id": "ORCH_FVT_PRECHECK_V825",
+        "title": (
+            "Verify pod_external_ip_range flat-mode placement: inside passes, "
+            "outside fails, CIDR overlap fails (TC-FVT-025)"
+        ),
+        "component": "pod_external_ip_range flat-mode validation",
+    },
 }
 
 PREPARE_TEST_CASES: dict[str, dict[str, str]] = {
@@ -603,6 +636,30 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
             "Verify speaker removal and zero-match peer selector (TC-FVT-035)"
         ),
         "component": "MetalLB BGP speaker removal and zero-match selector",
+    },
+    # ── Cluster bootstrap and rack resilience (ER-ORCH-012) ──
+    "cluster_bootstrap": {
+        "id": "ORCH_FVT_PXEBOOT_V915",
+        "title": (
+            "Verify full cluster bootstrap: all nodes joined with correct "
+            "hostnames (TC-FVT-002)"
+        ),
+        "component": "Cluster bootstrap",
+    },
+    "rack_failure_resilience": {
+        "id": "ORCH_FVT_PXEBOOT_V916",
+        "title": (
+            "Verify whole-rack failure: cluster resilient to full rack "
+            "power-off (TC-FVT-032)"
+        ),
+        "component": "Multi-rack resilience",
+    },
+    "rack_failure_post_evidence": {
+        "id": "ORCH_FVT_PXEBOOT_V917",
+        "title": (
+            "Collect post-failure evidence after rack power-off (TC-FVT-032)"
+        ),
+        "component": "Multi-rack resilience",
     },
     "kubernetes_workload": {
         "id": "ORCH_FVT_PXEBOOT_V011",
@@ -2285,6 +2342,28 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
         "id": "ORCH_NFT_029",
         "title": (
             "Verify node identity cannot change speaker or subnet labels (TC-NFT-009)"
+        ),
+    },
+    # ── Multi-subnet NFT cases (ER-ORCH-012) ──
+    "multi_subnet_scale_validation": {
+        "id": "ORCH_NFT_022",
+        "title": (
+            "Scale validation: ≤60s; >50 nodes accepted; duplicate IP "
+            "rejected (TC-NFT-001)"
+        ),
+    },
+    "etcd_stability_during_cp_restart": {
+        "id": "ORCH_NFT_023",
+        "title": (
+            "CP etcd stability during restart; endpoint reachable "
+            "throughout (TC-NFT-004)"
+        ),
+    },
+    "no_credentials_in_logs": {
+        "id": "ORCH_NFT_024",
+        "title": (
+            "No credential in logs; no_log on all credential tasks "
+            "(TC-NFT-007)"
         ),
     },
 }
