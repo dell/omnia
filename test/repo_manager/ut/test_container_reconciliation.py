@@ -1253,6 +1253,122 @@ class ContainerReconciliationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             container_repo_utils.merge_remote_includes([], f"1.0@{DIGEST}")
 
+    def test_unpinned_sync_verifies_tag_without_tagging(self):
+        """An image without a digest checks its tag and is never retagged."""
+        with patch.object(
+            container_repo_utils, "execute_command",
+            return_value={
+                "returncode": 0,
+                "stdout": {"latest_version_href": "/repos/1/versions/1/"},
+            },
+        ) as execute, patch.object(
+            container_repo_utils, "query_pulp_object",
+            return_value=(True, {"latest_version_href": "/repos/1/versions/2/"}),
+        ), patch.object(
+            container_repo_utils, "verify_container_reference",
+            return_value=True,
+        ) as verify, patch.object(
+            container_repo_utils, "create_container_distribution",
+            return_value=True,
+        ) as distribute:
+            result = container_repo_utils.sync_container_repository(
+                "repo", "remote", "library/example", self.logger,
+                tag="1.0", architecture="x86_64",
+            )
+        self.assertTrue(result)
+        verify.assert_called_once()
+        self.assertEqual(verify.call_args.args[1], "1.0")
+        self.assertNotIn("expected_digest", verify.call_args.kwargs)
+        self.assertNotIn(
+            ["container", "repository", "tag"],
+            [list(call.args[0])[1:4] for call in execute.call_args_list],
+        )
+        distribute.assert_called_once()
+
+    def test_unpinned_public_image_syncs_by_tag(self):
+        """A public image without a digest validates and syncs its tag."""
+        package = {k: v for k, v in PINNED_PUBLIC.items() if k != "digest"}
+        with patch(
+            "ansible.module_utils.repo_manager.repo_settings."
+            "get_container_sync_policy",
+            return_value="on_demand",
+        ), patch.object(
+            download_image, "_image_already_synced", side_effect=[False, False]
+        ) as ready, patch.object(
+            download_image, "validate_tag_via_pulp_sync", return_value=True
+        ) as validate_tag, patch.object(
+            download_image, "create_container_repository", return_value=True
+        ), patch.object(
+            download_image, "create_container_remote", return_value=True
+        ) as create_remote, patch.object(
+            download_image, "sync_container_repository", return_value=True
+        ) as sync, patch.object(
+            download_image, "write_status_to_file"
+        ):
+            result = download_image.process_image(
+                package, "/tmp/status.csv", {}, {}, "", "", "x86_64",
+                self.logger,
+            )
+        self.assertEqual(result, "Success")
+        self.assertIsNone(ready.call_args.kwargs["expected_digest"])
+        validate_tag.assert_called_once()
+        self.assertEqual(create_remote.call_args.args[4], "1.0")
+        self.assertIsNone(create_remote.call_args.kwargs["replaces"])
+        self.assertEqual(sync.call_args.kwargs["tag"], "1.0")
+        self.assertIsNone(sync.call_args.kwargs["digest"])
+
+    def test_unpinned_configured_image_syncs_by_tag(self):
+        """A configured-registry image without a digest validates its tag."""
+        package = {
+            "type": "image",
+            "package": "registry.example/team/example",
+            "tag": "1.0",
+            "source_registry": "private",
+        }
+        registry_context = {
+            "name": "private",
+            "base_url": "https://registry.example",
+            "auth_type": "none",
+            "tls": {},
+        }
+        with patch.object(
+            download_image, "_image_already_synced", side_effect=[False, False]
+        ), patch.object(
+            download_image, "validate_tag_via_pulp_sync", return_value=True
+        ) as validate_tag, patch.object(
+            download_image, "create_container_repository", return_value=True
+        ), patch.object(
+            download_image, "create_or_update_configured_remote", return_value=True
+        ) as reconcile_remote, patch.object(
+            download_image, "sync_container_repository", return_value=True
+        ) as sync:
+            result = download_image._process_configured_registry_image(
+                package, {}, registry_context, "on_demand", "x86_64",
+                self.logger,
+            )
+        self.assertEqual(
+            result, ("Success", "registry.example/team/example:1.0")
+        )
+        validate_tag.assert_called_once()
+        self.assertEqual(reconcile_remote.call_args.kwargs["tag"], "1.0")
+        self.assertIsNone(reconcile_remote.call_args.kwargs["replaces"])
+        self.assertIsNone(sync.call_args.kwargs["digest"])
+
+    def test_unpinned_include_keeps_existing_remote_includes(self):
+        """Adding a tag without a digest never drops an existing include."""
+        self.assertEqual(
+            container_repo_utils.merge_remote_includes(
+                ["2.0", DIGEST], "1.0", None
+            ),
+            ["2.0", DIGEST, "1.0"],
+        )
+        self.assertEqual(
+            container_repo_utils.merge_remote_includes(
+                ["1.0", "2.0"], "1.0", None
+            ),
+            ["1.0", "2.0"],
+        )
+
     def test_failed_local_tag_blocks_distribution(self):
         """A pinned digest is not published when its tag cannot be set."""
         execute = [

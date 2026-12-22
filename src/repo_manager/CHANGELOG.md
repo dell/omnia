@@ -51,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot enter Pulp when another tag of the same image is synced.
 
 ### Upgrade notes
+- Syncing pinned images by digest requires pulp_container 2.28.0 or later
+  (digest entries in a remote's `includes`). The default Pulp image provides
+  pulpcore 3.123.1 and pulp_container 2.30.1; a custom Pulp image must meet
+  this minimum.
 - Image entries mirrored before digests were recorded have no digest in
   `pulp_mirror_index.json`, so each pinned image is mirrored once more on the
   first run after upgrading.

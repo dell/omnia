@@ -245,6 +245,11 @@ working after the upstream registry moves the tag to another image, for as
 long as the registry still serves the pinned digest. Images without a `digest`
 are still mirrored by `tag`.
 
+Syncing by digest needs pulp_container 2.28.0 or later, the first release that
+accepts `sha256:` digests in a remote's `includes`. The default Pulp image
+(pulpcore 3.123.1, pulp_container 2.30.1) meets this. A custom Pulp image used
+with pinned catalogs must provide at least that version.
+
 - The image's Pulp remote lists the pinned digest instead of the tag (Pulp
   syncs a `sha256:` include as that exact manifest). A remote created by an
   earlier release that still lists the pinned tag is changed to the digest on

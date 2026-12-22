@@ -877,6 +877,10 @@ UT_TEST_CASE_IDS = {
             436: "test_remote_includes_accept_tag_or_digest_only",
             437: "test_failed_local_tag_blocks_distribution",
             438: "test_pinned_sync_failure_names_digest_and_registry",
+            440: "test_unpinned_sync_verifies_tag_without_tagging",
+            441: "test_unpinned_public_image_syncs_by_tag",
+            442: "test_unpinned_configured_image_syncs_by_tag",
+            443: "test_unpinned_include_keeps_existing_remote_includes",
         },
     ),
     # ── Flexible Group Catalog Fixtures ─────────────────────────────────────
