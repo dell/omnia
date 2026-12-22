@@ -16,9 +16,7 @@
 # NOTE: slapd.conf, bootstrap.ldif, and TLS certs are bind-mounted at
 # runtime via Quadlet Volume directives (see auth.j2).
 
-ARG WOLFI_TAG=latest
-ARG WOLFI_DIGEST=sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200
-FROM cgr.dev/chainguard/wolfi-base:${WOLFI_TAG}@${WOLFI_DIGEST}
+FROM cgr.dev/chainguard/wolfi-base@sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200
 
 # Install OpenLDAP 2.7 server, backends (MDB + LDAP + Meta for proxy),
 # clients, matching library, and tools for certificate verification
