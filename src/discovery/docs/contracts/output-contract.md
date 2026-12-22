@@ -34,7 +34,7 @@ component override is unset or empty.
 | `BMC_IP` | string | BMC/iDRAC IP address |
 | `IB_NIC_NAME` | string | InfiniBand NIC FQDD (if present) |
 | `IB_IPV4` | string | InfiniBand IPv4 (derived from ib_subnet + BMC IP) |
-| `IB_IPV6` | string | InfiniBand IPv6 (derived from ipv6_subnet + BMC IP when configured) |
+| `IB_IPV6` | string | InfiniBand IPv6 (derived from the ib_network IPv6 subnet + the last 16 bits of `BMC_IPV6`; empty unless `admin_addr_mode` is `dual-stack` and `ib_addr_mode` is `dual-stack` or `ipv6-only`) |
 
 ### Symlink
 

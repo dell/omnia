@@ -130,25 +130,37 @@ ansible-playbook playbooks/discovery.yml --tags <tag>
 
 ### Discovery mechanism
 
-`discovery_mechanism` in `discovery_config.yml` selects the console that
-Discovery queries. Set the IP of that console and leave the other one empty.
+`discovery_mechanism` in `discovery_config.yml` selects how Discovery finds the
+nodes. For `ome` and `omrs`, set the address of that console (a hostname, an
+IPv4 address, or a global or unique-local IPv6 address) and leave the other one
+empty. `idrac` (formerly `magellan`) reads the iDRACs directly over Redfish and
+needs no console address.
 
-| `discovery_mechanism` | Console | IP key | Credential keys | REST API prefix |
-|-----------------------|---------|--------|-----------------|-----------------|
-| `ome` (default) | Dell OpenManage Enterprise | `ome_ip` | `ome_username`, `ome_password` | `/api` |
-| `omrs` | Dell OpenManage Rack Scale (OMRS) | `omrs_ip` | `omrs_username`, `omrs_password` | `/api/v1` |
+| `discovery_mechanism` | Console | Address key | Credential keys | REST API prefix |
+|-----------------------|---------|-------------|-----------------|-----------------|
+| `ome` (default) | Dell OpenManage Enterprise | `ome_host` | `ome_username`, `ome_password` | `/api` |
+| `omrs` | Dell OpenManage Rack Scale (OMRS) | `omrs_host` | `omrs_username`, `omrs_password` | `/api/v1` |
+| `idrac` | none (iDRACs over Redfish) | none | BMC credentials | n/a |
 
 ```yaml
 # OME (default; the key may be omitted)
 discovery_mechanism: "ome"
-ome_ip: "192.168.1.100"
+ome_host: "192.168.1.100"        # or "ome.example.com", or "fd00::100"
 
 # OMRS
 discovery_mechanism: "omrs"
-omrs_ip: "192.168.1.101"
+omrs_host: "192.168.1.101"
+
+# iDRAC (no console address)
+discovery_mechanism: "idrac"
 ```
 
-- Only the selected mechanism is validated, probed, and authenticated; the IP of
+`ome_ip` and `omrs_ip` are still accepted for one release as deprecated names
+of `ome_host` and `omrs_host`: Discovery warns, and fails if both names are set
+to different values. The value `magellan` was renamed `idrac` and is rejected,
+naming `idrac`.
+
+- Only the selected mechanism is validated, probed, and authenticated; the address of
   the other mechanism is ignored.
 - The `credentials` tag prompts only for the username and password of the
   selected mechanism. Switching mechanism later prompts only for the missing
@@ -203,7 +215,7 @@ OMRS API:
 ```
 
 The precheck validates the resolved `DISCOVERY_DATA_PATH` and verifies TCP
-connectivity from the OIM host to the console IP (`ome_ip` or `omrs_ip`,
+connectivity from the OIM host to the console address (`ome_host` or `omrs_host`,
 according to `discovery_mechanism`) on the standard HTTPS port, 443. The same
 endpoint check runs again before every discovery execution.
 
@@ -231,7 +243,7 @@ Run one tag at a time; `cleanup` plus `cleanup_credentials` is the only supporte
 
 | File | Description |
 |------|-------------|
-| `discovery_config.yml` | Discovery configuration, including `discovery_mechanism` and `ome_ip` / `omrs_ip` (validated by the `validate` tag) |
+| `discovery_config.yml` | Discovery configuration, including `discovery_mechanism` and `ome_host` / `omrs_host` (validated by the `validate` tag) |
 | `network_spec.yml` | User-created network topology (`Networks[].admin_network.subnet`, optional `ib_network.subnet`) used to derive `ADMIN_IP` and IB addresses in the PXE mapping; validated against the same schema as Orchestrator |
 | `discovery_credentials.yml` | Credentials of the selected console (`ome_*` or `omrs_*`), collected by the `credentials` tag and Vault-encrypted |
 
