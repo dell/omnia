@@ -52,12 +52,18 @@ def fixture_validator(monkeypatch):
     check = _load_module(
         "bsm_redaction_check", VALIDATION_DIR / "validators" / "redaction_pattern_check.py"
     )
+    routing = _load_module(
+        "bsm_runner_routing", VALIDATION_DIR.parent / "external_gitlab" / "runner_routing.py"
+    )
     packages = {
+        "ansible.module_utils.external_gitlab": types.ModuleType("external_gitlab"),
+        "ansible.module_utils.external_gitlab.runner_routing": routing,
         "ansible.module_utils.input_validation": types.ModuleType("input_validation"),
         "ansible.module_utils.input_validation.messages": types.ModuleType("messages"),
         "ansible.module_utils.input_validation.validators": types.ModuleType("validators"),
     }
     packages["ansible.module_utils.input_validation.messages"].build_stream_messages = messages
+    packages["ansible.module_utils.external_gitlab"].runner_routing = routing
     packages["ansible.module_utils.input_validation.validators"].redaction_pattern_check = check
     for name, module in packages.items():
         monkeypatch.setitem(sys.modules, name, module)
