@@ -26,9 +26,9 @@ from library.vars import TEST_CASES as TC
 from fvt.result import verify_pxeboot
 
 
-def _verify(host, key, checker, test_log=None):
+def _verify(host, key, checker):
     tc = TC[key]
-    test_log = test_log or TestLogger(tc["title"], tc["id"])
+    test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, checker)
 
 
@@ -38,9 +38,7 @@ def _verify(host, key, checker, test_log=None):
 @pytest.mark.order(42621)
 def test_ipoib_controller_reboot_recovery(host):
     """TC-FVT-025: IB, services, PowerVault, IB mesh, and accounting recover."""
-    tc = TC["ipoib_controller_reboot_recovery"]
-    test_log = TestLogger(tc["title"], tc["id"])
-    _verify(host, "ipoib_controller_reboot_recovery", check_ipoib_controller_reboot_recovery, test_log=test_log)
+    _verify(host, "ipoib_controller_reboot_recovery", check_ipoib_controller_reboot_recovery)
 
 
 @pytest.mark.ipoib
@@ -49,9 +47,7 @@ def test_ipoib_controller_reboot_recovery(host):
 @pytest.mark.order(42631)
 def test_ipoib_compute_reboot_recovery(host):
     """TC-FVT-026 S1-S4,S6: one compute recovers IB; peers and jobs are undisturbed."""
-    tc = TC["ipoib_compute_reboot_recovery"]
-    test_log = TestLogger(tc["title"], tc["id"])
-    _verify(host, "ipoib_compute_reboot_recovery", check_ipoib_compute_reboot_recovery, test_log=test_log)
+    _verify(host, "ipoib_compute_reboot_recovery", check_ipoib_compute_reboot_recovery)
 
 
 @pytest.mark.ipoib
@@ -60,6 +56,4 @@ def test_ipoib_compute_reboot_recovery(host):
 @pytest.mark.order(42632)
 def test_ipoib_compute_multi_reboot_recovery(host):
     """TC-FVT-026 S5: simultaneous compute reboot restores the full mesh and MPI over IB."""
-    tc = TC["ipoib_compute_multi_reboot_recovery"]
-    test_log = TestLogger(tc["title"], tc["id"])
-    _verify(host, "ipoib_compute_multi_reboot_recovery", check_ipoib_compute_multi_reboot_recovery, test_log=test_log)
+    _verify(host, "ipoib_compute_multi_reboot_recovery", check_ipoib_compute_multi_reboot_recovery)

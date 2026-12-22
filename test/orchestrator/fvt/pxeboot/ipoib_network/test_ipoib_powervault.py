@@ -28,9 +28,9 @@ from library.vars import TEST_CASES as TC
 from fvt.result import verify_pxeboot
 
 
-def _verify(host, key, checker, test_log=None):
+def _verify(host, key, checker):
     tc = TC[key]
-    test_log = test_log or TestLogger(tc["title"], tc["id"])
+    test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, checker)
 
 
@@ -40,9 +40,7 @@ def _verify(host, key, checker, test_log=None):
 @pytest.mark.order(42509)
 def test_ipoib_powervault_coexistence(host):
     """TC-FVT-024 S1: IB UP with approved address and PowerVault mounted together."""
-    tc = TC["ipoib_powervault_coexistence"]
-    test_log = TestLogger(tc["title"], tc["id"])
-    _verify(host, "ipoib_powervault_coexistence", check_ipoib_powervault_coexistence, test_log=test_log)
+    _verify(host, "ipoib_powervault_coexistence", check_ipoib_powervault_coexistence)
 
 
 @pytest.mark.ipoib
@@ -51,9 +49,7 @@ def test_ipoib_powervault_coexistence(host):
 @pytest.mark.order(42510)
 def test_ipoib_powervault_iscsi_path(host):
     """TC-FVT-024 S2: iSCSI routes via Ethernet; no IB route captures the portals."""
-    tc = TC["ipoib_powervault_iscsi_path"]
-    test_log = TestLogger(tc["title"], tc["id"])
-    _verify(host, "ipoib_powervault_iscsi_path", check_ipoib_powervault_iscsi_path, test_log=test_log)
+    _verify(host, "ipoib_powervault_iscsi_path", check_ipoib_powervault_iscsi_path)
 
 
 @pytest.mark.ipoib
@@ -62,9 +58,7 @@ def test_ipoib_powervault_iscsi_path(host):
 @pytest.mark.order(42511)
 def test_ipoib_powervault_dns_resilience(host):
     """TC-FVT-024 S4: IB DNS injection does not break iSCSI target discovery."""
-    tc = TC["ipoib_powervault_dns_resilience"]
-    test_log = TestLogger(tc["title"], tc["id"])
-    _verify(host, "ipoib_powervault_dns_resilience", check_ipoib_powervault_dns_resilience, test_log=test_log)
+    _verify(host, "ipoib_powervault_dns_resilience", check_ipoib_powervault_dns_resilience)
 
 
 @pytest.mark.ipoib
@@ -73,9 +67,7 @@ def test_ipoib_powervault_dns_resilience(host):
 @pytest.mark.order(42512)
 def test_ipoib_powervault_nfs_coexistence(host):
     """TC-FVT-024 S5: NFS (TCP, Ethernet), PowerVault, and IB coexist without conflict."""
-    tc = TC["ipoib_powervault_nfs_coexistence"]
-    test_log = TestLogger(tc["title"], tc["id"])
-    _verify(host, "ipoib_powervault_nfs_coexistence", check_ipoib_powervault_nfs_coexistence, test_log=test_log)
+    _verify(host, "ipoib_powervault_nfs_coexistence", check_ipoib_powervault_nfs_coexistence)
 
 
 @pytest.mark.ipoib
@@ -84,6 +76,4 @@ def test_ipoib_powervault_nfs_coexistence(host):
 @pytest.mark.order(42513)
 def test_ipoib_powervault_ib_reprovision(host):
     """TC-FVT-024 S3: PowerVault binds and Slurm state survive IB re-provisioning."""
-    tc = TC["ipoib_powervault_ib_reprovision"]
-    test_log = TestLogger(tc["title"], tc["id"])
-    _verify(host, "ipoib_powervault_ib_reprovision", check_ipoib_powervault_ib_reprovision, test_log=test_log)
+    _verify(host, "ipoib_powervault_ib_reprovision", check_ipoib_powervault_ib_reprovision)

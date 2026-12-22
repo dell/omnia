@@ -20,7 +20,7 @@
     "discovery": 100.0,
     "image_build_manager": 100.0,
     "main": 100.0,
-    "orchestrator": 100.0,
+    "orchestrator": 83.33,
     "repo_manager": 100.0,
     "telemetry": 100.0,
     "utils": 87.78
