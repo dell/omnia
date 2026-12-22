@@ -20,7 +20,15 @@ from library.vars.common_vars import (
     PLAYBOOK_WORKDIR,
     CMDS,
 )
+from library.vars.gitlab_dual_stack_cases import GITLAB_DUAL_STACK_CASES
 from library.vars.test_case_vars import TEST_CASES
+
+# ER-BSM-006: the gitlab_dual_stack suite keeps its cases in its own module so
+# test_case_vars.py stays below the module size limit. Every key must be new.
+_DUPLICATE_KEYS = sorted(set(TEST_CASES) & set(GITLAB_DUAL_STACK_CASES))
+if _DUPLICATE_KEYS:
+    raise ValueError(f"Duplicate test case keys: {', '.join(_DUPLICATE_KEYS)}")
+TEST_CASES.update(GITLAB_DUAL_STACK_CASES)
 
 __all__ = [
     "DOMAIN_NAME",
