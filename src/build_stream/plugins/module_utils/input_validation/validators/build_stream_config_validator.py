@@ -19,8 +19,11 @@ Validates cross-field constraints that cannot be expressed in JSON Schema:
   - The removed field build_stream_host_ip fails validation (ER-BSM-006 FR-7.1)
   - build_stream_host and gitlab_host follow the one host rule: hostname, IPv4 or
     IPv6 (ER-BSM-006 FR-2.1, FR-7.2; see host_rule.py)
-  - gitlab_mode hosted requires gitlab_host; external requires
-    gitlab_external_url and gitlab_project_namespace (ER-BSM-003)
+  - gitlab_mode hosted requires gitlab_host and refuses an IPv6 literal, which
+    GitLab Omnibus cannot serve (see host_rule.hosted_host_error); external requires
+    gitlab_external_url and gitlab_project_namespace (ER-BSM-003); gitlab_external_url
+    is checked as an HTTPS URL by the separate URL rule (host_rule.external_url_error),
+    not by the host rule
   - gitlab_ca_cert_path, when set, must be an existing PEM CA bundle
   - Port numbers must be valid
   - The same-host warning compares resolved addresses, not strings
@@ -94,6 +97,9 @@ def validate(config_data, logger=None) -> List[str]:
             errors.append(msg.missing_gitlab_host_msg())
         else:
             gitlab_kind, gitlab_error = host_rule.check_host("gitlab_host", gitlab_host)
+            # Hosted mode installs GitLab Omnibus, which cannot serve an IPv6
+            # literal (it reaches gitlab.yml bracketed and unquoted).
+            gitlab_error = gitlab_error or host_rule.hosted_host_error(gitlab_host, gitlab_kind)
             if gitlab_error:
                 errors.append(gitlab_error)
         if host_kind and gitlab_kind and host_rule.same_host(str(host), str(gitlab_host)):
@@ -186,7 +192,7 @@ def _validate_external(config_data, logger, msg) -> List[str]:
     # pylint: disable=C0415
     from ansible.module_utils.external_gitlab.ca_cert import validate_pem_bundle
     from ansible.module_utils.external_gitlab.url_checks import (
-        is_valid_external_url,
+        external_url_error,
         is_valid_namespace,
     )
 
@@ -194,8 +200,12 @@ def _validate_external(config_data, logger, msg) -> List[str]:
     url = str(config_data.get("gitlab_external_url") or "").strip()
     if not url:
         errors.append(msg.missing_external_param_msg("gitlab_external_url"))
-    elif not is_valid_external_url(url):
-        errors.append(msg.invalid_external_url_msg(url))
+    else:
+        # ER-BSM-006 FR-5.1: hostname, IPv4 or bracketed IPv6; an unbracketed
+        # IPv6 literal is rejected with "IPv6 literals must be bracketed".
+        url_error = external_url_error(url)
+        if url_error:
+            errors.append(url_error)
 
     namespace = str(config_data.get("gitlab_project_namespace") or "").strip()
     if not namespace:
