@@ -33,6 +33,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV_PYTHON="${SCRIPT_DIR}/.venv/bin/python3"
+PLUGIN_DIR="$(cd "${SCRIPT_DIR}/../plugins" && pwd)"
+export PYTHONPATH="${PLUGIN_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 
 if [[ -x "${VENV_PYTHON}" ]]; then
     PYTHON_BIN="${VENV_PYTHON}"

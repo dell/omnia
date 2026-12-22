@@ -20,12 +20,58 @@
     ca_path: "{{ _egl_ca | default(omit, true) }}"
     validate_certs: true
     follow_redirects: none
-    status_code: [200, 404]
+    status_code: [200, 301, 404]
   register: _egl_project_lookup
   retries: 3
   delay: 5
   until: _egl_project_lookup is succeeded
   no_log: true
+
+# A project that was deleted but not yet removed permanently (for example by a
+# failed earlier run) leaves a redirect on its path. The path is free when the
+# redirect leads to a project that is pending deletion; any other redirect is not
+# followed and fails closed.
+- name: Resolve a redirect left on the project path
+  when: _egl_project_lookup.status == 301
+  block:
+    - name: Read the project ID from the redirect
+      ansible.builtin.set_fact:
+        _egl_redirect_project_id: >-
+          {{ (_egl_project_lookup.location | default('')
+              | regex_search('^' ~ (_egl_url | regex_escape) ~ '/api/v4/projects/([0-9]+)$', '\1'))
+             | default([''], true) | first }}
+
+    - name: Fail closed on a redirect that is not a project of this GitLab
+      ansible.builtin.fail:
+        msg: "{{ external_gitlab_redirect_unresolved_msg }}"
+      when: _egl_redirect_project_id | length == 0
+
+    - name: Look up the redirect target
+      ansible.builtin.uri:
+        url: "{{ _egl_url }}/api/v4/projects/{{ _egl_redirect_project_id }}"
+        method: GET
+        headers: "{{ _egl_headers }}"
+        ca_path: "{{ _egl_ca | default(omit, true) }}"
+        validate_certs: true
+        follow_redirects: none
+        status_code: [200, 404]
+      register: _egl_redirect_project
+      retries: 3
+      delay: 5
+      until: _egl_redirect_project is succeeded
+      no_log: true
+
+    - name: Fail closed when the redirect leads to a project that is not pending deletion
+      ansible.builtin.fail:
+        msg: "{{ external_gitlab_redirect_active_msg }}"
+      when:
+        - _egl_redirect_project.status == 200
+        - _egl_redirect_project.json.marked_for_deletion_on | default(
+            _egl_redirect_project.json.marked_for_deletion_at | default('', true), true) | string | length == 0
+
+    - name: Treat the path as free
+      ansible.builtin.set_fact:
+        _egl_project_lookup: {status: 404}
 
 - name: Fail closed when a same-named project is not owned by Omnia
   ansible.builtin.fail:
