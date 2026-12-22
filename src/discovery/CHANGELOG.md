@@ -16,6 +16,11 @@ All notable changes to the `omnia.discovery` collection will be documented in th
   validated the same way it is executed.
 
 ### Changed
+- Renamed the `discovery_mechanism` value `magellan` to `idrac`. `magellan` is no longer
+  accepted and fails validation naming `idrac`.
+- Renamed the console address inputs `ome_ip` and `omrs_ip` to `ome_host` and `omrs_host`; they
+  accept a hostname, an IPv4 address, or a global or unique-local IPv6 address. The old names
+  are accepted for one release with a deprecation warning.
 - `ome_server_inventory` takes `discovery_mechanism`, `console_ip`,
   `console_username`, and `console_password`. The previous `ome_ip`,
   `ome_username`, and `ome_password` names remain accepted as aliases.

@@ -120,7 +120,7 @@ discovery.yml (no --tags)
 │   └── Encrypt credential files
 │
 ├─ [execute] Step 3: execute_discovery.yml
-│   ├── Validate inputs (discovery_mechanism, ome_ip / omrs_ip)
+│   ├── Validate inputs (discovery_mechanism, ome_host / omrs_host)
 │   └── Include ome_discovery role
 │       ├── check_ome_connectivity.yml  — wait for OME TCP/443
 │       ├── get_ome_credentials.yml     — decrypt & load OME creds
@@ -195,7 +195,7 @@ credentials or calling the OME or OMRS API:
 - reports whether `/etc/omnia/omnia.env` is installed;
 - validates the resolved `DISCOVERY_DATA_PATH`;
 - calls the shared OME endpoint task to verify TCP connectivity from the OIM
-  host to `ome_ip` on port 443.
+  host to the console address (`ome_host` or `omrs_host`) on port 443.
 
 Port 443 is an internal constant rather than a new user input because the
 inventory client (OME and OMRS alike) uses `https://<console ip>` on the
@@ -221,8 +221,8 @@ console is requested.
 
 Task-library role providing shared utilities:
 - `decrypt_include_encrypt.yml` — decrypt/include/re-encrypt credential files
-- `check_ome_connectivity.yml` — require the selected console IP (`ome_ip` or
-  `omrs_ip`) and wait for its TCP/443 endpoint without authenticating or
+- `check_ome_connectivity.yml` — require the selected console address (`ome_host` or
+  `omrs_host`) and wait for its TCP/443 endpoint without authenticating or
   making an HTTPS request
 
 ### 5.6 ome_discovery (existing)
@@ -245,10 +245,10 @@ prefix (`/api` for OME, `/api/v1` for OMRS) is owned by the
 `ome_server_inventory` module and derived from the same mechanism, so it is
 defined in a single place.
 
-| Mechanism | Console | IP key | Credentials | REST API prefix |
+| Mechanism | Console | Address key | Credentials | REST API prefix |
 |-----------|---------|--------|-------------|-----------------|
-| `ome` | Dell OpenManage Enterprise | `ome_ip` | `ome_username`, `ome_password` | `/api` |
-| `omrs` | Dell OpenManage Rack Scale (OMRS) | `omrs_ip` | `omrs_username`, `omrs_password` | `/api/v1` |
+| `ome` | Dell OpenManage Enterprise | `ome_host` | `ome_username`, `ome_password` | `/api` |
+| `omrs` | Dell OpenManage Rack Scale (OMRS) | `omrs_host` | `omrs_username`, `omrs_password` | `/api/v1` |
 
 An `-e discovery_mechanism=<value>` override takes precedence over the file and
 is passed to `validate_discovery_config`, so validation and execution always
@@ -428,14 +428,15 @@ grep -c 'playbooks/utils' src/discovery/**/*.yml              # expect: 0
 
 ## 12. Compatibility and Migration
 
-- `discovery_config.yml` is **required**. The IP of the selected mechanism
-  (`ome_ip` or `omrs_ip`) must contain a valid, non-loopback IPv4 address.
+- `discovery_config.yml` is **required**. The address of the selected mechanism
+  (`ome_host` or `omrs_host`) must be a valid hostname, IPv4 address, or global or
+  unique-local IPv6 address, and not a loopback.
 - The legacy `enable_bmc_discovery` switch is no longer part of the input
   contract because execution was never gated by that switch. Existing files
   containing the old key remain readable, but the key has no effect.
-- `discovery_mechanism` (`ome` or `omrs`) selects the Discovery backend and
+- `discovery_mechanism` (`ome`, `omrs` or `idrac`) selects the Discovery backend and
   defaults to `ome`. Configurations written before the parameter existed
-  contain only `ome_ip`, behave as `ome`, and need no migration. Use the
+  contain only `ome_ip` (now the deprecated alias of `ome_host`), behave as `ome`, and need no migration. Use the
   `execute` tag to run discovery.
 - Use the top-level `discovery.yml` entrypoint for tag-based workflows.
 - All `../playbooks/utils/` references are eliminated.

@@ -13,8 +13,8 @@ configuration.
   warning because Discovery also supports an explicitly exported environment.
 - Validates the resolved `DISCOVERY_DATA_PATH` without creating it. The
   component path defaults to `$OMNIA_DATA_PATH/discovery`.
-- Verifies that the IP of the selected `discovery_mechanism` (`ome_ip` or
-  `omrs_ip`) is reachable from the OIM host on TCP port 443.
+- Verifies that the address of the selected `discovery_mechanism` (`ome_host` or
+  `omrs_host`) is reachable from the OIM host on TCP port 443.
 - Displays the resolved Discovery project, the discovery mechanism, and a
   consolidated result.
 
