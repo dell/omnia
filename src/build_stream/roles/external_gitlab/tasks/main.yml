@@ -21,10 +21,20 @@
     - name: Initialise the setup journal
       ansible.builtin.include_tasks: init_journal.yml
 
+    - name: Refuse a Runner mode switch while an owned OIM Runner exists
+      ansible.builtin.include_tasks: check_runner_mode_switch.yml
+
     - name: Create or adopt the GitLab project
       ansible.builtin.include_tasks: create_or_adopt_project.yml
 
-    - name: Verify an operator-provided runner is online
+    - name: Deploy and reconcile the Omnia OIM Runner (gitlab_runner_mode oim)
+      ansible.builtin.include_role:
+        name: oim_gitlab_runner
+      vars:
+        oim_runner_bsm_cert_path: "{{ external_gitlab_bs_cert_path }}"
+      when: _egl_runner_mode == 'oim'
+
+    - name: Verify an eligible online Runner (strict all-tags preflight)
       ansible.builtin.include_tasks: verify_runner.yml
 
     - name: Create the omnia-ci project access token
@@ -44,6 +54,12 @@
   rescue:
     - name: Roll back resources created in this run
       ansible.builtin.include_tasks: compensate_on_failure.yml
+  always:
+    - name: Remove the rendered CI documents
+      ansible.builtin.file:
+        path: "{{ _egl_ci_render_dir.path }}"
+        state: absent
+      when: _egl_ci_render_dir.path is defined
 
 - name: Display external GitLab summary
   ansible.builtin.include_tasks: display_external_summary.yml
