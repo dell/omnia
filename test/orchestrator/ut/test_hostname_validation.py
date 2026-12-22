@@ -755,13 +755,15 @@ class TestNidNormalizationAndSequentialNids:
         dup_errors = [e for e in errors if "Duplicate" in e]
         assert dup_errors == [], f"Expected no duplicate errors, got: {dup_errors}"
 
-    def test_quoted_string_true_dns_enabled(self, tmp_path):
-        """ORCH_UT_HN_062: Quoted string 'true' enables DNS and rejects zero-number NID."""
+    @pytest.mark.parametrize("truthy_val", ["true", "yes", "on", "y", "1"])
+    def test_truthy_dns_enabled_file_and_config(self, tmp_path, truthy_val):
+        """ORCH_UT_HN_062: Various truthy strings in file and config_data enable DNS."""
+        # Case A: Written to orchestrator_config.yml file
         project_dir = _create_project_dir(
-            tmp_path,
+            tmp_path / f"file_{truthy_val}",
             csv_header=list(CANONICAL_HEADERS),
             csv_rows=[_base_csv_row("nid0")],
-            dns_enabled="true",
+            dns_enabled=truthy_val,
         )
         config_data = {
             "pxe_mapping_file_path": "",
@@ -771,7 +773,20 @@ class TestNidNormalizationAndSequentialNids:
         errors = validate(config_data, project_dir)
         hostname_errors = [e for e in errors if "hostname" in e.lower()]
         assert len(hostname_errors) > 0, (
-            "nid0 should be rejected when dns_enabled is string 'true'"
+            f"nid0 should be rejected when orchestrator_config.yml has dns_enabled='{truthy_val}'"
+        )
+
+        # Case B: Passed via config_data
+        config_data_with_dns = {
+            "pxe_mapping_file_path": "",
+            "admin_network_subnet": "172.16.107.0",
+            "admin_network_netmask_bits": "24",
+            "dns_enabled": truthy_val,
+        }
+        errors_config = validate(config_data_with_dns, project_dir)
+        hostname_errors_config = [e for e in errors_config if "hostname" in e.lower()]
+        assert len(hostname_errors_config) > 0, (
+            f"nid0 should be rejected when config_data has dns_enabled='{truthy_val}'"
         )
 
     def test_nodes_yaml_sequential_custom_nids(self):
@@ -846,3 +861,67 @@ class TestNidNormalizationAndSequentialNids:
         assert nid_map["gpu-worker-01"] == 1001
         assert nid_map["login-server"] == 1002
         assert nid_map["nid-slurm"] == 1003
+
+    def test_nodes_yaml_custom_before_nid_ordering(self):
+        """ORCH_UT_HN_064: Custom hostnames placed before NID rows still allocate above max NID."""
+        template_path = (
+            _REPO_ROOT
+            / "src"
+            / "orchestrator"
+            / "roles"
+            / "provision_common"
+            / "templates"
+            / "nodes"
+            / "nodes.yaml.j2"
+        )
+        with open(template_path, "r", encoding="utf-8") as f:
+            template_str = f.read()
+
+        env = jinja2.Environment()
+        env.filters["regex_replace"] = lambda s, find, replace: re.sub(find, replace, s)
+        env.tests["regex"] = lambda s, pattern: bool(re.search(pattern, s))
+
+        # Custom hostname 'gpu-worker-01' is listed BEFORE 'nid1000'
+        nodes = [
+            {
+                "HOSTNAME": "gpu-worker-01",
+                "XNAME": "x0c0s0b0n0",
+                "SERVICE_TAG": "TAG1",
+                "FUNCTIONAL_GROUP_NAME": "slurm",
+                "BMC_MAC": "00:11:22:33:44:55",
+                "BMC_IP": "10.0.0.1",
+                "ADMIN_MAC": "00:11:22:33:44:56",
+                "ADMIN_IP": "10.0.0.2",
+            },
+            {
+                "HOSTNAME": "nid1000",
+                "XNAME": "x0c0s0b0n1",
+                "SERVICE_TAG": "TAG2",
+                "FUNCTIONAL_GROUP_NAME": "slurm",
+                "BMC_MAC": "00:11:22:33:44:57",
+                "BMC_IP": "10.0.0.3",
+                "ADMIN_MAC": "00:11:22:33:44:58",
+                "ADMIN_IP": "10.0.0.4",
+            },
+            {
+                "HOSTNAME": "login-server",
+                "XNAME": "x0c0s0b0n2",
+                "SERVICE_TAG": "TAG3",
+                "FUNCTIONAL_GROUP_NAME": "login",
+                "BMC_MAC": "00:11:22:33:44:59",
+                "BMC_IP": "10.0.0.5",
+                "ADMIN_MAC": "00:11:22:33:44:5a",
+                "ADMIN_IP": "10.0.0.6",
+            },
+        ]
+
+        rendered = env.from_string(template_str).render(mapping_nodes=nodes)
+        parsed = yaml.safe_load(rendered)
+        node_entries = parsed.get("nodes", [])
+        assert len(node_entries) == 3
+
+        nid_map = {n["name"]: n["nid"] for n in node_entries}
+        # max NID is 1000; custom hostnames receive 1001 and 1002 in order of occurrence
+        assert nid_map["nid1000"] == 1000
+        assert nid_map["gpu-worker-01"] == 1001
+        assert nid_map["login-server"] == 1002

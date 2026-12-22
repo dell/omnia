@@ -740,13 +740,19 @@ def _validate_catalog_functional_groups(
                     record_error(errors, logger, err)
 
 
+def _is_truthy(val: Any) -> bool:
+    """Check if a value represents a truthy boolean configuration value."""
+    if isinstance(val, bool):
+        return val
+    return str(val).strip().lower() in ("true", "yes", "on", "y", "1")
+
+
 def _load_dns_enabled(
     config_data: dict[str, Any], input_project_dir: str
 ) -> bool:
     """Resolve dns_enabled from config_data or orchestrator_config.yml (default: True)."""
     if "dns_enabled" in config_data:
-        val = config_data["dns_enabled"]
-        return val is True or str(val).strip().lower() in ("true", "yes", "1")
+        return _is_truthy(config_data["dns_enabled"])
     orchestrator_config_path = os.path.realpath(
         os.path.join(input_project_dir, "orchestrator_config.yml")
     )
@@ -755,8 +761,7 @@ def _load_dns_enabled(
             with open(orchestrator_config_path, "r", encoding="utf-8") as config_file:
                 data = yaml.safe_load(config_file)
             if isinstance(data, dict) and "dns_enabled" in data:
-                val = data["dns_enabled"]
-                return val is True or str(val).strip().lower() in ("true", "yes", "1")
+                return _is_truthy(data["dns_enabled"])
         except (OSError, UnicodeError, yaml.YAMLError):
             pass
     return True
