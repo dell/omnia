@@ -106,8 +106,11 @@
     configured_vip: "{{ _cleanup_configured_vip | default('') }}"
     control_plane_prefixes: >-
       {{
-        _cleanup_etcd_disk_entries
-        | map(attribute='functional_group_prefix') | flatten | list
+        (
+          _cleanup_etcd_disk_entries | default([])
+          | selectattr('functional_group_prefix', 'defined')
+          | map(attribute='functional_group_prefix') | flatten | select | list
+        )
         | default(['service_kube_control_plane'], true)
       }}
   register: _cleanup_api_hosts
@@ -480,6 +483,10 @@
         - not (_local_storage_preserve | bool)
         - not dry_run | default(false) | bool
       block:
+        # Etcd fails closed on purpose, unlike the Kafka teardown above, which skips the
+        # Kubernetes steps and still wipes the disks. Wiping the etcd disks while the API
+        # cannot be asked about the control-plane nodes risks destroying the data of a live
+        # control plane, so the run stops until an API host answers.
         - name: Etcd Local Storage | Fail closed when no Kubernetes API host is resolved
           ansible.builtin.fail:
             msg: "{{ k8s_cleanup_etcd_no_api_host_fail_msg }}"

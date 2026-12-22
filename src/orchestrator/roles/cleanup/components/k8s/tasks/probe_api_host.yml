@@ -32,7 +32,9 @@
   block:
     - name: Local Storage | Check the API through the node's admin kubeconfig
       ansible.builtin.command:
-        cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf get --raw=/readyz --request-timeout=10s
+        cmd: >-
+          kubectl --kubeconfig {{ k8s_cleanup_admin_kubeconfig }}
+          get --raw=/readyz --request-timeout=10s
       delegate_to: "{{ _cleanup_candidate.host }}"
       register: _cleanup_probe_default
       changed_when: false
@@ -48,7 +50,7 @@
     - name: Local Storage | Check the node's own API server directly
       ansible.builtin.command:
         cmd: >-
-          kubectl --kubeconfig /etc/kubernetes/admin.conf
+          kubectl --kubeconfig {{ k8s_cleanup_admin_kubeconfig }}
           --server https://{{ _cleanup_candidate.host }}:6443
           get --raw=/readyz --request-timeout=10s
       delegate_to: "{{ _cleanup_candidate.host }}"

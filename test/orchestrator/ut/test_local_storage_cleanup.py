@@ -1349,3 +1349,56 @@ def test_telemetry_cleanup_skips_isilon_exports_for_local_storage(
     assert any(
         "not (_kafka_on_local_storage | bool)" in cond for cond in when_conds
     )
+
+
+CLEANUP_VARS = ORCH_ROLES / "cleanup" / "vars" / "main.yml"
+
+
+def _render_control_plane_prefixes(cleanup_local_storage_tasks, entries):
+    """Render the resolver's control_plane_prefixes expression for the given disk entries."""
+    import jinja2  # pylint: disable=import-outside-toplevel
+
+    task = _by_name(cleanup_local_storage_tasks, "Resolve the Kubernetes API host candidates")
+    expression = str(task["resolve_cleanup_api_hosts"]["control_plane_prefixes"])
+    env = jinja2.Environment()
+    env.filters["flatten"] = lambda seq: [
+        item for part in seq for item in (part if isinstance(part, list) else [part])
+    ]
+    return yaml.safe_load(
+        env.from_string(expression).render(_cleanup_etcd_disk_entries=entries)
+    )
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        ([{"functional_group_prefix": ["a_cp", "b_cp"]}, {"name": "x"}], ["a_cp", "b_cp"]),
+        ([{"functional_group_prefix": "c_cp"}, {"functional_group_prefix": None}], ["c_cp"]),
+        ([{"name": "no-prefix"}], ["service_kube_control_plane"]),
+        ([], ["service_kube_control_plane"]),
+    ],
+)
+def test_control_plane_prefixes_tolerate_entries_without_a_prefix(
+    cleanup_local_storage_tasks, entries, expected
+):
+    """TC-UT-009: An etcd entry without functional_group_prefix cannot break the resolver call."""
+    assert _render_control_plane_prefixes(cleanup_local_storage_tasks, entries) == expected
+
+
+def test_probe_reads_the_admin_kubeconfig_from_a_variable():
+    """TC-UT-009: The admin kubeconfig path is one role variable, not a literal in the probe."""
+    probe_text = PROBE_TASKS.read_text(encoding="utf-8")
+    assert "/etc/kubernetes/admin.conf" not in probe_text
+    assert probe_text.count("{{ k8s_cleanup_admin_kubeconfig }}") == 2
+    with open(CLEANUP_VARS, encoding="utf-8") as handle:
+        role_vars = yaml.safe_load(handle)
+    assert role_vars["k8s_cleanup_admin_kubeconfig"] == "/etc/kubernetes/admin.conf"
+
+
+def test_etcd_failure_message_explains_the_fail_closed_choice():
+    """TC-UT-009: The message names both causes and says etcd, unlike Kafka, is not wiped."""
+    with open(CLEANUP_VARS, encoding="utf-8") as handle:
+        message = " ".join(yaml.safe_load(handle)["k8s_cleanup_etcd_no_api_host_fail_msg"].split())
+    assert "every candidate was tried and none answered" in message
+    assert "no control-plane node is in the PXE mapping" in message
+    assert "unlike Kafka local storage, etcd is not wiped without an API answer" in message

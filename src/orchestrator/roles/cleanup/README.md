@@ -54,6 +54,12 @@ and `probe_api_host.yml` keeps the first whose API answers.
   runs. With cluster markers present this is a warning that lists the hosts tried and says the
   Kubernetes resources were not cleaned; without markers it is the expected re-run after a
   teardown.
+- **Etcd is different.** The Kafka teardown carries on without an API answer, but the etcd
+  teardown fails closed: wiping etcd disks without being able to ask the API about the
+  control-plane nodes could destroy a live control plane, so the run stops with
+  `k8s_cleanup_etcd_no_api_host_fail_msg` until an API host answers.
+- **Kubeconfig.** The probe uses `k8s_cleanup_admin_kubeconfig` (default
+  `/etc/kubernetes/admin.conf`) in `vars/main.yml`.
 
 ## Dependencies
 
