@@ -137,6 +137,9 @@ def _redact_sensitive(text: str) -> str:
 _CAUSE_MAX_CHARS = 240
 
 
+MAX_ATTEMPTS_KEPT = 5
+
+
 def _short_cause(*texts) -> str:
     """Return a short, redacted, one-line cause from an error or details text.
 
@@ -676,11 +679,13 @@ class TestReport:
             # keeps why it failed first.
             fresh = {_result_key(r) for r in self.results}
             replaced: Dict[Any, List[Dict[str, Any]]] = defaultdict(list)
+            omitted: Dict[Any, int] = defaultdict(int)
             kept = []
             for old in mod["results"]:
                 key = _result_key(old)
                 if key in fresh:
                     replaced[key].extend(old.get("previous_attempts") or [])
+                    omitted[key] += old.get("earlier_attempts") or 0
                     attempt = {
                         "status": old.get("status"),
                         "timestamp": old.get("timestamp"),
@@ -692,12 +697,17 @@ class TestReport:
                 else:
                     kept.append(old)
             for new in self.results:
-                history = replaced.get(_result_key(new))
+                key = _result_key(new)
+                history = replaced.get(key)
                 if history:
-                    new["previous_attempts"] = history
                     new["passed_on_retry"] = new.get("status") == "PASSED" and any(
                         a.get("status") != "PASSED" for a in history
                     )
+                    # Only the last MAX_ATTEMPTS_KEPT attempts stay; the rest are counted.
+                    dropped = max(len(history) - MAX_ATTEMPTS_KEPT, 0)
+                    new["previous_attempts"] = history[dropped:]
+                    if omitted[key] + dropped:
+                        new["earlier_attempts"] = omitted[key] + dropped
             mod["results"] = kept
             mod["results"].extend(self.results)
             mod["playbook_logs"] = self.playbook_logs

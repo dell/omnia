@@ -243,6 +243,8 @@ def generate_html(data: Dict[str, Any]) -> str:
                         "server": server_ip,
                         "tc_id": result.get("tc_id", ""),
                         "previous_attempts": result.get("previous_attempts") or [],
+                        "earlier_attempts": result.get("earlier_attempts") or 0,
+                        "passed_on_retry": bool(result.get("passed_on_retry")),
                         "run_id": run_id,
                     })
 
@@ -350,9 +352,12 @@ def generate_html(data: Dict[str, Any]) -> str:
 
                 attempts = t.get("previous_attempts") or []
                 earlier = [a.get("status", "") for a in attempts]
-                passed_on_retry = status_raw == "PASSED" and any(
-                    state != "PASSED" for state in earlier
+                passed_on_retry = status_raw == "PASSED" and (
+                    bool(t.get("passed_on_retry")) or any(state != "PASSED" for state in earlier)
                 )
+                omitted = int(t.get("earlier_attempts") or 0)
+                omitted_note = f" (+{omitted} earlier)" if omitted else ""
+                omitted_span = f' <span class="text-muted">+{omitted} earlier</span>' if omitted else ""
                 if passed_on_retry:
                     sl = "PASSED ON RETRY"
                 has_log = bool(
@@ -366,7 +371,7 @@ def generate_html(data: Dict[str, Any]) -> str:
                 retry_tag = (
                     f' <span class="retry-tag">'
                     f'{"passed on retry" if passed_on_retry else "retried"}, earlier: '
-                    f'{_escape_html(", ".join(earlier))}</span>'
+                    f'{_escape_html(", ".join(earlier))}{omitted_note}</span>'
                     if earlier else ""
                 )
 
@@ -384,6 +389,7 @@ def generate_html(data: Dict[str, Any]) -> str:
                         )
                         log_parts += (
                             '<div class="attempts-block"><strong>Earlier attempts:</strong>'
+                            f"{omitted_span}"
                             f"{attempt_lines}</div>"
                         )
                     if t.get("details"):
