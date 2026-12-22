@@ -476,11 +476,30 @@ MANAGED_BY_LABEL = "app.kubernetes.io/managed-by"
 _MANAGED_BY = "omnia"
 
 
+def _resolve_expected_bgp_id(entry) -> str:
+    """Return the expected bgp_id for a speaker entry, handling all three forms.
+
+    Uses the product's own ``normalize_speaker_entry`` so the test and the code
+    cannot drift.
+    """
+    try:
+        from module_utils.metallb_bgp import normalize_speaker_entry  # noqa: F811
+        node_id, explicit = normalize_speaker_entry(entry)
+        return explicit if explicit else node_id
+    except ImportError:
+        # Fallback if module path is not on sys.path (live FVT)
+        if isinstance(entry, str):
+            return entry
+        if isinstance(entry, (list, tuple)):
+            return str(entry[1]) if len(entry) >= 2 else str(entry[0])
+        return str(entry)
+
+
 def check_metallb_bgp_one_peer_per_speaker(host) -> dict[str, Any]:
     """TC-FVT-038: BGPPeer count equals speaker count; each has routerID and correct selector.
 
-    Analysis2 §8.3 steps:
-    1. BGPPeer count equals the number of speakers in k8s_bgp.speakers.
+    ER-ORCH-012 AC-026 steps:
+    1. Omnia-managed BGPPeer count equals the number of speakers in k8s_bgp.speakers.
     2. Sorted routerID list equals sorted bgp_id values from input; all distinct.
     3. For each peer, the nodeSelector includes subnet, speaker, and speaker-IP labels.
     4. No stale per-subnet peers remain (Omnia-managed peers without speaker-IP selector).
@@ -494,7 +513,7 @@ def check_metallb_bgp_one_peer_per_speaker(host) -> dict[str, Any]:
         if not is_haproxy_endpoint_mode(rows, net_spec):
             return {"skipped": True, "reason": _FLAT_SKIP}
         peers_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_bgp_peers"])
-        peer_items = peers_payload.get("items", [])
+        all_peer_items = peers_payload.get("items", [])
         nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
         node_items = nodes_payload.get("items", [])
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
@@ -503,13 +522,19 @@ def check_metallb_bgp_one_peer_per_speaker(host) -> dict[str, Any]:
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
 
+    # Only count Omnia-managed peers, not unrelated BGPPeers in the namespace.
+    peer_items = [
+        p for p in all_peer_items
+        if (p.get("metadata", {}).get("labels") or {}).get(MANAGED_BY_LABEL) == _MANAGED_BY
+    ]
+
     # --- 1. Count: one per speaker ---
     k8s_bgp = net_spec.get("k8s_bgp") or {}
     declared_speakers = k8s_bgp.get("speakers") or []
     expected_count = len(declared_speakers)
     actual_count = len(peer_items)
     fields.append(("Declared speakers", expected_count))
-    fields.append(("BGPPeer objects found", actual_count))
+    fields.append(("Omnia-managed BGPPeer objects found", actual_count))
     if actual_count != expected_count:
         failures.append(
             f"Expected {expected_count} BGPPeer(s) (one per speaker), found {actual_count}"
@@ -517,7 +542,7 @@ def check_metallb_bgp_one_peer_per_speaker(host) -> dict[str, Any]:
 
     # --- 2. routerID list must equal sorted bgp_id values; all distinct ---
     expected_bgp_ids = sorted(
-        str(s[1]) for s in declared_speakers if isinstance(s, (list, tuple)) and len(s) >= 2
+        _resolve_expected_bgp_id(s) for s in declared_speakers
     )
     actual_router_ids = sorted(
         str(p.get("spec", {}).get("routerID", "")) for p in peer_items
@@ -547,7 +572,7 @@ def check_metallb_bgp_one_peer_per_speaker(host) -> dict[str, Any]:
                     f"BGPPeer {peer_name}: missing {SPEAKER_IP_LABEL} in selector "
                     "(required to scope to exactly one speaker node, risk R-1)"
                 )
-            # Selector must match exactly one node (Analysis2 TC-FVT-038 step 3)
+            # Selector must match exactly one node (TC-FVT-038 step 3, risk R-1)
             ip_val = labels_sel.get(SPEAKER_IP_LABEL, "")
             subnet_val = labels_sel.get(SUBNET_LABEL, "")
             matching_nodes = [
@@ -594,7 +619,7 @@ def check_metallb_bgp_one_peer_per_speaker(host) -> dict[str, Any]:
 def check_metallb_bgp_bfd_profile_conditional(host) -> dict[str, Any]:
     """TC-FVT-039: BFDProfile exists iff bfd.enabled=true; peers carry bfdProfile only then.
 
-    Analysis2 §3.3: BFD disabled → no BFDProfile, bfdProfile absent from every peer.
+    ER-ORCH-012 NFR-3: BFD disabled → no BFDProfile, bfdProfile absent from every peer.
     BFD enabled → one shared BFDProfile, every peer references it.
     """
     summary = "BFDProfile rendered only when bfd.enabled=true; bfdProfile on peers only then"
@@ -609,7 +634,7 @@ def check_metallb_bgp_bfd_profile_conditional(host) -> dict[str, Any]:
         peer_items = peers_payload.get("items", [])
         bfd_payload = remote_json(
             host, control,
-            "kubectl get bfdprofiles.metallb.io -n metallb-system -o json",
+            PXEBOOT_COMMANDS["metallb_bfd_profiles"],
         )
         bfd_items = bfd_payload.get("items", [])
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:

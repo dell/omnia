@@ -106,12 +106,17 @@ Networks:
 #                         BFD control packets.
 #   - transmit_interval:  ms, 10-60000 (default: 300). Desired transmit interval.
 #   - detect_multiplier:  2-255 (default: 3). Failover = multiplier x interval (900 ms).
-# - speakers:  BGP speaker nodes as [admin_ip, bgp_id] pairs (required, AC-026, AC-027).
+# - speakers:  BGP speaker nodes (required, AC-026, AC-027). Each entry is one of:
+#              - "10.40.2.114"                  — bare admin IP; bgp_id defaults to admin IP.
+#              - ["10.40.2.114"]                — single-element list; same default.
+#              - ["10.40.2.114", "10.255.2.114"] — explicit [admin_ip, bgp_id] pair.
+#              Hostnames are also accepted (resolved to admin IP from PXE mapping).
 #              Every subnet that holds Kubernetes worker nodes needs 1-2 speakers (0 or >2 =
 #              error, 1 = warning, no redundancy). A subnet with only control-plane nodes
 #              needs none. bgp_id is a 32-bit IPv4 router ID
 #              (RFC 4271): must be unique across ALL speakers in the cluster (including
-#              both speakers of the same rack), must not be 0.0.0.0 or 255.255.255.255.
+#              both speakers of the same rack), must not be 0.0.0.0, 255.255.255.255, or
+#              a subnet gateway address.
 #              Tip: use an address from a dedicated loopback range (e.g. 10.255.x.y) so
 #              each speaker has a stable, unique ID independent of its admin IP.
 #

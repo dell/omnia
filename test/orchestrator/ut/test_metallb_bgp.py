@@ -270,8 +270,7 @@ def test_a_worker_rack_without_a_speaker_stops_the_run_and_more_than_two_is_reje
     with pytest.raises(ValueError, match=r"more than 2 BGP speakers"):
         bgp.resolve_speakers(ROWS, DECLARED, [
             *SPEAKERS,
-            ["10.40.1.112", "10.255.1.113"],
-            ["10.40.2.117", "10.255.2.117"],
+            ["10.40.2.117", "10.255.2.117"],  # 3rd speaker in rack-2
         ])
 
 
@@ -514,20 +513,27 @@ def test_network_spec_schema_accepts_the_bgp_block_and_rejects_bad_ones():
     validator.validate(spec)
     for good in (
         BGP,
+        # Explicit [admin_ip, bgp_id] pair
         {**BGP, "speakers": [["10.0.0.1", "10.255.0.1"]],
          "peers": [{"subnet": "10.40.3.0", "peer_asn": 65001}]},
+        # Bare string speaker (bgp_id defaults to admin IP)
+        {**BGP, "speakers": ["10.0.0.1"]},
+        # Single-element list speaker
+        {**BGP, "speakers": [["10.0.0.1"]]},
+        # Mixed forms
+        {**BGP, "speakers": ["10.0.0.1", ["10.0.0.2"], ["10.0.0.3", "10.255.0.3"]]},
     ):
         validator.validate({**spec, "k8s_bgp": good})
     for bad in (
         {"peer_asn": 65000},
         {"my_asn": 0},
         {"my_asn": 1, "extra": 1},
-        # speakers entry must be a 2-element array, not a plain string
-        {"my_asn": 1, "speakers": ["10.0.0.1"]},
         # bgp_id (second element) must match the IPv4 pattern
         {"my_asn": 1, "speakers": [["10.0.0.1", "not-an-ip"]]},
         # peers subnet must not include a prefix length
         {"my_asn": 1, "peers": [{"subnet": "10.40.3.0/24", "peer_asn": 1}]},
+        # more than 2 elements in a speaker array
+        {"my_asn": 1, "speakers": [["10.0.0.1", "10.255.0.1", "extra"]]},
     ):
         assert not validator.is_valid({**spec, "k8s_bgp": bad})
 
@@ -627,11 +633,7 @@ def test_many_declared_subnets_with_few_nodes_accepted():
 @pytest.mark.parametrize(
     ("entry", "match"),
     [
-        # V1 — bare string instead of [admin_ip, bgp_id] pair
-        ("10.40.2.114", "bgp_id is missing"),
-        # V1 — single-element list
-        (["10.40.2.114"], "bgp_id is missing"),
-        # V7 — bgp_id not a valid IPv4 string
+        # V7 — explicit bgp_id not a valid IPv4 string
         (["10.40.2.114", "not-an-ip"], "not a valid IPv4"),
         # V7 — malformed: too few octets
         (["10.40.2.114", "1.1.1"], "not a valid IPv4"),
@@ -641,10 +643,13 @@ def test_many_declared_subnets_with_few_nodes_accepted():
         (["10.40.2.114", "0.0.0.0"], "reserved"),
         # V8 — reserved 255.255.255.255
         (["10.40.2.114", "255.255.255.255"], "reserved"),
+        # V8b — bgp_id equals subnet gateway (ToR collision)
+        (["10.40.2.114", "10.40.2.1"], "gateway"),
+        (["10.40.3.122", "10.40.1.1"], "gateway"),
     ],
 )
 def test_bgp_id_malformed_entries_are_rejected(entry, match):
-    """ORCH_UT_458 (TC-UT-015): malformed or reserved bgp_id stops the run before any change."""
+    """ORCH_UT_458 (TC-UT-015): malformed, reserved, or gateway bgp_id stops the run."""
     with pytest.raises(ValueError, match=match):
         bgp.resolve_speakers(ROWS, DECLARED, [entry, ["10.40.3.122", "10.255.3.122"]])
 
@@ -680,11 +685,82 @@ def test_valid_bgp_id_pairs_are_accepted():
     assert ipaddress.ip_network("10.40.1.0/24") not in chosen
 
 
+def test_bare_string_speaker_defaults_bgp_id_to_admin_ip():
+    """ORCH_UT_470 (TC-UT-015): a bare string speaker uses admin IP as bgp_id."""
+    chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
+        "10.40.2.114",
+        "10.40.2.115",
+        "10.40.3.122",
+    ])
+    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
+    assert bgp_id_map["10.40.2.115"] == "10.40.2.115"
+    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
+    assert ipaddress.ip_network("10.40.1.0/24") not in chosen
+
+
+def test_single_element_list_speaker_defaults_bgp_id_to_admin_ip():
+    """ORCH_UT_471 (TC-UT-015): a single-element [admin_ip] list defaults bgp_id to admin IP."""
+    chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
+        ["10.40.2.114"],
+        ["10.40.2.115"],
+        ["10.40.3.122"],
+    ])
+    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
+    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
+
+
+def test_hostname_speaker_defaults_bgp_id_to_resolved_admin_ip():
+    """ORCH_UT_472 (TC-UT-015): a hostname speaker defaults bgp_id to its resolved admin IP."""
+    chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
+        "r2-w1",          # hostname for 10.40.2.114
+        "10.40.2.115",
+        ["r3-w1"],        # hostname for 10.40.3.122
+    ])
+    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
+    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
+
+
+def test_mixed_speaker_forms_accepted():
+    """ORCH_UT_473 (TC-UT-015): bare, single-list, pair and hostname forms mix freely."""
+    chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
+        "10.40.1.112",                          # bare string
+        ["10.40.2.114"],                         # single-element list
+        ["10.40.2.115", "10.255.2.115"],         # explicit pair
+        "r3-w1",                                 # hostname
+        ["10.40.3.124", "10.255.3.124"],         # explicit pair
+    ])
+    assert bgp_id_map["10.40.1.112"] == "10.40.1.112"
+    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
+    assert bgp_id_map["10.40.2.115"] == "10.255.2.115"
+    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
+    assert bgp_id_map["10.40.3.124"] == "10.255.3.124"
+
+
+def test_duplicate_node_by_ip_and_hostname_is_rejected():
+    """ORCH_UT_474 (TC-UT-015): same node listed by IP and hostname is rejected."""
+    with pytest.raises(ValueError, match="resolves to the same node"):
+        bgp.resolve_speakers(ROWS, DECLARED, [
+            ["10.40.2.114", "10.255.2.114"],
+            ["r2-w1", "10.255.9.9"],  # r2-w1 resolves to 10.40.2.114
+            ["10.40.3.122", "10.255.3.122"],
+        ])
+
+
+def test_defaulted_bgp_id_collision_with_explicit_is_rejected():
+    """ORCH_UT_475 (TC-UT-015): a defaulted bgp_id equal to another's explicit one is a duplicate."""
+    with pytest.raises(ValueError, match="bgp_id 10.40.2.114"):
+        bgp.resolve_speakers(ROWS, DECLARED, [
+            ["10.40.2.115", "10.40.2.114"],  # explicit bgp_id = 10.40.2.114's admin IP
+            "10.40.2.114",                    # defaults to 10.40.2.114
+            ["10.40.3.122", "10.255.3.122"],
+        ])
+
+
 def test_per_speaker_bgp_peer_name_is_unique_per_speaker():
-    """ORCH_UT_461 (TC-UT-015): _speaker_peer_name produces distinct names for two speakers in one rack."""
+    """ORCH_UT_461 (TC-UT-015): speaker_peer_name produces distinct names for two speakers in one rack."""
     net = ipaddress.ip_network("10.40.2.0/24")
-    name1 = bgp._speaker_peer_name(net, "10.40.2.114")
-    name2 = bgp._speaker_peer_name(net, "10.40.2.115")
+    name1 = bgp.speaker_peer_name(net, "10.40.2.114")
+    name2 = bgp.speaker_peer_name(net, "10.40.2.115")
     assert name1 != name2
     assert name1 == "tor-10-40-2-0-24-10-40-2-114"
     assert name2 == "tor-10-40-2-0-24-10-40-2-115"
@@ -753,16 +829,14 @@ def test_bfd_validation_runs_before_speaker_resolution():
 
 def test_network_spec_schema_accepts_valid_bfd_and_rejects_bad_bfd():
     """ORCH_UT_469 (TC-UT-015): schema validates bfd block ranges."""
-    import json as _json
-    from pathlib import Path as _Path
-    schema = _json.loads(
-        (_Path(__file__).resolve().parents[3] /
-         "src/orchestrator/plugins/module_utils/orchestrator_validation/schema/network_spec.json"
+    schema = json.loads(
+        (ORCHESTRATOR_ROOT
+         / "plugins/module_utils/orchestrator_validation/schema/network_spec.json"
          ).read_text()
     )
     validator = jsonschema.Draft7Validator(schema)
     spec = yaml.safe_load(
-        (_Path(__file__).resolve().parents[3] / "src/orchestrator/input/network_spec.yml").read_text()
+        (ORCHESTRATOR_ROOT / "input" / "network_spec.yml").read_text()
     )
     # Good: bfd block with all keys valid
     good = {**BGP, "bfd": {"enabled": True, "receive_interval": 300,
@@ -779,5 +853,3 @@ def test_network_spec_schema_accepts_valid_bfd_and_rejects_bad_bfd():
     ):
         assert not validator.is_valid({**spec, "k8s_bgp": {**BGP, "bfd": bad_bfd}}), \
             f"expected schema to reject: {bad_bfd}"
-
-

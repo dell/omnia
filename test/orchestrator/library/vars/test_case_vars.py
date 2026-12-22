@@ -2420,7 +2420,7 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
 # FVT test-cases added by story ER-ORCH-012-bgp-id-and-per-speaker-peers
 # ---------------------------------------------------------------------------
 FVT_BGP_PEER_TEST_CASES: dict[str, dict[str, str]] = {
-    # TC-FVT-038 (Analysis2 §8.3): one BGPPeer per speaker on a live cluster
+    # TC-FVT-038 (AC-026): one BGPPeer per speaker on a live cluster
     "metallb_bgp_one_peer_per_speaker": {
         "id": "ORCH_FVT_PXEBOOT_V923",
         "title": (

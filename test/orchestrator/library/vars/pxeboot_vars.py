@@ -1077,6 +1077,10 @@ PXEBOOT_COMMANDS: dict[str, str] = {
         "KUBECONFIG=/etc/kubernetes/admin.conf "
         "kubectl get bgppeers.metallb.io -n metallb-system -o json"
     ),
+    "metallb_bfd_profiles": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get bfdprofiles.metallb.io -n metallb-system -o json"
+    ),
     "metallb_bgp_advertisements": (
         "KUBECONFIG=/etc/kubernetes/admin.conf "
         "kubectl get bgpadvertisements.metallb.io -o json"

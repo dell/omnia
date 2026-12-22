@@ -234,7 +234,7 @@ def test_metallb_bgp_speaker_removal(host):
 def test_metallb_bgp_one_peer_per_speaker(host):
     """BGPPeer count equals speaker count; each has routerID, selector, no stale peers.
 
-    Covers ER-ORCH-012 TC-FVT-038 (Analysis2 §8.3, AC-026):
+    Covers ER-ORCH-012 TC-FVT-038 (AC-026):
     1. BGPPeer count equals the number of k8s_bgp.speakers.
     2. Sorted routerID list equals sorted bgp_id values from input; all distinct.
     3. Each peer's nodeSelector includes subnet, bgp-speaker, and bgp-speaker-ip labels.
@@ -258,7 +258,7 @@ def test_metallb_bgp_one_peer_per_speaker(host):
 def test_metallb_bgp_bfd_profile_conditional(host):
     """BFDProfile rendered only when bfd.enabled=true; peers reference it only then.
 
-    Covers ER-ORCH-012 TC-FVT-039 (Analysis2 §3.3):
+    Covers ER-ORCH-012 TC-FVT-039 (NFR-3):
     - bfd.enabled=false (default): no BFDProfile resource; bfdProfile absent from every peer.
     - bfd.enabled=true: exactly one BFDProfile resource; every peer carries bfdProfile.
     - BFDProfile values (receiveInterval, transmitInterval, detectMultiplier) match input.
@@ -280,7 +280,7 @@ def test_metallb_bgp_bfd_profile_conditional(host):
 def test_metallb_bgp_speaker_ip_label(host):
     """omnia.dell.com/bgp-speaker-ip present on speaker nodes and absent elsewhere.
 
-    Covers ER-ORCH-012 TC-FVT-040 (Analysis2 §3.2):
+    Covers ER-ORCH-012 TC-FVT-040 (AC-026, FR-7):
     - Every speaker node carries bgp-speaker-ip equal to its node name with dots→dashes.
     - Non-speaker Kubernetes nodes do not carry bgp-speaker-ip.
     Skipped on flat clusters.

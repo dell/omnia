@@ -273,20 +273,28 @@
         },
         "speakers": {
           "type": "array",
-          "description": "Speaker nodes as [admin_ip, bgp_id] pairs (AC-026, AC-027). bgp_id is the BGP router ID in IPv4 dotted-decimal form; must be unique cluster-wide.",
+          "description": "Speaker nodes. Each entry is a bare admin IP string, a single-element [admin_ip] list, or an [admin_ip, bgp_id] pair. bgp_id defaults to the admin IP when omitted.",
           "items": {
-            "type": "array",
-            "description": "Exactly [admin_ip, bgp_id]. bgp_id validated as IPv4 dotted-decimal.",
-            "items": [
-              {"type": "string", "description": "Speaker node admin IP (IPv4)."},
+            "oneOf": [
               {
                 "type": "string",
-                "description": "BGP router ID, IPv4 dotted-decimal. Must be unique across all speakers; not 0.0.0.0 or 255.255.255.255.",
-                "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+                "description": "Bare admin IP or hostname; bgp_id defaults to the resolved admin IP."
+              },
+              {
+                "type": "array",
+                "description": "[admin_ip] or [admin_ip, bgp_id]. bgp_id defaults to admin_ip when omitted.",
+                "items": [
+                  {"type": "string", "description": "Speaker node admin IP or hostname."},
+                  {
+                    "type": "string",
+                    "description": "BGP router ID, IPv4 dotted-decimal. Must be unique across all speakers; not 0.0.0.0 or 255.255.255.255.",
+                    "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9]{1,2})$"
+                  }
+                ],
+                "minItems": 1,
+                "maxItems": 2
               }
-            ],
-            "minItems": 2,
-            "maxItems": 2
+            ]
           }
         }
       },
