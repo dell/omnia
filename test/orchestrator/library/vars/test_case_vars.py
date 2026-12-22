@@ -2000,7 +2000,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "fg_integration_matrix": {
         "id": "ORCH_FVT_PXEBOOT_V730",
-        "title": "Verify integration matrix deployment combinations (pure-FG, mixed, hybrid across x86_64 and aarch64)",
+        "title": (
+            "Verify integration matrix deployment combinations "
+            "(pure-FG, mixed, hybrid across x86_64 and aarch64)"
+        ),
         "component": "FG integration matrix",
     },
     "fg_reference_slurm_node": {
@@ -2021,12 +2024,18 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     "fg_manage_configure_contract": {
         "id": "ORCH_FVT_PXEBOOT_V734",
         "component": "FG manage configure contract",
-        "title": "Playbook contract: configure routes BSS and metadata without re-registration (static, no live run)",
+        "title": (
+            "Playbook contract: configure routes BSS and metadata without "
+            "re-registration (static, no live run)"
+        ),
     },
     "fg_manage_image_override_contract": {
         "id": "ORCH_FVT_PXEBOOT_V735",
         "component": "FG manage image override contract",
-        "title": "Playbook contract: image_override bypasses the build_status image gate (static, no live run)",
+        "title": (
+            "Playbook contract: image_override bypasses the build_status image "
+            "gate (static, no live run)"
+        ),
     },
     "fg_active_deployment_cell": {
         "id": "ORCH_FVT_PXEBOOT_V737",
@@ -2036,7 +2045,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     "fg_manage_remove_contract": {
         "id": "ORCH_FVT_PXEBOOT_V736",
         "component": "FG manage remove contract",
-        "title": "Playbook contract: remove targets metadata, BSS and SMD group in order (static, no live run)",
+        "title": (
+            "Playbook contract: remove targets metadata, BSS and SMD group in "
+            "order (static, no live run)"
+        ),
     },
 }
 
