@@ -72,10 +72,9 @@
 
 # Resolve pxe_mapping_file_path for the cleanup flow. During provisioning this
 # variable is set by orchestrator_setup, but the standalone cleanup entry point
-# does not include that role. Without this, the HAProxy-mode CP IP override in
-# cleanup_local_storage.yml silently fails (the PXE CSV is never read), leaving
-# cleanup_kube_vip set to the configured VIP — which is unreachable in HAProxy
-# mode and causes a timeout on the API reachability check.
+# does not include that role. cleanup_local_storage.yml reads the PXE mapping to find the
+# control-plane nodes it can use as the Kubernetes API host; without the path it would
+# have only the configured floating address, which nothing answers in HAProxy mode.
 - name: Load orchestrator configuration for PXE mapping path
   ansible.builtin.include_vars:
     file: "{{ hostvars['localhost']['omnia_project_input_dir'] }}/orchestrator_config.yml"
