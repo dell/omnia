@@ -419,6 +419,12 @@ from .metallb_nft_func import (
     check_metallb_bgp_rerun_idempotency,
     check_metallb_rendered_no_credentials,
 )
+from .external_ip_range_precheck_func import (
+    check_external_ip_range_dedicated_subnet_passes,
+    check_external_ip_range_overlap_rejected,
+    check_external_ip_range_list_rejected,
+    check_external_ip_range_flat_mode_placement,
+)
 from .nft_func import (
     check_clean_baseline,
     check_cleanup_idempotency,
@@ -833,6 +839,10 @@ __all__ = [
     "check_metallb_bgp_speaker_removal",
     "check_metallb_bgp_telemetry_lb_reachable",
     "check_metallb_rendered_no_credentials",
+    "check_external_ip_range_dedicated_subnet_passes",
+    "check_external_ip_range_overlap_rejected",
+    "check_external_ip_range_list_rejected",
+    "check_external_ip_range_flat_mode_placement",
     "check_metadata_groups",
     "check_metadata_instances",
     "check_minimal_os_additional_packages",
