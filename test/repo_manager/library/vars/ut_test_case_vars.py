@@ -914,20 +914,21 @@ UT_TEST_CASE_IDS = {
             424: "test_template_markup_is_still_rendered",
         },
     ),
-    # ── SSH host-key checking (CG-159, CG-391/392/393) ─────────────────────
+    # ── SSH host-key checking ───────────────────────────────────────────────
     **_class_cases(
         "test_ssh_host_key_checking.py",
         "HostKeyCheckingTests",
         {
             552: "test_no_ansible_cfg_disables_host_key_checking",
             553: "test_at_least_one_ansible_cfg_exists",
+            554: "test_no_strict_host_key_checking_disabled",
         },
     ),
     **_class_cases(
         "test_ssh_host_key_checking.py",
-        "CleanupValidateConnectionTests",
+        "PlaybookLocalConnectionTests",
         {
-            554: "test_oim_play_uses_local_connection",
+            555: "test_all_plays_use_localhost_or_local_connection",
         },
     ),
 }
