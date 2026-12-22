@@ -1063,6 +1063,23 @@ UT_TEST_CASE_IDS = {
             566: "test_bad_os_version_returns_failed_result",
         },
     ),
+    # ── SSH host-key checking ───────────────────────────────────────────────
+    **_class_cases(
+        "test_ssh_host_key_checking.py",
+        "HostKeyCheckingTests",
+        {
+            567: "test_no_ansible_cfg_disables_host_key_checking",
+            568: "test_at_least_one_ansible_cfg_exists",
+            569: "test_no_strict_host_key_checking_disabled",
+        },
+    ),
+    **_class_cases(
+        "test_ssh_host_key_checking.py",
+        "PlaybookLocalConnectionTests",
+        {
+            570: "test_all_plays_use_localhost_or_local_connection",
+        },
+    ),
 }
 
 
