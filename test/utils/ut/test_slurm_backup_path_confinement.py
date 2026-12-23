@@ -50,6 +50,22 @@ NFS_VALIDATION_TASKS = (
     / "tasks"
     / "main.yml"
 )
+ISO_CREATION_TASKS = (
+    REPO_ROOT
+    / "src"
+    / "utils"
+    / "roles"
+    / "iso_creation"
+    / "tasks"
+    / "main.yml"
+)
+INSTALL_OS_PLAYBOOK = (
+    REPO_ROOT
+    / "src"
+    / "utils"
+    / "playbooks"
+    / "install_os.yml"
+)
 
 
 def _load_yaml_docs(path: Path) -> list:
@@ -365,3 +381,59 @@ class TestNfsServerQuoting:
                 t.get("ansible.builtin.shell", "")
             ).lower()
         ]
+
+
+# --------------------------------------------------------------------- #
+#  Sibling file coverage: every utils file that greps _nfs_server must   #
+#  use the same safe pattern (CG-81 follow-up)                          #
+# --------------------------------------------------------------------- #
+_NFS_GREP_FILES = [
+    ("validate_install_os_config", NFS_VALIDATION_TASKS),
+    ("iso_creation", ISO_CREATION_TASKS),
+    ("install_os", INSTALL_OS_PLAYBOOK),
+]
+
+
+@pytest.fixture(scope="module", params=_NFS_GREP_FILES, ids=lambda p: p[0])
+def nfs_file_content(request):
+    """Return (label, raw_text) for each file that greps _nfs_server."""
+    label, path = request.param
+    return label, path.read_text(encoding="utf-8")
+
+
+class TestNfsGrepConsistency:
+    """Every utils file that greps mount output for _nfs_server must use
+    the safe ``grep -F -- {{ (_nfs_server ~ ':') | quote }}`` form."""
+
+    def test_no_unquoted_nfs_grep(self, nfs_file_content):
+        """The old unquoted pattern must not appear in any utils file."""
+        label, raw = nfs_file_content
+        assert "grep '{{ _nfs_server }}:'" not in raw, (
+            f"SECURITY [{label}]: unquoted grep pattern found — "
+            f"must use grep -F -- {{{{ (_nfs_server ~ ':') | quote }}}}"
+        )
+
+    def test_no_double_quoted_nfs_grep(self, nfs_file_content):
+        """The | quote output must not be wrapped in double quotes."""
+        label, raw = nfs_file_content
+        assert '"{{ _nfs_server | quote }}"' not in raw, (
+            f"SECURITY [{label}]: | quote inside double quotes — "
+            f"shell still expands $(...)"
+        )
+
+    def test_uses_grep_fixed_string(self, nfs_file_content):
+        """Every NFS grep must use -F for fixed-string matching."""
+        label, raw = nfs_file_content
+        import re  # pylint: disable=import-outside-toplevel
+        # Find all lines that grep for _nfs_server
+        nfs_grep_lines = [
+            line.strip() for line in raw.splitlines()
+            if "grep" in line and "_nfs_server" in line
+        ]
+        for line in nfs_grep_lines:
+            assert "grep -F" in line, (
+                f"[{label}]: NFS grep must use -F flag, got: {line}"
+            )
+            assert "| quote" in line, (
+                f"[{label}]: NFS grep must use | quote filter, got: {line}"
+            )
