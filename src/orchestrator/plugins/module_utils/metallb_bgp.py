@@ -57,8 +57,13 @@ BFD_INTERVAL_MIN = 10
 BFD_INTERVAL_MAX = 60000
 BFD_MULTIPLIER_MIN = 2
 BFD_MULTIPLIER_MAX = 255
-BGP_HOLD_TIME = "90s"
-BGP_KEEPALIVE_TIME = "30s"
+# When BFD is on, the hold timer is relaxed (BFD does sub-second detection).
+# When BFD is off, the hold timer is tightened so session failover is ~9 s
+# instead of 90 s (MetalLB minimum holdTime is 3 s).
+BGP_HOLD_TIME_BFD_ON = "90s"
+BGP_KEEPALIVE_TIME_BFD_ON = "30s"
+BGP_HOLD_TIME_BFD_OFF = "9s"
+BGP_KEEPALIVE_TIME_BFD_OFF = "3s"
 # Marks the BGPPeers Omnia owns so stale peers can be identified during pruning.
 MANAGED_BY_LABEL = "app.kubernetes.io/managed-by"
 MANAGED_BY = "omnia"
@@ -250,41 +255,35 @@ def resolve_peers(
 _RESERVED_BGP_IDS = frozenset({"0.0.0.0", "255.255.255.255"})  # nosec B104
 
 
-def normalize_speaker_entry(entry: Any) -> tuple[str, str | None]:
-    """Normalize a speaker entry to ``(node_id, bgp_id_or_none)``.
+def normalize_speaker_entry(entry: Any) -> tuple[str, str]:
+    """Normalize a speaker entry to ``(node_id, bgp_id)``.
 
-    Accepted forms (ER-ORCH-012 AC-026):
-    - ``"10.40.2.114"`` — bare string, bgp_id defaults to admin IP later.
-    - ``["10.40.2.114"]`` — single-element list, same default.
-    - ``["10.40.2.114", "10.255.2.114"]`` — explicit bgp_id pair.
-    - ``{node: "10.40.2.114", bgp_id: "10.255.2.114"}`` — structured map (normative).
-    - ``{node: "10.40.2.114"}`` — structured map without bgp_id; defaults to admin IP.
+    Only the structured map form is accepted (ER-ORCH-012 AC-026)::
+
+        {node: "10.40.2.114", bgp_id: "10.255.2.114"}
+
+    Both ``node`` and ``bgp_id`` are required.
     """
-    if isinstance(entry, str):
-        return entry.strip(), None
-    if isinstance(entry, Mapping):
-        node_id = str(entry.get("node", "")).strip()
-        if not node_id:
-            raise ValueError(
-                f"k8s_bgp.speakers entry {dict(entry)!r}: structured map must have a 'node' key."
-            )
-        bgp_id = str(entry["bgp_id"]).strip() if entry.get("bgp_id") else None
-        return node_id, bgp_id if bgp_id else None
-    if isinstance(entry, (list, tuple)):
-        if not entry:
-            raise ValueError("k8s_bgp.speakers entry is an empty list.")
-        if len(entry) > 2:
-            raise ValueError(
-                f"k8s_bgp.speakers entry {list(entry)!r}: list must have 1 or 2 elements "
-                "[admin_ip] or [admin_ip, bgp_id]."
-            )
-        node_id = str(entry[0]).strip()
-        bgp_id = str(entry[1]).strip() if len(entry) >= 2 else None
-        return node_id, bgp_id if bgp_id else None
-    raise ValueError(
-        f"k8s_bgp.speakers entry {entry!r}: must be a string, a list, or a "
-        "{{node, bgp_id}} map."
-    )
+    if not isinstance(entry, Mapping):
+        raise ValueError(
+            f"k8s_bgp.speakers entry {entry!r}: must be a {{node, bgp_id}} map."
+        )
+    node_id = str(entry.get("node", "")).strip()
+    if not node_id:
+        raise ValueError(
+            f"k8s_bgp.speakers entry {dict(entry)!r}: 'node' key is required."
+        )
+    raw = entry.get("bgp_id")
+    if raw is None:
+        raise ValueError(
+            f"k8s_bgp.speakers entry {dict(entry)!r}: 'bgp_id' key is required."
+        )
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError(
+            f"k8s_bgp.speakers entry {dict(entry)!r}: bgp_id must be a non-empty "
+            "IPv4 string."
+        )
+    return node_id, raw.strip()
 
 
 def _validate_bgp_ids(
@@ -294,35 +293,27 @@ def _validate_bgp_ids(
     """Return ``{input_id: bgp_id}`` after validating every speaker entry (AC-027).
 
     Rules (Python layer B):
-    - V7: when present, ``bgp_id`` is a valid IPv4 dotted-decimal string (strict).
+    - V7: ``bgp_id`` is a valid IPv4 dotted-decimal string (strict).
     - V8: ``bgp_id`` is not ``0.0.0.0`` or ``255.255.255.255`` (reserved).
     - V8b: ``bgp_id`` is not a subnet gateway address (ToR collision).
-    - V9: ``bgp_id`` is unique across ALL speakers, including defaulted values.
+    - V9: ``bgp_id`` is unique across ALL speakers.
 
-    When ``bgp_id`` is ``None`` the admin IP is used as the default; this default
-    is validated and checked for uniqueness the same way as an explicit value.
+    Both ``node`` and ``bgp_id`` are required in every speaker entry.
     Final uniqueness on resolved admin IPs runs in ``resolve_speakers``.
     """
     seen_ids: dict[str, str] = {}  # bgp_id -> "speakers[i] <node_id>"
     result: dict[str, str] = {}
     for idx, entry in enumerate(entries):
-        node_id, explicit_bgp_id = normalize_speaker_entry(entry)
+        node_id, bgp_id = normalize_speaker_entry(entry)
         label = f"speakers[{idx}] {node_id!r}"
-        # bgp_id defaults to the node identifier (resolved to admin IP later);
-        # if the node identifier looks like an IP, use it now.
-        bgp_id = explicit_bgp_id if explicit_bgp_id is not None else node_id
         # V7 — strict IPv4 dotted-decimal (ipaddress rejects leading zeros and non-IPv4)
         try:
             ipaddress.IPv4Address(bgp_id)
         except ValueError:
-            if explicit_bgp_id is not None:
-                raise ValueError(
-                    f"k8s_bgp.{label}: bgp_id {bgp_id!r} is not a valid IPv4 dotted-decimal "
-                    "router ID."
-                ) from None
-            # Bare hostname with no explicit bgp_id — will be resolved later
-            result[node_id] = ""  # placeholder; resolved after node matching
-            continue
+            raise ValueError(
+                f"k8s_bgp.{label}: bgp_id {bgp_id!r} is not a valid IPv4 dotted-decimal "
+                "router ID."
+            ) from None
         # V8 — not a reserved address
         if bgp_id in _RESERVED_BGP_IDS:
             raise ValueError(
@@ -353,10 +344,9 @@ def resolve_speakers(
 ) -> tuple[dict[ipaddress.IPv4Network, list[str]], dict[str, str], list[str]]:
     """Return speakers-by-subnet, bgp_id-by-admin-ip, and warnings about thin racks.
 
-    Accepted speaker entry forms:
-    - ``"10.40.2.114"`` — bare string; bgp_id defaults to the admin IP.
-    - ``["10.40.2.114"]`` — single-element list; same default.
-    - ``["10.40.2.114", "10.255.2.114"]`` — explicit bgp_id.
+    Each speaker entry must be a structured map with both keys::
+
+        {node: "10.40.2.114", bgp_id: "10.255.2.114"}
 
     ``bgp_id`` validation (IPv4 form, reserved, gateway collision, uniqueness)
     runs before any node matching so a bad input stops the run with a clear
@@ -388,48 +378,17 @@ def resolve_speakers(
             node_index[node["ADMIN_IP"]] = node["ADMIN_IP"]
             if node.get("HOSTNAME"):
                 node_index[node["HOSTNAME"]] = node["ADMIN_IP"]
-    # Resolve bgp_id_map keyed by admin IP; apply defaults for hostnames and bare IPs.
+    # Resolve bgp_id_map keyed by admin IP.
     bgp_id_map: dict[str, str] = {}
-    resolved_ids: dict[str, str] = {}  # bgp_id -> admin_ip (for duplicate detection)
     for idx, entry in enumerate(entries):
-        node_id = normalize_speaker_entry(entry)[0]
-        raw_id = raw_bgp_id_map.get(node_id, "")
+        node_id, bgp_id = normalize_speaker_entry(entry)
         admin_ip = node_index.get(node_id, node_id)
-        # Default bgp_id to admin IP when not explicitly set or when a hostname
-        # deferred resolution (empty placeholder from _validate_bgp_ids).
-        bgp_id = raw_id if raw_id else admin_ip
-        # Validate defaulted bgp_id the same way as explicit ones.
-        if not raw_id:
-            try:
-                ipaddress.IPv4Address(bgp_id)
-            except ValueError:
-                raise ValueError(
-                    f"k8s_bgp.speakers[{idx}] {node_id!r}: resolved admin IP {admin_ip!r} "
-                    "is not a valid IPv4 router ID and no explicit bgp_id was given."
-                ) from None
-            if bgp_id in _RESERVED_BGP_IDS:
-                raise ValueError(
-                    f"k8s_bgp.speakers[{idx}] {node_id!r}: defaulted bgp_id {bgp_id} "
-                    "is reserved and not allowed as a BGP router ID."
-                )
-            if bgp_id in gateway_ips:
-                raise ValueError(
-                    f"k8s_bgp.speakers[{idx}] {node_id!r}: defaulted bgp_id {bgp_id} "
-                    "is a subnet gateway address and must not be used as a BGP router ID."
-                )
         # Check for duplicate resolved admin IPs (same node listed twice).
         if admin_ip in bgp_id_map:
             raise ValueError(
                 f"k8s_bgp.speakers[{idx}] {node_id!r}: resolves to the same node as a "
                 f"previous entry ({admin_ip}); remove the duplicate."
             )
-        # Check for duplicate resolved bgp_ids (V9 on resolved values).
-        if bgp_id in resolved_ids and resolved_ids[bgp_id] != admin_ip:
-            raise ValueError(
-                f"bgp_id {bgp_id} is used by speakers for {resolved_ids[bgp_id]} and "
-                f"{admin_ip}; each speaker needs a unique bgp_id."
-            )
-        resolved_ids[bgp_id] = admin_ip
         bgp_id_map[admin_ip] = bgp_id
     empty = [
         str(network)
@@ -665,8 +624,8 @@ def render_bgp_resources(
                 "peerASN": peer["peer_asn"],
                 "peerAddress": peer["address"],
                 "routerID": bgp_id,
-                "holdTime": BGP_HOLD_TIME,
-                "keepaliveTime": BGP_KEEPALIVE_TIME,
+                "holdTime": BGP_HOLD_TIME_BFD_ON if bfd_config else BGP_HOLD_TIME_BFD_OFF,
+                "keepaliveTime": BGP_KEEPALIVE_TIME_BFD_ON if bfd_config else BGP_KEEPALIVE_TIME_BFD_OFF,
                 "nodeSelectors": [{"matchLabels": {
                     SUBNET_LABEL: peer["label"],
                     SPEAKER_LABEL: "true",

@@ -106,13 +106,11 @@ Networks:
 #                         BFD control packets.
 #   - transmit_interval:  ms, 10-60000 (default: 300). Desired transmit interval.
 #   - detect_multiplier:  2-255 (default: 3). Failover = multiplier x interval (900 ms).
-# - speakers:  BGP speaker nodes (required, AC-026, AC-027). Each entry is one of:
-#              - {node: "10.40.2.114", bgp_id: "10.255.2.114"} — structured map (normative).
-#              - {node: "10.40.2.114"}           — map without bgp_id; defaults to admin IP.
-#              - "10.40.2.114"                   — bare admin IP; bgp_id defaults to admin IP.
-#              - ["10.40.2.114"]                 — single-element list; same default.
-#              - ["10.40.2.114", "10.255.2.114"] — explicit [admin_ip, bgp_id] pair.
-#              Hostnames are also accepted (resolved to admin IP from PXE mapping).
+# - speakers:  BGP speaker nodes (required, AC-026, AC-027). Each entry is a map
+#              with two required keys:
+#                node:   admin IP or hostname of the speaker node.
+#                bgp_id: BGP router ID for this speaker (IPv4 dotted-decimal).
+#              Example: {node: "10.40.2.114", bgp_id: "10.255.2.114"}
 #              Every subnet that holds Kubernetes worker nodes needs 1-2 speakers (0 or >2 =
 #              error, 1 = warning, no redundancy). A subnet with only control-plane nodes
 #              needs none. bgp_id is a 32-bit IPv4 router ID
@@ -133,10 +131,16 @@ Networks:
 #     receive_interval: 300      # ms (default: 300)
 #     transmit_interval: 300     # ms (default: 300)
 #     detect_multiplier: 3       # failover = 3 x 300 ms = 900 ms (default: 3)
-#   speakers:                    # one [admin_ip, bgp_id] pair per speaker node
-#     - ["10.40.1.110", "10.255.1.110"]   # rack 1, speaker A
-#     - ["10.40.1.111", "10.255.1.111"]   # rack 1, speaker B
-#     - ["10.40.2.114", "10.255.2.114"]   # rack 2, speaker A
-#     - ["10.40.2.115", "10.255.2.115"]   # rack 2, speaker B
-#     - ["10.40.3.122", "10.255.3.122"]   # rack 3, speaker A
-#     - ["10.40.3.124", "10.255.3.124"]   # rack 3, speaker B
+#   speakers:
+#     - node: "10.40.1.110"               # rack 1, speaker A
+#       bgp_id: "10.255.1.110"
+#     - node: "10.40.1.111"               # rack 1, speaker B
+#       bgp_id: "10.255.1.111"
+#     - node: "10.40.2.114"               # rack 2, speaker A
+#       bgp_id: "10.255.2.114"
+#     - node: "10.40.2.115"               # rack 2, speaker B
+#       bgp_id: "10.255.2.115"
+#     - node: "10.40.3.122"               # rack 3, speaker A
+#       bgp_id: "10.255.3.122"
+#     - node: "10.40.3.124"               # rack 3, speaker B
+#       bgp_id: "10.255.3.124"

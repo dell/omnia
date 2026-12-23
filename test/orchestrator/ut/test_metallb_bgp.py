@@ -64,11 +64,11 @@ ROWS = [
 BGP = {"my_asn": 64513, "peer_asn": 65000}
 # Each entry is [admin_ip_or_hostname, bgp_id] (AC-026, AC-027).
 SPEAKERS = [
-    ["10.40.1.112", "10.255.1.112"],
-    ["10.40.2.114", "10.255.2.114"],
-    ["r2-w2",       "10.255.2.115"],
-    ["10.40.3.122", "10.255.3.122"],
-    ["10.40.3.124", "10.255.3.124"],
+    {"node": "10.40.1.112", "bgp_id": "10.255.1.112"},
+    {"node": "10.40.2.114", "bgp_id": "10.255.2.114"},
+    {"node": "r2-w2",       "bgp_id": "10.255.2.115"},
+    {"node": "10.40.3.122", "bgp_id": "10.255.3.122"},
+    {"node": "10.40.3.124", "bgp_id": "10.255.3.124"},
 ]
 DECLARED = bgp.declared_subnets(ADMIN)
 ACTIVE = {
@@ -260,25 +260,27 @@ def test_a_worker_rack_without_a_speaker_stops_the_run_and_more_than_two_is_reje
     """ORCH_UT_440: zero speakers in a worker rack fails; >2 in a rack fails (HLD 5.3 ToR limit)."""
     with pytest.raises(ValueError, match=r"10\.40\.3\.0/24 hold Kubernetes worker nodes but no BGP speaker"):
         bgp.resolve_speakers(ROWS, DECLARED, [
-            ["10.40.2.114", "10.255.2.114"], ["10.40.2.115", "10.255.2.115"],
+            {"node": "10.40.2.114", "bgp_id": "10.255.2.114"},
+            {"node": "10.40.2.115", "bgp_id": "10.255.2.115"},
         ])
     chosen, _, _ = bgp.resolve_speakers(ROWS, DECLARED, [
-        ["10.40.2.114", "10.255.2.114"], ["10.40.2.115", "10.255.2.115"],
-        ["10.40.3.122", "10.255.3.122"],
+        {"node": "10.40.2.114", "bgp_id": "10.255.2.114"},
+        {"node": "10.40.2.115", "bgp_id": "10.255.2.115"},
+        {"node": "10.40.3.122", "bgp_id": "10.255.3.122"},
     ])
     assert ipaddress.ip_network("10.40.1.0/24") not in chosen, "a control-plane-only rack needs no speaker"
     with pytest.raises(ValueError, match=r"more than 2 BGP speakers"):
         bgp.resolve_speakers(ROWS, DECLARED, [
             *SPEAKERS,
-            ["10.40.2.117", "10.255.2.117"],  # 3rd speaker in rack-2
+            {"node": "10.40.2.117", "bgp_id": "10.255.2.117"},  # 3rd speaker in rack-2
         ])
 
 
 @pytest.mark.parametrize(
     ("requested", "message"),
     [
-        ([*SPEAKERS, ["10.9.9.9", "10.255.9.9"]], "not a Kubernetes node"),
-        ([*SPEAKERS, ["10.40.1.200", "10.255.1.200"]], "not a Kubernetes node"),
+        ([*SPEAKERS, {"node": "10.9.9.9", "bgp_id": "10.255.9.9"}], "not a Kubernetes node"),
+        ([*SPEAKERS, {"node": "10.40.1.200", "bgp_id": "10.255.1.200"}], "not a Kubernetes node"),
     ],
 )
 def test_speaker_input_errors_are_still_rejected(requested, message):
@@ -372,7 +374,8 @@ def test_bgp_resources_match_the_er():
     assert peer_r2_s1["routerID"] == "10.255.2.114"
     # BFD disabled — bfdProfile key must NOT be present on any peer
     assert "bfdProfile" not in peer_r2_s1
-    assert (peer_r2_s1["holdTime"], peer_r2_s1["keepaliveTime"]) == ("90s", "30s")
+    # BFD off → tightened timers for ~9 s failover
+    assert (peer_r2_s1["holdTime"], peer_r2_s1["keepaliveTime"]) == ("9s", "3s")
     assert peer_r2_s1["nodeSelectors"] == [{"matchLabels": {
         "omnia.dell.com/subnet": "10.40.2.0-24",
         "omnia.dell.com/bgp-speaker": "true",
@@ -418,9 +421,43 @@ def test_bgp_resources_with_bfd_enabled():
     # Every BGPPeer references the shared BFDProfile
     bgp_peers = [d for d in docs if d["kind"] == "BGPPeer"]
     assert all(p["spec"]["bfdProfile"] == "tor-bfd" for p in bgp_peers)
+    # BFD on → relaxed timers (BFD does sub-second detection)
+    assert all(
+        (p["spec"]["holdTime"], p["spec"]["keepaliveTime"]) == ("90s", "30s")
+        for p in bgp_peers
+    )
     # Determinism: two runs produce identical output
     out2 = bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, bfd_config)
     assert bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, bfd_config) == out2
+
+
+def test_bgp_peer_timers_match_bfd_state():
+    """ORCH_UT_482: holdTime and keepaliveTime depend on BFD state.
+
+    BFD off → 9s/3s (~9 s failover via standard BGP hold timer).
+    BFD on  → 90s/30s (BFD handles sub-second detection; relaxed hold timer).
+    """
+    peers = bgp.resolve_peers(DECLARED, ACTIVE, BGP)
+    speakers_by_subnet, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
+    # BFD off
+    docs_off = list(yaml.safe_load_all(
+        bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, None)
+    ))
+    peers_off = [d for d in docs_off if d["kind"] == "BGPPeer"]
+    assert all(
+        (p["spec"]["holdTime"], p["spec"]["keepaliveTime"]) == ("9s", "3s")
+        for p in peers_off
+    ), "BFD off: expected holdTime=9s, keepaliveTime=3s"
+    # BFD on
+    bfd_config = {"receive_interval": 300, "transmit_interval": 300, "detect_multiplier": 3}
+    docs_on = list(yaml.safe_load_all(
+        bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, bfd_config)
+    ))
+    peers_on = [d for d in docs_on if d["kind"] == "BGPPeer"]
+    assert all(
+        (p["spec"]["holdTime"], p["spec"]["keepaliveTime"]) == ("90s", "30s")
+        for p in peers_on
+    ), "BFD on: expected holdTime=90s, keepaliveTime=30s"
 
 
 UPSTREAM = """
@@ -513,25 +550,15 @@ def test_network_spec_schema_accepts_the_bgp_block_and_rejects_bad_ones():
     validator.validate(spec)
     for good in (
         BGP,
-        # Explicit [admin_ip, bgp_id] pair
-        {**BGP, "speakers": [["10.0.0.1", "10.255.0.1"]],
-         "peers": [{"subnet": "10.40.3.0", "peer_asn": 65001}]},
-        # Bare string speaker (bgp_id defaults to admin IP)
-        {**BGP, "speakers": ["10.0.0.1"]},
-        # Single-element list speaker
-        {**BGP, "speakers": [["10.0.0.1"]]},
-        # Mixed forms
-        {**BGP, "speakers": ["10.0.0.1", ["10.0.0.2"], ["10.0.0.3", "10.255.0.3"]]},
-        # Structured map with bgp_id (normative form)
+        # Structured map with bgp_id — the only accepted form
         {**BGP, "speakers": [{"node": "10.0.0.1", "bgp_id": "10.255.0.1"}]},
-        # Structured map without bgp_id (defaults to admin IP)
-        {**BGP, "speakers": [{"node": "10.0.0.1"}]},
-        # Mixed forms including structured map
+        # With peers override
+        {**BGP, "speakers": [{"node": "10.0.0.1", "bgp_id": "10.255.0.1"}],
+         "peers": [{"subnet": "10.40.3.0", "peer_asn": 65001}]},
+        # Multiple speakers
         {**BGP, "speakers": [
             {"node": "10.0.0.1", "bgp_id": "10.255.0.1"},
-            "10.0.0.2",
-            ["10.0.0.3"],
-            ["10.0.0.4", "10.255.0.4"],
+            {"node": "10.0.0.2", "bgp_id": "10.255.0.2"},
         ]},
     ):
         validator.validate({**spec, "k8s_bgp": good})
@@ -539,18 +566,22 @@ def test_network_spec_schema_accepts_the_bgp_block_and_rejects_bad_ones():
         {"peer_asn": 65000},
         {"my_asn": 0},
         {"my_asn": 1, "extra": 1},
-        # bgp_id (second element) must match the IPv4 pattern
-        {"my_asn": 1, "speakers": [["10.0.0.1", "not-an-ip"]]},
+        # bare string speaker is no longer accepted
+        {"my_asn": 1, "speakers": ["10.0.0.1"]},
+        # list speaker is no longer accepted
+        {"my_asn": 1, "speakers": [["10.0.0.1", "10.255.0.1"]]},
         # peers subnet must not include a prefix length
         {"my_asn": 1, "peers": [{"subnet": "10.40.3.0/24", "peer_asn": 1}]},
-        # more than 2 elements in a speaker array
-        {"my_asn": 1, "speakers": [["10.0.0.1", "10.255.0.1", "extra"]]},
-        # bgp_id in structured map must match IPv4 pattern
+        # bgp_id must match IPv4 pattern
         {"my_asn": 1, "speakers": [{"node": "10.0.0.1", "bgp_id": "not-an-ip"}]},
-        # structured map with unknown key (additionalProperties: false)
+        # unknown key (additionalProperties: false)
         {"my_asn": 1, "speakers": [{"node": "10.0.0.1", "unknown": "x"}]},
         # leading zeros in bgp_id pattern
-        {"my_asn": 1, "speakers": [["10.0.0.1", "002.1.1.1"]]},
+        {"my_asn": 1, "speakers": [{"node": "10.0.0.1", "bgp_id": "002.1.1.1"}]},
+        # missing bgp_id
+        {"my_asn": 1, "speakers": [{"node": "10.0.0.1"}]},
+        # missing node
+        {"my_asn": 1, "speakers": [{"bgp_id": "10.255.0.1"}]},
     ):
         assert not validator.is_valid({**spec, "k8s_bgp": bad})
 
@@ -600,7 +631,7 @@ def test_split_topology_with_k8s_bgp_selects_bgp():
         {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.20", "HOSTNAME": "w-1"},
         {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.40.2.21", "HOSTNAME": "w-2"},
     ]
-    split_speakers = [["10.40.2.20", "10.255.2.20"], ["10.40.2.21", "10.255.2.21"]]
+    split_speakers = [{"node": "10.40.2.20", "bgp_id": "10.255.2.20"}, {"node": "10.40.2.21", "bgp_id": "10.255.2.21"}]
     errors, _ = bgp.validate_bgp_input(ADMIN, split_rows, {**BGP, "speakers": split_speakers})
     assert errors == []
     declared = bgp.declared_subnets(ADMIN)
@@ -636,7 +667,7 @@ def test_many_declared_subnets_with_few_nodes_accepted():
         {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.2.0.11", "HOSTNAME": "w-2"},
         {"FUNCTIONAL_GROUP_NAME": WK, "ADMIN_IP": "10.2.0.12", "HOSTNAME": "w-3"},
     ]
-    speakers = [["10.1.0.11", "10.255.1.11"], ["10.2.0.11", "10.255.2.11"]]
+    speakers = [{"node": "10.1.0.11", "bgp_id": "10.255.1.11"}, {"node": "10.2.0.11", "bgp_id": "10.255.2.11"}]
     bgp_config = {"my_asn": 64513, "peer_asn": 65000, "speakers": speakers}
     errors, _ = bgp.validate_bgp_input(admin_network, rows, bgp_config)
     assert errors == [], f"100 declared subnets with 4 nodes should pass, got: {errors}"
@@ -651,32 +682,32 @@ def test_many_declared_subnets_with_few_nodes_accepted():
     ("entry", "match"),
     [
         # V7 — explicit bgp_id not a valid IPv4 string
-        (["10.40.2.114", "not-an-ip"], "not a valid IPv4"),
+        ({"node": "10.40.2.114", "bgp_id": "not-an-ip"}, "not a valid IPv4"),
         # V7 — malformed: too few octets
-        (["10.40.2.114", "1.1.1"], "not a valid IPv4"),
+        ({"node": "10.40.2.114", "bgp_id": "1.1.1"}, "not a valid IPv4"),
         # V7 — malformed: octet out of range
-        (["10.40.2.114", "256.1.1.1"], "not a valid IPv4"),
+        ({"node": "10.40.2.114", "bgp_id": "256.1.1.1"}, "not a valid IPv4"),
         # V8 — reserved 0.0.0.0
-        (["10.40.2.114", "0.0.0.0"], "reserved"),
+        ({"node": "10.40.2.114", "bgp_id": "0.0.0.0"}, "reserved"),
         # V8 — reserved 255.255.255.255
-        (["10.40.2.114", "255.255.255.255"], "reserved"),
+        ({"node": "10.40.2.114", "bgp_id": "255.255.255.255"}, "reserved"),
         # V8b — bgp_id equals subnet gateway (ToR collision)
-        (["10.40.2.114", "10.40.2.1"], "gateway"),
-        (["10.40.3.122", "10.40.1.1"], "gateway"),
+        ({"node": "10.40.2.114", "bgp_id": "10.40.2.1"}, "gateway"),
+        ({"node": "10.40.3.122", "bgp_id": "10.40.1.1"}, "gateway"),
     ],
 )
 def test_bgp_id_malformed_entries_are_rejected(entry, match):
     """ORCH_UT_458 (TC-UT-015): malformed, reserved, or gateway bgp_id stops the run."""
     with pytest.raises(ValueError, match=match):
-        bgp.resolve_speakers(ROWS, DECLARED, [entry, ["10.40.3.122", "10.255.3.122"]])
+        bgp.resolve_speakers(ROWS, DECLARED, [entry, {"node": "10.40.3.122", "bgp_id": "10.255.3.122"}])
 
 
 def test_bgp_id_duplicate_across_racks_is_rejected():
     """ORCH_UT_459 (TC-UT-015): duplicate bgp_id across different racks names both speakers."""
     with pytest.raises(ValueError, match="10.255.2.114"):
         bgp.resolve_speakers(ROWS, DECLARED, [
-            ["10.40.2.114", "10.255.2.114"],
-            ["10.40.3.122", "10.255.2.114"],  # same bgp_id as above — different rack
+            {"node": "10.40.2.114", "bgp_id": "10.255.2.114"},
+            {"node": "10.40.3.122", "bgp_id": "10.255.2.114"},  # same bgp_id — different rack
         ])
 
 
@@ -684,162 +715,80 @@ def test_bgp_id_duplicate_within_same_rack_is_rejected():
     """ORCH_UT_463 (TC-UT-015): same bgp_id on both speakers of one rack is also rejected (V9)."""
     with pytest.raises(ValueError, match="10.255.2.1"):
         bgp.resolve_speakers(ROWS, DECLARED, [
-            ["10.40.2.114", "10.255.2.1"],
-            ["10.40.2.115", "10.255.2.1"],  # same rack, same bgp_id
-            ["10.40.3.122", "10.255.3.1"],
+            {"node": "10.40.2.114", "bgp_id": "10.255.2.1"},
+            {"node": "10.40.2.115", "bgp_id": "10.255.2.1"},  # same rack, same bgp_id
+            {"node": "10.40.3.122", "bgp_id": "10.255.3.1"},
         ])
 
 
-def test_valid_bgp_id_pairs_are_accepted():
-    """ORCH_UT_460 (TC-UT-015): well-formed unique bgp_id pairs pass without error."""
-    chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
-        ["10.40.2.114", "10.255.2.114"],
-        ["10.40.2.115", "10.255.2.115"],
-        ["10.40.3.122", "10.255.3.122"],
-    ])
-    assert bgp_id_map["10.40.2.114"] == "10.255.2.114"
-    assert bgp_id_map["10.40.3.122"] == "10.255.3.122"
-    assert ipaddress.ip_network("10.40.1.0/24") not in chosen
-
-
-def test_bare_string_speaker_defaults_bgp_id_to_admin_ip():
-    """ORCH_UT_470 (TC-UT-015): a bare string speaker uses admin IP as bgp_id."""
-    chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
-        "10.40.2.114",
-        "10.40.2.115",
-        "10.40.3.122",
-    ])
-    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
-    assert bgp_id_map["10.40.2.115"] == "10.40.2.115"
-    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
-    assert ipaddress.ip_network("10.40.1.0/24") not in chosen
-
-
-def test_single_element_list_speaker_defaults_bgp_id_to_admin_ip():
-    """ORCH_UT_471 (TC-UT-015): a single-element [admin_ip] list defaults bgp_id to admin IP."""
-    chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
-        ["10.40.2.114"],
-        ["10.40.2.115"],
-        ["10.40.3.122"],
-    ])
-    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
-    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
-
-
-def test_hostname_speaker_defaults_bgp_id_to_resolved_admin_ip():
-    """ORCH_UT_472 (TC-UT-015): a hostname speaker defaults bgp_id to its resolved admin IP."""
-    _, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
-        "r2-w1",          # hostname for 10.40.2.114
-        "10.40.2.115",
-        ["r3-w1"],        # hostname for 10.40.3.122
-    ])
-    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
-    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
-
-
-def test_mixed_speaker_forms_accepted():
-    """ORCH_UT_473 (TC-UT-015): all five forms mix freely in one speakers list."""
-    _, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
-        {"node": "10.40.1.112", "bgp_id": "10.255.1.112"},  # structured map
-        "10.40.2.114",                                        # bare string
-        ["10.40.2.115", "10.255.2.115"],                       # explicit pair
-        {"node": "r3-w1"},                                     # map with hostname
-        ["10.40.3.124"],                                       # single-element list
-    ])
-    assert bgp_id_map["10.40.1.112"] == "10.255.1.112"
-    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
-    assert bgp_id_map["10.40.2.115"] == "10.255.2.115"
-    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
-    assert bgp_id_map["10.40.3.124"] == "10.40.3.124"
-
-
-def test_duplicate_node_by_ip_and_hostname_is_rejected():
-    """ORCH_UT_474 (TC-UT-015): same node listed by IP and hostname is rejected."""
-    with pytest.raises(ValueError, match="resolves to the same node"):
-        bgp.resolve_speakers(ROWS, DECLARED, [
-            ["10.40.2.114", "10.255.2.114"],
-            ["r2-w1", "10.255.9.9"],  # r2-w1 resolves to 10.40.2.114
-            ["10.40.3.122", "10.255.3.122"],
-        ])
-
-
-def test_defaulted_bgp_id_collision_with_explicit_is_rejected():
-    """ORCH_UT_475 (TC-UT-015): a defaulted bgp_id equal to another's explicit one is a duplicate."""
-    with pytest.raises(ValueError, match="bgp_id 10.40.2.114"):
-        bgp.resolve_speakers(ROWS, DECLARED, [
-            ["10.40.2.115", "10.40.2.114"],  # explicit bgp_id = 10.40.2.114's admin IP
-            "10.40.2.114",                    # defaults to 10.40.2.114
-            ["10.40.3.122", "10.255.3.122"],
-        ])
-
-
-def test_structured_map_speaker_with_bgp_id():
-    """ORCH_UT_476 (TC-UT-015): {node, bgp_id} map form is accepted (normative form per ER)."""
+def test_valid_bgp_id_maps_are_accepted():
+    """ORCH_UT_460 (TC-UT-015): well-formed unique {node, bgp_id} maps pass without error."""
     chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
         {"node": "10.40.2.114", "bgp_id": "10.255.2.114"},
         {"node": "10.40.2.115", "bgp_id": "10.255.2.115"},
         {"node": "10.40.3.122", "bgp_id": "10.255.3.122"},
     ])
     assert bgp_id_map["10.40.2.114"] == "10.255.2.114"
-    assert bgp_id_map["10.40.2.115"] == "10.255.2.115"
+    assert bgp_id_map["10.40.3.122"] == "10.255.3.122"
+    assert ipaddress.ip_network("10.40.1.0/24") not in chosen
+
+
+def test_bare_string_speaker_is_rejected():
+    """ORCH_UT_470 (TC-UT-015): a bare string is no longer accepted."""
+    with pytest.raises(ValueError, match=r"\{node, bgp_id\} map"):
+        bgp.normalize_speaker_entry("10.40.2.114")
+
+
+def test_list_speaker_is_rejected():
+    """ORCH_UT_471 (TC-UT-015): list forms are no longer accepted."""
+    with pytest.raises(ValueError, match=r"\{node, bgp_id\} map"):
+        bgp.normalize_speaker_entry(["10.40.2.114", "10.255.2.114"])
+    with pytest.raises(ValueError, match=r"\{node, bgp_id\} map"):
+        bgp.normalize_speaker_entry(["10.40.2.114"])
+
+
+def test_hostname_in_map_speaker_is_accepted():
+    """ORCH_UT_472 (TC-UT-015): a hostname in the map's node key is resolved to admin IP."""
+    _, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
+        {"node": "r2-w1", "bgp_id": "10.255.2.114"},  # hostname for 10.40.2.114
+        {"node": "10.40.2.115", "bgp_id": "10.255.2.115"},
+        {"node": "r3-w1", "bgp_id": "10.255.3.122"},  # hostname for 10.40.3.122
+    ])
+    assert bgp_id_map["10.40.2.114"] == "10.255.2.114"
     assert bgp_id_map["10.40.3.122"] == "10.255.3.122"
 
 
-def test_structured_map_speaker_without_bgp_id():
-    """ORCH_UT_477 (TC-UT-015): {node} map without bgp_id defaults to admin IP."""
-    chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
-        {"node": "10.40.2.114"},
-        {"node": "10.40.2.115"},
-        {"node": "10.40.3.122"},
-    ])
-    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
-    assert bgp_id_map["10.40.2.115"] == "10.40.2.115"
-    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
-
-
-def test_structured_map_with_hostname():
-    """ORCH_UT_478 (TC-UT-015): {node} with hostname resolves to admin IP for bgp_id default."""
-    chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
-        {"node": "r2-w1"},
-        {"node": "10.40.2.115"},
-        {"node": "r3-w1"},
-    ])
-    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
-    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
+def test_duplicate_node_by_ip_and_hostname_is_rejected():
+    """ORCH_UT_474 (TC-UT-015): same node listed by IP and hostname is rejected."""
+    with pytest.raises(ValueError, match="resolves to the same node"):
+        bgp.resolve_speakers(ROWS, DECLARED, [
+            {"node": "10.40.2.114", "bgp_id": "10.255.2.114"},
+            {"node": "r2-w1", "bgp_id": "10.255.9.9"},  # r2-w1 resolves to 10.40.2.114
+            {"node": "10.40.3.122", "bgp_id": "10.255.3.122"},
+        ])
 
 
 def test_structured_map_missing_node_key_is_rejected():
     """ORCH_UT_479 (TC-UT-015): a dict without 'node' key is rejected."""
-    with pytest.raises(ValueError, match="must have a 'node' key"):
+    with pytest.raises(ValueError, match="'node' key is required"):
         bgp.resolve_speakers(ROWS, DECLARED, [
             {"bgp_id": "10.255.2.114"},  # missing 'node'
             {"node": "10.40.3.122", "bgp_id": "10.255.3.122"},
         ])
 
 
-def test_mixed_forms_including_structured_map():
-    """ORCH_UT_480 (TC-UT-015): all five forms mix freely in one speakers list."""
-    chosen, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
-        {"node": "10.40.1.112", "bgp_id": "10.255.1.112"},  # structured map
-        "10.40.2.114",                                        # bare string
-        ["10.40.2.115", "10.255.2.115"],                       # pair
-        {"node": "r3-w1"},                                     # map with hostname
-        ["10.40.3.124"],                                       # single-element list
-    ])
-    assert bgp_id_map["10.40.1.112"] == "10.255.1.112"
-    assert bgp_id_map["10.40.2.114"] == "10.40.2.114"
-    assert bgp_id_map["10.40.2.115"] == "10.255.2.115"
-    assert bgp_id_map["10.40.3.122"] == "10.40.3.122"
-    assert bgp_id_map["10.40.3.124"] == "10.40.3.124"
+def test_structured_map_missing_bgp_id_key_is_rejected():
+    """ORCH_UT_477 (TC-UT-015): a dict without 'bgp_id' key is rejected."""
+    with pytest.raises(ValueError, match="'bgp_id' key is required"):
+        bgp.normalize_speaker_entry({"node": "10.40.2.114"})
 
 
-def test_list_with_three_elements_is_rejected():
-    """ORCH_UT_481 (TC-UT-015): a list with >2 elements is rejected (not silently ignored)."""
-    with pytest.raises(ValueError, match="1 or 2 elements"):
-        bgp.resolve_speakers(ROWS, DECLARED, [
-            ["10.40.2.114", "10.255.2.114", "extra"],
-            ["10.40.3.122", "10.255.3.122"],
-        ])
+def test_empty_bgp_id_is_rejected():
+    """ORCH_UT_483 (TC-UT-015 / FR-7): empty-string and non-string bgp_id are rejected."""
+    with pytest.raises(ValueError, match="non-empty IPv4 string"):
+        bgp.normalize_speaker_entry({"node": "10.40.2.114", "bgp_id": ""})
+    with pytest.raises(ValueError, match="non-empty IPv4 string"):
+        bgp.normalize_speaker_entry({"node": "10.40.2.114", "bgp_id": 0})
 
 
 def test_per_speaker_bgp_peer_name_is_unique_per_speaker():

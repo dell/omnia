@@ -477,24 +477,20 @@ _MANAGED_BY = "omnia"
 
 
 def _resolve_expected_bgp_id(entry) -> str:
-    """Return the expected bgp_id for a speaker entry, handling all accepted forms.
+    """Return the expected bgp_id for a speaker entry.
 
-    Uses the product's own ``normalize_speaker_entry`` so the test and the code
-    cannot drift.
+    Only the ``{node, bgp_id}`` map form is accepted. Uses the product's own
+    ``normalize_speaker_entry`` so the test and the code cannot drift.
     """
     try:
         from module_utils.metallb_bgp import normalize_speaker_entry  # noqa: F811
-        node_id, explicit = normalize_speaker_entry(entry)
-        return explicit if explicit else node_id
+        _node_id, bgp_id = normalize_speaker_entry(entry)
+        return bgp_id
     except ImportError:
         # Fallback if module path is not on sys.path (live FVT)
-        if isinstance(entry, str):
-            return entry
         if isinstance(entry, dict):
-            return str(entry.get("bgp_id") or entry.get("node", ""))
-        if isinstance(entry, (list, tuple)):
-            return str(entry[1]) if len(entry) >= 2 else str(entry[0])
-        return str(entry)
+            return str(entry["bgp_id"])
+        raise ValueError(f"speakers entry must be a {{node, bgp_id}} map, got {entry!r}")
 
 
 def check_metallb_bgp_one_peer_per_speaker(host) -> dict[str, Any]:

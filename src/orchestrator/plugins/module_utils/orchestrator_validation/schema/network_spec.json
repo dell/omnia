@@ -273,42 +273,20 @@
         },
         "speakers": {
           "type": "array",
-          "description": "Speaker nodes. Each entry is a bare admin IP string, an [admin_ip, bgp_id] list, or a {node, bgp_id} map. bgp_id defaults to the admin IP when omitted.",
+          "description": "Speaker nodes. Each entry is a {node, bgp_id} map with both keys required.",
           "items": {
-            "oneOf": [
-              {
+            "type": "object",
+            "description": "Structured map {node, bgp_id}.",
+            "required": ["node", "bgp_id"],
+            "properties": {
+              "node": {"type": "string", "description": "Speaker node admin IP or hostname."},
+              "bgp_id": {
                 "type": "string",
-                "description": "Bare admin IP or hostname; bgp_id defaults to the resolved admin IP."
-              },
-              {
-                "type": "array",
-                "description": "[admin_ip] or [admin_ip, bgp_id]. bgp_id defaults to admin_ip when omitted.",
-                "items": [
-                  {"type": "string", "description": "Speaker node admin IP or hostname."},
-                  {
-                    "type": "string",
-                    "description": "BGP router ID, IPv4 dotted-decimal.",
-                    "pattern": "^(?:(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)$"
-                  }
-                ],
-                "minItems": 1,
-                "maxItems": 2
-              },
-              {
-                "type": "object",
-                "description": "Structured map {node, bgp_id}. bgp_id defaults to admin IP when omitted.",
-                "required": ["node"],
-                "properties": {
-                  "node": {"type": "string", "description": "Speaker node admin IP or hostname."},
-                  "bgp_id": {
-                    "type": "string",
-                    "description": "BGP router ID, IPv4 dotted-decimal.",
-                    "pattern": "^(?:(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)$"
-                  }
-                },
-                "additionalProperties": false
+                "description": "BGP router ID, IPv4 dotted-decimal.",
+                "pattern": "^(?:(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)$"
               }
-            ]
+            },
+            "additionalProperties": false
           }
         }
       },
