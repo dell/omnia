@@ -1,0 +1,118 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-SECRETS-001.4, CG-API-001.2, CG-INPUT-001.3
+# ****
+---
+# Local-first removal of the journal-owned OIM runtime (FR-2, FR-5, HLD 5.4):
+# stop the Runner, remove its units, images and containers, the account (with
+# the 0600 configuration holding the token) and, last, the egress rule. Every
+# step tolerates an already-absent resource, so an interrupted run can repeat it.
+# Callers pass only runtime that the journal proves Omnia created.
+- name: Look up the OIM Runner service account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ oim_runner_account }}"
+    fail_key: false
+
+- name: Remove the rootless Runner of the service account
+  when: ansible_facts.getent_passwd[oim_runner_account] is not none
+  vars:
+    _ogr_rm_uid: "{{ ansible_facts.getent_passwd[oim_runner_account][1] }}"
+  block:
+    - name: Stop the rootless Runner service
+      ansible.builtin.command:
+        argv: [systemctl, --user, -M, "{{ oim_runner_account }}@", stop, "{{ oim_runner_service }}"]
+      register: _ogr_rm_stop
+      changed_when: _ogr_rm_stop.rc == 0
+      failed_when: false
+
+    - name: Remove the user Quadlet units of the Runner account
+      ansible.builtin.file:
+        path: "{{ oim_runner_quadlet_root }}/{{ _ogr_rm_uid }}"
+        state: absent
+
+    - name: Remove the containers, images and networks of the Runner account
+      ansible.builtin.command:
+        argv: [runuser, -u, "{{ oim_runner_account }}", --, podman, system, reset, --force]
+        chdir: "{{ oim_runner_home }}"
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ _ogr_rm_uid }}"
+        HOME: "{{ oim_runner_home }}"
+      register: _ogr_rm_reset
+      changed_when: _ogr_rm_reset.rc == 0
+      failed_when: false
+
+    - name: Disable lingering of the Runner account
+      ansible.builtin.command:
+        argv: [loginctl, disable-linger, "{{ oim_runner_account }}"]
+        removes: "/var/lib/systemd/linger/{{ oim_runner_account }}"
+
+    - name: Stop the user manager of the Runner account
+      ansible.builtin.systemd_service:
+        name: "user@{{ _ogr_rm_uid }}.service"
+        state: stopped
+      failed_when: false
+
+    - name: Remove the user manager drop-in
+      ansible.builtin.file:
+        path: "/etc/systemd/system/user@{{ _ogr_rm_uid }}.service.d/{{ oim_runner_delegate_dropin }}"
+        state: absent
+
+    - name: Remove the Runner account, its home and its configuration
+      ansible.builtin.user:
+        name: "{{ oim_runner_account }}"
+        state: absent
+        remove: true
+        force: true
+
+- name: Stop and disable the Runner egress rule
+  ansible.builtin.systemd_service:
+    name: "{{ oim_runner_firewall_service }}"
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Remove a leftover egress table
+  ansible.builtin.command:
+    argv: [nft, delete, table, inet, "{{ oim_runner_firewall_table }}"]
+  register: _ogr_rm_table
+  changed_when: _ogr_rm_table.rc == 0
+  failed_when: false
+
+- name: Remove the egress rule files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "/etc/systemd/system/{{ oim_runner_firewall_service }}"
+    - "{{ oim_runner_firewall_file }}"
+
+- name: Reload systemd after OIM Runner removal
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Confirm the OIM runtime is gone
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ oim_runner_account }}"
+    fail_key: false
+
+- name: Report whether local removal is complete
+  ansible.builtin.set_fact:
+    _ogr_local_removed: >-
+      {{ ansible_facts.getent_passwd[oim_runner_account] is none
+         and not (('/etc/systemd/system/' ~ oim_runner_firewall_service) is exists) }}

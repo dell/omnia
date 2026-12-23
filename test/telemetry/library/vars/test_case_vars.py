@@ -530,9 +530,9 @@ TEST_CASES = {
         "id": "TEL_FVT_DEPLOY_V103",
         "title": "Configure and verify SFM observability Remote Write",
     },
-    "sfm_default_metrics_in_victoria": {
+    "sfm_housekeeping_metrics_in_victoria": {
         "id": "TEL_FVT_DEPLOY_V105",
-        "title": "Verify default SFM metrics and timestamps in VictoriaMetrics",
+        "title": "Verify SFM housekeeping metrics and timestamps in VictoriaMetrics",
     },
     "sfm_metrics_in_victoria": {
         "id": "TEL_FVT_DEPLOY_V104",

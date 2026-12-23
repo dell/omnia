@@ -287,7 +287,7 @@ UT_TEST_CASE_IDS = {
         "test_sfm_feed_prerequisites.py",
         {
             228: "test_parse_prometheus_series_count",
-            229: "test_default_metrics_need_only_the_common_labels",
+            229: "test_housekeeping_metrics_need_only_the_feed_labels",
             230: "test_transceiver_metrics_skip_when_sfm_produces_none",
             231: "test_transceiver_metrics_fail_when_sfm_has_them_but_victoria_does_not",
             232: "test_transceiver_metrics_fail_not_skip_when_the_probe_cannot_run",

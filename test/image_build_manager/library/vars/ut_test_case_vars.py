@@ -316,6 +316,13 @@ UT_TEST_CASE_IDS = {
             162: "test_default_build_exec_skips_catalog_reuse_suite",
             163: "test_explicit_catalog_reuse_suite_runs",
             164: "test_explicit_catalog_reuse_test_selector_runs",
+            226: "test_default_contract_suites_are_skipped_without_explicit_selection",
+            227: "test_explicit_contract_suite_runs",
+            228: "test_bare_validate_exec_excludes_suite_owned_contract_suites",
+            229: "test_bare_build_exec_excludes_catalog_reuse",
+            230: "test_explicit_suite_exec_still_selects_the_owner_suite",
+            231: "test_bare_exec_of_tag_without_suite_owners_is_unchanged",
+            232: "test_bare_exec_of_a_tag_with_only_owner_suites_fails_closed",
         },
     ),
     **_module_cases(

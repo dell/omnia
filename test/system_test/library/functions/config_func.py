@@ -60,6 +60,7 @@ from ..vars.theme_vars import (
     CLEANUP_ENABLED_KEY,
     CLEANUP_FLAGS,
     MAIN_CLEANUP_ALL_KEY,
+    NFS_CLEANUP_FLAGS,
     REPORT_KEYS,
     REPORT_SUITES,
     THEMES,
@@ -396,6 +397,8 @@ def apply_cleanup_flags(config: Dict[str, Any], emit: Emit) -> List[Change]:
     changes: List[Change] = []
     for suite, flags in config["cleanup"].items():
         values = {key: value for key, value in flags.items() if key != CLEANUP_ENABLED_KEY}
+        if suite == "orchestrator" and not THEMES[config["theme"]].get("nfs_shares"):
+            values.update({flag: False for flag in NFS_CLEANUP_FLAGS if flag in values})
         if values and cleanup_enabled(config, suite):
             _write_suite_values(suite, CLEANUP_FLAGS[suite][0], values, changes)
     _report_changes(changes, emit, CONFIG_MSGS["flags_current"])

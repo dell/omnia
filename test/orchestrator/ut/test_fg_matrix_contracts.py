@@ -204,8 +204,8 @@ class TestTCUT006IntegrationHarnessContract:
         assert result["success"] is False
         assert "not evidenced" in result["error"]
 
-    def test_check_fg_integration_matrix_missing_build_id(self, monkeypatch):
-        """GIVEN host with rows but no build status or env build ID, THEN evaluation fails."""
+    def _no_build_id(self, monkeypatch):
+        """Context with deployed rows but no build status and no build ID in the env."""
         monkeypatch.setattr(
             fg_matrix_func,
             "load_runtime_context",
@@ -222,9 +222,31 @@ class TestTCUT006IntegrationHarnessContract:
         monkeypatch.delenv("OMNIA_BUILD_ID", raising=False)
         monkeypatch.delenv("OMNIA_CANDIDATE_BUILD_ID", raising=False)
 
+    def test_check_fg_integration_matrix_missing_build_id(self, monkeypatch):
+        """GIVEN a release-gate run with no build ID, THEN evaluation fails as not evidenced."""
+        self._no_build_id(monkeypatch)
+        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
+
         result = check_fg_integration_matrix(MagicMock())
         assert result["success"] is False
+        assert not result["skipped"]
         assert "missing" in result["error"].lower() or "not evidenced" in result["error"].lower()
+
+    @pytest.mark.parametrize("gate", [None, "false", ""])
+    def test_check_fg_integration_matrix_missing_build_id_skips_outside_release_gate(
+            self, monkeypatch, gate):
+        """GIVEN no build ID and no release gate, THEN the matrix skips with the reason."""
+        self._no_build_id(monkeypatch)
+        if gate is None:
+            monkeypatch.delenv("OMNIA_RELEASE_GATE", raising=False)
+        else:
+            monkeypatch.setenv("OMNIA_RELEASE_GATE", gate)
+
+        result = check_fg_integration_matrix(MagicMock())
+        reason = dict(result["details"]["fields"])["Reason"]
+        assert result["success"] is True and result["skipped"] is True
+        assert "build_status.yml has no build_id" in reason
+        assert "OMNIA_RELEASE_GATE is not true" in reason
 
     def test_check_fg_integration_matrix_incomplete_matrix_fails(self, monkeypatch):
         """GIVEN incomplete matrix (no aarch64), THEN check_fg_integration_matrix fails."""

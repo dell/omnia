@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# ER-BSM-005 RTI-10: egress rule for the Omnia OIM Runner account.
+[Unit]
+Description=Omnia OIM GitLab Runner egress rule
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target user@{{ _ogr_uid }}.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f {{ oim_runner_firewall_file }}
+ExecStop=/usr/sbin/nft delete table inet {{ oim_runner_firewall_table }}
+
+[Install]
+WantedBy=multi-user.target

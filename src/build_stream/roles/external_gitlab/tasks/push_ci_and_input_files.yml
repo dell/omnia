@@ -39,7 +39,7 @@
     _egl_ci_list: >-
       {%- set out = [] -%}
       {%- for name in external_gitlab_ci_files -%}
-      {%- set _ = out.append({'path': name, 'src': external_gitlab_ci_source_dir ~ '/' ~ name}) -%}
+      {%- set _ = out.append({'path': name, 'src': _egl_ci_render_dir.path ~ '/' ~ name}) -%}
       {%- endfor -%}
       {{ out }}
     _egl_data_list: >-
