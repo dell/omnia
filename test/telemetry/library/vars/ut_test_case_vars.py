@@ -295,6 +295,16 @@ UT_TEST_CASE_IDS = {
         },
     ),
     **_module_cases(
+        "test_activemq_loopback_hardening.py",
+        {
+            239: "test_activemq_config_binds_to_loopback",
+            240: "test_activemq_config_has_no_openwire_connector",
+            241: "test_activemq_config_has_no_wildcard_binds",
+            242: "test_statefulset_clients_use_loopback_stomp",
+            243: "test_statefulset_activemq_container_has_no_external_ports",
+        },
+    ),
+    **_module_cases(
         "test_kafka_export_dir_and_nolog.py",
         {
             255: "test_export_directory_mode_is_0700",
