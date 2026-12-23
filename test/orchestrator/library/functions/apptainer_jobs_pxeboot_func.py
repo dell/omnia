@@ -17,6 +17,7 @@
 import os
 import re
 import shlex
+import time
 from typing import Any, Dict
 
 from omnia_auto import log
@@ -26,6 +27,8 @@ from ..vars.pxeboot_vars import (
     APPTAINER_CONCURRENT_JOB_COUNT,
     APPTAINER_IMAGE_DIRECTORY,
     APPTAINER_JOB_TIMEOUT_SECONDS,
+    APPTAINER_QUEUE_DRAIN_SECONDS,
+    APPTAINER_QUEUE_POLL_SECONDS,
     PXEBOOT_COMMANDS,
 )
 from ._apptainer_helpers import (
@@ -241,14 +244,24 @@ def check_apptainer_concurrent_jobs(host) -> Dict[str, Any]:
         output_ok = result.rc == 0 and sorted(reported) == sorted(expected)
 
         # Verify no orphan jobs from this test remain in the scheduler queue
-        final_queue = remote_command(
-            host, control,
-            PXEBOOT_COMMANDS["slurm_queue_snapshot_by_name"] % job_name,
-        )
-        queue_entries = [
-            line.strip() for line in final_queue.stdout.splitlines() if line.strip()
-        ]
-        queue_clean = final_queue.rc == 0 and not queue_entries
+        # A finished job can stay listed for a moment while Slurm completes it, so the
+        # queue is read again until it is empty or APPTAINER_QUEUE_DRAIN_SECONDS pass.
+        started = time.monotonic()
+        while True:
+            final_queue = remote_command(
+                host, control,
+                PXEBOOT_COMMANDS["slurm_queue_snapshot_by_name"] % job_name,
+            )
+            queue_entries = [
+                line.strip() for line in final_queue.stdout.splitlines() if line.strip()
+            ]
+            queue_clean = final_queue.rc == 0 and not queue_entries
+            if (
+                queue_clean
+                or time.monotonic() - started >= APPTAINER_QUEUE_DRAIN_SECONDS
+            ):
+                break
+            time.sleep(APPTAINER_QUEUE_POLL_SECONDS)
         ok = output_ok and queue_clean
         return runtime_result(
             ok,
@@ -257,7 +270,13 @@ def check_apptainer_concurrent_jobs(host) -> Dict[str, Any]:
                 ("Concurrent jobs", len(targets)),
                 ("Expected nodes", ", ".join(expected)),
                 ("Completed outputs", ", ".join(reported) or "none"),
-                ("Queue after completion", f"{'clean' if queue_clean else f'{len(queue_entries)} orphan(s)'}"),
+                (
+                    "Queue after completion",
+                    "clean"
+                    if queue_clean
+                    else f"{len(queue_entries)} orphan(s): "
+                    + "; ".join(queue_entries)[:300],
+                ),
             ],
             command_error(result)
             if not output_ok

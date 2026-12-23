@@ -121,6 +121,9 @@ OME_KAFKA_CONNECTION_POLL_INTERVAL_SECONDS = 10
 
 # Topic creation and data forwarding can lag behind the connected state.
 OME_KAFKA_TOPIC_TIMEOUT_SECONDS = 120
+# OME creates ome.telemetry and ome.alerts on its first transfer, which can arrive
+# after the first topic listing; the topics are listed again for this long.
+OME_KAFKA_TOPIC_RECHECK_SECONDS = 30
 OME_KAFKA_TOPIC_POLL_INTERVAL_SECONDS = 2
 OME_KAFKA_DATA_TIMEOUT_SECONDS = 120
 OME_KAFKA_DATA_POLL_INTERVAL_SECONDS = 2
