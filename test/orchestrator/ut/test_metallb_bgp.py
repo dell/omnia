@@ -361,7 +361,11 @@ def test_bgp_resources_match_the_er():
         "ValidatingAdmissionPolicyBinding",
     ]
     assert docs[0]["metadata"]["name"] == "first-pool"
-    assert docs[0]["spec"] == {"addresses": ["10.50.10.0/25"], "avoidBuggyIPs": True}
+    assert docs[0]["spec"] == {
+        "addresses": ["10.50.10.0/25"],
+        "autoAssign": True,
+        "avoidBuggyIPs": True,
+    }
     assert docs[1]["spec"]["aggregationLength"] == 32
     assert docs[1]["spec"]["ipAddressPools"] == ["first-pool"]
     # Peer docs[2] = rack-1 speaker 10.40.1.112
