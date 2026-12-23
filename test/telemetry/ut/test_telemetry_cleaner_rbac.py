@@ -16,7 +16,10 @@
 
 Validates that telemetry-cleaner ServiceAccount permissions are restricted to a
 namespaced Role and RoleBinding in the 'telemetry' namespace, preventing any
-cluster-scoped ClusterRole or ClusterRoleBinding permissions.
+cluster-scoped ClusterRole or ClusterRoleBinding permissions.  Also verifies
+that the legacy cluster-scoped ClusterRole/ClusterRoleBinding objects from
+Omnia <= v2.3.0.0-rc3 are cleaned up during deploy-time migration and during
+telemetry cleanup.
 """
 
 from __future__ import annotations
@@ -34,6 +37,33 @@ TEMPLATE_PATH = (
     / "common"
     / "templates"
     / "telemetry_cleaner_rbac.yaml.j2"
+)
+MIGRATE_TASK_PATH = (
+    REPO_ROOT
+    / "src"
+    / "telemetry"
+    / "roles"
+    / "common"
+    / "tasks"
+    / "migrate_cleaner_rbac.yml"
+)
+CLEANUP_VARS_PATH = (
+    REPO_ROOT
+    / "src"
+    / "telemetry"
+    / "roles"
+    / "cleanup"
+    / "vars"
+    / "main.yml"
+)
+CLEANUP_FINALIZE_PATH = (
+    REPO_ROOT
+    / "src"
+    / "telemetry"
+    / "roles"
+    / "cleanup"
+    / "tasks"
+    / "finalize.yml"
 )
 
 
@@ -112,4 +142,127 @@ def test_telemetry_cleaner_rbac_permissions():
     pvc_verbs = rule_resources.get(("persistentvolumeclaims",), set())
     assert pvc_verbs == {"get", "list"}, (
         f"Unexpected verbs on PVCs: {pvc_verbs}"
+    )
+
+
+# --------------------------------------------------------------------- #
+#  Legacy RBAC migration: deploy-time task + cleanup vars + finalize     #
+# --------------------------------------------------------------------- #
+
+def _load_yaml_docs(path: Path) -> list:
+    """Load all YAML documents from a file."""
+    with open(path, "r", encoding="utf-8") as fh:
+        return list(yaml.safe_load_all(fh))
+
+
+def _flatten_tasks(tasks: list) -> list:
+    """Recursively flatten block/rescue/always into a flat task list."""
+    flat = []
+    if not isinstance(tasks, list):
+        return flat
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        flat.append(task)
+        for key in ("block", "rescue", "always"):
+            if key in task and isinstance(task[key], list):
+                flat.extend(_flatten_tasks(task[key]))
+    return flat
+
+
+def test_migrate_cleaner_rbac_task_exists():
+    """Verify the deploy-time migration task file exists."""
+    assert MIGRATE_TASK_PATH.exists(), (
+        f"Missing deploy-time migration task: {MIGRATE_TASK_PATH}"
+    )
+
+
+def test_migrate_task_deletes_legacy_clusterrole():
+    """Verify migration task deletes the old ClusterRole pod-cleaner-role."""
+    docs = _load_yaml_docs(MIGRATE_TASK_PATH)
+    tasks = []
+    for doc in docs:
+        if isinstance(doc, list):
+            tasks.extend(_flatten_tasks(doc))
+        elif isinstance(doc, dict):
+            tasks.extend(_flatten_tasks([doc]))
+    task_names = [t.get("name", "") for t in tasks]
+    assert any("clusterrole" in n.lower() and "pod-cleaner-role" in n.lower()
+               for n in task_names), (
+        "Migration task must delete legacy ClusterRole pod-cleaner-role; "
+        f"found task names: {task_names}"
+    )
+
+
+def test_migrate_task_deletes_legacy_clusterrolebinding():
+    """Verify migration task deletes the old ClusterRoleBinding."""
+    docs = _load_yaml_docs(MIGRATE_TASK_PATH)
+    tasks = []
+    for doc in docs:
+        if isinstance(doc, list):
+            tasks.extend(_flatten_tasks(doc))
+        elif isinstance(doc, dict):
+            tasks.extend(_flatten_tasks([doc]))
+    # Check that at least one task targets clusterrolebinding pod-cleaner-binding
+    found = False
+    for task in tasks:
+        cmd = task.get("ansible.builtin.command", {})
+        argv = cmd.get("argv", []) if isinstance(cmd, dict) else []
+        if "clusterrolebinding" in argv and "pod-cleaner-binding" in argv:
+            found = True
+            break
+    assert found, (
+        "Migration task must delete legacy ClusterRoleBinding pod-cleaner-binding"
+    )
+
+
+def test_cleanup_vars_contain_legacy_cleaner_resources():
+    """Verify cleanup vars define legacy_cleaner_cluster_resources."""
+    docs = _load_yaml_docs(CLEANUP_VARS_PATH)
+    all_vars = {}
+    for doc in docs:
+        if isinstance(doc, dict):
+            all_vars.update(doc)
+    legacy = all_vars.get("legacy_cleaner_cluster_resources", [])
+    names = {entry.get("name") for entry in legacy}
+    types = {entry.get("type") for entry in legacy}
+    assert "pod-cleaner-role" in names, (
+        "legacy_cleaner_cluster_resources must include pod-cleaner-role"
+    )
+    assert "pod-cleaner-binding" in names, (
+        "legacy_cleaner_cluster_resources must include pod-cleaner-binding"
+    )
+    assert "clusterrole" in types, (
+        "legacy_cleaner_cluster_resources must include type clusterrole"
+    )
+    assert "clusterrolebinding" in types, (
+        "legacy_cleaner_cluster_resources must include type clusterrolebinding"
+    )
+
+
+def test_finalize_removes_legacy_cleaner_rbac():
+    """Verify finalize.yml has a task that removes legacy cleaner RBAC objects."""
+    docs = _load_yaml_docs(CLEANUP_FINALIZE_PATH)
+    tasks = []
+    for doc in docs:
+        if isinstance(doc, list):
+            # Task file: list of task dicts (not a play with tasks: key)
+            tasks.extend(_flatten_tasks(doc))
+        elif isinstance(doc, dict):
+            tasks.extend(_flatten_tasks(doc.get("tasks", [])))
+            tasks.extend(_flatten_tasks([doc]))
+    found = False
+    for task in tasks:
+        name = task.get("name", "").lower()
+        if "legacy" in name and "cleaner" in name and "rbac" in name:
+            # Verify it references legacy_cleaner_cluster_resources
+            loop_val = str(task.get("loop", ""))
+            cmd_val = str(task.get("ansible.builtin.command", ""))
+            if "legacy_cleaner_cluster_resources" in loop_val or \
+               "legacy_cleaner_cluster_resources" in cmd_val:
+                found = True
+                break
+    assert found, (
+        "finalize.yml must have a task that removes legacy cleaner RBAC "
+        "objects using legacy_cleaner_cluster_resources"
     )
