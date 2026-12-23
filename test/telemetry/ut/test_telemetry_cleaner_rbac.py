@@ -240,13 +240,27 @@ def test_cleanup_vars_contain_legacy_cleaner_resources():
     )
 
 
-def test_finalize_removes_legacy_cleaner_rbac():
-    """Verify finalize.yml has a task that removes legacy cleaner RBAC objects."""
-    docs = _load_yaml_docs(CLEANUP_FINALIZE_PATH)
+CLEANUP_EXECUTE_PATH = (
+    REPO_ROOT
+    / "src"
+    / "telemetry"
+    / "roles"
+    / "cleanup"
+    / "tasks"
+    / "execute.yml"
+)
+
+
+def test_cleanup_execute_removes_legacy_cleaner_rbac():
+    """Verify execute.yml has a task that removes legacy cleaner RBAC objects.
+
+    The task must run on kube_vip_group (the execute play's host), not on
+    localhost where kubectl and kubeconfig are unavailable.
+    """
+    docs = _load_yaml_docs(CLEANUP_EXECUTE_PATH)
     tasks = []
     for doc in docs:
         if isinstance(doc, list):
-            # Task file: list of task dicts (not a play with tasks: key)
             tasks.extend(_flatten_tasks(doc))
         elif isinstance(doc, dict):
             tasks.extend(_flatten_tasks(doc.get("tasks", [])))
@@ -255,14 +269,145 @@ def test_finalize_removes_legacy_cleaner_rbac():
     for task in tasks:
         name = task.get("name", "").lower()
         if "legacy" in name and "cleaner" in name and "rbac" in name:
-            # Verify it references legacy_cleaner_cluster_resources
             loop_val = str(task.get("loop", ""))
-            cmd_val = str(task.get("ansible.builtin.command", ""))
-            if "legacy_cleaner_cluster_resources" in loop_val or \
-               "legacy_cleaner_cluster_resources" in cmd_val:
+            if "legacy_cleaner_cluster_resources" in loop_val:
                 found = True
+                # Must NOT delegate to localhost or use delegate_to at all
+                # (execute.yml already runs on kube_vip_group)
+                assert "delegate_to" not in task, (
+                    "Legacy RBAC cleanup in execute.yml must not use delegate_to; "
+                    "the execute play already runs on kube_vip_group"
+                )
                 break
     assert found, (
-        "finalize.yml must have a task that removes legacy cleaner RBAC "
+        "execute.yml must have a task that removes legacy cleaner RBAC "
         "objects using legacy_cleaner_cluster_resources"
     )
+
+
+# --------------------------------------------------------------------- #
+#  Deploy flow includes migration task (review finding #1)              #
+# --------------------------------------------------------------------- #
+
+DEPLOY_PLAYBOOK_PATH = (
+    REPO_ROOT
+    / "src"
+    / "telemetry"
+    / "playbooks"
+    / "deploy"
+    / "deploy.yml"
+)
+
+
+def test_deploy_flow_includes_migrate_cleaner_rbac():
+    """Verify deploy.yml includes the migrate_cleaner_rbac task on kube_vip_group."""
+    docs = _load_yaml_docs(DEPLOY_PLAYBOOK_PATH)
+    # deploy.yml is a single YAML document containing a list of plays
+    plays = []
+    for doc in docs:
+        if isinstance(doc, list):
+            plays.extend(doc)
+        elif isinstance(doc, dict):
+            plays.append(doc)
+    found_migration_play = False
+    for play in plays:
+        if not isinstance(play, dict):
+            continue
+        hosts = play.get("hosts", "")
+        tasks = play.get("tasks", [])
+        for task in _flatten_tasks(tasks):
+            include_role = task.get("ansible.builtin.include_role", {})
+            if isinstance(include_role, dict):
+                if include_role.get("tasks_from") == "migrate_cleaner_rbac":
+                    assert hosts == "kube_vip_group", (
+                        f"Migration task must run on kube_vip_group, not '{hosts}'"
+                    )
+                    found_migration_play = True
+                    break
+    assert found_migration_play, (
+        "deploy.yml must include common/tasks/migrate_cleaner_rbac on kube_vip_group"
+    )
+
+
+# --------------------------------------------------------------------- #
+#  Cleanup finalize delegates to kube_vip_group (review finding #2)     #
+# --------------------------------------------------------------------- #
+
+def test_execute_legacy_cleanup_surfaces_real_errors():
+    """Verify execute.yml legacy cleanup does not blindly swallow errors."""
+    docs = _load_yaml_docs(CLEANUP_EXECUTE_PATH)
+    tasks = []
+    for doc in docs:
+        if isinstance(doc, list):
+            tasks.extend(_flatten_tasks(doc))
+        elif isinstance(doc, dict):
+            tasks.extend(_flatten_tasks(doc.get("tasks", [])))
+            tasks.extend(_flatten_tasks([doc]))
+    for task in tasks:
+        name = task.get("name", "").lower()
+        if "legacy" in name and "cleaner" in name and "rbac" in name:
+            failed_when = str(task.get("failed_when", ""))
+            assert failed_when != "false" and failed_when != "False", (
+                "Legacy cleaner RBAC cleanup must not use 'failed_when: false'; "
+                "real errors (auth, network) must surface"
+            )
+            assert "rc" in failed_when, (
+                "failed_when must check rc to surface non-zero exit codes"
+            )
+            return
+    raise AssertionError(
+        "execute.yml must have a legacy cleaner RBAC task with proper error handling"
+    )
+
+
+def test_execute_legacy_cleanup_uses_argv_not_shell():
+    """Verify execute.yml uses argv form for kubectl delete, not shell string."""
+    docs = _load_yaml_docs(CLEANUP_EXECUTE_PATH)
+    tasks = []
+    for doc in docs:
+        if isinstance(doc, list):
+            tasks.extend(_flatten_tasks(doc))
+        elif isinstance(doc, dict):
+            tasks.extend(_flatten_tasks(doc.get("tasks", [])))
+            tasks.extend(_flatten_tasks([doc]))
+    for task in tasks:
+        name = task.get("name", "").lower()
+        if "legacy" in name and "cleaner" in name and "rbac" in name:
+            cmd = task.get("ansible.builtin.command", {})
+            assert isinstance(cmd, dict) and "argv" in cmd, (
+                "Legacy cleaner RBAC cleanup must use argv form, not shell string"
+            )
+            argv = cmd["argv"]
+            assert argv[0] == "kubectl", f"First argv element must be 'kubectl', got '{argv[0]}'"
+            assert "--ignore-not-found=true" in argv, (
+                "argv must include --ignore-not-found=true"
+            )
+            return
+    raise AssertionError(
+        "execute.yml must have a legacy cleaner RBAC task with argv-form command"
+    )
+
+
+def test_finalize_has_no_kubectl_on_localhost():
+    """Verify finalize.yml does not run kubectl (it runs on localhost)."""
+    docs = _load_yaml_docs(CLEANUP_FINALIZE_PATH)
+    tasks = []
+    for doc in docs:
+        if isinstance(doc, list):
+            tasks.extend(_flatten_tasks(doc))
+        elif isinstance(doc, dict):
+            tasks.extend(_flatten_tasks(doc.get("tasks", [])))
+            tasks.extend(_flatten_tasks([doc]))
+    for task in tasks:
+        cmd = task.get("ansible.builtin.command", "")
+        if isinstance(cmd, dict):
+            argv = cmd.get("argv", [])
+            has_kubectl = any("kubectl" in str(a) for a in argv)
+        else:
+            has_kubectl = "kubectl" in str(cmd)
+        if has_kubectl:
+            # kubectl on localhost is only OK if delegated to kube_vip_group
+            assert "delegate_to" in task and "kube_vip_group" in str(task["delegate_to"]), (
+                f"Task '{task.get('name', '')}' runs kubectl on localhost (finalize) "
+                "without delegating to kube_vip_group"
+            )

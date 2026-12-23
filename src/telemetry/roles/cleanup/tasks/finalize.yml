@@ -44,18 +44,6 @@
 - name: Finalize telemetry cleanup
   when: not (_cleanup_kube_vip_unavailable | default(false) | bool)
   block:
-    - name: Remove legacy cluster-scoped cleaner RBAC objects
-      ansible.builtin.command: >
-        kubectl delete {{ item.type }} {{ item.name }}
-        --ignore-not-found=true
-      loop: "{{ legacy_cleaner_cluster_resources }}"
-      loop_control:
-        label: "{{ item.type }}/{{ item.name }}"
-      register: _legacy_cleaner_cleanup
-      changed_when: "'deleted' in _legacy_cleaner_cleanup.stdout"
-      failed_when: false
-      when: _cleanup_all | default(false) | bool
-
     - name: Normalize interrupted component cleanup
       vars:
         _interrupted_component: "{{ _cleanup_active_component | default('') }}"
