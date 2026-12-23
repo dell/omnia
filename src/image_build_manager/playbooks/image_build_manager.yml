@@ -126,7 +126,7 @@
 # NOTE: The aarch64 playbook has its own internal checks for ARM host availability.
 - name: Build aarch64 images
   ansible.builtin.import_playbook: build/build_image_aarch64.yml
-  when: hostvars['localhost']['aarch64_inventory_host_ip'] | default('') | length > 0
+  when: (hostvars['localhost']['aarch64_inventory_host'] | default(hostvars['localhost']['aarch64_inventory_host_ip'] | default('', true), true) | length > 0)
   tags:
     - aarch64
     - build

@@ -44,3 +44,7 @@ class InvalidFunctionalGroupsError(BuildImageDomainError):
 
 class InventoryHostMissingError(BuildImageDomainError):
     """Raised when inventory host is missing from configuration."""
+
+
+class InventoryHostInvalidError(BuildImageDomainError):
+    """Raised when inventory host is invalid or conflicting."""

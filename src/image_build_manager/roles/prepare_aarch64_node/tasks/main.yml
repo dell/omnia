@@ -55,6 +55,15 @@
     mode: "{{ file_permissions_644 }}"
     create: true
 
+- name: Add OIM IPv6 and hostname to /etc/hosts when declared
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    line: "{{ hostvars['localhost']['oim_admin_ipv6'] }} {{ hostvars['localhost']['oim_hostname'] }}"
+    state: present
+    mode: "{{ file_permissions_644 }}"
+    create: true
+  when: hostvars['localhost']['oim_admin_ipv6'] | default('') | length > 0
+
 - name: Verify OIM PXE IP and hostname in /etc/hosts
   ansible.builtin.command:
     cmd: "grep {{ hostvars['localhost']['oim_pxe_ip'] }} /etc/hosts"
@@ -62,22 +71,48 @@
   changed_when: false
   failed_when: etc_hosts_check.stdout == ""
 
+- name: Verify OIM IPv6 and hostname in /etc/hosts when declared
+  ansible.builtin.command:
+    cmd: "grep {{ hostvars['localhost']['oim_admin_ipv6'] }} /etc/hosts"
+  register: etc_hosts_check_v6
+  changed_when: false
+  failed_when: etc_hosts_check_v6.stdout == ""
+  when: hostvars['localhost']['oim_admin_ipv6'] | default('') | length > 0
+
 - name: Display verification result
   ansible.builtin.debug:
     msg: "Entry in /etc/hosts: {{ etc_hosts_check.stdout }}"
 
-- name: Ping OIM hostname from target host
-  ansible.builtin.raw: "ping -c 2 {{ hostvars['localhost']['oim_hostname'] }}"
-  register: ping_result
+- name: Ping OIM hostname over IPv4 from target host
+  ansible.builtin.raw: "ping -4 -c 2 {{ hostvars['localhost']['oim_hostname'] }}"
+  register: ping_result_v4
   changed_when: false
   failed_when: false
 
-- name: Warn if OIM is not reachable from aarch64 node
-  ansible.builtin.debug:
-    msg: >
-      WARNING: Cannot ping OIM ({{ hostvars['localhost']['oim_hostname'] }}) from aarch64 node.
-      Image pull from repo manager will likely fail. DockerHub fallback will be attempted.
-  when: ping_result.rc | default(1) != 0
+- name: Fail early if OIM is not reachable over IPv4 from aarch64 node
+  ansible.builtin.fail:
+    msg: >-
+      OIM hostname '{{ hostvars['localhost']['oim_hostname'] }}' cannot be reached over IPv4 from
+      aarch64 build host '{{ inventory_hostname }}'. Hostname resolution must be available
+      via DNS or /etc/hosts before image build can proceed.
+  when: ping_result_v4.rc | default(1) != 0
+
+- name: Ping OIM hostname over IPv6 from target host
+  ansible.builtin.raw: "ping -6 -c 2 {{ hostvars['localhost']['oim_hostname'] }}"
+  register: ping_result_v6
+  changed_when: false
+  failed_when: false
+  when: hostvars['localhost']['oim_admin_ipv6'] | default('') | length > 0
+
+- name: Fail early if OIM is not reachable over IPv6 from aarch64 node
+  ansible.builtin.fail:
+    msg: >-
+      OIM hostname '{{ hostvars['localhost']['oim_hostname'] }}' cannot be reached over IPv6 from
+      aarch64 build host '{{ inventory_hostname }}'. IPv6 hostname resolution must be available
+      via DNS or /etc/hosts before image build can proceed.
+  when:
+    - hostvars['localhost']['oim_admin_ipv6'] | default('') | length > 0
+    - ping_result_v6.rc | default(1) != 0
 
 # =========================================================================
 # Phase 3: Create local work directories (replaces NFS mount)

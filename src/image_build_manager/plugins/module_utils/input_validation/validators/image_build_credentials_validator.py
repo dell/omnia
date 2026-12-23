@@ -48,8 +48,11 @@ def validate(cred_data, config_data, logger=None):
             if logger:
                 logger.error(msg.S3_ACCESS_ID_REQUIRED_MSG)
 
-    aarch64_ip = config_data.get("aarch64_inventory_host_ip", "")
-    if aarch64_ip and aarch64_ip.strip():
+    aarch64_host = (
+        config_data.get("aarch64_inventory_host")
+        or config_data.get("aarch64_inventory_host_ip", "")
+    )
+    if aarch64_host and str(aarch64_host).strip():
         aarch64_pw = cred_data.get("aarch64_ssh_password", "")
         if not aarch64_pw or not aarch64_pw.strip():
             errors.append(msg.AARCH64_SSH_PASSWORD_REQUIRED_MSG)

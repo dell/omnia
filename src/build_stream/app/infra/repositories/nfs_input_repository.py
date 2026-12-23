@@ -22,6 +22,7 @@ from typing import Optional
 import yaml
 
 from api.logging_utils import log_secure_info
+from core.build_image.exceptions import InventoryHostInvalidError
 from core.build_image.repositories import BuildStreamConfigRepository
 from core.build_image.value_objects import InventoryHost
 
@@ -137,27 +138,51 @@ class NfsInputRepository(BuildStreamConfigRepository):
                 log_secure_info('warning', f"Empty build_stream_config.yml for job {job_id}")
                 return None
 
-            inventory_host = config.get("aarch64_inventory_host_ip")
-            if inventory_host:
+            new_host = config.get("aarch64_inventory_host")
+            old_host = config.get("aarch64_inventory_host_ip")
+
+            if new_host and old_host and str(new_host).strip() != str(old_host).strip():
                 log_secure_info(
-                    'info', f"Retrieved inventory_host for job {job_id}: {inventory_host}"
+                    'error',
+                    f"Conflicting aarch64_inventory_host ('{new_host}') and "
+                    f"aarch64_inventory_host_ip ('{old_host}') for job {job_id}",
                 )
-                return InventoryHost(str(inventory_host))
+                raise InventoryHostInvalidError(
+                    f"Conflicting aarch64_inventory_host ('{new_host}') and "
+                    f"aarch64_inventory_host_ip ('{old_host}')"
+                )
+
+            if new_host and str(new_host).strip():
+                log_secure_info(
+                    'info', f"Retrieved aarch64_inventory_host for job {job_id}: {new_host}"
+                )
+                return InventoryHost(str(new_host).strip())
+
+            if old_host and str(old_host).strip():
+                log_secure_info(
+                    'warning',
+                    f"aarch64_inventory_host_ip is deprecated and aarch64_inventory_host replaces it (job {job_id})",
+                )
+                return InventoryHost(str(old_host).strip())
 
             log_secure_info(
-                'info', f"No aarch64_inventory_host_ip configured for job {job_id}"
+                'info', f"No aarch64_inventory_host configured for job {job_id}"
             )
             return None
 
+        except (InventoryHostInvalidError, ValueError) as exc:
+            if isinstance(exc, InventoryHostInvalidError):
+                raise
+            raise InventoryHostInvalidError(str(exc)) from exc
         except yaml.YAMLError:
             log_secure_info(
-                'error', f"Failed to parse build_stream_config.yml for job {job_id}"
+                'error', f"Failed to parse config file for job {job_id}"
             )
             return None
         except Exception:  # pylint: disable=broad-exception-caught
             log_secure_info(
                 'error',
-                f"Unexpected error reading build_stream_config.yml for job {job_id}",
+                f"Unexpected error reading config file for job {job_id}",
             )
             return None
 

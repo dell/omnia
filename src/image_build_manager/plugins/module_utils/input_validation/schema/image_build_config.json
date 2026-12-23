@@ -27,12 +27,15 @@
             "required": ["provider", "endpoint_url"],
             "additionalProperties": false
         },
+        "aarch64_inventory_host": {
+            "type": "string",
+            "description": "Optional hostname, IPv4 address or IPv6 address of the ARM admin node. An empty string disables aarch64 builds.",
+            "pattern": "^$|^[A-Za-z0-9.:\\[\\]-]+$"
+        },
         "aarch64_inventory_host_ip": {
-            "description": "Optional IPv4 address of the ARM admin node. An empty string disables aarch64 builds.",
-            "anyOf": [
-                {"const": ""},
-                {"type": "string", "format": "ipv4"}
-            ]
+            "type": "string",
+            "description": "Deprecated alias of aarch64_inventory_host, accepted for one release with a warning.",
+            "pattern": "^$|^[A-Za-z0-9.:\\[\\]-]+$"
         },
         "aarch64_ssh_user": {
             "type": "string",
@@ -239,6 +242,15 @@
                     }
                 }
             }
+        },
+        {
+            "if": {
+                "properties": {
+                    "aarch64_inventory_host": {"not": {"const": ""}}
+                },
+                "required": ["aarch64_inventory_host"]
+            },
+            "then": {"required": ["aarch64_ssh_user"]}
         },
         {
             "if": {
