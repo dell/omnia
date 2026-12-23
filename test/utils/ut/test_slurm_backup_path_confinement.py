@@ -17,8 +17,10 @@
 """Unit tests for Slurm backup cleanup path confinement and NFS server quoting.
 
 CG-81/124-128/847/857-858/909: Verifies that:
-1. The cleanup playbook confines local backup paths using an allowlist
-   (must be under omnia_data_path), not a denylist.
+1. The cleanup playbook confines local backup paths using a denylist of
+   system-critical root directories (/, /etc, /var, /tmp, etc.) while
+   allowing any other absolute path (preserving backward compatibility
+   with documented operator-chosen backup locations).
 2. NFS server names are safely quoted in shell grep commands using
    ``grep -F -- {{ (_nfs_server ~ ':') | quote }}`` with no surrounding
    double quotes.
@@ -118,10 +120,17 @@ def nfs_validation_tasks():
 
 
 # --------------------------------------------------------------------- #
-#  Finding 2 fix: Allowlist confinement (not denylist)                   #
+#  Path confinement: denylist of system roots + symlink protection        #
 # --------------------------------------------------------------------- #
 class TestPathConfinement:
-    """Verify local backup path confinement uses an allowlist."""
+    """Verify local backup path confinement uses a system-root denylist."""
+
+    # The expected system roots that the playbook must reject.
+    EXPECTED_SYSTEM_ROOTS = {
+        "/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64",
+        "/opt", "/proc", "/root", "/run", "/sbin", "/srv", "/sys",
+        "/tmp", "/usr", "/var",
+    }
 
     def test_absolute_path_check_exists(self, cleanup_tasks):
         """Verify the cleanup playbook checks that local path is absolute."""
@@ -149,31 +158,46 @@ class TestPathConfinement:
             "Canonical path resolution must pass '-m' to realpath"
         )
 
-    def test_allowlist_confinement_under_omnia_data_path(self, cleanup_tasks):
-        """Verify confinement requires the path to be under omnia_data_path."""
-        task = self._find_task(cleanup_tasks, "allowed")
+    def test_system_root_denylist_exists(self, cleanup_tasks):
+        """Verify the playbook has a task that rejects system-critical dirs."""
+        task = self._find_task(cleanup_tasks, "system-critical")
         assert task is not None, (
-            "Cleanup playbook must have an allowlist confinement task "
-            "referencing 'allowed'"
+            "Cleanup playbook must have a task rejecting system-critical "
+            "directories"
         )
         when = self._when_as_str(task)
-        assert "omnia_data_path" in when, (
-            "Allowlist confinement must reference omnia_data_path "
-            f"in its when: condition, got: {when}"
+        assert "slurm_backup_path_canonical" in when, (
+            "System-root check must compare the canonical path, "
+            f"got: {when}"
         )
-        assert "startswith" in when, (
-            "Allowlist confinement must use startswith to verify the path "
-            f"is under omnia_data_path, got: {when}"
+        assert "_system_roots" in when, (
+            "System-root check must reference the _system_roots list, "
+            f"got: {when}"
         )
 
-    def test_no_denylist_of_exact_paths(self, cleanup_tasks):
-        """Ensure the old denylist pattern is gone."""
-        for task in cleanup_tasks:
-            when = self._when_as_str(task)
-            assert "'/tmp', '/var', '/etc'" not in when, (
-                "Old denylist of exact paths must be replaced with an "
-                "allowlist under omnia_data_path"
-            )
+    def test_denylist_covers_all_expected_system_roots(self, cleanup_tasks):
+        """Verify the _system_roots var covers all expected system roots."""
+        task = self._find_task(cleanup_tasks, "system-critical")
+        assert task is not None
+        roots_var = task.get("vars", {}).get("_system_roots", [])
+        roots_set = set(roots_var)
+        missing = self.EXPECTED_SYSTEM_ROOTS - roots_set
+        assert not missing, (
+            f"System roots denylist is missing: {missing}"
+        )
+
+    def test_custom_path_outside_omnia_is_allowed(self, cleanup_tasks):
+        """Verify the denylist does NOT reject paths like /backup/slurm."""
+        task = self._find_task(cleanup_tasks, "system-critical")
+        assert task is not None
+        roots_var = task.get("vars", {}).get("_system_roots", [])
+        # /backup/slurm is a documented operator-chosen location
+        assert "/backup" not in roots_var, (
+            "/backup must NOT be in the denylist — operators can use it"
+        )
+        assert "/backup/slurm" not in roots_var, (
+            "/backup/slurm must NOT be in the denylist"
+        )
 
     def test_symlink_attack_check_condition(self, cleanup_tasks):
         """Verify that symlink check inspects stat.islnk."""
