@@ -52,7 +52,8 @@ def _vip_configuration(context, config) -> tuple[bool, str]:
     enabled = bool(config.get("enable_k8s_ha", False))
     if not enabled:
         return False, ""
-    vip = str(ipaddress.ip_address(str(config.get("virtual_ip_address", ""))))
+    raw_vip = str(config.get("virtual_ip_address", "")).split(",")[0].strip()
+    vip = str(ipaddress.ip_address(raw_vip))
     return enabled, vip
 
 

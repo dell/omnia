@@ -302,9 +302,11 @@
                 - name: vip_retryperiod
                   value: "1"
                 - name: address
-                  value: {{ kube_vip }}
+                  value: "{{ kube_vip }}{% if k8s_vip_ipv6 | default('') %},{{ k8s_vip_ipv6 }}{% endif %}"
+                - name: vip_arp
+                  value: "true"
                 - name: vip_subnet
-                  value: "{{ admin_netmask_bits }}"
+                  value: "{{ admin_netmask_bits }}{% if ipv6_netmask_bits | default('') %},{{ ipv6_netmask_bits }}{% endif %}"
                 - name: prometheus_server
                   value: :2112
                 - name: kubernetes_addr
@@ -329,7 +331,7 @@
               dnsPolicy: ClusterFirstWithHostNet
               volumes:
               - hostPath:
-                  path: /etc/kubernetes/admin.conf
+                  path: /etc/kubernetes/super-admin.conf
                 name: kubeconfig
             status: {}
 
@@ -339,22 +341,68 @@
           content: |
             #!/bin/bash
             set -e
-            kubeadm init --kubernetes-version={{ service_k8s_version }} \
-              --pod-network-cidr={{ k8s_pod_network_cidr }} \
-              --service-cidr={{ k8s_service_addresses }} \
-              --apiserver-advertise-address={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }} \
-              --node-name {{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }} \
-              --cri-socket=unix:///var/run/crio/crio.sock \
+            cat << 'EOF' > /etc/kubernetes/kubeadm-config.yaml
+            apiVersion: kubeadm.k8s.io/v1beta4
+            kind: InitConfiguration
+            localAPIEndpoint:
+              advertiseAddress: "{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+              bindPort: 6443
+            nodeRegistration:
+              name: "{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+              criSocket: "unix:///var/run/crio/crio.sock"
+              kubeletExtraArgs:
+                - name: "node-ip"
+                  value: "{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
-              --control-plane-endpoint=127.0.0.1:{{ k8s_apiserver_lb_port }} \
-              --apiserver-cert-extra-sans 127.0.0.1 \
-              --patches {{ kubeadm_patch_dir }} \
-              --ignore-preflight-errors=Port-10250
-{% else %}
-              --control-plane-endpoint={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}:6443 \
-              --apiserver-cert-extra-sans {{ kube_vip }} \
-              --patches {{ kubeadm_patch_dir }}
+              ignorePreflightErrors:
+                - Port-10250
 {% endif %}
+            ---
+            apiVersion: kubeadm.k8s.io/v1beta4
+            kind: ClusterConfiguration
+            kubernetesVersion: "{{ service_k8s_version }}"
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            controlPlaneEndpoint: "127.0.0.1:{{ k8s_apiserver_lb_port }}"
+{% else %}
+            controlPlaneEndpoint: "{{ cluster_api_hostname }}:6443"
+{% endif %}
+            networking:
+              podSubnet: "{{ k8s_pod_network_cidr }}"
+              serviceSubnet: "{{ k8s_service_addresses }}"
+            apiServer:
+              certSANs:
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+                - "127.0.0.1"
+{% else %}
+                - "{{ cluster_api_hostname }}"
+                - "{{ kube_vip }}"
+{% if k8s_vip_ipv6 | default('') %}
+                - "{{ k8s_vip_ipv6 }}"
+{% endif %}
+{% if k8s_vip_hostname | default('') %}
+                - "{{ k8s_vip_hostname }}"
+{% endif %}
+{% endif %}
+                - "{{ "{{" }} ds.meta_data.instance_data.v1.local_hostname {{ "}}" }}"
+                - "{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+                - "127.0.0.1"
+                - "::1"
+                - "kubernetes"
+                - "kubernetes.default"
+                - "kubernetes.default.svc"
+                - "kubernetes.default.svc.{{ cluster_domain }}"
+            EOF
+            sed -i 's/^            //' /etc/kubernetes/kubeadm-config.yaml
+            NODE_IPV4="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+{% set is_dual_stack = (',' in k8s_service_addresses | default('')) or (',' in k8s_pod_network_cidr | default('')) or (k8s_vip_ipv6 | default('')) %}
+{% if is_dual_stack %}
+            ADMIN_NIC=$(ip -o addr show | awk -v ip="${NODE_IPV4}" '{split($4,a,"/")} a[1]==ip {print $2; exit}')
+            NODE_IPV6=$(ip -6 -o addr show dev "$ADMIN_NIC" scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
+            if [ -n "$NODE_IPV6" ]; then
+              sed -i "s|value: \"${NODE_IPV4}\"|value: \"${NODE_IPV4},${NODE_IPV6}\"|" /etc/kubernetes/kubeadm-config.yaml
+            fi
+{% endif %}
+            kubeadm init --config /etc/kubernetes/kubeadm-config.yaml --patches {{ kubeadm_patch_dir }}
 
 {% include 'kubeadm_pinned_images.yaml.j2' %}
 
@@ -374,7 +422,7 @@
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
             API_ENDPOINT="127.0.0.1:{{ k8s_apiserver_lb_port }}"
 {% else %}
-            API_ENDPOINT="{{ kube_vip }}:6443"
+            API_ENDPOINT="{{ cluster_api_hostname }}:6443"
 {% endif %}
 
             # Strict IPv4 validation — prevent path traversal via node_ip
@@ -408,7 +456,7 @@
             mkdir -p "$JOIN_BASE/{{ node_ip }}"
             chmod 0700 "$JOIN_BASE/{{ node_ip }}"
             cat > "$JOIN_BASE/{{ node_ip }}/join.yaml" <<JOINCFG
-            apiVersion: kubeadm.k8s.io/v1beta3
+            apiVersion: kubeadm.k8s.io/v1beta4
             kind: JoinConfiguration
             discovery:
               bootstrapToken:
@@ -419,6 +467,9 @@
             nodeRegistration:
               criSocket: unix:///var/run/crio/crio.sock
               name: "{{ node_ip }}"
+              kubeletExtraArgs:
+                - name: "node-ip"
+                  value: "{{ node_ip }}"
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
               # The standalone kubelet that runs the node-local HAProxy static pod holds port 10250
               ignorePreflightErrors:
@@ -446,7 +497,7 @@
             mkdir -p "$JOIN_BASE/{{ node_ip }}"
             chmod 0700 "$JOIN_BASE/{{ node_ip }}"
             cat > "$JOIN_BASE/{{ node_ip }}/join.yaml" <<JOINCFG
-            apiVersion: kubeadm.k8s.io/v1beta3
+            apiVersion: kubeadm.k8s.io/v1beta4
             kind: JoinConfiguration
             discovery:
               bootstrapToken:
@@ -462,6 +513,9 @@
             nodeRegistration:
               criSocket: unix:///var/run/crio/crio.sock
               name: "{{ node_ip }}"
+              kubeletExtraArgs:
+                - name: "node-ip"
+                  value: "{{ node_ip }}"
 {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
               # The standalone kubelet that runs the node-local HAProxy static pod holds port 10250
               ignorePreflightErrors:
@@ -497,6 +551,22 @@
           owner: root:root
           permissions: '0644'
           content: |
+{% if pod_external_ip_ranges | default([]) | length > 0 %}
+{% for pool in pod_external_ip_ranges %}
+            ---
+            apiVersion: metallb.io/v1beta1
+            kind: IPAddressPool
+            metadata:
+              name: {{ pool.name }}
+              namespace: metallb-system
+            spec:
+              addresses:
+{% for addr in pool.addresses %}
+              - {{ addr }}
+{% endfor %}
+              autoAssign: {{ pool.auto_assign | default(false) | lower }}
+{% endfor %}
+{% else %}
             apiVersion: metallb.io/v1beta1
             kind: IPAddressPool
             metadata:
@@ -504,12 +574,29 @@
               namespace: metallb-system
             spec:
               addresses:
-              - {{ pod_external_ip_range }}
+{% for addr in pod_external_ip_range.split(',') %}
+              - {{ addr | trim }}
+{% endfor %}
+              autoAssign: true
+{% endif %}
 
         - path: /tmp/l2advertisement.yaml
           owner: root:root
           permissions: '0644'
           content: |
+{% if pod_external_ip_ranges | default([]) | length > 0 %}
+{% for pool in pod_external_ip_ranges %}
+            ---
+            apiVersion: metallb.io/v1beta1
+            kind: L2Advertisement
+            metadata:
+              name: l2-{{ pool.name }}
+              namespace: metallb-system
+            spec:
+              ipAddressPools:
+              - {{ pool.name }}
+{% endfor %}
+{% else %}
             apiVersion: metallb.io/v1beta1
             kind: L2Advertisement
             metadata:
@@ -518,6 +605,7 @@
             spec:
               ipAddressPools:
               - first-pool
+{% endif %}
 {% endif %}
 
 {% for pv_entry in metadata_svc_groups_dict[functional_group_name].powervault_scripts | default([], true) %}
@@ -762,7 +850,30 @@
             cp /tmp/kube-vip.yaml /etc/kubernetes/manifests/kube-vip.yaml
 {% endif %}
 
+            # Map cluster_api_hostname to local node IP in /etc/hosts so init connects locally before VIP is active
+            echo "$NODE_IP {{ cluster_api_hostname }}" >> /etc/hosts
+
             /usr/local/bin/k8s-cluster-setup.sh
+
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
+            # Switch kube-vip to mount admin.conf post-init (super-admin.conf is strictly for first-CP init bootstrap)
+            if [ -f /etc/kubernetes/manifests/kube-vip.yaml ]; then
+              sed -i 's|/etc/kubernetes/super-admin.conf|/etc/kubernetes/admin.conf|g' /etc/kubernetes/manifests/kube-vip.yaml
+            fi
+{% endif %}
+
+            # Publish cluster root CA cert to shared client mount for pre-join TLS probes
+            cp -f /etc/kubernetes/pki/ca.crt {{ k8s_client_mount_path }}/ca.crt
+            chmod 644 {{ k8s_client_mount_path }}/ca.crt
+
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
+            # Update /etc/hosts to point cluster_api_hostname to the VIP(s)
+            sed -i -E '/(^|[[:space:]]){{ cluster_api_hostname | replace(".", "\\.") }}([[:space:]]|$)/d' /etc/hosts
+            echo "{{ kube_vip }} {{ cluster_api_hostname }}" >> /etc/hosts
+{% if k8s_vip_ipv6 | default('') %}
+            echo "{{ k8s_vip_ipv6 }} {{ cluster_api_hostname }}" >> /etc/hosts
+{% endif %}
+{% endif %}
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
             chmod 600 /root/.kube/config

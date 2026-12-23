@@ -110,6 +110,8 @@
             net.bridge.bridge-nf-call-iptables=1
             net.bridge.bridge-nf-call-ip6tables=1
             net.ipv4.ip_forward=1
+            net.ipv6.conf.all.forwarding=1
+            net.ipv6.conf.default.forwarding=1
             vm.overcommit_memory=1
             kernel.panic=10
           permissions: '0644'
@@ -234,9 +236,11 @@
                     - name: vip_retryperiod
                       value: "1"
                     - name: address
-                      value: {{ kube_vip }}
+                      value: "{{ kube_vip }}{% if k8s_vip_ipv6 | default('') %},{{ k8s_vip_ipv6 }}{% endif %}"
+                    - name: vip_arp
+                      value: "true"
                     - name: vip_subnet
-                      value: "{{ admin_netmask_bits }}"
+                      value: "{{ admin_netmask_bits }}{% if ipv6_netmask_bits | default('') %},{{ ipv6_netmask_bits }}{% endif %}"
                     - name: prometheus_server
                       value: :2112
                     - name: kubernetes_addr
@@ -367,8 +371,12 @@
         - firewall-cmd --permanent --zone=trusted --add-service=https
 
         # Add pod/service networks
-        - firewall-cmd --permanent --zone=trusted --add-source={{ k8s_service_addresses }}
-        - firewall-cmd --permanent --zone=trusted --add-source={{ k8s_pod_network_cidr }}
+{% for cidr in k8s_service_addresses.split(',') %}
+        - firewall-cmd --permanent --zone=trusted --add-source={{ cidr | trim }}
+{% endfor %}
+{% for cidr in k8s_pod_network_cidr.split(',') %}
+        - firewall-cmd --permanent --zone=trusted --add-source={{ cidr | trim }}
+{% endfor %}
         
         # Set default zone to trusted
         - firewall-cmd --set-default-zone=trusted
@@ -381,6 +389,8 @@
         - sudo modprobe nf_conntrack || true
         - sudo modprobe vxlan || true
         - sysctl --system
+        - sysctl -w net.ipv6.conf.all.forwarding=1 || true
+        - sysctl -w net.ipv6.conf.default.forwarding=1 || true
         - |
           tmpfile=$(mktemp)
           resolv_target=$(readlink -f /etc/resolv.conf 2>/dev/null || true)
@@ -505,6 +515,15 @@
             systemctl start kubelet.service
 {% endif %}
 
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
+            # Inject /etc/hosts fallback for cluster API hostname
+            sed -i -E '/(^|[[:space:]]){{ cluster_api_hostname | replace(".", "\\.") }}([[:space:]]|$)/d' /etc/hosts
+            echo "{{ kube_vip }} {{ cluster_api_hostname }}" >> /etc/hosts
+{% if k8s_vip_ipv6 | default('') %}
+            echo "{{ k8s_vip_ipv6 }} {{ cluster_api_hostname }}" >> /etc/hosts
+{% endif %}
+{% endif %}
+
             NODE_IP="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
             # All known control planes for round-robin SCP failover (L2 HA)
             # | unique deduplicates in case cp_first_ip_list[0] also appears in cp_ip_list
@@ -565,6 +584,10 @@
               echo "ERROR: Join config missing apiVersion — file may be corrupted"
               exit 1
             }
+            grep -q "apiVersion: kubeadm.k8s.io/v1beta4" "$LOCAL_PATH" || {
+              echo "ERROR: Join config is not v1beta4"
+              exit 1
+            }
             grep -q "certificateKey" "$LOCAL_PATH" || {
               echo "ERROR: Join config missing certificateKey — not a control-plane config"
               exit 1
@@ -581,13 +604,38 @@
             rm -f /etc/systemd/system/kubelet.service.d/20-standalone.conf
             systemctl daemon-reload
 {% else %}
-            KUBE_VIP="{{ kube_vip }}"
-            echo "Checking if kube-vip (${KUBE_VIP}) is reachable..."
-            while ! ping -c 1 -W 2 "$KUBE_VIP" >/dev/null 2>&1; do
-              echo "kube-vip (${KUBE_VIP}) not reachable. Retrying in 10 seconds..."
-              sleep 10
+            CA_CERT_FILE="{{ k8s_client_mount_path }}/ca.crt"
+            while [ ! -f "$CA_CERT_FILE" ]; do
+              echo "Waiting for CA cert at $CA_CERT_FILE. Retrying in 5 seconds..."
+              sleep 5
             done
-            echo "kube-vip (${KUBE_VIP}) is reachable. Joining this service_kube_control_plane_x86_64 to the cluster now."
+            echo "Checking cluster API reachability over TLS via https://{{ cluster_api_hostname }}:6443/livez..."
+            api_reachable=false
+            for attempt in $(seq 1 30); do
+              status_v4=$(curl -4 -s -o /dev/null -w "%{http_code}" --cacert "$CA_CERT_FILE" "https://{{ cluster_api_hostname }}:6443/livez" || true)
+              if [ "$status_v4" = "200" ]; then
+{% if k8s_vip_ipv6 | default('') %}
+                status_v6=$(curl -6 -s -o /dev/null -w "%{http_code}" --cacert "$CA_CERT_FILE" "https://{{ cluster_api_hostname }}:6443/livez" || true)
+                if [ "$status_v6" = "200" ]; then
+                  api_reachable=true
+                  break
+                else
+                  echo "IPv6 TLS probe returned HTTP $status_v6 (attempt ${attempt}/30)"
+                fi
+{% else %}
+                api_reachable=true
+                break
+{% endif %}
+              else
+                echo "IPv4 TLS probe returned HTTP $status_v4 (attempt ${attempt}/30)"
+              fi
+              sleep 2
+            done
+            if [ "$api_reachable" != "true" ]; then
+              echo "ERROR: Cluster API endpoint https://{{ cluster_api_hostname }}:6443/livez is not reachable with trusted CA."
+              exit 1
+            fi
+            echo "Cluster API endpoint is reachable over TLS. Joining this service_kube_control_plane_x86_64 now."
 {% endif %}
 
             # EXIT trap: delete join config from RAM on success or failure
@@ -600,6 +648,15 @@
             }
             trap cleanup EXIT
 
+{% set is_dual_stack = (',' in k8s_service_addresses | default('')) or (',' in k8s_pod_network_cidr | default('')) or (k8s_vip_ipv6 | default('')) %}
+{% if is_dual_stack %}
+            NODE_IP="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+            ADMIN_NIC=$(ip -o addr show | awk -v ip="${NODE_IP}" '{split($4,a,"/")} a[1]==ip {print $2; exit}')
+            NODE_IPV6=$(ip -6 -o addr show dev "$ADMIN_NIC" scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
+            if [ -n "$NODE_IPV6" ]; then
+              sed -i "s|value: \"${NODE_IP}\"|value: \"${NODE_IP},${NODE_IPV6}\"|" "$LOCAL_PATH"
+            fi
+{% endif %}
             echo "Joining cluster using kubeadm join --config (no secrets on command line)..."
             kubeadm join --config "$LOCAL_PATH"
             cleanup
@@ -616,7 +673,7 @@
         
             if [ -f /etc/kubernetes/kubelet.conf ]; then
               cp /etc/kubernetes/kubelet.conf /etc/kubernetes/kubelet.conf.bak
-              sed -i "s#server: https://[^:]*:6443#server: https://{{ kube_vip }}:6443#" /etc/kubernetes/kubelet.conf
+              sed -i "s#server: https://[^:]*:6443#server: https://{{ cluster_api_hostname }}:6443#" /etc/kubernetes/kubelet.conf
               systemctl restart kubelet
             else
               echo "WARNING: /etc/kubernetes/kubelet.conf not found. Kubelet may not be initialized yet."

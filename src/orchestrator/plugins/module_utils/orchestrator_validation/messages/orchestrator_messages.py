@@ -1004,11 +1004,49 @@ def ha_multi_subnet_requires_ha_enabled_msg() -> str:
 
 
 def ha_vip_invalid_msg(value: str) -> str:
-    """Return an invalid HA virtual IPv4 address error message."""
-    return (
-        "omnia_config.yml service_k8s_cluster: virtual_ip_address "
-        f"'{value}' is not a valid IPv4 address."
-    )
+    """Return an invalid HA virtual IP or endpoint error message."""
+    return f"omnia_config.yml service_k8s_cluster: virtual_ip_address '{value}' is not a valid endpoint (must be an IPv4 address, dual-stack pair '<ipv4_vip>,<ipv6_vip>', or a resolvable hostname)."
+
+
+def ha_ipv6_only_vip_rejected_msg(value: str) -> str:
+    """Return an IPv6-only virtual IP rejected error message."""
+    return f"omnia_config.yml service_k8s_cluster: virtual_ip_address '{value}' is an IPv6-only address or resolves exclusively to AAAA records; IPv6-only clusters are out of scope."
+
+
+def ha_vip_pair_invalid_msg(value: str, reason: str) -> str:
+    """Return an invalid dual-stack VIP pair error message."""
+    return f"omnia_config.yml service_k8s_cluster: virtual_ip_address '{value}' has an invalid VIP pair: {reason}."
+
+
+def ha_endpoint_invalid_msg(endpoint: str) -> str:
+    """Return an invalid HA cluster API endpoint error message."""
+    return f"omnia_config.yml service_k8s_cluster: endpoint '{endpoint}' is not a valid hostname or IP address."
+
+
+def ha_endpoint_unreachable_msg(endpoint: str) -> str:
+    """Return an unreachable or unresolvable HA cluster API endpoint error message."""
+    return f"omnia_config.yml service_k8s_cluster: endpoint '{endpoint}' cannot be resolved."
+
+
+def ha_vip_hostname_conflict_msg(vip: str, hostname: str) -> str:
+    """Return a conflicting VIP hostname error message."""
+    return f"omnia_config.yml service_k8s_cluster: virtual_ip_address '{vip}' is a hostname conflicting with k8s_vip_hostname '{hostname}'."
+
+
+def omnia_k8s_dual_stack_cni_unsupported_msg(cluster_name: str, cni: str) -> str:
+    """Return an unsupported CNI for dual-stack Kubernetes error message."""
+    pfx = f"omnia_config.yml service_k8s_cluster[{cluster_name}]" if cluster_name else "omnia_config.yml service_k8s_cluster"
+    return f"{pfx}: dual-stack Kubernetes is not supported with CNI '{cni}'. Use 'calico'."
+
+
+def omnia_k8s_duplicate_pool_name_msg(pool_name: str) -> str:
+    """Return a duplicate pool name error message in pod_external_ip_ranges."""
+    return f"omnia_config.yml service_k8s_cluster: duplicate pool name '{pool_name}' in pod_external_ip_ranges."
+
+
+def omnia_k8s_multiple_auto_assign_pools_msg(family: str, pool_names: list[str]) -> str:
+    """Return an error message when multiple auto_assign pools exist for a family."""
+    return f"omnia_config.yml service_k8s_cluster: multiple auto_assign pools defined for {family} in pod_external_ip_ranges: {', '.join(pool_names)}. At most one auto_assign pool is allowed per address family."
 
 
 def ha_vip_address_conflict_msg(vip: str, source: str) -> str:

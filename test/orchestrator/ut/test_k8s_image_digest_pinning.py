@@ -257,8 +257,7 @@ def test_control_plane_templates_pass_patches_and_keep_join_contract():
         pin = text.index("/usr/local/bin/omnia-kubeadm-pinned-images.sh {{ service_k8s_version }}")
         kubelet = text.index("systemctl start kubelet.service", pull)
         assert pull < pin < kubelet
-    init_flags = r"--apiserver-cert-extra-sans \{\{ kube_vip \}\} \\\n\s+"
-    assert re.search(init_flags + re.escape(patches_flag), first)
+    assert 'kubeadm init --config /etc/kubernetes/kubeadm-config.yaml ' + patches_flag in first
     # Join uses a RAM join config; --patches cannot be combined with --config, so the
     # control-plane JoinConfiguration carries the patches directory instead.
     assert 'kubeadm join --config "$LOCAL_PATH"' in join and "--patches" not in join
