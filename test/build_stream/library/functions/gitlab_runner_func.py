@@ -26,13 +26,17 @@ import re
 import shlex
 from typing import Any, Dict, List
 
-from library.functions.gitlab_ssh_func import get_gitlab_config, ssh_to_gitlab, url_host
+from library.functions.gitlab_ssh_func import (
+    get_gitlab_config,
+    get_gitlab_root_token,
+    ssh_to_gitlab,
+    url_host,
+)
 from library.functions.probe_func import Probe, summarize_probes
 from library.vars.common_vars import (
     CMDS,
     GITLAB_CA_CERT,
     GITLAB_IMAGE_DIGEST_PATTERN,
-    GITLAB_ROOT_TOKEN_FILE,
     GITLAB_RUNNER_CONFIG_FILE,
     GITLAB_RUNNER_CONTAINER,
     GITLAB_RUNNER_DROPPED_CAPABILITIES,
@@ -170,9 +174,12 @@ def check_gitlab_runner_job_network(host: Any) -> Dict[str, Any]:
         "actions": [{"action": "update", "file_path": GITLAB_RUNNER_PROBE_CI_FILE,
                      "content": GITLAB_RUNNER_PROBE_CI_CONTENT}],
     })
+    token = get_gitlab_root_token(host)
+    if not token["success"]:
+        return summarize_probes("gitlab_runner_job_network",
+                                [("Executor probe job", token["error"], False)])
     command = CMDS["runner_job_network_probe"].format(
         ca=shlex.quote(GITLAB_CA_CERT),
-        token_file=shlex.quote(GITLAB_ROOT_TOKEN_FILE),
         gitlab_host=shlex.quote(url_host(config.get("gitlab_host", ""))),
         project=shlex.quote(f"root%2F{config.get('gitlab_project_name', _DEFAULT_PROJECT)}"),
         ref=shlex.quote(config.get("default_branch", _DEFAULT_BRANCH)),
@@ -183,7 +190,7 @@ def check_gitlab_runner_job_network(host: Any) -> Dict[str, Any]:
         build_type=GITLAB_RUNNER_JOB_BUILD_TYPE,
         helper_type=GITLAB_RUNNER_JOB_HELPER_TYPE,
     )
-    outcome = ssh_to_gitlab(host, command)
+    outcome = ssh_to_gitlab(host, command, stdin_text=token["token"] + "\n")
     lines = outcome.get("stdout", "").strip().splitlines() if outcome.get("success") else []
     if not lines or any(line.startswith(GITLAB_RUNNER_PROBE_ERROR_PREFIX) for line in lines):
         state = lines[0] if lines else outcome.get("error") or "no job container observed"
