@@ -120,7 +120,7 @@ aarch64_ssh_user: "root"
 # image_build_credentials.yml (run with --tags credentials or any build tag).
 #   registry_type      only "harbor" is supported in this increment
 #   registry_protocol  https (or http together with tls_verify: false)
-#   registry_hostname  host name or IPv4 address of the registry
+#   registry_host      DNS hostname, IPv4 address or IPv6 address of the registry
 #   registry_port      optional; defaults to 443 (https) or 80 (http)
 #   namespace_name     Harbor project; it must already exist
 #   auth_type          only "basic" (user or robot account name and secret)
@@ -129,7 +129,7 @@ aarch64_ssh_user: "root"
 # external_oci_registry:
 #   registry_type: "harbor"
 #   registry_protocol: "https"
-#   registry_hostname: "harbor.example.com"
+#   registry_host: "harbor.example.com"
 #   registry_port: 443
 #   namespace_name: "hpc-images"
 #   auth_type: "basic"
