@@ -1412,6 +1412,42 @@ class ContainerReconciliationTests(unittest.TestCase):
             DIGEST in message and "https://registry-1.docker.io" in message
             for message in messages
         ), messages)
+        self.assertFalse(
+            any("may no longer serve" in message for message in messages),
+            messages,
+        )
+
+    def test_failed_sync_command_hints_missing_pinned_digest(self):
+        """Only a failed Pulp sync of a pinned image points at the registry."""
+        show = {
+            "returncode": 0,
+            "stdout": {"latest_version_href": "/repos/1/versions/1/"},
+        }
+        for digest, hinted in ((DIGEST, True), (None, False)):
+            logger = Mock()
+            with self.subTest(digest=digest), patch.object(
+                container_repo_utils, "execute_command",
+                side_effect=[show, False],
+            ), patch.object(
+                container_repo_utils, "create_container_distribution",
+            ) as distribute:
+                result = container_repo_utils.sync_container_repository(
+                    "repo", "remote", "library/example", logger,
+                    tag="1.0", architecture="x86_64", digest=digest,
+                )
+            self.assertFalse(result)
+            distribute.assert_not_called()
+            messages = [
+                call.args[0] % call.args[1:] if len(call.args) > 1
+                else call.args[0]
+                for call in logger.error.call_args_list
+            ]
+            self.assertEqual(
+                any("may no longer serve pinned digest" in m for m in messages),
+                hinted, messages,
+            )
+            if hinted:
+                self.assertTrue(any(DIGEST in m for m in messages), messages)
 
     def test_moved_upstream_tag_does_not_block_pinned_digest(self):
         """The pinned digest is synced, tagged and published after a tag move."""

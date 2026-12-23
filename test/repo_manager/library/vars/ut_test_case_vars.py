@@ -881,6 +881,7 @@ UT_TEST_CASE_IDS = {
             441: "test_unpinned_public_image_syncs_by_tag",
             442: "test_unpinned_configured_image_syncs_by_tag",
             443: "test_unpinned_include_keeps_existing_remote_includes",
+            571: "test_failed_sync_command_hints_missing_pinned_digest",
         },
     ),
     # ── Flexible Group Catalog Fixtures ─────────────────────────────────────

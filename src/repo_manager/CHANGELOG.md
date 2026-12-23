@@ -36,9 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   registry.
 - `pulp_mirror_index.json` records the digest of pinned images; a changed
   digest for the same tag re-mirrors that image.
-- One image `name:tag` pinned to different digests in two selected catalogs
-  mirrors both digests; both are pullable by digest, and the tag in Pulp points
-  to the digest synced last. A `name:tag` pinned in one selected catalog and
+- One image `name:tag` listed twice in the catalog with different digests
+  mirrors both digests; both are pullable by digest. The tag in Pulp can point
+  to only one of them, so each run re-tags it and a pull by plain tag gets the
+  digest tagged last (known limitation). A `name:tag` pinned in one entry and
   unpinned in another is still rejected.
 - A pinned image whose synced digest does not serve the target architecture
   is removed from Pulp in the same run: the repository version of that sync is

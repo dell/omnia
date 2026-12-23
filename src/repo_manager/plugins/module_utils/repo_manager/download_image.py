@@ -194,11 +194,16 @@ def _remote_include(tag, digest):
 
 
 def _log_pinned_sync_failure(digest, package_identifier, registry_url, logger):
-    """Name the digest and registry when a pinned image cannot be synced."""
+    """Name the digest and registry when a pinned image is not published.
+
+    The sync, digest check, tag step or distribution step may have failed;
+    the preceding errors name the step, so the registry is not blamed.
+    """
     if digest:
         logger.error(
-            "Pinned digest %s of %s could not be synced from %s; the registry "
-            "may no longer serve this digest. Other images continue.",
+            "Pinned digest %s of %s (registry %s) was not synced and "
+            "published; see the preceding errors for the failing step. "
+            "Other images continue.",
             digest, package_identifier, registry_url,
         )
 

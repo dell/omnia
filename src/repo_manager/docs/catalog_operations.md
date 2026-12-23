@@ -287,11 +287,14 @@ with pinned catalogs must provide at least that version.
   `--tags cleanup_repos -e "cleanup_containers=<image>"` before rerunning.
 - `pulp_mirror_index.json` records the digest of each pinned image, so changing
   only the digest of an existing tag re-mirrors that image on the next run.
-- One `name:tag` pinned to different digests in the selected catalogs mirrors
-  both digests; both are pullable by digest, and the tag in Pulp points to the
-  digest synced last. A `name:tag` pinned in one selected catalog and unpinned
-  in another fails before any Pulp work, so pin the image in every selected
-  catalog or in none.
+- Pin each `name:tag` to one digest in the whole catalog, including entries
+  for different OS versions. If the catalog lists one `name:tag` twice with
+  different digests, both digests are mirrored and pullable by digest, but the
+  tag in Pulp can point to only one of them. Each run then re-syncs and
+  re-tags both entries, so a pull by plain tag gets whichever digest was
+  tagged last (known limitation). A `name:tag` that is pinned in one entry and
+  unpinned in another fails before any Pulp work, so pin every entry of an
+  image or none.
 - Image entries without a `tag` are rejected; a pinned image is published
   under its tag.
 

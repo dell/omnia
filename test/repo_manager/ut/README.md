@@ -629,12 +629,13 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_435 | `test_configured_remote_replaces_pinned_tag_with_digest` | A configured-registry remote swaps the pinned tag for its digest. |
 | RM_UT_436 | `test_remote_includes_accept_tag_or_digest_only` | Remote includes are a tag or a digest; a combined `tag@digest` is rejected. |
 | RM_UT_437 | `test_failed_local_tag_blocks_distribution` | A pinned digest is not published when its catalog tag cannot be set. |
-| RM_UT_438 | `test_pinned_sync_failure_names_digest_and_registry` | A digest the registry no longer serves fails the image with digest and registry named. |
+| RM_UT_438 | `test_pinned_sync_failure_names_digest_and_registry` | A pinned image that is not published fails with digest and registry named, without blaming the registry. |
 | RM_UT_439 | `test_authenticated_remote_accepts_pinned_digest_include` | An authenticated remote sends a pinned digest as a remote include. |
 | RM_UT_440 | `test_unpinned_sync_verifies_tag_without_tagging` | An image without a digest checks its tag after sync and is never retagged in Pulp. |
 | RM_UT_441 | `test_unpinned_public_image_syncs_by_tag` | A public image without a digest validates its upstream tag and adds the tag, not a digest, to the remote. |
 | RM_UT_442 | `test_unpinned_configured_image_syncs_by_tag` | A configured-registry image without a digest validates its tag and adds the tag to the remote. |
 | RM_UT_443 | `test_unpinned_include_keeps_existing_remote_includes` | Adding a tag without a digest keeps every existing remote include. |
+| RM_UT_571 | `test_failed_sync_command_hints_missing_pinned_digest` | Only a failed Pulp sync of a pinned image suggests the registry no longer serves the digest. |
 ## Registry summary
 
 | Suite | Count | Coverage |
@@ -649,7 +650,7 @@ explicitly excluded from aggregate FVT execution.
 | `test_catalog_write_boundary.py` | 12 | Path collision detection, write boundary enforcement and atomic writes |
 | `test_cleanup_contract.py` | 27 | Cases 1-6 scope, exact identities, fail-closed state, idempotency and ordering |
 | `test_common_vars.py` | 3 | Environment-derived path resolution and fallback |
-| `test_container_reconciliation.py` | 50 | Ready/incomplete/unknown state, platform validation, reuse, tag union, digest sync, local tag and mismatch rollback |
+| `test_container_reconciliation.py` | 51 | Ready/incomplete/unknown state, platform validation, reuse, tag union, digest sync, local tag and mismatch rollback |
 | `test_context_resolution.py` | 5 | Cases 1-6 context discovery, ordering and compatibility |
 | `test_dataset_generator.py` | 6 | Contained output, explicit inputs, and secret-free overrides |
 | `test_dataset_contract.py` | 17 | Consumer, generator, publication, and sync contracts |
@@ -673,4 +674,4 @@ explicitly excluded from aggregate FVT execution.
 | `test_status_contract.py` | 11 | Multi-version aggregation, version-first endpoints and fail-closed publication |
 | `test_vault_in_memory_read.py` | 16 | In-memory vault decryption, error redaction and subprocess safety |
 | `test_wget_argument_contract.py` | 5 | wget end-of-options marker and option-like URL rejection (CWE-88) |
-| **Total** | **392** | |
+| **Total** | **393** | |

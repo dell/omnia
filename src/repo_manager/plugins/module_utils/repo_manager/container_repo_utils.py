@@ -270,6 +270,10 @@ def sync_container_repository(
         result = execute_command(command, logger)
         if result is False or (isinstance(result, dict) and result.get("returncode", 1) != 0):
             logger.error(f"Sync command failed for repository {repo_name}")
+            if digest is not None:
+                logger.error(
+                    "The registry may no longer serve pinned digest %s", digest
+                )
             return False
 
         logger.info(f"Validating sync result for repository {repo_name}")
