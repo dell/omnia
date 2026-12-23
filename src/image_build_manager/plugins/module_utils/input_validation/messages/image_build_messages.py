@@ -60,16 +60,35 @@ def s3_boot_endpoint_invalid_msg(value):
 
 AARCH64_SSH_USER_REQUIRED_MSG = (
     "image_build_config: aarch64_ssh_user is required when "
-    "aarch64_inventory_host_ip is set."
+    "aarch64_inventory_host is set."
 )
+
+AARCH64_ALIAS_DEPRECATED_WARN_MSG = (
+    "aarch64_inventory_host_ip is deprecated and aarch64_inventory_host replaces it."
+)
+
+AARCH64_ALIAS_CONFLICT_MSG = (
+    "image_build_config: 'aarch64_inventory_host_ip' and 'aarch64_inventory_host' "
+    "are both set with different values. Remove 'aarch64_inventory_host_ip' "
+    "(deprecated) and keep 'aarch64_inventory_host'."
+)
+
+
+def aarch64_invalid_host_msg(field, value, reason):
+    """Returns message when aarch64 host is invalid."""
+    return (
+        f"image_build_config: {field} '{value}' is invalid: {reason}. "
+        "Use a DNS hostname, an IPv4 address, or an IPv6 address "
+        "(global unicast or unique-local)."
+    )
 
 
 def aarch64_reserved_ip_msg(ip_address):
     """Returns message when aarch64 IP is a reserved address."""
-    return (
-        f"image_build_config: aarch64_inventory_host_ip '{ip_address}' is a "
-        f"reserved address (loopback or broadcast). "
-        f"Provide a valid, routable IPv4 address for the ARM build host."
+    return aarch64_invalid_host_msg(
+        "aarch64_inventory_host",
+        ip_address,
+        "a reserved address (loopback or broadcast) is not accepted",
     )
 
 # =============================================================================
@@ -154,7 +173,7 @@ S3_ACCESS_ID_REQUIRED_MSG = (
 
 AARCH64_SSH_PASSWORD_REQUIRED_MSG = (
     "image_build_credentials: aarch64_ssh_password is required when "
-    "aarch64_inventory_host_ip is set."
+    "aarch64_inventory_host is set."
 )
 
 # =============================================================================

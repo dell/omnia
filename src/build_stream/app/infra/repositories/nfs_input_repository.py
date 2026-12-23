@@ -22,7 +22,7 @@ from typing import Optional, Tuple
 import yaml
 
 from api.logging_utils import log_secure_info
-from core.build_image.exceptions import InventoryHostConflictError
+from core.build_image.exceptions import InventoryHostConflictError, InventoryHostInvalidError
 from core.build_image.repositories import BuildStreamConfigRepository
 from core.build_image.value_objects import InventoryHost
 
@@ -47,7 +47,8 @@ def resolve_aarch64_inventory_host(config: dict) -> Tuple[str, str]:
     old = str(config.get(AARCH64_HOST_ALIAS) or "").strip()
     if new and old and new != old:
         raise InventoryHostConflictError(
-            f"{IMAGE_BUILD_CONFIG_FILE} sets both {AARCH64_HOST_FIELD} '{new}' and "
+            f"Conflicting values: {IMAGE_BUILD_CONFIG_FILE} sets both "
+            f"{AARCH64_HOST_FIELD} '{new}' and "
             f"{AARCH64_HOST_ALIAS} '{old}' with different values. Keep only "
             f"{AARCH64_HOST_FIELD}; {AARCH64_HOST_ALIAS} is its deprecated name."
         )
@@ -158,6 +159,7 @@ class NfsInputRepository(BuildStreamConfigRepository):
 
         Raises:
             InventoryHostConflictError: If both field names are set with different values.
+            InventoryHostInvalidError: If the configured value is not a valid host.
         """
         config_path = self._config_file_path
 
@@ -189,9 +191,9 @@ class NfsInputRepository(BuildStreamConfigRepository):
             return None
         try:
             host = InventoryHost(inventory_host)
-        except ValueError:
+        except ValueError as exc:
             log_secure_info('error', f"Invalid {AARCH64_HOST_FIELD} for job {job_id}")
-            return None
+            raise InventoryHostInvalidError(str(exc)) from exc
         log_secure_info('info', f"Retrieved inventory_host for job {job_id}: {inventory_host}")
         return host
 

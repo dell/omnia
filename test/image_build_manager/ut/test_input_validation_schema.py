@@ -148,11 +148,18 @@ def test_optional_arm_host_may_be_empty(valid_config):
     assert not errors
 
 
-def test_optional_arm_host_must_be_ipv4_when_set(valid_config):
-    valid_config["aarch64_inventory_host_ip"] = "arm-builder.example.com"
-    valid_config["aarch64_ssh_user"] = "root"
-    errors = _validate(valid_config, "image_build_config.json")
-    assert errors
+def test_optional_arm_host_accepts_hostname_and_ip_when_set(valid_config):
+    for host_field in ["aarch64_inventory_host", "aarch64_inventory_host_ip"]:
+        for valid_host in ["arm-builder.example.com", "192.0.2.20", "fd00::80"]:
+            cfg = dict(valid_config)
+            cfg[host_field] = valid_host
+            cfg["aarch64_ssh_user"] = "root"
+            errors = _validate(cfg, "image_build_config.json")
+            assert not errors, f"Failed for {host_field}={valid_host}: {errors}"
+
+    # Non-string must fail schema
+    valid_config["aarch64_inventory_host"] = 12345
+    assert _validate(valid_config, "image_build_config.json")
 
 
 def test_minio_requires_empty_endpoint(valid_config):

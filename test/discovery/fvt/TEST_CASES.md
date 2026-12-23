@@ -37,6 +37,39 @@ The earlier `TC_PC_`, `TC_VL_`, `TC_CR_`, `TC_EX_`, `TC_DS_` and `TC_CL_` IDs no
 | 20101 | `DISCOVERY_FVT_VALIDATE_V001` | `test_input_config_exists` | `status` | sanity | Verify discovery_config.yml exists on target |
 | 20102 | `DISCOVERY_FVT_VALIDATE_V002` | `test_network_spec_exists` | `status` | sanity | Verify network_spec.yml exists on target |
 | 20103 | `DISCOVERY_FVT_VALIDATE_V003` | `test_credentials_present` | `status` | sanity | Verify credentials file present on target |
+| 20201 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_ipv4_accepted` | `dual_stack` | functional | Verify IPv4 address accepted as console address |
+| 20202 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_hostname_accepted` | `dual_stack` | functional | Verify hostname accepted as console address |
+| 20203 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_ipv6_ula_accepted` | `dual_stack` | functional | Verify ULA IPv6 accepted as console address |
+| 20204 | `DISCOVERY_FVT_VALIDATE_V004` | `test_console_ipv6_global_accepted` | `dual_stack` | functional | Verify global unicast IPv6 accepted as console address |
+| 20205 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_link_local_rejected` | `dual_stack` | functional | Verify link-local IPv6 rejected before connection |
+| 20206 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_loopback_ipv4_rejected` | `dual_stack` | functional | Verify loopback IPv4 rejected before connection |
+| 20207 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_loopback_ipv6_rejected` | `dual_stack` | functional | Verify loopback IPv6 rejected before connection |
+| 20208 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_multicast_rejected` | `dual_stack` | functional | Verify multicast IPv6 rejected before connection |
+| 20209 | `DISCOVERY_FVT_VALIDATE_V005` | `test_console_invalid_string_rejected` | `dual_stack` | functional | Verify invalid string rejected before connection |
+| 20210 | `DISCOVERY_FVT_VALIDATE_V006` | `test_ipv4_only_network_spec_passes` | `dual_stack` | functional | Verify IPv4-only network_spec passes validation |
+| 20211 | `DISCOVERY_FVT_VALIDATE_V006` | `test_dual_stack_network_spec_passes` | `dual_stack` | functional | Verify dual-stack network_spec passes validation |
+| 20212 | `DISCOVERY_FVT_VALIDATE_V006` | `test_ipv6_fields_without_dual_stack_rejected` | `dual_stack` | functional | Verify IPv6 fields without dual-stack rejected |
+| 20213 | `DISCOVERY_FVT_VALIDATE_V007` | `test_prefix_length_48_rejected` | `dual_stack` | functional | Verify invalid IPv6 prefix length rejected |
+| 20214 | `DISCOVERY_FVT_VALIDATE_V007` | `test_oim_ipv6_outside_prefix_rejected` | `dual_stack` | functional | Verify OIM IPv6 outside prefix rejected |
+| 20215 | `DISCOVERY_FVT_VALIDATE_V008` | `test_omrs_console_ipv4_accepted` | `dual_stack` | functional | Verify l2 validator accepts IPv4 as OMRS console address |
+| 20216 | `DISCOVERY_FVT_VALIDATE_V008` | `test_omrs_console_hostname_accepted` | `dual_stack` | functional | Verify l2 validator accepts hostname as OMRS console address |
+| 20217 | `DISCOVERY_FVT_VALIDATE_V008` | `test_omrs_console_ipv6_ula_accepted` | `dual_stack` | functional | Verify l2 validator accepts ULA IPv6 as OMRS console address |
+| 20218 | `DISCOVERY_FVT_VALIDATE_V008` | `test_omrs_console_ipv6_global_accepted` | `dual_stack` | functional | Verify l2 validator accepts global unicast IPv6 as OMRS console address |
+| 20219 | `DISCOVERY_FVT_VALIDATE_V009` | `test_omrs_console_link_local_rejected` | `dual_stack` | functional | Verify l2 validator rejects link-local IPv6 for OMRS before connection |
+| 20220 | `DISCOVERY_FVT_VALIDATE_V009` | `test_omrs_console_loopback_ipv4_rejected` | `dual_stack` | functional | Verify l2 validator rejects loopback IPv4 for OMRS before connection |
+| 20221 | `DISCOVERY_FVT_VALIDATE_V009` | `test_omrs_console_loopback_ipv6_rejected` | `dual_stack` | functional | Verify l2 validator rejects loopback IPv6 for OMRS before connection |
+| 20222 | `DISCOVERY_FVT_VALIDATE_V009` | `test_omrs_console_multicast_rejected` | `dual_stack` | functional | Verify l2 validator rejects multicast IPv6 for OMRS before connection |
+| 20223 | `DISCOVERY_FVT_VALIDATE_V009` | `test_omrs_console_invalid_string_rejected` | `dual_stack` | functional | Verify l2 validator rejects invalid string for OMRS before connection |
+| 20224 | `DISCOVERY_FVT_VALIDATE_V010` | `test_omrs_ipv6_url_brackets` | `dual_stack` | functional | Verify oMRS IPv6 URL uses brackets with /api/v1 prefix |
+| 20225 | `DISCOVERY_FVT_VALIDATE_V010` | `test_omrs_ipv4_url_no_brackets` | `dual_stack` | functional | Verify oMRS IPv4 URL has no brackets with /api/v1 prefix |
+| 20226 | `DISCOVERY_FVT_VALIDATE_V010` | `test_omrs_hostname_url_no_brackets` | `dual_stack` | functional | Verify oMRS hostname URL has no brackets with /api/v1 prefix |
+| 20227 | `DISCOVERY_FVT_VALIDATE_V011` | `test_idrac_bmc_ipv6` | `dual_stack` | functional | Verify iDRAC BMC_IPV6, ADMIN_IPV6 and IB_IPV6 follow admin_addr_mode (empty in ipv4-only; global/ULA and BMC_IPV6-derived in dual-stack) |
+| 20230 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_has_ipv6_columns` | `dual_stack` | functional | Verify pXE mapping header includes ADMIN_IPV6 and BMC_IPV6 |
+| 20231 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_column_order` | `dual_stack` | functional | Verify columns in order: IB_IPV6, ADMIN_IPV6, BMC_IPV6, XNAME |
+| 20232 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_total_count` | `dual_stack` | functional | Verify header has exactly 15 columns (canonical + XNAME) |
+| 20233 | `DISCOVERY_FVT_VALIDATE_V019` | `test_canonical_header_column_names` | `dual_stack` | functional | Verify Discovery canonical PXE header uses ADMIN_IPV4/BMC_IPV4 and legacy ADMIN_IP/BMC_IP are absent |
+| 20234 | `DISCOVERY_FVT_VALIDATE_V020` | `test_deprecated_alias_accepted` | `dual_stack` | functional | Verify deprecated ome_ip accepted with deprecation warning |
+| 20235 | `DISCOVERY_FVT_VALIDATE_V021` | `test_alias_conflict_detection` | `dual_stack` | functional | Verify ome_host/ome_ip conflict detected when values differ |
 
 ---
 
@@ -62,7 +95,7 @@ The earlier `TC_PC_`, `TC_VL_`, `TC_CR_`, `TC_EX_`, `TC_DS_` and `TC_CL_` IDs no
 | 40107 | `DISCOVERY_FVT_EXECUTE_V022` | `test_xname_column_present` | `output` | functional | Verify XNAME column present in PXE mapping header |
 | 40108 | `DISCOVERY_FVT_EXECUTE_V007` | `test_functional_groups_supported` | `output` | functional | Verify all functional groups follow Omnia 2.3 pattern |
 | 40109 | `DISCOVERY_FVT_EXECUTE_V023` | `test_xname_values_unique` | `output` | functional | Verify populated XNAME values are unique |
-| 40110 | `DISCOVERY_FVT_EXECUTE_V008` | `test_ip_correlation` | `output` | functional | Verify ADMIN_IP/IB_IPV4 correlation with BMC_IP |
+| 40110 | `DISCOVERY_FVT_EXECUTE_V008` | `test_ip_correlation` | `output` | functional | Verify ADMIN_IPV4/IB_IPV4 correlation with BMC_IPV4 |
 | 40111 | `DISCOVERY_FVT_EXECUTE_V024` | `test_discovery_status_mechanism` | `output` | functional | Verify discovery_status.yml records discovery_mechanism |
 | 40112 | `DISCOVERY_FVT_EXECUTE_V009` | `test_parent_service_tag` | `output` | functional | Verify PARENT_SERVICE_TAG references (optional - validate if present) |
 | 40113 | `DISCOVERY_FVT_EXECUTE_V037` | `test_discovery_flexible_group_mapping` | `output` | functional, fvt | Verify flexible functional group mapping compatibility |
@@ -76,6 +109,10 @@ The earlier `TC_PC_`, `TC_VL_`, `TC_CR_`, `TC_EX_`, `TC_DS_` and `TC_CL_` IDs no
 | 40121 | `DISCOVERY_FVT_EXECUTE_V019` | `test_ib_ip_uniqueness` | `output` | functional | Verify IB IP addresses are unique across PXE mapping |
 | 40122 | `DISCOVERY_FVT_EXECUTE_V020` | `test_pxe_mapping_all_columns` | `output` | functional | Verify all 13 output contract columns present in PXE mapping |
 | 40123 | `DISCOVERY_FVT_EXECUTE_V021` | `test_bmc_mac_populated` | `output` | functional | Verify BMC_MAC populated for every row |
+| 40141 | `DISCOVERY_FVT_EXECUTE_V041` | `test_ipv6_columns_in_mapping` | `output` | functional | Verify ADMIN_IPV6/BMC_IPV6 columns in PXE mapping header |
+| 40142 | `DISCOVERY_FVT_EXECUTE_V042` | `test_admin_ipv6_derivation` | `output` | functional | Verify ADMIN_IPV6 derived from BMC_IPV6 per addr_mode |
+| 40143 | `DISCOVERY_FVT_EXECUTE_V043` | `test_discovery_report_ipv6_status` | `output` | functional | Verify discovery report ADMIN_IPV6_STATUS per node |
+| 40144 | `DISCOVERY_FVT_EXECUTE_V044` | `test_bmc_ipv6_column` | `output` | functional | Verify BMC_IPV6 column populated or empty per mechanism |
 | 40201 | `DISCOVERY_FVT_EXECUTE_V010` | `test_ome_static_groups_match` | `ome_omrs` | functional, ome, omrs | Verify OME/OMRS static groups match PXE mapping functional groups |
 | 40202 | `DISCOVERY_FVT_EXECUTE_V011` | `test_ome_unassigned_devices` | `ome_omrs` | functional, ome, omrs | Verify OME/OMRS devices without static group assignment |
 | 40203 | `DISCOVERY_FVT_EXECUTE_V012` | `test_admin_mac_validation` | `ome_omrs` | functional, ome, omrs | Verify ADMIN_MAC matches OME/OMRS first active non-iDRAC NIC |

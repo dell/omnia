@@ -148,18 +148,19 @@ class InventoryHost:
     value: str
 
     MAX_LENGTH: ClassVar[int] = 255
-    HOST_PATTERN: ClassVar[str] = r'^[a-zA-Z0-9\.\-]+$'
+    HOST_PATTERN: ClassVar[str] = r'^[a-zA-Z0-9.-]+$'
 
     def __post_init__(self) -> None:
         """Validate inventory host format."""
         if not self.value or not self.value.strip():
             raise ValueError("Inventory host cannot be empty")
-        if len(self.value) > self.MAX_LENGTH:
+        val = self.value.strip()
+        if len(val) > self.MAX_LENGTH:
             raise ValueError(
                 f"Inventory host length cannot exceed {self.MAX_LENGTH} "
-                f"characters, got {len(self.value)}"
+                f"characters, got {len(val)}"
             )
-        if not (re.match(self.HOST_PATTERN, self.value) or self._is_ipv6(self.value)):
+        if not (re.match(self.HOST_PATTERN, val) or self._is_ipv6(val)):
             raise ValueError(
                 f"Invalid inventory host format: {self.value}. "
                 f"Use a hostname, an IPv4 address or an unbracketed IPv6 address."
