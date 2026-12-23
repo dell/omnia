@@ -18,7 +18,7 @@ Story: ER-ORCH-012-external-ip-range-validation
 Validates:
   TC-FVT-004  Dedicated-subnet range passes network validation (BGP/multi-subnet mode)
   TC-FVT-005  Range overlapping DHCP range or mapped node address fails
-  TC-FVT-006  List value is rejected naming the field (AC-005a)
+  TC-FVT-006  The removed pod_external_ip_range key is rejected naming the field
   TC-FVT-025  Flat-mode placement: inside node subnet passes, outside fails,
               overlapping pod/service CIDR fails
 """
@@ -83,7 +83,7 @@ def test_external_ip_range_overlap_rejected(host):
 
 
 # ---------------------------------------------------------------------------
-# TC-FVT-006: List value rejected
+# TC-FVT-006: Removed pod_external_ip_range key rejected
 # ---------------------------------------------------------------------------
 
 
@@ -91,11 +91,11 @@ def test_external_ip_range_overlap_rejected(host):
 @pytest.mark.kubernetes
 @pytest.mark.order(10603)
 def test_external_ip_range_list_rejected(host):
-    """pod_external_ip_range as a list value is rejected naming the field.
+    """The removed pod_external_ip_range key is rejected naming the field.
 
-    Covers ER-ORCH-012 TC-FVT-006 (AC-005a): supplying pod_external_ip_range
-    as a YAML sequence causes the validator to emit an error naming the field
-    'pod_external_ip_range'.
+    Covers ER-ORCH-012 TC-FVT-006: supplying the single-string
+    pod_external_ip_range instead of pod_external_ip_ranges causes the
+    validator to emit an error naming the field 'pod_external_ip_range'.
     """
     tc = TC["external_ip_range_list_rejected"]
     test_log = TestLogger(tc["title"], tc["id"])

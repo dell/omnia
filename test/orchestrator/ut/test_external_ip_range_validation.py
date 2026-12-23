@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for pod_external_ip_range validation (ER-ORCH-012).
+"""Unit tests for pod_external_ip_ranges validation (ER-ORCH-012).
 
 Story: ER-ORCH-012-external-ip-range-validation
 Parent issue: #6125
@@ -27,10 +27,8 @@ NOT YET COVERED (validator does not implement these checks):
              against declared admin subnets themselves.
   TC-UT-013  gateway address conflict — no gateway-overlap check exists in the validator.
 
-NOTE: These tests validate the validator as it stands today (single-CIDR string input).
-ER-ORCH-012 revision 13 changes pod_external_ip_range to a list of named pools (FR-3);
-the validator will be updated separately and these tests will be revised at that point.
-They serve as a behavioural baseline for the current implementation.
+NOTE: The single-string pod_external_ip_range is no longer supported. These tests give one pool
+with one address entry, the same checks as before, plus the rejection of the removed key.
 """
 
 import sys
@@ -69,7 +67,9 @@ _OMNIA_CONFIG_TEMPLATE = textwrap.dedent("""\
     service_k8s_cluster:
       - cluster_name: "test_cluster"
         deployment: true
-        pod_external_ip_range: "{external_range}"
+        pod_external_ip_ranges:
+          - name: "pool"
+            addresses: ["{external_range}"]
         k8s_service_addresses: "{service_cidr}"
         k8s_pod_network_cidr: "{pod_cidr}"
         nfs_storage_name: "nfs"
@@ -162,7 +162,7 @@ def _run_validation(
         {
             "cluster_name": "test_cluster",
             "deployment": True,
-            "pod_external_ip_range": external_range,
+            "pod_external_ip_ranges": [{"name": "pool", "addresses": [external_range]}],
             "k8s_service_addresses": service_cidr,
             "k8s_pod_network_cidr": pod_cidr,
         }
@@ -183,7 +183,7 @@ def _run_validation(
 
 
 class TestPodExternalIpRangeFormat:
-    """ORCH_UT_533: pod_external_ip_range must be a string; list values are rejected."""
+    """ORCH_UT_533: pod_external_ip_ranges must be a list of pools with addresses."""
 
     def test_valid_cidr_produces_no_errors(self, tmp_path):
         """TC-UT-008 (a): a well-formed disjoint CIDR passes validation."""
@@ -191,42 +191,42 @@ class TestPodExternalIpRangeFormat:
         # No overlap-with-service or pod CIDR, range outside DHCP pool — expect no errors
         assert not errors, f"Expected no errors, got: {errors}"
 
-    def test_list_value_rejected(self, tmp_path):
-        """TC-UT-008 (b): a list value (non-string) is rejected naming the field."""
+    def test_removed_single_string_key_rejected(self, tmp_path):
+        """TC-UT-008 (b): the single-string pod_external_ip_range is rejected naming the key."""
         errors: list[str] = []
         clusters = [
             {
                 "cluster_name": "test_cluster",
                 "deployment": True,
-                "pod_external_ip_range": ["192.168.10.200/29"],  # list — invalid
+                "pod_external_ip_range": "192.168.10.200/29",
                 "k8s_service_addresses": "10.96.0.0/12",
                 "k8s_pod_network_cidr": "10.244.0.0/16",
             }
         ]
         project_dir = _make_project(tmp_path)
         _validate_k8s_networks(clusters, project_dir, [], errors, None)
-        assert errors, "Expected a validation error for a list pod_external_ip_range"
         combined = " ".join(errors)
-        assert "pod_external_ip_range" in combined, (
-            f"Error message must name the field 'pod_external_ip_range': {errors}"
-        )
+        assert "no longer supported" in combined and "pod_external_ip_range" in combined, errors
+        assert "pod_external_ip_ranges" in combined, "The list form must be named as the replacement"
 
-    def test_integer_value_rejected(self, tmp_path):
-        """TC-UT-008 (c): an integer value is rejected naming the field."""
+    @pytest.mark.parametrize(
+        "value", [None, [], ["192.168.10.200/29"], 12345, [{"name": "p"}], [{"name": "p", "addresses": []}]]
+    )
+    def test_missing_or_malformed_pool_list_rejected(self, tmp_path, value):
+        """TC-UT-008 (c): a missing, empty, non-pool or address-less pool list is rejected."""
         errors: list[str] = []
-        clusters = [
-            {
-                "cluster_name": "test_cluster",
-                "deployment": True,
-                "pod_external_ip_range": 12345,  # integer — invalid
-                "k8s_service_addresses": "10.96.0.0/12",
-                "k8s_pod_network_cidr": "10.244.0.0/16",
-            }
-        ]
+        cluster = {
+            "cluster_name": "test_cluster",
+            "deployment": True,
+            "k8s_service_addresses": "10.96.0.0/12",
+            "k8s_pod_network_cidr": "10.244.0.0/16",
+        }
+        if value is not None:
+            cluster["pod_external_ip_ranges"] = value
         project_dir = _make_project(tmp_path)
-        _validate_k8s_networks(clusters, project_dir, [], errors, None)
-        assert errors
-        assert "pod_external_ip_range" in " ".join(errors)
+        _validate_k8s_networks([cluster], project_dir, [], errors, None)
+        assert errors, f"Expected a validation error for {value!r}"
+        assert "pod_external_ip_ranges" in " ".join(errors)
 
     def test_range_overlapping_dhcp_pool_rejected(self, tmp_path):
         """TC-UT-008 (d): range overlapping the DHCP range is rejected naming both values.

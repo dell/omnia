@@ -29,6 +29,7 @@ import jsonschema
 import yaml
 
 from .test_external_ip_range_validation import _make_project
+from .test_k8s_ha_config_contract import _write_mapping
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ORCHESTRATOR_ROOT = REPO_ROOT / "src" / "orchestrator"
@@ -72,21 +73,21 @@ def _errors(tmp_path, pools, pod_external=None):
     return errors
 
 
-def test_external_range_entries_expand_pools_and_fall_back_to_the_legacy_string():
-    """ORCH_UT_601: every address of every pool is one entry; the list wins over the string."""
+def test_external_range_entries_expand_every_address_of_every_pool():
+    """ORCH_UT_601: every address of every pool is one entry; a missing list or pool is reported."""
     pools = [
         {"name": "a", "addresses": ["10.0.0.0/28", "10.0.1.0/28"]},
         {"name": "b", "addresses": ["10.0.2.0/28"]},
     ]
-    assert external_range_entries(
-        {"pod_external_ip_ranges": pools, "pod_external_ip_range": "10.9.0.0/28"}
-    ) == [
+    assert external_range_entries({"pod_external_ip_ranges": pools}) == [
         ("pod_external_ip_ranges.a[0]", "10.0.0.0/28"),
         ("pod_external_ip_ranges.a[1]", "10.0.1.0/28"),
         ("pod_external_ip_ranges.b[0]", "10.0.2.0/28"),
     ]
-    assert external_range_entries({"pod_external_ip_range": "10.9.0.0/28"}) == [
-        ("pod_external_ip_range", "10.9.0.0/28")
+    assert external_range_entries({}) == [("pod_external_ip_ranges", None)]
+    assert external_range_entries({"pod_external_ip_ranges": ["x", {"name": "c"}]}) == [
+        ("pod_external_ip_ranges[1]", None),
+        ("pod_external_ip_ranges.c", None),
     ]
 
 
@@ -165,7 +166,7 @@ def test_flat_mode_pools_must_be_in_the_control_plane_subnet_and_vip_conflicts_a
 
 
 def test_schemas_accept_the_sample_inputs_and_reject_bad_pools():
-    """ORCH_UT_608: the sample inputs pass; a bad pool name, no address or both keys missing fail."""
+    """ORCH_UT_608: the sample inputs pass; a bad pool name, no address, no list or the legacy key fail."""
     omnia = json.loads((SCHEMAS / "omnia_config.json").read_text(encoding="utf-8"))
     network = json.loads((SCHEMAS / "network_spec.json").read_text(encoding="utf-8"))
     config = yaml.safe_load((INPUT / "omnia_config.yml").read_text(encoding="utf-8"))
@@ -185,7 +186,7 @@ def test_schemas_accept_the_sample_inputs_and_reject_bad_pools():
     legacy = json.loads(json.dumps(config))
     legacy["service_k8s_cluster"][0].pop("pod_external_ip_ranges")
     legacy["service_k8s_cluster"][0]["pod_external_ip_range"] = "10.0.0.1-10.0.0.9"
-    assert not list(jsonschema.Draft7Validator(omnia).iter_errors(legacy))
+    assert list(jsonschema.Draft7Validator(omnia).iter_errors(legacy))
     assert cluster["pod_external_ip_ranges"][0]["name"] == "pod-external"
     pod_external = next(n for n in spec["Networks"] if "pod_external" in n)
     for bad in (
@@ -195,3 +196,42 @@ def test_schemas_accept_the_sample_inputs_and_reject_bad_pools():
         broken = json.loads(json.dumps(spec))
         broken["Networks"][broken["Networks"].index(pod_external)] = {"pod_external": bad}
         assert list(jsonschema.Draft7Validator(network).iter_errors(broken))
+
+
+def test_flat_cluster_pools_outside_the_subnet_or_on_the_vip_are_rejected(tmp_path):
+    """ORCH_UT_609: with all nodes in one subnet, a pool entry outside it or on the VIP fails."""
+    mapping = tmp_path / "pxe_mapping_file.csv"
+    _write_mapping(mapping, "service_kube_control_plane_rhel_10_0_x86_64")
+    (tmp_path / "orchestrator_config.yml").write_text(
+        "pxe_mapping_file_path: ''\n", encoding="utf-8"
+    )
+    (tmp_path / "network_spec.yml").write_text(
+        "Networks:\n  - admin_network:\n      subnet: 192.0.2.0\n      netmask_bits: '24'\n"
+        "      primary_oim_admin_ip: 192.0.2.1\n      primary_oim_bmc_ip: ''\n"
+        "      dynamic_range: 192.0.2.100-192.0.2.150\n      additional_subnets: []\n",
+        encoding="utf-8",
+    )
+    cluster = {
+        "deployment": True,
+        "enable_k8s_ha": True,
+        "virtual_ip_address": "192.0.2.20",
+        "pod_external_ip_ranges": [{"name": "main", "addresses": ["192.0.2.30-192.0.2.40"]}],
+    }
+    assert not ha.validate_deployed_cluster_ha(cluster, str(tmp_path))
+    pools = cluster["pod_external_ip_ranges"]
+    outside = ha.validate_deployed_cluster_ha(
+        {
+            **cluster,
+            "pod_external_ip_ranges": pools + [{"name": "far", "addresses": ["198.51.100.0/28"]}],
+        },
+        str(tmp_path),
+    )
+    assert any("198.51.100.0/28" in error for error in outside)
+    on_vip = ha.validate_deployed_cluster_ha(
+        {
+            **cluster,
+            "pod_external_ip_ranges": pools + [{"name": "vip", "addresses": ["192.0.2.16/28"]}],
+        },
+        str(tmp_path),
+    )
+    assert any("192.0.2.16/28" in error and "192.0.2.20" in error for error in on_vip)

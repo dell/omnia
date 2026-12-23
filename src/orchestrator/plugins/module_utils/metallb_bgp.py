@@ -575,43 +575,37 @@ def _protection_policy() -> list[dict[str, Any]]:
     ]
 
 
-def normalize_pools(ranges: Iterable[Mapping[str, Any]] | None, legacy_range: str | None) -> list[dict[str, Any]]:
+def normalize_pools(ranges: Iterable[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
     """Return the external pools as ``{name, addresses, auto_assign}``.
 
     ``pod_external_ip_ranges`` is a list of named pools; ``auto_assign`` defaults to true for the
-    first pool and false for the others. The legacy ``pod_external_ip_range`` string is accepted as
-    the single pool ``first-pool`` (``auto_assign`` ``None``: no ``autoAssign`` field). The list
-    wins when both are set.
+    first pool and false for the others.
     """
-    if ranges:
-        pools: list[dict[str, Any]] = []
-        for index, entry in enumerate(ranges):
-            name = entry.get("name") if isinstance(entry, Mapping) else None
-            addresses = entry.get("addresses") if isinstance(entry, Mapping) else None
-            if not isinstance(name, str) or not name.strip():
-                raise ValueError(f"pod_external_ip_ranges entry {index + 1} has no name.")
-            if not isinstance(addresses, list) or not addresses or not all(
-                    isinstance(address, str) and address.strip() for address in addresses):
-                raise ValueError(f"pod_external_ip_ranges pool '{name}' needs a non-empty list of addresses.")
-            if any(pool["name"] == name for pool in pools):
-                raise ValueError(f"pod_external_ip_ranges pool name '{name}' is used more than once.")
-            auto_assign = entry.get("auto_assign", index == 0)
-            if not isinstance(auto_assign, bool):
-                raise ValueError(f"pod_external_ip_ranges pool '{name}' has a non-boolean auto_assign.")
-            pools.append({"name": name, "addresses": [a.strip() for a in addresses], "auto_assign": auto_assign})
-        return pools
-    if isinstance(legacy_range, str) and legacy_range.strip():
-        return [{"name": POOL_NAME, "addresses": [legacy_range.strip()], "auto_assign": None}]
-    raise ValueError("Neither pod_external_ip_ranges nor pod_external_ip_range is set.")
+    if not ranges:
+        raise ValueError("pod_external_ip_ranges is not set.")
+    pools: list[dict[str, Any]] = []
+    for index, entry in enumerate(ranges):
+        name = entry.get("name") if isinstance(entry, Mapping) else None
+        addresses = entry.get("addresses") if isinstance(entry, Mapping) else None
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"pod_external_ip_ranges entry {index + 1} has no name.")
+        if not isinstance(addresses, list) or not addresses or not all(
+                isinstance(address, str) and address.strip() for address in addresses):
+            raise ValueError(f"pod_external_ip_ranges pool '{name}' needs a non-empty list of addresses.")
+        if any(pool["name"] == name for pool in pools):
+            raise ValueError(f"pod_external_ip_ranges pool name '{name}' is used more than once.")
+        auto_assign = entry.get("auto_assign", index == 0)
+        if not isinstance(auto_assign, bool):
+            raise ValueError(f"pod_external_ip_ranges pool '{name}' has a non-boolean auto_assign.")
+        pools.append({"name": name, "addresses": [a.strip() for a in addresses], "auto_assign": auto_assign})
+    return pools
 
 
 def pool_document(pool: Mapping[str, Any], avoid_buggy_ips: bool | None = None) -> dict[str, Any]:
     """Return the ``IPAddressPool`` object of one pool."""
-    spec: dict[str, Any] = {"addresses": list(pool["addresses"])}
+    spec: dict[str, Any] = {"addresses": list(pool["addresses"]), "autoAssign": pool["auto_assign"]}
     if avoid_buggy_ips is not None:
         spec["avoidBuggyIPs"] = avoid_buggy_ips
-    if pool["auto_assign"] is not None:
-        spec["autoAssign"] = pool["auto_assign"]
     return {"apiVersion": "metallb.io/v1beta1", "kind": "IPAddressPool",
             "metadata": {"name": pool["name"], "namespace": NAMESPACE}, "spec": spec}
 

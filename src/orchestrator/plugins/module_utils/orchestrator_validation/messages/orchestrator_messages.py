@@ -752,24 +752,33 @@ def omnia_k8s_physical_network_overlap_msg(
 
 
 def omnia_external_pool_address_conflict_msg(
-    cluster: str, source: str, addresses: list[str]
+    cluster: str, source: str, addresses: list[str], entry: str = "pod_external_ip_ranges"
 ) -> str:
-    """Return a reserved-address conflict in the external pool."""
+    """Return a reserved-address conflict in an external pool entry."""
     return (
         f"omnia_config.yml: Kubernetes cluster '{cluster}' "
-        "pod_external_ip_range contains address(es) reserved by "
+        f"{entry} contains address(es) reserved by "
         f"{source}: {', '.join(addresses)}."
     )
 
 
 def omnia_external_pool_dhcp_overlap_msg(
-    cluster: str, ranges: list[str]
+    cluster: str, ranges: list[str], entry: str = "pod_external_ip_ranges"
 ) -> str:
     """Return an external-pool/DHCP overlap error message."""
     return (
         f"omnia_config.yml: Kubernetes cluster '{cluster}' "
-        "pod_external_ip_range overlaps DHCP pool(s): "
+        f"{entry} overlaps DHCP pool(s): "
         f"{', '.join(ranges)}."
+    )
+
+
+def omnia_pod_external_ip_range_removed_msg(cluster: str) -> str:
+    """Return the error for the removed single-string external range key."""
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' uses pod_external_ip_range, which is "
+        "no longer supported; declare the addresses as pod_external_ip_ranges, a list of named pools "
+        "(name, optional auto_assign, addresses)."
     )
 
 

@@ -221,6 +221,7 @@
         "cluster_name",
         "deployment",
         "k8s_cni",
+        "pod_external_ip_ranges",
         "k8s_service_addresses",
         "k8s_pod_network_cidr",
         "k8s_crio_storage_size"
@@ -238,9 +239,6 @@
             "calico",
             "flannel"
           ]
-        },
-        "pod_external_ip_range": {
-          "$ref": "#/definitions/ipv4RangeOrCidr"
         },
         "pod_external_ip_ranges": {
           "type": "array",
@@ -318,10 +316,6 @@
           ]
         }
       },
-      "anyOf": [
-        {"required": ["pod_external_ip_ranges"]},
-        {"required": ["pod_external_ip_range"]}
-      ],
       "allOf": [
         {
           "if": {

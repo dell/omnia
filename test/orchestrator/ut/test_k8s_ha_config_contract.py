@@ -59,7 +59,7 @@ def test_omnia_schema_types_deployed_cluster_ha_fields():
         "cluster_name": "service",
         "deployment": True,
         "k8s_cni": "calico",
-        "pod_external_ip_range": "192.0.2.0/24",
+        "pod_external_ip_ranges": [{"name": "pool", "addresses": ["192.0.2.0/24"]}],
         "k8s_service_addresses": "10.96.0.0/12",
         "k8s_pod_network_cidr": "10.244.0.0/16",
         "nfs_storage_name": "nfs",
@@ -99,7 +99,7 @@ def test_relocated_ha_network_checks_use_the_deployed_cluster(tmp_path):
         "deployment": True,
         "enable_k8s_ha": True,
         "virtual_ip_address": "192.0.2.20",
-        "pod_external_ip_range": "192.0.2.30-192.0.2.40",
+        "pod_external_ip_ranges": [{"name": "pool", "addresses": ["192.0.2.30-192.0.2.40"]}],
     }
 
     assert not k8s_ha_validator.validate_deployed_cluster_ha(

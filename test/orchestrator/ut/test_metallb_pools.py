@@ -16,7 +16,7 @@
 """MetalLB external pools in flat and BGP mode, and the cloud-init BGP session check (ER-ORCH-012).
 
 Story ER-ORCH-012-pool-rendering-and-bgp-session-check: one ``IPAddressPool`` per pool entry, the
-legacy single range kept as ``first-pool`` byte for byte, and the speaker-side BGP session check.
+the pool list required, and the speaker-side BGP session check.
 """
 
 import importlib.util
@@ -56,14 +56,13 @@ NODE_TEMPLATES = (
     METADATA / "ms-group-service_kube_node_x86_64.yaml.j2",
 )
 SCRIPT = TEMPLATES / "k8s-scripts" / "k8s-bgp-session-check.sh.j2"
-LEGACY_RANGE = "10.40.2.201-10.40.2.220"
-LEGACY_POOL_TEXT = (
-    "apiVersion: metallb.io/v1beta1\nkind: IPAddressPool\nmetadata:\n  name: first-pool\n"
-    "  namespace: metallb-system\nspec:\n  addresses:\n  - 10.40.2.201-10.40.2.220\n"
+SINGLE_POOL_TEXT = (
+    "apiVersion: metallb.io/v1beta1\nkind: IPAddressPool\nmetadata:\n  name: pod-external\n"
+    "  namespace: metallb-system\nspec:\n  autoAssign: true\n  addresses:\n  - 10.40.2.201-10.40.2.220\n"
 )
-LEGACY_L2_TEXT = (
+SINGLE_L2_TEXT = (
     "apiVersion: metallb.io/v1beta1\nkind: L2Advertisement\nmetadata:\n  name: default\n"
-    "  namespace: metallb-system\nspec:\n  ipAddressPools:\n  - first-pool\n"
+    "  namespace: metallb-system\nspec:\n  ipAddressPools:\n  - pod-external\n"
 )
 POOLS = [
     {"name": "main", "addresses": ["10.50.10.1-10.50.10.34"], "auto_assign": True},
@@ -82,54 +81,45 @@ def _bgp_documents(pools):
     return peers, speakers, list(yaml.safe_load_all(text))
 
 
-def test_legacy_range_becomes_first_pool_without_auto_assign():
-    """ORCH_UT_580: the legacy string is the pool first-pool, with no autoAssign field."""
-    assert bgp.normalize_pools(None, f" {LEGACY_RANGE} ") == [
-        {"name": "first-pool", "addresses": [LEGACY_RANGE], "auto_assign": None}
-    ]
-    assert "autoAssign" not in bgp.pool_document(bgp.normalize_pools([], LEGACY_RANGE)[0])["spec"]
-
-
-def test_pool_list_defaults_auto_assign_and_wins_over_the_legacy_string():
+def test_pool_list_defaults_auto_assign_to_the_first_pool_only():
     """ORCH_UT_581 (AC-028): auto_assign is true for the first pool and false for the others."""
     pools = bgp.normalize_pools(
         [
             {"name": "main", "addresses": ["10.50.10.0/28"]},
             {"name": "extra", "addresses": ["10.50.11.0/28"]},
             {"name": "set", "addresses": ["10.50.12.0/28"], "auto_assign": True},
-        ],
-        LEGACY_RANGE,
+        ]
     )
     assert [(p["name"], p["auto_assign"]) for p in pools] == [
         ("main", True),
         ("extra", False),
         ("set", True),
     ]
+    assert bgp.pool_document(pools[1])["spec"]["autoAssign"] is False
 
 
 @pytest.mark.parametrize(
-    "ranges, legacy, message",
+    "ranges, message",
     [
-        ([{"addresses": ["10.0.0.0/28"]}], "", "has no name"),
-        ([{"name": "a", "addresses": []}], "", "non-empty list of addresses"),
-        ([{"name": "a", "addresses": [""]}], "", "non-empty list of addresses"),
+        ([{"addresses": ["10.0.0.0/28"]}], "has no name"),
+        ([{"name": "a", "addresses": []}], "non-empty list of addresses"),
+        ([{"name": "a", "addresses": [""]}], "non-empty list of addresses"),
         (
             [
                 {"name": "a", "addresses": ["10.0.0.0/28"]},
                 {"name": "a", "addresses": ["10.0.1.0/28"]},
             ],
-            "",
             "more than once",
         ),
-        ([{"name": "a", "addresses": ["10.0.0.0/28"], "auto_assign": "yes"}], "", "non-boolean"),
-        (None, "", "Neither"),
-        ([], "  ", "Neither"),
+        ([{"name": "a", "addresses": ["10.0.0.0/28"], "auto_assign": "yes"}], "non-boolean"),
+        (None, "is not set"),
+        ([], "is not set"),
     ],
 )
-def test_invalid_pool_input_is_rejected(ranges, legacy, message):
-    """ORCH_UT_582: a pool without name or addresses, a duplicate name or no input is an error."""
+def test_invalid_pool_input_is_rejected(ranges, message):
+    """ORCH_UT_582: a pool without name or addresses, a duplicate name or no list is an error."""
     with pytest.raises(ValueError, match=message):
-        bgp.normalize_pools(ranges, legacy)
+        bgp.normalize_pools(ranges)
 
 
 def test_bgp_resources_get_one_pool_per_entry_and_the_advertisement_lists_them():
@@ -146,16 +136,6 @@ def test_bgp_resources_get_one_pool_per_entry_and_the_advertisement_lists_them()
     advertisement = next(d for d in documents if d["kind"] == "BGPAdvertisement")
     assert advertisement["spec"]["ipAddressPools"] == ["main", "reserved"]
     assert advertisement["spec"]["aggregationLength"] == 32
-
-
-def test_legacy_range_renders_the_single_first_pool_in_the_bgp_resources():
-    """ORCH_UT_584: the legacy string gives one pool named first-pool, no autoAssign."""
-    _, _, documents = _bgp_documents(bgp.normalize_pools(None, LEGACY_RANGE))
-    rendered = [d for d in documents if d["kind"] == "IPAddressPool"]
-    assert [d["metadata"]["name"] for d in rendered] == ["first-pool"]
-    assert rendered[0]["spec"] == {"addresses": [LEGACY_RANGE], "avoidBuggyIPs": True}
-    advertisement = next(d for d in documents if d["kind"] == "BGPAdvertisement")
-    assert advertisement["spec"]["ipAddressPools"] == ["first-pool"]
 
 
 def test_session_plan_has_one_line_per_speaker_with_its_tor_address():
@@ -208,16 +188,13 @@ def _run_module(monkeypatch, name, **params):
 
 
 def test_resolve_module_returns_the_pools_or_a_clear_failure(monkeypatch):
-    """ORCH_UT_589: the module resolves the list, falls back to the legacy string, rejects bad input."""
-    assert _run_module(
-        monkeypatch, "resolve_metallb_pools", ranges=None, legacy_range=LEGACY_RANGE
-    ) == {
-        "changed": False,
-        "pools": [{"name": "first-pool", "addresses": [LEGACY_RANGE], "auto_assign": None}],
-    }
-    listed = _run_module(monkeypatch, "resolve_metallb_pools", ranges=POOLS, legacy_range="")
-    assert [p["name"] for p in listed["pools"]] == ["main", "reserved"]
-    failed = _run_module(monkeypatch, "resolve_metallb_pools", ranges=None, legacy_range="")
+    """ORCH_UT_589: the module resolves the list and rejects an empty or invalid one."""
+    listed = _run_module(monkeypatch, "resolve_metallb_pools", ranges=POOLS)
+    assert listed["changed"] is False and [p["name"] for p in listed["pools"]] == [
+        "main",
+        "reserved",
+    ]
+    failed = _run_module(monkeypatch, "resolve_metallb_pools", ranges=[])
     assert failed["failed"] and "pools are invalid" in failed["msg"]
 
 
@@ -232,19 +209,14 @@ def _section(rendered, path):
     return textwrap.dedent(match.group(1)).rstrip("\n") + "\n"
 
 
-def test_flat_legacy_range_renders_exactly_as_before():
-    """ORCH_UT_591 (AC-006, AC-005a): the legacy string renders the same pool and L2Advertisement bytes."""
-    for extra in (
-        {},
-        {
-            "metallb_pools": [
-                {"name": "first-pool", "addresses": [LEGACY_RANGE], "auto_assign": None}
-            ]
-        },
-    ):
-        rendered = _render_first_cp(FIRST_CP, pod_external_ip_range=LEGACY_RANGE, **extra)
-        assert _section(rendered, "/tmp/ipaddress_pool.yaml") == LEGACY_POOL_TEXT
-        assert _section(rendered, "/tmp/l2advertisement.yaml") == LEGACY_L2_TEXT
+def test_flat_single_pool_renders_the_pool_and_the_l2_advertisement():
+    """ORCH_UT_591 (AC-028): one pool renders one IPAddressPool and an L2Advertisement naming it."""
+    pools = [
+        {"name": "pod-external", "addresses": ["10.40.2.201-10.40.2.220"], "auto_assign": True}
+    ]
+    rendered = _render_first_cp(FIRST_CP, metallb_pools=pools)
+    assert _section(rendered, "/tmp/ipaddress_pool.yaml") == SINGLE_POOL_TEXT
+    assert _section(rendered, "/tmp/l2advertisement.yaml") == SINGLE_L2_TEXT
 
 
 def test_flat_pool_list_renders_one_pool_per_entry_and_lists_them_in_the_l2_advertisement():
@@ -408,17 +380,14 @@ def _fake_cluster(  # pylint: disable=too-many-arguments,too-many-positional-arg
 
 
 def test_fvt_expected_pools_follow_the_declared_input():
-    """ORCH_UT_598: the lab check expects the list form, or first-pool for the legacy string."""
+    """ORCH_UT_598: the lab check expects the pools of the list, with auto_assign defaults."""
     fvt = _fvt()
-    assert fvt.expected_pools({"pod_external_ip_range": LEGACY_RANGE}) == [
-        {"name": "first-pool", "addresses": [LEGACY_RANGE], "auto_assign": None}
-    ]
     assert [
-        (p["name"], p["auto_assign"])
-        for p in fvt.expected_pools(
-            {"pod_external_ip_ranges": POOLS, "pod_external_ip_range": LEGACY_RANGE}
-        )
-    ] == [("main", True), ("reserved", False)]
+        (p["name"], p["auto_assign"]) for p in fvt.expected_pools({"pod_external_ip_ranges": POOLS})
+    ] == [
+        ("main", True),
+        ("reserved", False),
+    ]
     assert fvt.expected_pools({}) == []
 
 

@@ -32,29 +32,19 @@ from ._pxeboot_helpers import (
 from ._workload_helpers import kubernetes_context as _context
 from ._workload_helpers import optional_skip as _skip
 
-LEGACY_POOL_NAME = "first-pool"
 _FLAT_REASON = "Flat cluster: the BGP session check applies to multi-subnet clusters only"
 
 
 def expected_pools(config: dict) -> list[dict[str, Any]]:
-    """Return the pools declared in omnia_config as ``{name, addresses, auto_assign}``.
-
-    ``auto_assign`` is ``None`` for the legacy string, which declares no autoAssign.
-    """
-    ranges = config.get("pod_external_ip_ranges")
-    if ranges:
-        return [
-            {
-                "name": str(entry["name"]),
-                "addresses": [str(address) for address in entry["addresses"]],
-                "auto_assign": entry.get("auto_assign", index == 0),
-            }
-            for index, entry in enumerate(ranges)
-        ]
-    legacy = str(config.get("pod_external_ip_range") or "").strip()
-    if not legacy:
-        return []
-    return [{"name": LEGACY_POOL_NAME, "addresses": [legacy], "auto_assign": None}]
+    """Return the pools declared in omnia_config as ``{name, addresses, auto_assign}``."""
+    return [
+        {
+            "name": str(entry["name"]),
+            "addresses": [str(address) for address in entry["addresses"]],
+            "auto_assign": entry.get("auto_assign", index == 0),
+        }
+        for index, entry in enumerate(config.get("pod_external_ip_ranges") or [])
+    ]
 
 
 def _advertised_pools(host, control, haproxy_mode: bool) -> set[str]:
@@ -101,7 +91,7 @@ def check_metallb_pools(host) -> Dict[str, Any]:  # pylint: disable=too-many-loc
             continue
         if sorted(spec.get("addresses", [])) != sorted(pool["addresses"]):
             failures.append(f"Pool {pool['name']} has addresses {spec.get('addresses')}, expected {pool['addresses']}")
-        if pool["auto_assign"] is not None and spec.get("autoAssign", True) != pool["auto_assign"]:
+        if spec.get("autoAssign", True) != pool["auto_assign"]:
             failures.append(f"Pool {pool['name']} has autoAssign {spec.get('autoAssign', True)}, expected {pool['auto_assign']}")
     extra = sorted(set(by_name) - {pool["name"] for pool in expected})
     if extra:

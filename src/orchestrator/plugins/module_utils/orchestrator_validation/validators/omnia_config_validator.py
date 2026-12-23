@@ -303,18 +303,25 @@ def _pod_external_network(
 def external_range_entries(cluster: dict[str, Any]) -> list[tuple[str, Any]]:
     """Return ``(field, address text)`` for every external address entry of a cluster.
 
-    ``pod_external_ip_ranges`` lists named pools, each with several addresses; the legacy
-    ``pod_external_ip_range`` string is one entry. The list wins when both are set.
+    ``pod_external_ip_ranges`` lists named pools, each with several addresses. A missing list, a
+    pool that is not a mapping and a pool without addresses each give one entry with ``None`` so
+    that validation reports it.
     """
     pools = cluster.get("pod_external_ip_ranges")
-    if isinstance(pools, list) and pools:
-        return [
-            (f"pod_external_ip_ranges.{pool.get('name', index + 1)}[{position}]", address)
-            for index, pool in enumerate(pools)
-            if isinstance(pool, dict)
-            for position, address in enumerate(pool.get("addresses") or [])
-        ]
-    return [("pod_external_ip_range", cluster.get("pod_external_ip_range"))]
+    if not isinstance(pools, list) or not pools:
+        return [("pod_external_ip_ranges", None)]
+    entries: list[tuple[str, Any]] = []
+    for index, pool in enumerate(pools):
+        if not isinstance(pool, dict):
+            entries.append((f"pod_external_ip_ranges[{index + 1}]", None))
+            continue
+        label = f"pod_external_ip_ranges.{pool.get('name', index + 1)}"
+        addresses = pool.get("addresses")
+        if not isinstance(addresses, list) or not addresses:
+            entries.append((label, None))
+            continue
+        entries.extend((f"{label}[{position}]", address) for position, address in enumerate(addresses))
+    return entries
 
 
 def _validate_k8s_networks(
@@ -332,6 +339,10 @@ def _validate_k8s_networks(
     pod_external = _pod_external_network(input_project_dir, errors, logger)
     for cluster in clusters:
         cluster_name = str(cluster.get("cluster_name", ""))
+        if "pod_external_ip_range" in cluster:
+            record_error(
+                errors, logger, msg.omnia_pod_external_ip_range_removed_msg(cluster_name)
+            )
         service_network = _strict_ipv4_network(
             cluster.get("k8s_service_addresses")
         )
@@ -406,10 +417,11 @@ def _validate_k8s_networks(
                     ),
                 )
 
-        for _, external_range in external_entries:
+        for entry_field, external_range in external_entries:
             if external_range:
                 _check_external_range(
                     cluster_name,
+                    entry_field,
                     external_range,
                     fixed_addresses,
                     mapped_addresses,
@@ -421,6 +433,7 @@ def _validate_k8s_networks(
 
 def _check_external_range(
     cluster_name: str,
+    entry_field: str,
     external_range: AddressRange,
     fixed_addresses: dict[str, set[str]],
     mapped_addresses: dict[str, set[str]],
@@ -442,7 +455,7 @@ def _check_external_range(
                 errors,
                 logger,
                 msg.omnia_external_pool_address_conflict_msg(
-                    cluster_name, field, conflicts
+                    cluster_name, field, conflicts, entry_field
                 ),
             )
     for field, addresses in mapped_addresses.items():
@@ -458,7 +471,7 @@ def _check_external_range(
                 errors,
                 logger,
                 msg.omnia_external_pool_address_conflict_msg(
-                    cluster_name, field, conflicts
+                    cluster_name, field, conflicts, entry_field
                 ),
             )
     overlapping_dhcp = [
@@ -471,7 +484,7 @@ def _check_external_range(
             errors,
             logger,
             msg.omnia_external_pool_dhcp_overlap_msg(
-                cluster_name, overlapping_dhcp
+                cluster_name, overlapping_dhcp, entry_field
             ),
         )
 

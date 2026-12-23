@@ -27,24 +27,18 @@ short_description: Resolve the MetalLB external address pools
 description:
   - Normalizes C(pod_external_ip_ranges), a list of named pools, into C(name), C(addresses) and C(auto_assign).
   - C(auto_assign) defaults to true for the first pool and false for the others.
-  - The legacy C(pod_external_ip_range) string is accepted as the single pool C(first-pool); the list wins when both are set.
 options:
   ranges:
     description: The C(pod_external_ip_ranges) list of C(name), C(auto_assign) and C(addresses).
-    required: false
+    required: true
     type: list
     elements: dict
-  legacy_range:
-    description: The legacy C(pod_external_ip_range) string.
-    required: false
-    type: str
 '''
 
 EXAMPLES = r'''
 - name: Resolve the external pools
   resolve_metallb_pools:
-    ranges: "{{ deployed_service_k8s_cluster.pod_external_ip_ranges | default(omit) }}"
-    legacy_range: "{{ deployed_service_k8s_cluster.pod_external_ip_range | default(omit) }}"
+    ranges: "{{ deployed_service_k8s_cluster.pod_external_ip_ranges }}"
   register: metallb_pools_result
 '''
 
@@ -59,13 +53,12 @@ def main():
     """Normalize the pools."""
     module = AnsibleModule(
         argument_spec={
-            "ranges": {"type": "list", "elements": "dict", "default": None},
-            "legacy_range": {"type": "str", "default": ""},
+            "ranges": {"type": "list", "elements": "dict", "required": True},
         },
         supports_check_mode=True,
     )
     try:
-        pools = bgp.normalize_pools(module.params["ranges"], module.params["legacy_range"])
+        pools = bgp.normalize_pools(module.params["ranges"])
     except ValueError as exc:
         module.fail_json(msg=f"The MetalLB external pools are invalid: {exc}")
     module.exit_json(changed=False, pools=pools)

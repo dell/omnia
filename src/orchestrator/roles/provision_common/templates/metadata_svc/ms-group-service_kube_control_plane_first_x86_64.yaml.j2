@@ -499,13 +499,11 @@
             chmod 0755 /etc/bash_completion.d/helm.sh
 
 {% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
-{# A single legacy range renders exactly as before: the pool first-pool without an autoAssign field. #}
-{% set flat_pools = metallb_pools | default([{'name': 'first-pool', 'addresses': [pod_external_ip_range], 'auto_assign': none}], true) %}
         - path: /tmp/ipaddress_pool.yaml
           owner: root:root
           permissions: '0644'
           content: |
-{% for pool in flat_pools %}
+{% for pool in metallb_pools %}
 {% if not loop.first %}
             ---
 {% endif %}
@@ -515,9 +513,7 @@
               name: {{ pool.name }}
               namespace: metallb-system
             spec:
-{% if pool.auto_assign is not none %}
               autoAssign: {{ pool.auto_assign | lower }}
-{% endif %}
               addresses:
 {% for address in pool.addresses %}
               - {{ address }}
@@ -535,7 +531,7 @@
               namespace: metallb-system
             spec:
               ipAddressPools:
-{% for pool in flat_pools %}
+{% for pool in metallb_pools %}
               - {{ pool.name }}
 {% endfor %}
 {% endif %}

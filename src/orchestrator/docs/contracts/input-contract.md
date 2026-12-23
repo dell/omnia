@@ -397,8 +397,8 @@ service_k8s_cluster:
 One `IPAddressPool` is rendered per pool and every pool is listed in the `L2Advertisement` (flat) or the
 `BGPAdvertisement` (multi-subnet). Every address must lie inside the `pod_external` network of `network_spec.yml`
 when it is declared, must not overlap another entry, a mapped node, a DHCP range, the virtual IP, the pod network or
-the service network, and in flat mode must lie inside the control-plane subnet. The single string
-`pod_external_ip_range` is still accepted as one pool named `first-pool`; the list wins when both are set.
+the service network, and in flat mode must lie inside the control-plane subnet. `pod_external_ip_ranges` is
+mandatory; the single string `pod_external_ip_range` is no longer supported and is rejected.
 
 ### Kubernetes HA selection
 

@@ -32,7 +32,7 @@ Control planes in one subnet keep kube-vip and layer 2 even when worker nodes si
 | `k8s_bgp.peer_asn` | `network_spec.yml` | ASN shared by all ToR switches (required). Per-rack switch ASNs (`peers[]`) are not supported in this release. |
 | `k8s_bgp.speakers` | `network_spec.yml` | Speaker nodes (required). Each entry is a `{node, bgp_id}` map with both keys required. `node` is the admin IP or hostname; `bgp_id` is the BGP router ID (IPv4 dotted-decimal). At least one and at most two per subnet that holds Kubernetes worker nodes (more than two is rejected to stay within ToR switch BGP session limits). |
 | `k8s_bgp.bfd` | `network_spec.yml` | Optional BFD block. When `bfd.enabled` is `true`, a `BFDProfile` is rendered and every `BGPPeer` references it. When `false` or omitted (default), no `BFDProfile` is rendered and peers use standard BGP hold timers (90 s). |
-| `pod_external_ip_range` | `omnia_config.yml` | Pool outside every node subnet, for example `10.50.10.0/25`; each address is advertised as its own `/32`. |
+| `pod_external_ip_ranges` | `omnia_config.yml` | Named pools outside every node subnet, for example `10.50.10.0/25`; each address is advertised as its own `/32`. |
 
 The peer address of each subnet is its `router`. One `BGPPeer` exists per speaker (not per subnet), named
 `tor-<subnet>-<speaker-ip>`, with `routerID` set to the speaker's `bgp_id`. Input validation checks the block
@@ -48,7 +48,7 @@ before any node changes:
 | A subnet with only control-plane nodes has no speaker | Accepted; its `BGPPeer` opens no session |
 | A Kubernetes subnet has one speaker | Warning (supported but degraded); the run continues |
 | `peer_asn` equals `my_asn` (iBGP) | Warning |
-| `pod_external_ip_range` overlaps a node subnet | Warning |
+| A `pod_external_ip_ranges` entry overlaps a node subnet | Warning |
 
 What the `k8s_config` role publishes to `<k8s_mount>/metallb/` in this mode:
 
@@ -114,7 +114,6 @@ and `allowas-in 2` is needed when all ToRs share an ASN.
 Both modes render one `IPAddressPool` per pool of `pod_external_ip_ranges` and list every pool in the advertisement of
 the mode: the `BGPAdvertisement` in multi-subnet mode and the `L2Advertisement` in flat mode. A pool has a `name`, a
 list of `addresses` and an optional `auto_assign` (true for the first pool and false for the others when omitted). The
-legacy string `pod_external_ip_range` is accepted as the single pool `first-pool`; the list wins when both are set. The
 inputs and their rules are in the input contract.
 
 ### BGP session check

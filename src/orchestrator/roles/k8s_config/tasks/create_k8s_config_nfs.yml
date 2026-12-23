@@ -36,7 +36,6 @@
   ansible.builtin.set_fact:
     service_k8s_cluster_name: "{{ deployed_service_k8s_cluster.cluster_name }}"
     k8s_cni: "{{ deployed_service_k8s_cluster.k8s_cni }}"
-    pod_external_ip_range: "{{ deployed_service_k8s_cluster.pod_external_ip_range | default('') }}"
     k8s_service_addresses: "{{ deployed_service_k8s_cluster.k8s_service_addresses }}"
     k8s_pod_network_cidr: "{{ deployed_service_k8s_cluster.k8s_pod_network_cidr }}"
     nfs_storage_name: "{{ deployed_service_k8s_cluster.nfs_storage_name }}"
@@ -44,8 +43,7 @@
 
 - name: Resolve the MetalLB external address pools
   resolve_metallb_pools:
-    ranges: "{{ deployed_service_k8s_cluster.pod_external_ip_ranges | default(omit) }}"
-    legacy_range: "{{ pod_external_ip_range }}"
+    ranges: "{{ deployed_service_k8s_cluster.pod_external_ip_ranges }}"
   register: metallb_pools_result
 
 - name: Set the MetalLB pools fact

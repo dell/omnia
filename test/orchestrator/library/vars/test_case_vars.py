@@ -299,34 +299,34 @@ PRECHECK_TEST_CASES: dict[str, dict[str, str]] = {
     "external_ip_range_dedicated_subnet_passes": {
         "id": "ORCH_FVT_PRECHECK_V822",
         "title": (
-            "Verify pod_external_ip_range in a dedicated subnet passes "
+            "Verify pod_external_ip_ranges in a dedicated subnet passes "
             "network validation in BGP mode (TC-FVT-004)"
         ),
-        "component": "pod_external_ip_range validation",
+        "component": "pod_external_ip_ranges validation",
     },
     "external_ip_range_overlap_rejected": {
         "id": "ORCH_FVT_PRECHECK_V823",
         "title": (
-            "Verify pod_external_ip_range overlapping DHCP or mapped node "
+            "Verify pod_external_ip_ranges overlapping DHCP or mapped node "
             "is rejected (TC-FVT-005)"
         ),
-        "component": "pod_external_ip_range validation",
+        "component": "pod_external_ip_ranges validation",
     },
     "external_ip_range_list_rejected": {
         "id": "ORCH_FVT_PRECHECK_V824",
         "title": (
-            "Verify pod_external_ip_range as a list value is rejected "
-            "naming the field (TC-FVT-006 / AC-005a)"
+            "Verify the removed pod_external_ip_range key is rejected "
+            "naming the field (TC-FVT-006)"
         ),
-        "component": "pod_external_ip_range validation",
+        "component": "pod_external_ip_ranges validation",
     },
     "external_ip_range_flat_mode_placement": {
         "id": "ORCH_FVT_PRECHECK_V825",
         "title": (
-            "Verify pod_external_ip_range flat-mode placement: inside passes, "
+            "Verify pod_external_ip_ranges flat-mode placement: inside passes, "
             "outside fails, CIDR overlap fails (TC-FVT-025)"
         ),
-        "component": "pod_external_ip_range flat-mode validation",
+        "component": "pod_external_ip_ranges flat-mode validation",
     },
 }
 
