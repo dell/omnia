@@ -489,7 +489,13 @@ def test_regctl_install_reinstalls_on_checksum_mismatch():
 def test_endpoint_and_reference_construction_brackets_ipv6():
     """AC-007: Registry URL and reference bracket IPv6 literals and leave hostname/IPv4 unchanged."""
     tasks = yaml.safe_load((ROLE_DIR / "tasks/check_oci_registry_endpoint.yml").read_text(encoding="utf-8"))
-    build_task = next(t for t in tasks if t.get("name") == "Build external OCI registry endpoint and reference host")
+    format_task = next(
+        t for t in tasks if t.get("name") == "Format external OCI registry host for URLs and references"
+    )
+    build_task = next(
+        t for t in tasks if t.get("name") == "Build external OCI registry endpoint and reference host"
+    )
+    host_url_tmpl = format_task["ansible.builtin.set_fact"]["_ext_oci_host_url"].strip()
     base_url_tmpl = build_task["ansible.builtin.set_fact"]["_ext_oci_base_url"].strip()
     host_ref_tmpl = build_task["ansible.builtin.set_fact"]["_ext_oci_host_ref"].strip()
 
@@ -503,6 +509,7 @@ def test_endpoint_and_reference_construction_brackets_ipv6():
         "_ext_oci_port": 5443,
         "ext_oci_default_ports": default_ports,
     }
+    ctx1["_ext_oci_host_url"] = env.from_string(host_url_tmpl).render(ctx1)
     assert env.from_string(base_url_tmpl).render(ctx1) == "https://[fd00::90]:5443"
     assert env.from_string(host_ref_tmpl).render(ctx1) == "[fd00::90]:5443"
 
@@ -513,6 +520,7 @@ def test_endpoint_and_reference_construction_brackets_ipv6():
         "_ext_oci_port": 443,
         "ext_oci_default_ports": default_ports,
     }
+    ctx2["_ext_oci_host_url"] = env.from_string(host_url_tmpl).render(ctx2)
     assert env.from_string(base_url_tmpl).render(ctx2) == "https://[fd00::90]:443"
     assert env.from_string(host_ref_tmpl).render(ctx2) == "[fd00::90]"
 
@@ -523,5 +531,21 @@ def test_endpoint_and_reference_construction_brackets_ipv6():
         "_ext_oci_port": 443,
         "ext_oci_default_ports": default_ports,
     }
+    ctx3["_ext_oci_host_url"] = env.from_string(host_url_tmpl).render(ctx3)
     assert env.from_string(base_url_tmpl).render(ctx3) == "https://harbor.site.example:443"
     assert env.from_string(host_ref_tmpl).render(ctx3) == "harbor.site.example"
+
+
+def test_tls_failure_message_names_host_and_suggests_hostname():
+    """AC-007: TLS verification failure message names the configured host and suggests using the hostname."""
+    role_vars = yaml.safe_load((ROLE_DIR / "vars/main.yml").read_text(encoding="utf-8"))
+    msg_template = role_vars["ext_oci_tls_fail_msg"]
+    env = jinja2.Environment()
+    ctx = {
+        "_ext_oci_base_url": "https://[fd00::90]:443",
+        "_ext_oci_host": "fd00::90",
+    }
+    rendered = env.from_string(msg_template).render(ctx)
+    assert "TLS verification failed for https://[fd00::90]:443" in rendered
+    assert "configured host: 'fd00::90'" in rendered
+    assert "configure registry_host with the registry's DNS hostname" in rendered

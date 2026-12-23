@@ -375,6 +375,7 @@ UT_TEST_CASE_IDS = {
             315: "test_unsupported_ipv6_class_rejected",
             316: "test_malformed_host_rejected",
             317: "test_endpoint_and_reference_construction_brackets_ipv6",
+            318: "test_tls_failure_message_names_host_and_suggests_hostname",
         },
     ),
     **_module_cases(
