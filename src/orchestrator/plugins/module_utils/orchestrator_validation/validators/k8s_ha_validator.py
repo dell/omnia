@@ -36,6 +36,7 @@ from ..messages import orchestrator_messages as msg
 from .functional_group_rules import record_warning
 from .network_spec_validator import record_error
 from .omnia_config_validator import (
+    external_range_entries,
     AddressRange,
     load_project_yaml,
     load_pxe_mapping_rows,
@@ -348,7 +349,7 @@ def _control_plane_network(
 
 def _validate_vip_conflicts(
     vip: ipaddress.IPv4Address,
-    external_pool: Any,
+    external_pools: list[Any],
     mapping_rows: list[dict[str, str]],
     dhcp_ranges: list[AddressRange],
     oim_addresses: dict[str, set[str]],
@@ -384,20 +385,21 @@ def _validate_vip_conflicts(
             msg.ha_vip_dhcp_conflict_msg(vip_text, matching_dhcp),
         )
 
-    parsed_external = parse_ipv4_range_or_cidr(external_pool)
-    if parsed_external and parsed_external[0] <= vip <= parsed_external[1]:
-        record_error(
-            errors,
-            logger,
-            msg.ha_vip_external_pool_conflict_msg(
-                vip_text, str(external_pool)
-            ),
-        )
+    for external_pool in external_pools:
+        parsed_external = parse_ipv4_range_or_cidr(external_pool)
+        if parsed_external and parsed_external[0] <= vip <= parsed_external[1]:
+            record_error(
+                errors,
+                logger,
+                msg.ha_vip_external_pool_conflict_msg(
+                    vip_text, str(external_pool)
+                ),
+            )
 
 
 def _validate_subnet_compatibility(
     vip: ipaddress.IPv4Address,
-    external_pool: Any,
+    external_pools: list[Any],
     control_plane_network: ipaddress.IPv4Network,
     errors: list[str],
     logger: Logger | None,
@@ -416,17 +418,18 @@ def _validate_subnet_compatibility(
             ),
         )
 
-    parsed_external = parse_ipv4_range_or_cidr(external_pool)
-    if parsed_external and not all(
-        address in control_plane_network for address in parsed_external
-    ):
-        record_error(
-            errors,
-            logger,
-            msg.ha_external_pool_control_plane_subnet_msg(
-                str(external_pool), str(control_plane_network)
-            ),
-        )
+    for external_pool in external_pools:
+        parsed_external = parse_ipv4_range_or_cidr(external_pool)
+        if parsed_external and not all(
+            address in control_plane_network for address in parsed_external
+        ):
+            record_error(
+                errors,
+                logger,
+                msg.ha_external_pool_control_plane_subnet_msg(
+                    str(external_pool), str(control_plane_network)
+                ),
+            )
 
 
 def _log_derived_mode(
@@ -490,7 +493,7 @@ def _admin_network_and_bgp(
 
 
 def _validate_bgp_input(
-    external_pool: Any,
+    external_pools: list[Any],
     input_project_dir: str,
     mapping_rows: list[dict[str, str]],
     node_subnets: set[ipaddress.IPv4Network],
@@ -509,18 +512,19 @@ def _validate_bgp_input(
         record_error(errors, logger, msg.bgp_input_msg(message))
     for message in bgp_warnings:
         record_warning(logger, msg.bgp_input_msg(message), warnings)
-    pool = parse_ipv4_range_or_cidr(external_pool)
-    if pool is None:
-        return
-    overlapping = [
-        str(network)
-        for network in sorted(node_subnets)
-        if pool[0] <= network.broadcast_address and network.network_address <= pool[1]
-    ]
-    if overlapping:
-        record_warning(
-            logger, msg.bgp_pool_node_subnet_msg(str(external_pool), overlapping), warnings
-        )
+    for external_pool in external_pools:
+        pool = parse_ipv4_range_or_cidr(external_pool)
+        if pool is None:
+            continue
+        overlapping = [
+            str(network)
+            for network in sorted(node_subnets)
+            if pool[0] <= network.broadcast_address and network.network_address <= pool[1]
+        ]
+        if overlapping:
+            record_warning(
+                logger, msg.bgp_pool_node_subnet_msg(str(external_pool), overlapping), warnings
+            )
 
 
 def validate_deployed_cluster_ha(
@@ -589,7 +593,7 @@ def validate_deployed_cluster_ha(
         )
         if not node_errors:
             _validate_bgp_input(
-                deployed_cluster.get("pod_external_ip_range"),
+                [text for _, text in external_range_entries(deployed_cluster)],
                 input_project_dir,
                 mapping_rows,
                 node_subnets,
@@ -624,10 +628,10 @@ def validate_deployed_cluster_ha(
         record_error(errors, logger, msg.ha_vip_invalid_msg(str(raw_vip or "")))
         return errors
 
-    external_pool = deployed_cluster.get("pod_external_ip_range")
+    external_pools = [text for _, text in external_range_entries(deployed_cluster)]
     _validate_vip_conflicts(
         vip,
-        external_pool,
+        external_pools,
         mapping_rows,
         dhcp_ranges,
         oim_addresses,
@@ -640,7 +644,7 @@ def validate_deployed_cluster_ha(
     if control_plane_network:
         _validate_subnet_compatibility(
             vip,
-            external_pool,
+            external_pools,
             control_plane_network,
             errors,
             logger,

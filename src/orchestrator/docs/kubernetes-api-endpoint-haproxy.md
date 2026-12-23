@@ -109,9 +109,28 @@ must be in the catalog and the local repository; the run stops before any node c
 need an explicit neighbor for every speaker IP; when BFD is enabled, BFD timers must match the configured intervals,
 and `allowas-in 2` is needed when all ToRs share an ASN.
 
+### External address pools
+
+Both modes render one `IPAddressPool` per pool of `pod_external_ip_ranges` and list every pool in the advertisement of
+the mode: the `BGPAdvertisement` in multi-subnet mode and the `L2Advertisement` in flat mode. A pool has a `name`, a
+list of `addresses` and an optional `auto_assign` (true for the first pool and false for the others when omitted). The
+legacy string `pod_external_ip_range` is accepted as the single pool `first-pool`; the list wins when both are set. The
+inputs and their rules are in the input contract.
+
+### BGP session check
+
+After the node joins, the cloud-init of each Kubernetes node runs `k8s-bgp-session-check.sh` in multi-subnet mode.
+`bgp-sessions.txt` on the NFS share lists, per speaker, the speaker IP, the rack subnet and the ToR address. A node that
+is not in the file exits at once. A speaker polls the FRR daemon on the node every `k8s_bgp_session_poll_seconds` (10)
+for up to `k8s_bgp_session_wait_seconds` (300) until the session to its ToR address is `Established`. When it is not,
+cloud-init fails with one line per session, for example
+`BGP session to the ToR switch 10.40.3.1 (subnet 10.40.3.0/24, speaker 10.40.3.122) is not established; check the ToR BGP neighbor settings and reachability. Details: <log>`.
+The FRR details go to the log only. Flat clusters do not run the check.
+
 ### Log locations
 
 | Log | Path | Notes |
 |---|---|---|
 | MetalLB install | `<k8s_mount>/metallb/logs/install.log` | Written during first-boot MetalLB/FRR-K8s install; survives reboot (NFS-backed). |
 | Node labelling | `<k8s_mount>/metallb/logs/label-nodes.log` | Written by `k8s-label-nodes.sh`; survives reboot (NFS-backed). |
+| BGP session check | `<k8s_mount>/metallb/logs/bgp-session-<node IP>.log` | Written on each node by `k8s-bgp-session-check.sh`; survives reboot (NFS-backed). |

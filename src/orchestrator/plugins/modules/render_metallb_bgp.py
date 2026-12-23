@@ -30,7 +30,7 @@ description:
   - Resolves one BGP peer per speaker from the subnet routers and C(k8s_bgp) (AC-026, FR-7).
   - Validates the C(bgp_id) of every speaker before any change (AC-027).
   - Restricts the upstream FRR-K8s manifest to speaker nodes with memory-backed FRR volumes.
-  - Writes the patched manifest, C(bgp-resources.yaml) and C(node-labels.txt) only when their content changes.
+  - Writes the patched manifest, C(bgp-resources.yaml), C(node-labels.txt) and C(bgp-sessions.txt) (speaker, rack subnet, ToR address for the cloud-init session check) only when their content changes.
 options:
   admin_network:
     description: The C(admin_network) mapping of network_spec.yml, including C(additional_subnets).
@@ -46,10 +46,11 @@ options:
     required: false
     type: dict
     default: {}
-  pool:
-    description: The MetalLB external address pool, a CIDR or a range.
+  pools:
+    description: The MetalLB external address pools (C(name), C(addresses), C(auto_assign)), see C(resolve_metallb_pools).
     required: true
-    type: str
+    type: list
+    elements: dict
   manifest_src:
     description: Upstream C(metallb-frr-k8s) manifest downloaded from the Pulp mirror.
     required: true
@@ -75,7 +76,7 @@ EXAMPLES = r'''
     admin_network: "{{ network_data.admin_network }}"
     pxe_rows: "{{ pxe_data_for_cidr.list }}"
     k8s_bgp: "{{ k8s_bgp | default({}) }}"
-    pool: "{{ pod_external_ip_range }}"
+    pools: "{{ metallb_pools }}"
     manifest_src: "{{ k8s_client_mount_path }}/metallb/metallb-frr-k8s.upstream.yml"
     manifest_dest: "{{ k8s_client_mount_path }}/metallb/metallb-frr-k8s.yml"
     dest_dir: "{{ k8s_client_mount_path }}/metallb"
@@ -115,7 +116,7 @@ def main():
             "admin_network": {"type": "dict", "required": True},
             "pxe_rows": {"type": "list", "elements": "dict", "required": True},
             "k8s_bgp": {"type": "dict", "default": {}},
-            "pool": {"type": "str", "required": True},
+            "pools": {"type": "list", "elements": "dict", "required": True},
             "manifest_src": {"type": "path", "required": True},
             "manifest_dest": {"type": "path", "required": True},
             "dest_dir": {"type": "path", "required": True},
@@ -143,12 +144,13 @@ def main():
         with open(params["manifest_src"], encoding="utf-8") as handle:
             manifest = bgp.patch_frr_manifest(handle.read())
         bgp_resources = bgp.render_bgp_resources(
-            params["pool"], peers, speakers, bgp_id_map, bfd_config
+            params["pools"], peers, speakers, bgp_id_map, bfd_config
         )
         outputs = {
             params["manifest_dest"]: manifest,
             os.path.join(params["dest_dir"], "bgp-resources.yaml"): bgp_resources,
             os.path.join(params["dest_dir"], "node-labels.txt"): bgp.render_label_plan(plan),
+            os.path.join(params["dest_dir"], "bgp-sessions.txt"): bgp.render_session_plan(peers, speakers),
         }
     except (ValueError, KeyError, OSError) as exc:
         module.fail_json(msg=f"MetalLB BGP configuration cannot be built: {exc}")

@@ -115,6 +115,8 @@ and Discovery-generated mappings are accepted; Discovery may place a
 | `Networks.ib_network.subnet` | string | Yes, when configured | InfiniBand network address |
 | `Networks.ib_network.netmask_bits` | string | Yes, when configured | InfiniBand CIDR prefix length |
 | `Networks.ib_network.dns` | list | No | InfiniBand DNS server addresses |
+| `Networks.pod_external.ipv4_subnet` | string | Yes, when configured | Network address reserved for the MetalLB external pools; host bits must be zero |
+| `Networks.pod_external.ipv4_netmask_bits` | string | Yes, when configured | CIDR prefix length of the `pod_external` network |
 
 ---
 
@@ -371,6 +373,33 @@ CSI credentials are mandatory. Orchestrator resolves the versioned
 `repo_status.yml` rather than using a catalog group as the runtime feature
 switch.
 
+### Kubernetes external address pools
+
+The MetalLB external pools are a list of named pools on the deployed `service_k8s_cluster` entry:
+
+```yaml
+service_k8s_cluster:
+  - cluster_name: service_cluster
+    deployment: true
+    pod_external_ip_ranges:
+      - name: "pod-external"
+        auto_assign: true
+        addresses:
+          - "10.50.10.1-10.50.10.34"
+```
+
+| Field | Type | Required | Default | Description |
+|-------|------|----------|---------|-------------|
+| `pod_external_ip_ranges[].name` | string | Yes | — | Unique pool name; a Kubernetes object name (lowercase letters, digits, `-`) |
+| `pod_external_ip_ranges[].auto_assign` | bool | No | `true` for the first pool, `false` for the others | Rendered as `autoAssign` of the `IPAddressPool` |
+| `pod_external_ip_ranges[].addresses` | list | Yes | — | Non-empty list of IPv4 ranges (`a-b`) or CIDRs |
+
+One `IPAddressPool` is rendered per pool and every pool is listed in the `L2Advertisement` (flat) or the
+`BGPAdvertisement` (multi-subnet). Every address must lie inside the `pod_external` network of `network_spec.yml`
+when it is declared, must not overlap another entry, a mapped node, a DHCP range, the virtual IP, the pod network or
+the service network, and in flat mode must lie inside the control-plane subnet. The single string
+`pod_external_ip_range` is still accepted as one pool named `first-pool`; the list wins when both are set.
+
 ### Kubernetes HA selection
 
 Kubernetes HA fields live on the one `service_k8s_cluster` entry whose
@@ -387,7 +416,7 @@ service_k8s_cluster:
 When the PXE mapping selects a Kubernetes functional group, the deployed entry
 must set a boolean `enable_k8s_ha` and a valid IPv4 `virtual_ip_address`. The
 VIP is validated (control-plane subnet, no collision with mapped nodes, DHCP
-ranges, OIM addresses, or `pod_external_ip_range`) even when HA is disabled,
+ranges, OIM addresses, or the external pool addresses) even when HA is disabled,
 because kube-vip and the node metadata always use it. Projects that select no
 Kubernetes group do not need these keys. Runtime consumers select by
 `deployment: true`, not list position.

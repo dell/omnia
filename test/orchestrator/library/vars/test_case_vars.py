@@ -677,6 +677,16 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         ),
         "component": "MetalLB BGP speaker removal and zero-match selector",
     },
+    "metallb_pools": {
+        "id": "ORCH_FVT_PXEBOOT_V930",
+        "title": "Verify one IPAddressPool per pool entry listed in the advertisement (TC-FVT-037)",
+        "component": "MetalLB external address pools",
+    },
+    "metallb_bgp_session_plan": {
+        "id": "ORCH_FVT_PXEBOOT_V931",
+        "title": "Verify every planned BGP session of every speaker is established (TC-FVT-033)",
+        "component": "MetalLB BGP session plan and session check",
+    },
     # ── Cluster bootstrap and rack resilience (ER-ORCH-012) ──
     "cluster_bootstrap": {
         "id": "ORCH_FVT_PXEBOOT_V915",

@@ -48,6 +48,12 @@
           content: |
             {{ lookup('template', 'templates/k8s-scripts/k8s-apiserver-lb.sh.j2') | indent(12) }}
 
+        - path: /usr/local/bin/k8s-bgp-session-check.sh
+          owner: root:root
+          permissions: '0755'
+          content: |
+            {{ lookup('template', 'templates/k8s-scripts/k8s-bgp-session-check.sh.j2') | indent(12) }}
+
 {% endif %}
         - path: /usr/local/bin/set-ssh.sh
           permissions: '0755'
@@ -768,3 +774,6 @@
             kubectl get pods --all-namespaces -o wide
             echo "Cloud-Init finished successfully after the reboot."
           fi
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+        - /usr/local/bin/k8s-bgp-session-check.sh {{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}
+{% endif %}

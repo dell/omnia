@@ -1,0 +1,197 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# pylint: disable=line-too-long,wrong-import-position,wrong-import-order
+"""Input validation of the external pool list and the pod_external network (ER-ORCH-012).
+
+Story ER-ORCH-012-pool-rendering-and-bgp-session-check: ``pod_external_ip_ranges`` is validated
+entry by entry like the legacy range, and every entry must sit inside the ``pod_external``
+network of network_spec.yml when it is declared.
+"""
+
+import ipaddress
+import json
+import sys
+from pathlib import Path
+
+import jsonschema
+import yaml
+
+from .test_external_ip_range_validation import _make_project
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+ORCHESTRATOR_ROOT = REPO_ROOT / "src" / "orchestrator"
+sys.path.insert(0, str(ORCHESTRATOR_ROOT / "plugins"))
+
+from module_utils.orchestrator_validation.validators import (
+    k8s_ha_validator as ha,
+)  # noqa: E402  # pylint: disable=C0413,C0411
+from module_utils.orchestrator_validation.validators.omnia_config_validator import (  # noqa: E402  # pylint: disable=C0413,C0411
+    _validate_k8s_networks,
+    external_range_entries,
+    load_pxe_mapping_rows,
+)
+
+SCHEMAS = ORCHESTRATOR_ROOT / "plugins" / "module_utils" / "orchestrator_validation" / "schema"
+INPUT = ORCHESTRATOR_ROOT / "input"
+POD_EXTERNAL = (
+    '  - pod_external:\n      ipv4_subnet: "{subnet}"\n      ipv4_netmask_bits: "{bits}"\n'
+)
+
+
+def _errors(tmp_path, pools, pod_external=None):
+    """Return the errors of _validate_k8s_networks for a pool list and an optional pod_external."""
+    project = _make_project(tmp_path, external_range="192.168.10.200/29")
+    if pod_external:
+        spec = Path(project) / "network_spec.yml"
+        spec.write_text(
+            spec.read_text(encoding="utf-8")
+            + POD_EXTERNAL.format(subnet=pod_external[0], bits=pod_external[1]),
+            encoding="utf-8",
+        )
+    cluster = {
+        "cluster_name": "test_cluster",
+        "deployment": True,
+        "pod_external_ip_ranges": pools,
+        "k8s_service_addresses": "10.96.0.0/12",
+        "k8s_pod_network_cidr": "10.244.0.0/16",
+    }
+    errors: list[str] = []
+    _validate_k8s_networks([cluster], project, load_pxe_mapping_rows(project), errors, None)
+    return errors
+
+
+def test_external_range_entries_expand_pools_and_fall_back_to_the_legacy_string():
+    """ORCH_UT_601: every address of every pool is one entry; the list wins over the string."""
+    pools = [
+        {"name": "a", "addresses": ["10.0.0.0/28", "10.0.1.0/28"]},
+        {"name": "b", "addresses": ["10.0.2.0/28"]},
+    ]
+    assert external_range_entries(
+        {"pod_external_ip_ranges": pools, "pod_external_ip_range": "10.9.0.0/28"}
+    ) == [
+        ("pod_external_ip_ranges.a[0]", "10.0.0.0/28"),
+        ("pod_external_ip_ranges.a[1]", "10.0.1.0/28"),
+        ("pod_external_ip_ranges.b[0]", "10.0.2.0/28"),
+    ]
+    assert external_range_entries({"pod_external_ip_range": "10.9.0.0/28"}) == [
+        ("pod_external_ip_range", "10.9.0.0/28")
+    ]
+
+
+def test_valid_pool_list_passes(tmp_path):
+    """ORCH_UT_602: two disjoint pools outside DHCP and the nodes pass."""
+    pools = [
+        {"name": "main", "addresses": ["192.168.10.200/29"]},
+        {"name": "extra", "addresses": ["192.168.10.208-192.168.10.215"]},
+    ]
+    assert not _errors(tmp_path, pools)
+
+
+def test_entries_of_different_pools_must_not_overlap(tmp_path):
+    """ORCH_UT_603: overlapping addresses in two pools name both entries."""
+    pools = [
+        {"name": "main", "addresses": ["192.168.10.200/29"]},
+        {"name": "extra", "addresses": ["192.168.10.204-192.168.10.210"]},
+    ]
+    errors = _errors(tmp_path, pools)
+    assert any(
+        "pod_external_ip_ranges.main[0]" in e and "pod_external_ip_ranges.extra[0]" in e
+        for e in errors
+    )
+
+
+def test_every_pool_is_checked_against_dhcp_and_mapped_nodes(tmp_path):
+    """ORCH_UT_604: a second pool that overlaps DHCP or holds a node address is rejected."""
+    errors = _errors(
+        tmp_path,
+        [
+            {"name": "main", "addresses": ["192.168.10.200/29"]},
+            {"name": "dhcp", "addresses": ["192.168.10.120-192.168.10.130"]},
+            {"name": "node", "addresses": ["192.168.10.8-192.168.10.12"]},
+        ],
+    )
+    assert any("overlaps DHCP" in e for e in errors)
+    assert any("192.168.10.10" in e for e in errors)
+
+
+def test_pool_entries_must_sit_inside_the_pod_external_network(tmp_path):
+    """ORCH_UT_605: an entry outside pod_external is rejected, naming the entry and the network."""
+    pools = [
+        {"name": "main", "addresses": ["192.168.10.200/29"]},
+        {"name": "far", "addresses": ["192.168.10.64/29"]},
+    ]
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    assert not _errors(tmp_path / "a", pools[:1], ("192.168.10.192", "26"))
+    errors = _errors(tmp_path / "b", pools, ("192.168.10.192", "26"))
+    assert len(errors) == 1
+    assert "pod_external_ip_ranges.far[0]" in errors[0] and "192.168.10.192/26" in errors[0]
+
+
+def test_pod_external_network_with_host_bits_is_rejected_with_the_canonical_form(tmp_path):
+    """ORCH_UT_606: 192.168.10.200/26 is not a network address; the message shows the canonical form."""
+    errors = _errors(
+        tmp_path, [{"name": "main", "addresses": ["192.168.10.200/29"]}], ("192.168.10.200", "26")
+    )
+    assert any("expected 192.168.10.192/26" in e for e in errors)
+
+
+def test_flat_mode_pools_must_be_in_the_control_plane_subnet_and_vip_conflicts_are_found():
+    """ORCH_UT_607: the HA checks loop over every pool entry."""
+    network = ipaddress.IPv4Network("192.168.10.0/24")
+    vip = ipaddress.IPv4Address("192.168.10.50")
+    errors: list[str] = []
+    ha._validate_subnet_compatibility(  # pylint: disable=protected-access
+        vip, ["192.168.10.200/29", "192.168.20.0/29", "192.168.30.0/29"], network, errors, None
+    )
+    assert len(errors) == 2 and "192.168.20.0/29" in errors[0] and "192.168.30.0/29" in errors[1]
+    errors = []
+    ha._validate_vip_conflicts(  # pylint: disable=protected-access
+        vip, ["192.168.10.200/29", "192.168.10.48/29"], [], [], {}, errors, None
+    )
+    assert len(errors) == 1 and "192.168.10.48/29" in errors[0]
+
+
+def test_schemas_accept_the_sample_inputs_and_reject_bad_pools():
+    """ORCH_UT_608: the sample inputs pass; a bad pool name, no address or both keys missing fail."""
+    omnia = json.loads((SCHEMAS / "omnia_config.json").read_text(encoding="utf-8"))
+    network = json.loads((SCHEMAS / "network_spec.json").read_text(encoding="utf-8"))
+    config = yaml.safe_load((INPUT / "omnia_config.yml").read_text(encoding="utf-8"))
+    spec = yaml.safe_load((INPUT / "network_spec.yml").read_text(encoding="utf-8"))
+    assert not list(jsonschema.Draft7Validator(omnia).iter_errors(config))
+    assert not list(jsonschema.Draft7Validator(network).iter_errors(spec))
+    cluster = config["service_k8s_cluster"][0]
+    for change in (
+        lambda c: c["pod_external_ip_ranges"][0].update(name="Bad_Name"),
+        lambda c: c["pod_external_ip_ranges"][0].update(addresses=[]),
+        lambda c: c["pod_external_ip_ranges"][0].update(extra=1),
+        lambda c: c.pop("pod_external_ip_ranges"),
+    ):
+        broken = json.loads(json.dumps(config))
+        change(broken["service_k8s_cluster"][0])
+        assert list(jsonschema.Draft7Validator(omnia).iter_errors(broken))
+    legacy = json.loads(json.dumps(config))
+    legacy["service_k8s_cluster"][0].pop("pod_external_ip_ranges")
+    legacy["service_k8s_cluster"][0]["pod_external_ip_range"] = "10.0.0.1-10.0.0.9"
+    assert not list(jsonschema.Draft7Validator(omnia).iter_errors(legacy))
+    assert cluster["pod_external_ip_ranges"][0]["name"] == "pod-external"
+    pod_external = next(n for n in spec["Networks"] if "pod_external" in n)
+    for bad in (
+        {"ipv4_subnet": "10.0.0.0"},
+        {"ipv4_subnet": "10.0.0.0", "ipv4_netmask_bits": "33"},
+    ):
+        broken = json.loads(json.dumps(spec))
+        broken["Networks"][broken["Networks"].index(pod_external)] = {"pod_external": bad}
+        assert list(jsonschema.Draft7Validator(network).iter_errors(broken))

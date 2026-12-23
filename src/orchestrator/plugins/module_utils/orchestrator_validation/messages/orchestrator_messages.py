@@ -773,6 +773,24 @@ def omnia_external_pool_dhcp_overlap_msg(
     )
 
 
+def omnia_pod_external_network_invalid_msg(subnet: str, bits: str, canonical: str) -> str:
+    """Return a pod_external network error with host bits set or an invalid value."""
+    return (
+        f"network_spec.yml: pod_external {subnet}/{bits} is not a canonical IPv4 network; "
+        f"expected {canonical}."
+    )
+
+
+def omnia_external_pool_outside_pod_external_msg(
+    cluster: str, field: str, address: str, network: str
+) -> str:
+    """Return an external address entry that is not inside the pod_external network."""
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' {field} entry {address} "
+        f"is not fully inside the pod_external network {network} of network_spec.yml."
+    )
+
+
 def omnia_storage_config_invalid_msg() -> str:
     """Return an invalid selected-workload storage structure message."""
     return (

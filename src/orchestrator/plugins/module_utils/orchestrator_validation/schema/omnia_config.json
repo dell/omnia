@@ -221,7 +221,6 @@
         "cluster_name",
         "deployment",
         "k8s_cni",
-        "pod_external_ip_range",
         "k8s_service_addresses",
         "k8s_pod_network_cidr",
         "k8s_crio_storage_size"
@@ -242,6 +241,33 @@
         },
         "pod_external_ip_range": {
           "$ref": "#/definitions/ipv4RangeOrCidr"
+        },
+        "pod_external_ip_ranges": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Named MetalLB external address pools, one IPAddressPool each.",
+          "items": {
+            "type": "object",
+            "required": ["name", "addresses"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 63,
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+              },
+              "auto_assign": {
+                "type": "boolean"
+              },
+              "addresses": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/definitions/ipv4RangeOrCidr"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "k8s_service_addresses": {
           "$ref": "#/definitions/ipv4Cidr"
@@ -292,6 +318,10 @@
           ]
         }
       },
+      "anyOf": [
+        {"required": ["pod_external_ip_ranges"]},
+        {"required": ["pod_external_ip_range"]}
+      ],
       "allOf": [
         {
           "if": {

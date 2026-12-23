@@ -277,6 +277,46 @@ def _mapping_addresses(
     return addresses
 
 
+
+def _pod_external_network(
+    input_project_dir: str, errors: list[str], logger: Logger | None
+) -> ipaddress.IPv4Network | None:
+    """Return the ``pod_external`` network of network_spec.yml, or None when absent or invalid."""
+    data = load_project_yaml(input_project_dir, "network_spec.yml")
+    entries = data.get("Networks") if isinstance(data, dict) else None
+    for item in entries if isinstance(entries, list) else []:
+        entry = item.get("pod_external") if isinstance(item, dict) else None
+        if not isinstance(entry, dict):
+            continue
+        subnet, bits = str(entry.get("ipv4_subnet", "")), str(entry.get("ipv4_netmask_bits", ""))
+        try:
+            return ipaddress.IPv4Network(f"{subnet}/{bits}", strict=True)
+        except ValueError:
+            try:
+                canonical = str(ipaddress.IPv4Network(f"{subnet}/{bits}", strict=False))
+            except ValueError:
+                canonical = "an IPv4 network address and prefix length"
+            record_error(errors, logger, msg.omnia_pod_external_network_invalid_msg(subnet, bits, canonical))
+    return None
+
+
+def external_range_entries(cluster: dict[str, Any]) -> list[tuple[str, Any]]:
+    """Return ``(field, address text)`` for every external address entry of a cluster.
+
+    ``pod_external_ip_ranges`` lists named pools, each with several addresses; the legacy
+    ``pod_external_ip_range`` string is one entry. The list wins when both are set.
+    """
+    pools = cluster.get("pod_external_ip_ranges")
+    if isinstance(pools, list) and pools:
+        return [
+            (f"pod_external_ip_ranges.{pool.get('name', index + 1)}[{position}]", address)
+            for index, pool in enumerate(pools)
+            if isinstance(pool, dict)
+            for position, address in enumerate(pool.get("addresses") or [])
+        ]
+    return [("pod_external_ip_range", cluster.get("pod_external_ip_range"))]
+
+
 def _validate_k8s_networks(
     clusters: list[dict[str, Any]],
     input_project_dir: str,
@@ -289,6 +329,7 @@ def _validate_k8s_networks(
         input_project_dir
     )
     mapped_addresses = _mapping_addresses(mapping_rows)
+    pod_external = _pod_external_network(input_project_dir, errors, logger)
     for cluster in clusters:
         cluster_name = str(cluster.get("cluster_name", ""))
         service_network = _strict_ipv4_network(
@@ -297,14 +338,30 @@ def _validate_k8s_networks(
         pod_network = _strict_ipv4_network(
             cluster.get("k8s_pod_network_cidr")
         )
-        external_range = parse_ipv4_range_or_cidr(
-            cluster.get("pod_external_ip_range")
-        )
+        external_entries = [
+            (field, parse_ipv4_range_or_cidr(text))
+            for field, text in external_range_entries(cluster)
+        ]
+        for field, external_range in external_entries:
+            if external_range and pod_external and not (
+                pod_external.network_address <= external_range[0]
+                and external_range[1] <= pod_external.broadcast_address
+            ):
+                record_error(
+                    errors,
+                    logger,
+                    msg.omnia_external_pool_outside_pod_external_msg(
+                        cluster_name,
+                        field,
+                        f"{external_range[0]}-{external_range[1]}",
+                        str(pod_external),
+                    ),
+                )
         parsed_ranges: dict[str, AddressRange] = {}
         for field, parsed in (
             ("k8s_service_addresses", service_network),
             ("k8s_pod_network_cidr", pod_network),
-            ("pod_external_ip_range", external_range),
+            *external_entries,
         ):
             if parsed is None:
                 record_error(
@@ -349,53 +406,74 @@ def _validate_k8s_networks(
                     ),
                 )
 
-        if not external_range:
-            continue
-        for field, addresses in fixed_addresses.items():
-            conflicts = sorted(
-                address
-                for address in addresses
-                if external_range[0]
-                <= ipaddress.ip_address(address)
-                <= external_range[1]
-            )
-            if conflicts:
-                record_error(
+        for _, external_range in external_entries:
+            if external_range:
+                _check_external_range(
+                    cluster_name,
+                    external_range,
+                    fixed_addresses,
+                    mapped_addresses,
+                    dhcp_ranges,
                     errors,
                     logger,
-                    msg.omnia_external_pool_address_conflict_msg(
-                        cluster_name, field, conflicts
-                    ),
                 )
-        for field, addresses in mapped_addresses.items():
-            conflicts = sorted(
-                address
-                for address in addresses
-                if external_range[0]
-                <= ipaddress.ip_address(address)
-                <= external_range[1]
-            )
-            if conflicts:
-                record_error(
-                    errors,
-                    logger,
-                    msg.omnia_external_pool_address_conflict_msg(
-                        cluster_name, field, conflicts
-                    ),
-                )
-        overlapping_dhcp = [
-            f"{address_range[0]}-{address_range[1]}"
-            for address_range in dhcp_ranges
-            if _ranges_overlap(external_range, address_range)
-        ]
-        if overlapping_dhcp:
+
+
+def _check_external_range(
+    cluster_name: str,
+    external_range: AddressRange,
+    fixed_addresses: dict[str, set[str]],
+    mapped_addresses: dict[str, set[str]],
+    dhcp_ranges: list[AddressRange],
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Reject an external address range that holds a reserved address or overlaps DHCP."""
+    for field, addresses in fixed_addresses.items():
+        conflicts = sorted(
+            address
+            for address in addresses
+            if external_range[0]
+            <= ipaddress.ip_address(address)
+            <= external_range[1]
+        )
+        if conflicts:
             record_error(
                 errors,
                 logger,
-                msg.omnia_external_pool_dhcp_overlap_msg(
-                    cluster_name, overlapping_dhcp
+                msg.omnia_external_pool_address_conflict_msg(
+                    cluster_name, field, conflicts
                 ),
             )
+    for field, addresses in mapped_addresses.items():
+        conflicts = sorted(
+            address
+            for address in addresses
+            if external_range[0]
+            <= ipaddress.ip_address(address)
+            <= external_range[1]
+        )
+        if conflicts:
+            record_error(
+                errors,
+                logger,
+                msg.omnia_external_pool_address_conflict_msg(
+                    cluster_name, field, conflicts
+                ),
+            )
+    overlapping_dhcp = [
+        f"{address_range[0]}-{address_range[1]}"
+        for address_range in dhcp_ranges
+        if _ranges_overlap(external_range, address_range)
+    ]
+    if overlapping_dhcp:
+        record_error(
+            errors,
+            logger,
+            msg.omnia_external_pool_dhcp_overlap_msg(
+                cluster_name, overlapping_dhcp
+            ),
+        )
 
 
 def _storage_references(
