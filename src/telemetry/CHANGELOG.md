@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Bounded ActiveMQ message broker sidecar in iDRAC telemetry pods strictly to
+  loopback (`stomp://127.0.0.1:{{ messagebus_http_port }}`), removed the unused
+  OpenWire connector on `0.0.0.0:61616`, and dropped external containerPorts from
+  the ActiveMQ container definition, preventing unauthenticated network access
+  (CodeGuardian CG-232/233).
 - Removed hardcoded TLS verification bypasses from internal Victoria traffic:
   vlselect -> vlstorage (`storageNode.tlsInsecureSkipVerify`) now verifies
   against the internal Victoria CA, and the VMAgent single-node remote write
