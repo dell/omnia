@@ -154,7 +154,6 @@ BUILD_STREAM_CREDENTIALS_KEY = ".build_stream_credentials_key"
 # =============================================================================
 
 GITLAB_API_VERSION = "v4"
-GITLAB_ROOT_TOKEN_FILE = "/root/.gitlab_root_token"
 # Product contracts of build_stream.yml: the OIM -> GitLab SSH key
 # (gitlab_passwordless_ssh ssh_key_path), the known_hosts file that pin_host_key.yml
 # writes the GitLab host key to (the OMNIA_CLUSTER_SSH block of ~/.ssh/config points the
@@ -612,11 +611,12 @@ CMDS: Dict[str, str] = {
     "runner_uid": "podman exec {container} id -u 2>/dev/null",
     # Creates a throw-away branch whose only job sleeps, samples the executor's
     # build and helper containers while it runs, then removes the branch and its
-    # pipelines. The token is read on the server and never placed on a command line.
+    # pipelines. The token arrives on stdin and never appears on a command line.
     "runner_job_network_probe": (
         "set -u\n"
+        "IFS= read -r TOKEN\n"
         "api() {{ curl -sS -g --fail --cacert {ca} "
-        "-K <(printf 'header = \"PRIVATE-TOKEN: %s\"\\n' \"$(cat {token_file})\") \"$@\"; }}\n"
+        "-K <(printf 'header = \"PRIVATE-TOKEN: %s\"\\n' \"$TOKEN\") \"$@\"; }}\n"
         "API=https://{gitlab_host}/api/v4/projects/{project}\n"
         "BRANCH={branch_prefix}-$$\n"
         "WORK=$(mktemp -d)\n"
