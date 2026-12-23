@@ -36,11 +36,21 @@
   ansible.builtin.set_fact:
     service_k8s_cluster_name: "{{ deployed_service_k8s_cluster.cluster_name }}"
     k8s_cni: "{{ deployed_service_k8s_cluster.k8s_cni }}"
-    pod_external_ip_range: "{{ deployed_service_k8s_cluster.pod_external_ip_range }}"
+    pod_external_ip_range: "{{ deployed_service_k8s_cluster.pod_external_ip_range | default('') }}"
     k8s_service_addresses: "{{ deployed_service_k8s_cluster.k8s_service_addresses }}"
     k8s_pod_network_cidr: "{{ deployed_service_k8s_cluster.k8s_pod_network_cidr }}"
     nfs_storage_name: "{{ deployed_service_k8s_cluster.nfs_storage_name }}"
     k8s_crio_storage_size: "{{ deployed_service_k8s_cluster.k8s_crio_storage_size }}"
+
+- name: Resolve the MetalLB external address pools
+  publish_metallb_pools:
+    ranges: "{{ deployed_service_k8s_cluster.pod_external_ip_ranges | default(omit) }}"
+    legacy_range: "{{ pod_external_ip_range }}"
+  register: metallb_pools_result
+
+- name: Set the MetalLB pools fact
+  ansible.builtin.set_fact:
+    metallb_pools: "{{ metallb_pools_result.pools }}"
 
 - name: Validate enabled PowerScale CSI inputs
   when: hostvars['localhost'].get('enable_powerscale_csi', false) | bool
@@ -604,9 +614,17 @@
     admin_network: "{{ hostvars['localhost']['network_data']['admin_network'] }}"
     pxe_rows: "{{ pxe_data_for_cidr.list }}"
     k8s_bgp: "{{ hostvars['localhost']['k8s_bgp'] | default({}) }}"
-    pool: "{{ pod_external_ip_range }}"
+    pool: "{{ metallb_pools[0].addresses[0] }}"
     manifest_src: "{{ k8s_client_mount_path }}/metallb/{{ metallb_frr_package }}.upstream.yml"
     manifest_dest: "{{ k8s_client_mount_path }}/metallb/{{ metallb_frr_package }}.yml"
+    dest_dir: "{{ k8s_client_mount_path }}/metallb"
+    mode: "{{ file_mode }}"
+  when: k8s_api_endpoint_mode == 'haproxy'
+
+- name: Publish the MetalLB pools and the BGP session plan
+  publish_metallb_pools:
+    ranges: "{{ deployed_service_k8s_cluster.pod_external_ip_ranges | default(omit) }}"
+    legacy_range: "{{ pod_external_ip_range }}"
     dest_dir: "{{ k8s_client_mount_path }}/metallb"
     mode: "{{ file_mode }}"
   when: k8s_api_endpoint_mode == 'haproxy'

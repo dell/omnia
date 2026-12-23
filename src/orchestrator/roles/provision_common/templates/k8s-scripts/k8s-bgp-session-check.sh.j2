@@ -1,0 +1,73 @@
+#!/bin/bash
+# Multi-subnet mode: waits until the BGP session(s) of this speaker node to its ToR switch are
+# established (ER-ORCH-012 AC-025). A node that is not a speaker exits at once. After the wait it
+# prints one short line per session that is not established and fails; the details go to the log.
+set -uo pipefail
+
+NODE_IP="${1:-}"
+if ! [[ "$NODE_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+  echo "ERROR: Invalid node IPv4 address: '$NODE_IP'" >&2
+  exit 1
+fi
+PLAN="{{ k8s_client_mount_path }}/metallb/bgp-sessions.txt"
+LOG_DIR="{{ k8s_client_mount_path }}/metallb/logs"
+LOG="${LOG_DIR}/bgp-session-${NODE_IP}.log"
+WAIT={{ k8s_bgp_session_wait_seconds }}
+POLL={{ k8s_bgp_session_poll_seconds }}
+mkdir -p "$LOG_DIR"
+
+log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*" >> "$LOG"; }
+
+# Plan lines are "speaker_ip rack_subnet tor_address"; keep this node's sessions as "rack tor".
+if [ ! -s "$PLAN" ]; then
+  echo "ERROR: The BGP session plan $PLAN is missing or empty; run the orchestrator again." >&2
+  exit 1
+fi
+pending=()
+while read -r speaker rack tor; do
+  if [ "$speaker" = "$NODE_IP" ]; then pending+=("$rack $tor"); fi
+done < "$PLAN"
+if [ -z "${pending[*]-}" ]; then
+  echo "BGP session check: $NODE_IP is not a BGP speaker."
+  exit 0
+fi
+
+frr_exec() {
+  local container
+  container=$(crictl ps --name '^frr$' -q 2>/dev/null | head -n 1)
+  [ -n "$container" ] || { echo "no running frr container"; return 1; }
+  crictl exec "$container" vtysh -c "$1" 2>&1
+}
+
+established() {
+  frr_exec "show bgp neighbors $1 json" | grep -Eq '"bgpState"[[:space:]]*:[[:space:]]*"Established"'
+}
+
+log "Waiting up to ${WAIT}s for the BGP sessions of speaker $NODE_IP: ${pending[*]}"
+deadline=$(( $(date +%s) + WAIT ))
+while :; do
+  waiting=()
+  for session in "${pending[@]}"; do
+    read -r rack tor <<< "$session"
+    if established "$tor"; then
+      log "Session to $tor (subnet $rack) is established."
+    else
+      waiting+=("$session")
+    fi
+  done
+  pending=("${waiting[@]}")
+  [ -z "${pending[*]-}" ] && break
+  [ "$(date +%s)" -ge "$deadline" ] && break
+  sleep "$POLL"
+done
+
+if [ -n "${pending[*]-}" ]; then
+  for session in "${pending[@]}"; do
+    read -r rack tor <<< "$session"
+    echo "ERROR: BGP session to the ToR switch $tor (subnet $rack, speaker $NODE_IP) is not established; check the ToR BGP neighbor settings and reachability. Details: $LOG" >&2
+    log "Session to $tor (subnet $rack) is not established after ${WAIT}s."
+    frr_exec "show bgp neighbors $tor" >> "$LOG" 2>&1
+  done
+  exit 1
+fi
+echo "BGP session check: every BGP session of $NODE_IP is established."

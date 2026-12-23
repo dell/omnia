@@ -56,6 +56,12 @@
           content: |
             {{ lookup('template', 'templates/k8s-scripts/k8s-apiserver-lb.sh.j2') | indent(12) }}
 
+        - path: /usr/local/bin/k8s-bgp-session-check.sh
+          owner: root:root
+          permissions: '0755'
+          content: |
+            {{ lookup('template', 'templates/k8s-scripts/k8s-bgp-session-check.sh.j2') | indent(12) }}
+
         - path: /usr/local/bin/k8s-label-nodes.sh
           owner: root:root
           permissions: '0755'
@@ -493,18 +499,30 @@
             chmod 0755 /etc/bash_completion.d/helm.sh
 
 {% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
+{# A single legacy range renders exactly as before: the pool first-pool without an autoAssign field. #}
+{% set flat_pools = metallb_pools | default([{'name': 'first-pool', 'addresses': [pod_external_ip_range], 'auto_assign': none}], true) %}
         - path: /tmp/ipaddress_pool.yaml
           owner: root:root
           permissions: '0644'
           content: |
+{% for pool in flat_pools %}
+{% if not loop.first %}
+            ---
+{% endif %}
             apiVersion: metallb.io/v1beta1
             kind: IPAddressPool
             metadata:
-              name: first-pool
+              name: {{ pool.name }}
               namespace: metallb-system
             spec:
+{% if pool.auto_assign is not none %}
+              autoAssign: {{ pool.auto_assign | lower }}
+{% endif %}
               addresses:
-              - {{ pod_external_ip_range }}
+{% for address in pool.addresses %}
+              - {{ address }}
+{% endfor %}
+{% endfor %}
 
         - path: /tmp/l2advertisement.yaml
           owner: root:root
@@ -517,7 +535,9 @@
               namespace: metallb-system
             spec:
               ipAddressPools:
-              - first-pool
+{% for pool in flat_pools %}
+              - {{ pool.name }}
+{% endfor %}
 {% endif %}
 
 {% for pv_entry in metadata_svc_groups_dict[functional_group_name].powervault_scripts | default([], true) %}
@@ -1284,3 +1304,6 @@
             echo "Cloud-Init finished successfully after the reboot."
 
           fi
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+        - /usr/local/bin/k8s-bgp-session-check.sh {{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}
+{% endif %}

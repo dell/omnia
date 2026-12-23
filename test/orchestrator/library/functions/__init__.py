@@ -419,6 +419,11 @@ from .metallb_bgp_pxeboot_func import (
     check_metallb_bgp_speaker_removal,
     check_metallb_bgp_telemetry_lb_reachable,
 )
+from .metallb_pools_pxeboot_func import (
+    check_metallb_bgp_session_plan,
+    check_metallb_legacy_pool_upgrade,
+    check_metallb_pools,
+)
 from .metallb_nft_func import (
     check_metallb_bgp_no_internet_access,
     check_metallb_bgp_node_identity_labels,
@@ -859,6 +864,9 @@ __all__ = [
     "check_metallb_bgp_rerun_idempotency",
     "check_metallb_bgp_speaker_placement",
     "check_metallb_bgp_speaker_removal",
+    "check_metallb_bgp_session_plan",
+    "check_metallb_legacy_pool_upgrade",
+    "check_metallb_pools",
     "check_metallb_bgp_telemetry_lb_reachable",
     "check_metallb_rendered_no_credentials",
     "check_external_ip_range_dedicated_subnet_passes",
