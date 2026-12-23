@@ -25,6 +25,8 @@ SSH uses the key and the pinned host key that build_stream.yml sets up
 
 import shlex
 import ssl
+import subprocess  # nosec B404 - fixed ssh argv, token passed on stdin
+from types import SimpleNamespace
 from typing import Any, Dict
 
 from omnia_auto import read_remote_yaml, run_on_host
@@ -72,15 +74,17 @@ def get_gitlab_config(host) -> Dict[str, str]:
     return values
 
 
-def ssh_to_gitlab(host, cmd: str) -> Dict[str, Any]:
+def ssh_to_gitlab(host, cmd: str, stdin_text: str = "") -> Dict[str, Any]:
     """Run a command on the GitLab server via SSH from the OIM.
 
     Uses the OIM -> GitLab key and the pinned host key that build_stream.yml
-    installs (BatchMode, strict host key checking).
+    installs (BatchMode, strict host key checking). ``stdin_text`` is piped to
+    the remote command, so secrets can reach it without a command line.
 
     Args:
         host: Testinfra host connection.
         cmd: Command to run on the GitLab server.
+        stdin_text: Optional text written to the remote command's stdin.
 
     Returns:
         Dict with keys: success, stdout, error.
@@ -107,7 +111,15 @@ def ssh_to_gitlab(host, cmd: str) -> Dict[str, Any]:
         gitlab_host=shlex.quote(gitlab_host),
         cmd=shlex.quote(cmd),
     )
-    result = run_on_host(host, ssh_cmd)
+    if stdin_text:
+        argv = ["ssh", "-i", GITLAB_SSH_KEY, "-o", "BatchMode=yes",
+                "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={GITLAB_KNOWN_HOSTS}",
+                "-o", "ConnectTimeout=10", f"{gitlab_user}@{gitlab_host}", cmd]
+        proc = subprocess.run(  # nosec B603 - fixed ssh argv, the remote command is one argument
+            argv, input=stdin_text, capture_output=True, text=True, check=False)
+        result = SimpleNamespace(rc=proc.returncode, stdout=proc.stdout)
+    else:
+        result = run_on_host(host, ssh_cmd)
 
     if result.rc == 0:
         return {
@@ -194,7 +206,9 @@ def get_gitlab_root_token(host) -> Dict[str, Any]:
             ),
         }
 
-    # Parse the decrypted YAML to extract gitlab_root_password
+    # Parse the decrypted YAML to extract gitlab_root_token. The API accepts the
+    # personal access token the deployment stores there; gitlab_root_password is
+    # the root login and is rejected with HTTP 401 as a PRIVATE-TOKEN.
     try:
         import yaml
         credentials = yaml.safe_load(decrypt_result.stdout)
@@ -205,12 +219,12 @@ def get_gitlab_root_token(host) -> Dict[str, Any]:
                 "error": "Decrypted credentials are not a dictionary",
             }
 
-        token = credentials.get("gitlab_root_password", "")
+        token = credentials.get("gitlab_root_token", "")
         if not token:
             return {
                 "success": False,
                 "token": "",
-                "error": "gitlab_root_password not found in credentials",
+                "error": "gitlab_root_token not found in credentials",
             }
 
         return {

@@ -76,6 +76,7 @@ MARKERS: List[str] = [
     "hosted_only",
     "external_only",
     "oci_metadata",
+    "dual_stack",
 ]
 
 # =====================================================================
@@ -99,6 +100,8 @@ SUITES: Dict[str, List[str]] = {
         "auto_cleanup",
         "pipeline_cleanup",
         "log_query",
+        "gitlab_dual_stack",
+        "pipeline_endpoints",
         "redaction_policy",
         "oci_metadata",
     ],
