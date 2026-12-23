@@ -295,6 +295,14 @@ UT_TEST_CASE_IDS = {
         },
     ),
     **_module_cases(
+        "test_telemetry_cleaner_rbac.py",
+        {
+            234: "test_telemetry_cleaner_rbac_is_namespaced_role",
+            235: "test_telemetry_cleaner_rbac_no_cluster_roles",
+            236: "test_telemetry_cleaner_rbac_permissions",
+        },
+    ),
+    **_module_cases(
         "test_activemq_loopback_hardening.py",
         {
             239: "test_activemq_config_binds_to_loopback",
