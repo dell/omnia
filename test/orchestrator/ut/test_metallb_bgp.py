@@ -797,7 +797,7 @@ def test_bgp_id_on_some_speakers_only_is_rejected():
 
 
 def test_non_string_bgp_id_is_rejected():
-    """ORCH_UT_484 (TC-UT-015): a non-string bgp_id is rejected."""
+    """ORCH_UT_559 (TC-UT-015): a non-string bgp_id is rejected."""
     with pytest.raises(ValueError, match="must be an IPv4 string"):
         bgp.normalize_speaker_entry({"node": "10.40.2.114", "bgp_id": 0})
     with pytest.raises(ValueError, match="must be an IPv4 string"):
@@ -805,7 +805,7 @@ def test_non_string_bgp_id_is_rejected():
 
 
 def test_missing_bgp_id_key_is_rejected():
-    """ORCH_UT_485 (TC-UT-015): a speaker without the bgp_id key fails; "" is how to ask for the admin IP."""
+    """ORCH_UT_560 (TC-UT-015): a speaker without the bgp_id key fails; "" is how to ask for the admin IP."""
     with pytest.raises(ValueError, match="'bgp_id' key is required"):
         bgp.normalize_speaker_entry({"node": "10.40.2.114"})
     errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, {**BGP, "speakers": [
