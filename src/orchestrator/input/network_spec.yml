@@ -100,8 +100,8 @@ Networks:
   # - Multi-subnet mode: choose a network outside every node subnet, routable from every rack.
   # Optional while you migrate; recommended for every new deployment.
   - pod_external:
-      ipv4_subnet: "172.16.107.128"
-      ipv4_netmask_bits: "25"
+      ipv4_subnet: "172.16.107.0"
+      ipv4_netmask_bits: "24"
 
 # MetalLB BGP settings. REQUIRED when control-plane nodes span more than one subnet
 # (multi-subnet mode: node-local HAProxy + MetalLB BGP/FRR-K8s). Ignored when all
