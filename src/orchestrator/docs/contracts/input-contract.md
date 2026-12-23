@@ -115,8 +115,8 @@ and Discovery-generated mappings are accepted; Discovery may place a
 | `Networks.ib_network.subnet` | string | Yes, when configured | InfiniBand network address |
 | `Networks.ib_network.netmask_bits` | string | Yes, when configured | InfiniBand CIDR prefix length |
 | `Networks.ib_network.dns` | list | No | InfiniBand DNS server addresses |
-| `Networks.pod_external.ipv4_subnet` | string | Yes, when configured | Network address reserved for the MetalLB external pools; host bits must be zero |
-| `Networks.pod_external.ipv4_netmask_bits` | string | Yes, when configured | CIDR prefix length of the `pod_external` network |
+| `Networks.pod_external.subnet` | string | No | Optional network for the MetalLB external pools when it is not the admin network; ignored and not validated unless an address entry lies inside it |
+| `Networks.pod_external.netmask_bits` | string | No | CIDR prefix length of the `pod_external` network |
 
 ---
 
@@ -395,10 +395,12 @@ service_k8s_cluster:
 | `pod_external_ip_ranges[].addresses` | list | Yes | — | Non-empty list of IPv4 ranges (`a-b`) or CIDRs |
 
 One `IPAddressPool` is rendered per pool and every pool is listed in the `L2Advertisement` (flat) or the
-`BGPAdvertisement` (multi-subnet). Every address must lie inside the `pod_external` network of `network_spec.yml`
-when it is declared, must not overlap another entry, a mapped node, a DHCP range, the virtual IP, the pod network or
-the service network, and in flat mode must lie inside the control-plane subnet. `pod_external_ip_ranges` is
-mandatory; the single string `pod_external_ip_range` is no longer supported and is rejected.
+`BGPAdvertisement` (multi-subnet). By default every address must lie inside the admin network (the primary admin
+subnet or an additional subnet); with an optional `pod_external` network in `network_spec.yml` an address may lie
+inside that network instead. Addresses inside neither are rejected. Addresses must not overlap each other, a mapped
+node, a DHCP range, the virtual IP, the pod network or the service network, and in flat mode must lie inside the
+control-plane subnet. `pod_external_ip_ranges` is mandatory; the single string `pod_external_ip_range` is no longer
+supported and is rejected. A `pod_external` network that no address uses is ignored.
 
 ### Kubernetes HA selection
 

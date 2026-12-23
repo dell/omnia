@@ -278,26 +278,55 @@ def _mapping_addresses(
 
 
 
-def _pod_external_network(
-    input_project_dir: str, errors: list[str], logger: Logger | None
-) -> ipaddress.IPv4Network | None:
-    """Return the ``pod_external`` network of network_spec.yml, or None when absent or invalid."""
+def _admin_and_pod_external_networks(
+    input_project_dir: str,
+) -> tuple[list[ipaddress.IPv4Network], ipaddress.IPv4Network | None, dict[str, Any]]:
+    """Return the admin networks, the optional ``pod_external`` network and its raw entry.
+
+    The admin networks are the primary admin subnet and its additional subnets. The
+    ``pod_external`` network is only an address-space choice: it is parsed without any error, so a
+    declared entry that no address uses is never validated.
+    """
     data = load_project_yaml(input_project_dir, "network_spec.yml")
     entries = data.get("Networks") if isinstance(data, dict) else None
+    admin_networks: list[ipaddress.IPv4Network] = []
+    pod_external: ipaddress.IPv4Network | None = None
+    raw: dict[str, Any] = {}
     for item in entries if isinstance(entries, list) else []:
-        entry = item.get("pod_external") if isinstance(item, dict) else None
-        if not isinstance(entry, dict):
+        if not isinstance(item, dict):
             continue
-        subnet, bits = str(entry.get("ipv4_subnet", "")), str(entry.get("ipv4_netmask_bits", ""))
-        try:
-            return ipaddress.IPv4Network(f"{subnet}/{bits}", strict=True)
-        except ValueError:
-            try:
-                canonical = str(ipaddress.IPv4Network(f"{subnet}/{bits}", strict=False))
-            except ValueError:
-                canonical = "an IPv4 network address and prefix length"
-            record_error(errors, logger, msg.omnia_pod_external_network_invalid_msg(subnet, bits, canonical))
-    return None
+        admin = item.get("admin_network")
+        if isinstance(admin, dict):
+            network = _network_from_entry(admin)
+            if network:
+                admin_networks.append(network)
+            for additional in admin.get("additional_subnets") or []:
+                network = _network_from_entry(additional)
+                if network:
+                    admin_networks.append(network)
+        if isinstance(item.get("pod_external"), dict):
+            raw = item["pod_external"]
+            pod_external = _network_from_entry(raw)
+    return admin_networks, pod_external, raw
+
+
+def _inside(address_range: AddressRange, network: ipaddress.IPv4Network) -> bool:
+    """Return True when the whole range lies inside the network."""
+    return network.network_address <= address_range[0] and address_range[1] <= network.broadcast_address
+
+
+def _check_pod_external_canonical(
+    raw: dict[str, Any], errors: list[str], logger: Logger | None
+) -> None:
+    """Reject a used ``pod_external`` network that has host bits set, showing the canonical form."""
+    subnet, bits = str(raw.get("subnet", "")), str(raw.get("netmask_bits", ""))
+    try:
+        ipaddress.IPv4Network(f"{subnet}/{bits}", strict=True)
+    except ValueError:
+        canonical = str(ipaddress.IPv4Network(f"{subnet}/{bits}", strict=False))
+        record_error(
+            errors, logger, msg.omnia_pod_external_network_invalid_msg(subnet, bits, canonical)
+        )
 
 
 def external_range_entries(cluster: dict[str, Any]) -> list[tuple[str, Any]]:
@@ -336,7 +365,10 @@ def _validate_k8s_networks(
         input_project_dir
     )
     mapped_addresses = _mapping_addresses(mapping_rows)
-    pod_external = _pod_external_network(input_project_dir, errors, logger)
+    admin_networks, pod_external, pod_external_raw = _admin_and_pod_external_networks(
+        input_project_dir
+    )
+    pod_external_checked = False
     for cluster in clusters:
         cluster_name = str(cluster.get("cluster_name", ""))
         if "pod_external_ip_range" in cluster:
@@ -354,18 +386,24 @@ def _validate_k8s_networks(
             for field, text in external_range_entries(cluster)
         ]
         for field, external_range in external_entries:
-            if external_range and pod_external and not (
-                pod_external.network_address <= external_range[0]
-                and external_range[1] <= pod_external.broadcast_address
+            if not external_range or not admin_networks:
+                continue
+            in_pod_external = pod_external is not None and _inside(external_range, pod_external)
+            if in_pod_external and not pod_external_checked:
+                pod_external_checked = True
+                _check_pod_external_canonical(pod_external_raw, errors, logger)
+            if not in_pod_external and not any(
+                _inside(external_range, network) for network in admin_networks
             ):
                 record_error(
                     errors,
                     logger,
-                    msg.omnia_external_pool_outside_pod_external_msg(
+                    msg.omnia_external_pool_outside_networks_msg(
                         cluster_name,
                         field,
                         f"{external_range[0]}-{external_range[1]}",
-                        str(pod_external),
+                        [str(network) for network in admin_networks],
+                        str(pod_external) if pod_external else "",
                     ),
                 )
         parsed_ranges: dict[str, AddressRange] = {}

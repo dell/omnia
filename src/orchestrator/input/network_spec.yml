@@ -91,17 +91,16 @@ Networks:
       ipv6_netmask_bits: "64"
       ib_addr_mode: "dual-stack"
 
-  # pod_external is the address space reserved for the MetalLB external pools
-  # (pod_external_ip_ranges in omnia_config.yml). It is not a node network.
-  # - ipv4_subnet and ipv4_netmask_bits form a canonical IPv4 network, for example
-  #   "10.50.0.0" and "16" (host bits must be zero, so "10.50.0.5/16" is rejected).
-  # - Every pool address in omnia_config.yml must sit inside it.
-  # - Flat mode (control planes in one subnet): choose a network inside the control-plane subnet.
-  # - Multi-subnet mode: choose a network outside every node subnet, routable from every rack.
-  # Optional while you migrate; recommended for every new deployment.
+  # pod_external is optional. By default the MetalLB external addresses (pod_external_ip_ranges in
+  # omnia_config.yml) are taken from the admin network and this entry is not needed.
+  # Declare it only to take the addresses from another network than the admin network:
+  # - subnet and netmask_bits are written like admin_network, for example "10.50.0.0" and "16".
+  # - An address entry may then lie inside this network instead of the admin network.
+  # - When no address entry lies inside it, the entry is ignored and is not validated.
+  # - It is an address space only, not a node network: no router, DHCP range or BGP peer.
   - pod_external:
-      ipv4_subnet: "172.16.107.0"
-      ipv4_netmask_bits: "24"
+      subnet: "10.50.0.0"
+      netmask_bits: "16"
 
 # MetalLB BGP settings. REQUIRED when control-plane nodes span more than one subnet
 # (multi-subnet mode: node-local HAProxy + MetalLB BGP/FRR-K8s). Ignored when all

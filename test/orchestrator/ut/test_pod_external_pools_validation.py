@@ -46,9 +46,7 @@ from module_utils.orchestrator_validation.validators.omnia_config_validator impo
 
 SCHEMAS = ORCHESTRATOR_ROOT / "plugins" / "module_utils" / "orchestrator_validation" / "schema"
 INPUT = ORCHESTRATOR_ROOT / "input"
-POD_EXTERNAL = (
-    '  - pod_external:\n      ipv4_subnet: "{subnet}"\n      ipv4_netmask_bits: "{bits}"\n'
-)
+POD_EXTERNAL = '  - pod_external:\n      subnet: "{subnet}"\n      netmask_bits: "{bits}"\n'
 
 
 def _errors(tmp_path, pools, pod_external=None):
@@ -127,26 +125,42 @@ def test_every_pool_is_checked_against_dhcp_and_mapped_nodes(tmp_path):
     assert any("192.168.10.10" in e for e in errors)
 
 
-def test_pool_entries_must_sit_inside_the_pod_external_network(tmp_path):
-    """ORCH_UT_605: an entry outside pod_external is rejected, naming the entry and the network."""
-    pools = [
-        {"name": "main", "addresses": ["192.168.10.200/29"]},
-        {"name": "far", "addresses": ["192.168.10.64/29"]},
-    ]
-    (tmp_path / "a").mkdir()
-    (tmp_path / "b").mkdir()
-    assert not _errors(tmp_path / "a", pools[:1], ("192.168.10.192", "26"))
-    errors = _errors(tmp_path / "b", pools, ("192.168.10.192", "26"))
+def test_pool_entries_must_sit_inside_the_admin_or_the_pod_external_network(tmp_path):
+    """ORCH_UT_605: inside the admin network passes by default; inside pod_external passes; else rejected."""
+    inside_admin = {"name": "main", "addresses": ["192.168.10.200/29"]}
+    inside_pod_external = {"name": "far", "addresses": ["10.50.10.0/28"]}
+    outside_both = {"name": "lost", "addresses": ["172.20.0.0/28"]}
+    for name in ("a", "b", "c"):
+        (tmp_path / name).mkdir()
+    assert not _errors(tmp_path / "a", [inside_admin])
+    assert not _errors(tmp_path / "b", [inside_admin, inside_pod_external], ("10.50.0.0", "16"))
+    errors = _errors(tmp_path / "c", [inside_admin, outside_both], ("10.50.0.0", "16"))
     assert len(errors) == 1
-    assert "pod_external_ip_ranges.far[0]" in errors[0] and "192.168.10.192/26" in errors[0]
+    assert "pod_external_ip_ranges.lost[0]" in errors[0]
+    assert "192.168.10.0/24" in errors[0] and "10.50.0.0/16" in errors[0]
 
 
-def test_pod_external_network_with_host_bits_is_rejected_with_the_canonical_form(tmp_path):
-    """ORCH_UT_606: 192.168.10.200/26 is not a network address; the message shows the canonical form."""
+def test_pool_entry_outside_the_admin_network_is_rejected_without_pod_external(tmp_path):
+    """ORCH_UT_605a: with no pod_external declared the admin network is the only allowed space."""
+    errors = _errors(tmp_path, [{"name": "far", "addresses": ["10.50.10.0/28"]}])
+    assert len(errors) == 1 and "192.168.10.0/24" in errors[0]
+    assert "pod_external network" not in errors[0]
+
+
+def test_unused_pod_external_network_is_ignored_and_not_validated(tmp_path):
+    """ORCH_UT_606: a pod_external entry that no pool uses is never validated, even when malformed."""
+    pools = [{"name": "main", "addresses": ["192.168.10.200/29"]}]
+    for index, entry in enumerate((("10.50.0.5", "16"), ("not-an-ip", "99"), ("", ""))):
+        (tmp_path / str(index)).mkdir()
+        assert not _errors(tmp_path / str(index), pools, entry)
+
+
+def test_used_pod_external_network_with_host_bits_is_rejected_with_the_canonical_form(tmp_path):
+    """ORCH_UT_606a: a used pod_external network must be canonical; the message shows the form."""
     errors = _errors(
-        tmp_path, [{"name": "main", "addresses": ["192.168.10.200/29"]}], ("192.168.10.200", "26")
+        tmp_path, [{"name": "far", "addresses": ["10.50.10.0/28"]}], ("10.50.0.5", "16")
     )
-    assert any("expected 192.168.10.192/26" in e for e in errors)
+    assert any("expected 10.50.0.0/16" in error for error in errors)
 
 
 def test_flat_mode_pools_must_be_in_the_control_plane_subnet_and_vip_conflicts_are_found():
@@ -190,8 +204,8 @@ def test_schemas_accept_the_sample_inputs_and_reject_bad_pools():
     assert cluster["pod_external_ip_ranges"][0]["name"] == "pod-external"
     pod_external = next(n for n in spec["Networks"] if "pod_external" in n)
     for bad in (
-        {"ipv4_subnet": "10.0.0.0"},
-        {"ipv4_subnet": "10.0.0.0", "ipv4_netmask_bits": "33"},
+        {"subnet": "10.0.0.0", "unknown": "x"},
+        {"subnet": 5},
     ):
         broken = json.loads(json.dumps(spec))
         broken["Networks"][broken["Networks"].index(pod_external)] = {"pod_external": bad}

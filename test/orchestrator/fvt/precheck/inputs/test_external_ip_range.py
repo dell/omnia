@@ -45,11 +45,11 @@ from fvt.result import verify_precheck_input
 @pytest.mark.kubernetes
 @pytest.mark.order(10601)
 def test_external_ip_range_dedicated_subnet_passes(host):
-    """pod_external_ip_range in a dedicated subnet passes validation (BGP mode).
+    """A pool in a declared pod_external network passes validation (BGP mode).
 
     Covers ER-ORCH-012 TC-FVT-004: in multi-subnet (BGP) mode, an external IP
-    pool placed in a subnet that is declared in network_spec.yml but assigned to
-    no node must pass the validator with no errors.  Skipped on flat clusters.
+    pool placed in a pod_external network declared in network_spec.yml, outside
+    every node subnet, must pass the validator with no errors.  Skipped on flat clusters.
     """
     tc = TC["external_ip_range_dedicated_subnet_passes"]
     test_log = TestLogger(tc["title"], tc["id"])

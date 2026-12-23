@@ -222,7 +222,9 @@ slurm_cluster:
 #                "10.11.0.0/24". Entries must not overlap each other, a node, a DHCP range, the virtual IP,
 #                the pod or the service network.
 # Make sure the addresses are not assigned to any node in the cluster.
-# When the pod_external network is declared in network_spec.yml, every address must sit inside it.
+# By default every address must sit inside the admin network of network_spec.yml (the primary admin subnet
+# or one of its additional subnets). To use another network, declare the optional pod_external network in
+# network_spec.yml and give addresses inside it. Addresses inside neither network are rejected.
 # Flat (one subnet, kube-vip): the addresses must sit inside the control-plane subnet.
 # Multi-subnet (BGP): the addresses must sit outside every node subnet and be routable from every rack,
 # for example "10.50.10.0/25"; each service address is advertised as its own /32 route.

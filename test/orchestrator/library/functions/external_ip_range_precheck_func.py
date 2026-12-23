@@ -183,6 +183,12 @@ def _write_omnia_config(host, scratch_dir: str, config: dict[str, Any]) -> None:
     _write_remote(host, os.path.join(scratch_dir, _OMNIA_CONFIG_FILE), text)
 
 
+def _write_network_spec(host, scratch_dir: str, network_spec: dict[str, Any]) -> None:
+    """Write a modified network_spec.yml into the scratch project on the target."""
+    text = yaml.safe_dump(network_spec, default_flow_style=False, sort_keys=False, explicit_start=True)
+    _write_remote(host, os.path.join(scratch_dir, _NETWORK_SPEC_FILE), text)
+
+
 def _run_validate(host, scratch_name: str) -> dict[str, Any]:
     """Run orchestrator --tags validate against the scratch project.
 
@@ -317,11 +323,11 @@ def _is_multi_subnet(config: dict[str, Any], network_spec: dict[str, Any]) -> bo
 
 
 def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
-    """TC-FVT-004: pod_external_ip_range in a dedicated subnet passes network validation.
+    """TC-FVT-004: a pool in a declared pod_external network passes network validation.
 
-    In multi-subnet (BGP) mode, an external IP pool placed in a subnet that is
-    declared in network_spec.yml but not assigned to any node must pass the
-    validator with no errors.
+    In multi-subnet (BGP) mode, an external IP pool placed in a pod_external
+    network declared in network_spec.yml, outside every node subnet, must pass
+    the validator with no errors.
 
     Verifies:
     - The active project has K8s and multi-subnet mode configured
@@ -330,7 +336,7 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
     - The validate playbook actually reached the validation step (rc 0 or 2,
       structured validation output present) before trusting a "no errors" result
     """
-    summary = "pod_external_ip_range in a dedicated subnet passes (TC-FVT-004)"
+    summary = "A pool in a declared pod_external network passes (TC-FVT-004)"
     name = _scratch_name()
     scratch_dir = ""
     fields: list[tuple[str, object]] = []
@@ -353,9 +359,10 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
         baseline = _baseline_errors(host, name)
         fields.append(("Baseline errors", len(baseline)))
 
-        # Inject a range that is in a dedicated /28 outside all known node subnets,
-        # DHCP ranges, and the two CIDRs. This uses a TEST-NET RFC5737 address
-        # block which cannot appear in any real mapping.
+        # Inject a range that is in a dedicated /28 inside a declared pod_external
+        # network, outside all known node subnets, DHCP ranges, and the two CIDRs.
+        # This uses a TEST-NET RFC5737 address block which cannot appear in any
+        # real mapping.
         cluster = copy.deepcopy(_get_k8s_cluster(config))
         cluster[_EXTERNAL_FIELD] = _pool_list("203.0.113.0/28")  # RFC5737 TEST-NET-3
 
@@ -368,6 +375,11 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
                 new_clusters.append(c)
         modified_config["service_k8s_cluster"] = new_clusters
         _write_omnia_config(host, scratch_dir, modified_config)
+        modified_spec = copy.deepcopy(network_spec)
+        modified_spec["Networks"] = list(modified_spec.get("Networks") or []) + [
+            {"pod_external": {"subnet": "203.0.113.0", "netmask_bits": "24"}}
+        ]
+        _write_network_spec(host, scratch_dir, modified_spec)
 
         validate_result = _run_validate(host, name)
         _assert_validate_ran(validate_result, "TC-FVT-004 positive-case validate run")

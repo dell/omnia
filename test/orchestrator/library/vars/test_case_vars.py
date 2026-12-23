@@ -299,7 +299,7 @@ PRECHECK_TEST_CASES: dict[str, dict[str, str]] = {
     "external_ip_range_dedicated_subnet_passes": {
         "id": "ORCH_FVT_PRECHECK_V822",
         "title": (
-            "Verify pod_external_ip_ranges in a dedicated subnet passes "
+            "Verify a pool in a declared pod_external network passes "
             "network validation in BGP mode (TC-FVT-004)"
         ),
         "component": "pod_external_ip_ranges validation",

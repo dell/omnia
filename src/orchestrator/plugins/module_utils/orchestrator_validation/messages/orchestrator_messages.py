@@ -783,20 +783,23 @@ def omnia_pod_external_ip_range_removed_msg(cluster: str) -> str:
 
 
 def omnia_pod_external_network_invalid_msg(subnet: str, bits: str, canonical: str) -> str:
-    """Return a pod_external network error with host bits set or an invalid value."""
+    """Return a used pod_external network error with host bits set."""
     return (
         f"network_spec.yml: pod_external {subnet}/{bits} is not a canonical IPv4 network; "
         f"expected {canonical}."
     )
 
 
-def omnia_external_pool_outside_pod_external_msg(
-    cluster: str, field: str, address: str, network: str
+def omnia_external_pool_outside_networks_msg(
+    cluster: str, field: str, address: str, admin_networks: list[str], pod_external: str
 ) -> str:
-    """Return an external address entry that is not inside the pod_external network."""
+    """Return an external address entry that is inside neither the admin nor the pod_external network."""
+    allowed = f"the admin network ({', '.join(admin_networks)})"
+    if pod_external:
+        allowed += f" or the pod_external network {pod_external}"
     return (
         f"omnia_config.yml: Kubernetes cluster '{cluster}' {field} entry {address} "
-        f"is not fully inside the pod_external network {network} of network_spec.yml."
+        f"is not inside {allowed}."
     )
 
 
