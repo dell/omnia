@@ -369,8 +369,11 @@ def check_oim_ssh_preflight(host, *, target: str = "") -> dict[str, Any]:
     """Verify passwordless SSH from OIM to a configured target node.
 
     Uses the first mapped node from the PXE mapping CSV as the target unless
-    ``target`` is given. Skips if no mapping is configured or no nodes are
-    present.
+    ``target`` is given. Skips if no mapping is configured, no nodes are
+    present, or the mapped node does not answer on port 22 (typically before
+    PXE boot, when it is not provisioned and no key can be deployed to it; the
+    skip reason also names a down sshd). An explicit ``target`` is always
+    checked.
     """
     if target:
         return _ssh_preflight_result(host, target)
@@ -414,7 +417,28 @@ def check_oim_ssh_preflight(host, *, target: str = "") -> dict[str, Any]:
             [("PXE mapping", mapping_path), ("SSH preflight", "skipped")],
         )
 
-    return _ssh_preflight_result(host, row["ADMIN_IP"].strip())
+    return _mapped_node_ssh_result(host, row["ADMIN_IP"].strip())
+
+
+def _mapped_node_ssh_result(host, node: str) -> dict[str, Any]:
+    """Skip a mapped node whose SSH port does not answer, else check its key."""
+    port = run_on_host(host, OIM_READINESS_COMMANDS["ssh_port_open"], node)
+    if port.rc != 0:
+        return prepare_result(
+            True,
+            "Mapped node does not answer on SSH; SSH preflight skipped",
+            [
+                (
+                    "Reason",
+                    f"{node} does not answer on port 22 (not provisioned "
+                    "yet, or sshd is down)",
+                ),
+                ("Port 22 probe exit code", port.rc),
+                ("SSH preflight", "skipped"),
+            ],
+            skipped=True,
+        )
+    return _ssh_preflight_result(host, node)
 
 
 def _ssh_preflight_result(host, target: str) -> dict[str, Any]:

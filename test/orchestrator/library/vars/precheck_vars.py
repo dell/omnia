@@ -65,6 +65,7 @@ OIM_READINESS_COMMANDS: dict[str, str] = {
         "ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 "
         "-o BatchMode=yes %s whoami 2>/dev/null"
     ),
+    "ssh_port_open": "timeout 5 bash -c 'exec 3<>/dev/tcp/$0/22' %s",
     "os_release": "grep -E '^(ID=|VERSION_ID=)' /etc/os-release",
     "internet_ping": "ping -c 1 -W 5 -- %s",
 }
