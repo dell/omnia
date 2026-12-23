@@ -101,7 +101,7 @@ def test_omrs_console_address_invalid_rejected(host):
 
 @pytest.mark.functional
 @pytest.mark.order(20224)
-def test_omrs_ipv6_url_bracketing(host):
+def test_omrs_ipv6_url_bracketing():
     """DISCOVERY_FVT_VALIDATE_V010: IPv6 bracketed, IPv4/hostname not bracketed."""
     tc = TC["omrs_ipv6_url_bracketed"]
     tl = TestLogger(TEST_NAMES["omrs_ipv6_url_bracketed"], tc["id"])

@@ -87,13 +87,18 @@ from discovery_validation.validators.network_spec_validator import (  # noqa: E4
 
 from library.functions import TestLogger  # noqa: E402
 
-# Canonical PXE mapping headers per ER-DISC-001 / ER-ORCH-013 FR-1.2.
-PXE_MAPPING_HEADERS = [
-    "FUNCTIONAL_GROUP_NAME", "GROUP_NAME", "SERVICE_TAG",
-    "PARENT_SERVICE_TAG", "HOSTNAME", "ADMIN_MAC", "ADMIN_IPV4",
-    "BMC_MAC", "BMC_IPV4", "IB_NIC_NAME", "IB_IPV4", "IB_IPV6",
-    "ADMIN_IPV6", "BMC_IPV6", "XNAME",
-]
+PXE_FIELDS_PATH = (
+    REPO_ROOT / "src" / "orchestrator" / "plugins" / "module_utils"
+    / "orchestrator_validation" / "pxe_mapping_fields.py"
+)
+
+
+def _load_canonical_headers():
+    """Load CANONICAL_HEADERS from the product's PXE mapping field definitions."""
+    spec = importlib.util.spec_from_file_location("pxe_mapping_fields_under_test", PXE_FIELDS_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return list(mod.CANONICAL_HEADERS)
 
 
 # ===========================================================================
@@ -109,8 +114,9 @@ def test_canonical_header_column_names():
 
     present = {"ADMIN_IPV4", "BMC_IPV4"}
     legacy = {"ADMIN_IP", "BMC_IP"}
-    missing = present - set(PXE_MAPPING_HEADERS)
-    found_legacy = legacy & set(PXE_MAPPING_HEADERS)
+    headers = _load_canonical_headers()
+    missing = present - set(headers)
+    found_legacy = legacy & set(headers)
     ok = not missing and not found_legacy
 
     if ok:

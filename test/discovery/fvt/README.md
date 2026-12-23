@@ -115,6 +115,9 @@ These cases validate the input configuration and credentials before executing di
 | 20230 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_has_ipv6_columns` | `dual_stack` | functional | PXE mapping header includes ADMIN_IPV6 and BMC_IPV6. | Canonical header check. |
 | 20231 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_column_order` | `dual_stack` | functional | Columns in order: IB_IPV6, ADMIN_IPV6, BMC_IPV6, XNAME. | Column index ordering. |
 | 20232 | `DISCOVERY_FVT_VALIDATE_V012` | `test_canonical_header_total_count` | `dual_stack` | functional | Header has exactly 15 columns (canonical + XNAME). | Column count = 15. |
+| 20233 | `DISCOVERY_FVT_VALIDATE_V019` | `test_canonical_header_column_names` | `dual_stack` | functional | Discovery's canonical PXE header uses ADMIN_IPV4/BMC_IPV4; legacy ADMIN_IP/BMC_IP absent. | Canonical names present, legacy absent. |
+| 20234 | `DISCOVERY_FVT_VALIDATE_V020` | `test_deprecated_alias_accepted` | `dual_stack` | functional | Deprecated ome_ip accepted with a deprecation warning. | Validation passes; warning emitted. |
+| 20235 | `DISCOVERY_FVT_VALIDATE_V021` | `test_alias_conflict_detection` | `dual_stack` | functional | ome_host and ome_ip with different values are rejected. | Conflict error reported. |
 
 ## Credentials test cases
 
@@ -156,6 +159,10 @@ The suites of this lifecycle: `output` verifies the files every mechanism produc
 | 40121 | `DISCOVERY_FVT_EXECUTE_V019` | `test_ib_ip_uniqueness` | `output` | functional | Verify IB IP addresses are unique across PXE mapping. | Verify IB IPs are unique, no collisions. |
 | 40122 | `DISCOVERY_FVT_EXECUTE_V020` | `test_pxe_mapping_all_columns` | `output` | functional | Verify all 13 output contract columns present in PXE mapping. | Verify all 12 output contract columns. |
 | 40123 | `DISCOVERY_FVT_EXECUTE_V021` | `test_bmc_mac_populated` | `output` | functional | Verify BMC_MAC populated for every row. | Verify BMC_MAC populated for every row. |
+| 40141 | `DISCOVERY_FVT_EXECUTE_V041` | `test_ipv6_columns_in_mapping` | `output` | functional | PXE mapping header has ADMIN_IPV4, BMC_IPV4, ADMIN_IPV6, BMC_IPV6; legacy ADMIN_IP/BMC_IP absent. | Canonical columns present. |
+| 40142 | `DISCOVERY_FVT_EXECUTE_V042` | `test_admin_ipv6_derivation` | `output` | functional | ADMIN_IPV6 derived from BMC_IPV6 per admin_addr_mode. | Empty in ipv4-only; derived in dual-stack. |
+| 40143 | `DISCOVERY_FVT_EXECUTE_V043` | `test_discovery_report_ipv6_status` | `output` | functional | Discovery report ADMIN_IPV6_STATUS recorded per node. | Status matches the mapping. |
+| 40144 | `DISCOVERY_FVT_EXECUTE_V044` | `test_bmc_ipv6_column` | `output` | functional | BMC_IPV6 populated or empty per mechanism and mode. | Populated only in dual-stack iDRAC. |
 | 40201 | `DISCOVERY_FVT_EXECUTE_V010` | `test_ome_static_groups_match` | `ome_omrs` | functional, ome, omrs | Verify OME/OMRS static groups match PXE mapping functional groups. | Verify OME/OMRS static groups match PXE mapping. |
 | 40202 | `DISCOVERY_FVT_EXECUTE_V011` | `test_ome_unassigned_devices` | `ome_omrs` | functional, ome, omrs | Verify OME/OMRS devices without static group assignment. | Verify OME/OMRS devices without static group. |
 | 40203 | `DISCOVERY_FVT_EXECUTE_V012` | `test_admin_mac_validation` | `ome_omrs` | functional, ome, omrs | Verify ADMIN_MAC matches OME/OMRS first active non-iDRAC NIC. | Verify ADMIN_MAC matches OME NIC. |
