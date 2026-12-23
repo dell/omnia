@@ -101,9 +101,10 @@ functional_groups_source: "catalog"
 # ---------------------------------------------------------------------------
 # 5. ARM Build Host (aarch64)
 # ---------------------------------------------------------------------------
-# IP address of the ARM admin node for aarch64 image builds.
+# Hostname, IPv4 address, or IPv6 address of the ARM admin node for aarch64
+# image builds. aarch64_inventory_host_ip is accepted as a deprecated alias.
 # Leave empty ("") to skip aarch64 builds entirely.
-aarch64_inventory_host_ip: ""
+aarch64_inventory_host: ""
 aarch64_ssh_user: "root"
 
 

@@ -95,19 +95,24 @@
 # Phase 2: Add aarch64 host to known_hosts
 # =========================================================================
 
+- name: Resolve aarch64 host for SSH setup
+  ansible.builtin.set_fact:
+    _aarch64_host: >-
+      {{ aarch64_inventory_host | default(aarch64_inventory_host_ip | default('', true), true) }}
+
 - name: Scan aarch64 host SSH keys
   ansible.builtin.command:
     argv:
       - ssh-keyscan
       - -H
-      - "{{ aarch64_inventory_host_ip }}"
+      - "{{ _aarch64_host }}"
   register: _aarch64_ssh_keyscan
   changed_when: false
   check_mode: false
 
 - name: Add aarch64 host to known_hosts
   ansible.builtin.known_hosts:
-    name: "{{ aarch64_inventory_host_ip }}"
+    name: "{{ _aarch64_host }}"
     key: "{{ _aarch64_ssh_keyscan.stdout }}"
 
 # =========================================================================
@@ -128,7 +133,7 @@
       - ConnectTimeout=10
       - -o
       - StrictHostKeyChecking=no
-      - "{{ aarch64_ssh_user | default('root') }}@{{ aarch64_inventory_host_ip }}"
+      - "{{ aarch64_ssh_user | default('root') }}@{{ _aarch64_host }}"
       - echo OK
   register: _ssh_check
   changed_when: false
@@ -150,7 +155,7 @@
     command: >-
       ssh-copy-id -o StrictHostKeyChecking=no -o IdentitiesOnly=yes
       -i {{ aarch64_ssh_public_key_path }}
-      {{ aarch64_ssh_user | default('root') }}@{{ aarch64_inventory_host_ip }}
+      {{ aarch64_ssh_user | default('root') }}@{{ _aarch64_host }}
     responses:
       "(?i)password:": "{{ aarch64_ssh_password | default('') }}"
   no_log: true
@@ -184,7 +189,7 @@
       - ConnectTimeout=10
       - -o
       - StrictHostKeyChecking=no
-      - "{{ aarch64_ssh_user | default('root') }}@{{ aarch64_inventory_host_ip }}"
+      - "{{ aarch64_ssh_user | default('root') }}@{{ _aarch64_host }}"
       - echo OK
   register: _ssh_verify
   changed_when: false
@@ -205,6 +210,6 @@
 - name: Display SSH status
   ansible.builtin.debug:
     msg: >-
-      SSH to {{ aarch64_inventory_host_ip }}:
+      SSH to {{ _aarch64_host }}:
       {{ 'already configured (passwordless)' if (aarch64_ssh_initially_configured | bool)
          else 'configured via ssh-copy-id' }}

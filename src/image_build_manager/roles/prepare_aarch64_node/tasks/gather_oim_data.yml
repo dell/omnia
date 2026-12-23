@@ -31,10 +31,11 @@
     msg: "{{ admin_aarch64_count_error_msg }}"
   when: groups['admin_aarch64'] | length != 1
 
-# Set OIM PXE IP and hostname from localhost facts
+# Set OIM PXE IP, IPv6 and hostname from localhost facts
 - name: Set OIM network facts
   ansible.builtin.set_fact:
     oim_pxe_ip: "{{ hostvars['localhost']['admin_nic_ip'] }}"
+    oim_admin_ipv6: "{{ hostvars['localhost']['admin_nic_ipv6'] | default('') }}"
     oim_hostname: >-
       {{ hostvars['localhost']['oim_hostname']
          | default(hostvars['localhost']['host_name'] + '.' + hostvars['localhost']['domain_name']) }}

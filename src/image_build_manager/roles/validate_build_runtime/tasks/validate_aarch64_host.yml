@@ -24,23 +24,33 @@
 # prepare_aarch64_node/tasks/setup_ssh.yml, called from a localhost play
 # in the playbook BEFORE the hosts: admin_aarch64 play.
 
-# --- 1. Check if aarch64 IP is configured ---
-- name: Check if aarch64 IP is configured
+# --- 1. Check if aarch64 host is configured ---
+- name: Resolve aarch64 host
+  ansible.builtin.set_fact:
+    _aarch64_host: >-
+      {{ aarch64_inventory_host | default(aarch64_inventory_host_ip | default('', true), true) }}
+
+- name: Check if aarch64 host is configured
   ansible.builtin.set_fact:
     aarch64_build_enabled: >-
-      {{ (aarch64_inventory_host_ip | default('') | length > 0) | bool }}
+      {{ (_aarch64_host | length > 0) | bool }}
     cacheable: true
 
-- name: Skip aarch64 validation if IP not configured
+- name: Skip aarch64 validation if host not configured
   ansible.builtin.debug:
-    msg: "aarch64_inventory_host_ip is not set — aarch64 image build will be skipped."
+    msg: "aarch64_inventory_host is not set — aarch64 image build will be skipped."
   when: not (aarch64_build_enabled | bool)
 
 # --- 2. Ping check — verify host is reachable ---
+- name: Determine ping command for aarch64 host
+  ansible.builtin.set_fact:
+    _aarch64_ping_cmd: "{{ 'ping -6' if (':' in _aarch64_host) else 'ping' }}"
+  when: aarch64_build_enabled | bool
+
 - name: Ping aarch64 build host
   when: aarch64_build_enabled | bool
   ansible.builtin.command: >-
-    ping -c 2 -W 3 {{ aarch64_inventory_host_ip }}
+    {{ _aarch64_ping_cmd }} -c 2 -W 3 {{ _aarch64_host }}
   register: _aarch64_ping
   changed_when: false
   failed_when: false
@@ -55,13 +65,13 @@
 - name: Display aarch64 host reachability
   when: aarch64_build_enabled | bool
   ansible.builtin.debug:
-    msg: "aarch64 host {{ aarch64_inventory_host_ip }} is reachable (ping OK)"
+    msg: "aarch64 host {{ _aarch64_host }} is reachable (ping OK)"
 
 # --- 3. Dynamically create admin_aarch64 inventory group ---
 - name: Add aarch64 host to admin_aarch64 group dynamically
   when: aarch64_build_enabled | bool
   ansible.builtin.add_host:
-    name: "{{ aarch64_inventory_host_ip }}"
+    name: "{{ _aarch64_host }}"
     groups: admin_aarch64
     ansible_connection: ssh
     ansible_user: "{{ aarch64_ssh_user | default('root') }}"
@@ -71,4 +81,4 @@
 - name: Confirm admin_aarch64 group created
   when: aarch64_build_enabled | bool
   ansible.builtin.debug:
-    msg: "admin_aarch64 group created with host {{ aarch64_inventory_host_ip }}"
+    msg: "admin_aarch64 group created with host {{ _aarch64_host }}"

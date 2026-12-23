@@ -17,6 +17,7 @@
 All value objects are immutable and defined by their values, not identity.
 """
 
+import ipaddress
 import re
 from dataclasses import dataclass
 from typing import ClassVar, List
@@ -145,21 +146,32 @@ class InventoryHost:
     value: str
 
     MAX_LENGTH: ClassVar[int] = 255
-    HOST_PATTERN: ClassVar[str] = r'^[a-zA-Z0-9\.\-]+$'
+    HOST_PATTERN: ClassVar[str] = r'^[a-zA-Z0-9.-]+$'
 
     def __post_init__(self) -> None:
         """Validate inventory host format."""
         if not self.value or not self.value.strip():
             raise ValueError("Inventory host cannot be empty")
-        if len(self.value) > self.MAX_LENGTH:
+        val = self.value.strip()
+        if len(val) > self.MAX_LENGTH:
             raise ValueError(
                 f"Inventory host length cannot exceed {self.MAX_LENGTH} "
-                f"characters, got {len(self.value)}"
+                f"characters, got {len(val)}"
             )
-        if not re.match(self.HOST_PATTERN, self.value):
+        unbracketed = val[1:-1] if (val.startswith("[") and val.endswith("]")) else val
+        if ":" in unbracketed:
+            try:
+                ipaddress.IPv6Address(unbracketed)
+                return
+            except ValueError:
+                raise ValueError(
+                    f"Invalid inventory host format: {self.value}. "
+                    "Must be a valid hostname, IPv4 address, or IPv6 address."
+                ) from None
+        if not re.match(self.HOST_PATTERN, val):
             raise ValueError(
                 f"Invalid inventory host format: {self.value}. "
-                f"Must contain only alphanumeric characters, dots, and hyphens."
+                "Must contain only alphanumeric characters, dots, and hyphens."
             )
 
     def __str__(self) -> str:
