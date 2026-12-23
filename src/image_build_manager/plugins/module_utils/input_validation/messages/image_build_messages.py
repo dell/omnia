@@ -118,7 +118,7 @@ def external_oci_registry_host_bracketed_msg(host):
     """Returns message when the registry host is given with brackets."""
     return (
         f"image_build_config: external_oci_registry.registry_host "
-        f"'{host}' is given without brackets."
+        f"'{host}' must be given without brackets, for example 'fd00::90'."
     )
 
 
@@ -128,9 +128,6 @@ def external_oci_registry_host_class_msg(host):
         f"image_build_config: external_oci_registry.registry_host "
         f"'{host}' must be a global unicast or unique-local IPv6 address."
     )
-
-
-external_oci_hostname_invalid_msg = external_oci_registry_host_invalid_msg
 
 
 def external_oci_ca_cert_invalid_msg(ca_cert_path):

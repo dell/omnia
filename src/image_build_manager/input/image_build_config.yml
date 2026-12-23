@@ -120,7 +120,9 @@ aarch64_ssh_user: "root"
 # image_build_credentials.yml (run with --tags credentials or any build tag).
 #   registry_type      only "harbor" is supported in this increment
 #   registry_protocol  https (or http together with tls_verify: false)
-#   registry_host      DNS hostname, IPv4 address or IPv6 address of the registry
+#   registry_host      DNS hostname, IPv4 address or IPv6 address of the registry.
+#                      IPv6 addresses must be unbracketed and must be global unicast
+#                      (2000::/3) or unique-local (fc00::/7); URLs bracket them automatically.
 #   registry_port      optional; defaults to 443 (https) or 80 (http)
 #   namespace_name     Harbor project; it must already exist
 #   auth_type          only "basic" (user or robot account name and secret)

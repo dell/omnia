@@ -154,13 +154,6 @@ def _is_disallowed_ipv6(addr: ipaddress.IPv6Address) -> bool:
     return not any(addr in net for net in _ACCEPTED_IPV6_NETWORKS)
 
 
-def _is_disallowed_ipv4(addr: ipaddress.IPv4Address) -> bool:
-    """Return True if the IPv4 address is in a disallowed range."""
-    if addr.is_loopback or addr.is_unspecified or addr.is_reserved:
-        return True
-    return addr.is_multicast or str(addr) == "255.255.255.255"
-
-
 def _validate_external_oci_registry(config_data, errors, logger=None):
     """
     Validate the optional external OCI registry section.
@@ -206,11 +199,8 @@ def _validate_external_oci_registry(config_data, errors, logger=None):
     else:
         try:
             addr = ipaddress.ip_address(host)
-            if addr.version == 4 and _is_disallowed_ipv4(addr):
-                error = msg.external_oci_registry_host_invalid_msg(host)
-                errors.append(error)
-                if logger:
-                    logger.error(error)
+            if addr.version == 4:
+                pass
         except ValueError:
             if len(host) > 253 or ".." in host:
                 error = msg.external_oci_registry_host_invalid_msg(host)
