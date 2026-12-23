@@ -60,28 +60,47 @@ CREDENTIAL_KEYS = {
 }
 
 
+_TASK_META_KEYS = {
+    "name", "register", "when", "delegate_to", "no_log",
+    "ignore_errors", "block", "rescue", "always",
+    "loop", "loop_control", "changed_when", "failed_when",
+    "run_once", "connection", "retries", "delay", "until",
+    "tags", "vars", "environment", "notify", "listen",
+}
+
+_CRED_SUBSTRINGS = [
+    "bmc_password", "bmc_username",
+    "mysqldb_password", "mysqldb_user",
+    "mysql_password", "mysql_user",
+]
+
+
+def _val_contains_credential(val) -> bool:
+    """Recursively check if a value references credential variables."""
+    if isinstance(val, str):
+        return any(cred in val for cred in _CRED_SUBSTRINGS)
+    if isinstance(val, dict):
+        for param_key, param_val in val.items():
+            if param_key in CREDENTIAL_KEYS:
+                return True
+            if _val_contains_credential(param_val):
+                return True
+    if isinstance(val, list):
+        return any(_val_contains_credential(item) for item in val)
+    return False
+
+
 def _task_passes_credentials(task: dict) -> bool:
-    """Return True if any module argument contains a credential key reference."""
+    """Return True if any module argument contains a credential key reference.
+
+    Scans both custom modules and ansible.builtin.* modules (shell,
+    command, uri, etc.) for credential variable references.
+    """
     for key, val in task.items():
-        if key.startswith("ansible.") or key in (
-            "name", "register", "when", "delegate_to", "no_log",
-            "ignore_errors", "block", "rescue", "always",
-            "loop", "loop_control", "changed_when", "failed_when",
-            "run_once", "connection", "retries", "delay", "until",
-            "tags", "vars", "environment", "notify", "listen",
-        ):
+        if key in _TASK_META_KEYS:
             continue
-        if isinstance(val, dict):
-            for param_key, param_val in val.items():
-                if param_key in CREDENTIAL_KEYS:
-                    return True
-                if isinstance(param_val, str) and any(
-                    cred in param_val for cred in [
-                        "bmc_password", "bmc_username",
-                        "mysqldb_password", "mysqldb_user",
-                    ]
-                ):
-                    return True
+        if _val_contains_credential(val):
+            return True
     return False
 
 
