@@ -46,6 +46,10 @@ _container_distribution_locks = {}
 _container_dist_locks_lock = multiprocessing.Lock()
 
 _REPOSITORY_VERSION_NUMBER = re.compile(r"/versions/(\d+)/$")
+_PULP_DIGEST_SYNC_HINT = (
+    "Syncing pinned digest %s needs pulp_container 2.28.0 or later; an older "
+    "Pulp syncs nothing for a digest"
+)
 
 
 class PinnedDigestMismatchError(RuntimeError):
@@ -274,6 +278,7 @@ def sync_container_repository(
                 logger.error(
                     "The registry may no longer serve pinned digest %s", digest
                 )
+                logger.error(_PULP_DIGEST_SYNC_HINT, digest)
             return False
 
         logger.info(f"Validating sync result for repository {repo_name}")
@@ -292,6 +297,8 @@ def sync_container_repository(
                 "Sync completed but no content was downloaded for %s",
                 repo_name,
             )
+            if digest is not None:
+                logger.error(_PULP_DIGEST_SYNC_HINT, digest)
             return False
         if digest is not None:
             digest_state = verify_container_reference(
@@ -307,6 +314,7 @@ def sync_container_repository(
                 )
                 if digest_state is None:
                     return False
+                logger.error(_PULP_DIGEST_SYNC_HINT, digest)
                 if not rollback_failed_digest_sync(
                         repo_name, remote_name, digest, version_before,
                         version_after, logger):

@@ -636,6 +636,7 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_580 | `test_unpinned_configured_image_syncs_by_tag` | A configured-registry image without a digest validates its tag and adds the tag to the remote. |
 | RM_UT_581 | `test_unpinned_include_keeps_existing_remote_includes` | Adding a tag without a digest keeps every existing remote include. |
 | RM_UT_582 | `test_failed_sync_command_hints_missing_pinned_digest` | Only a failed Pulp sync of a pinned image suggests the registry no longer serves the digest. |
+| RM_UT_585 | `test_empty_pinned_sync_names_pulp_container_minimum` | An empty sync of a pinned digest names the pulp_container 2.28.0 minimum; an unpinned image does not. |
 ## Registry summary
 
 | Suite | Count | Coverage |
@@ -650,7 +651,7 @@ explicitly excluded from aggregate FVT execution.
 | `test_catalog_write_boundary.py` | 12 | Path collision detection, write boundary enforcement and atomic writes |
 | `test_cleanup_contract.py` | 27 | Cases 1-6 scope, exact identities, fail-closed state, idempotency and ordering |
 | `test_common_vars.py` | 3 | Environment-derived path resolution and fallback |
-| `test_container_reconciliation.py` | 51 | Ready/incomplete/unknown state, platform validation, reuse, tag union, digest sync, local tag and mismatch rollback |
+| `test_container_reconciliation.py` | 52 | Ready/incomplete/unknown state, platform validation, reuse, tag union, digest sync, local tag and mismatch rollback |
 | `test_context_resolution.py` | 5 | Cases 1-6 context discovery, ordering and compatibility |
 | `test_dataset_generator.py` | 6 | Contained output, explicit inputs, and secret-free overrides |
 | `test_dataset_contract.py` | 17 | Consumer, generator, publication, and sync contracts |
@@ -674,4 +675,4 @@ explicitly excluded from aggregate FVT execution.
 | `test_status_contract.py` | 11 | Multi-version aggregation, version-first endpoints and fail-closed publication |
 | `test_vault_in_memory_read.py` | 16 | In-memory vault decryption, error redaction and subprocess safety |
 | `test_wget_argument_contract.py` | 5 | wget end-of-options marker and option-like URL rejection (CWE-88) |
-| **Total** | **393** | |
+| **Total** | **394** | |

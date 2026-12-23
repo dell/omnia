@@ -1446,8 +1446,46 @@ class ContainerReconciliationTests(unittest.TestCase):
                 any("may no longer serve pinned digest" in m for m in messages),
                 hinted, messages,
             )
+            self.assertEqual(
+                any("pulp_container 2.28.0" in m for m in messages),
+                hinted, messages,
+            )
             if hinted:
                 self.assertTrue(any(DIGEST in m for m in messages), messages)
+
+    def test_empty_pinned_sync_names_pulp_container_minimum(self):
+        """An empty sync of a pinned digest names the pulp_container minimum."""
+        show = {
+            "returncode": 0,
+            "stdout": {"latest_version_href": "/repos/1/versions/0/"},
+        }
+        for digest, hinted in ((DIGEST, True), (None, False)):
+            logger = Mock()
+            with self.subTest(digest=digest), patch.object(
+                container_repo_utils, "execute_command",
+                side_effect=[show, {"returncode": 0}],
+            ), patch.object(
+                container_repo_utils, "query_pulp_object",
+                return_value=(True, show["stdout"]),
+            ), patch.object(
+                container_repo_utils, "create_container_distribution",
+            ) as distribute:
+                result = container_repo_utils.sync_container_repository(
+                    "repo", "remote", "library/example", logger,
+                    tag="1.0", architecture="x86_64", digest=digest,
+                )
+            self.assertFalse(result)
+            distribute.assert_not_called()
+            messages = [
+                call.args[0] % call.args[1:] if len(call.args) > 1
+                else call.args[0]
+                for call in logger.error.call_args_list
+            ]
+            self.assertEqual(
+                any("pulp_container 2.28.0" in m and DIGEST in m
+                    for m in messages),
+                hinted, messages,
+            )
 
     def test_moved_upstream_tag_does_not_block_pinned_digest(self):
         """The pinned digest is synced, tagged and published after a tag move."""
