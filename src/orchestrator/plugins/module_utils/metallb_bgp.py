@@ -262,8 +262,8 @@ def normalize_speaker_entry(entry: Any) -> tuple[str, str]:
 
         {node: "10.40.2.114", bgp_id: "10.255.2.114"}
 
-    ``node`` is required. ``bgp_id`` may be omitted or blank, which returns ``""``; whether that is
-    allowed is decided across all speakers by ``_validate_bgp_ids`` (all or none).
+    Both keys are required. ``bgp_id: ""`` means "use the admin IP"; whether that is allowed is decided
+    across all speakers by ``_validate_bgp_ids`` (all or none).
     """
     if not isinstance(entry, Mapping):
         raise ValueError(
@@ -274,12 +274,15 @@ def normalize_speaker_entry(entry: Any) -> tuple[str, str]:
         raise ValueError(
             f"k8s_bgp.speakers entry {dict(entry)!r}: 'node' key is required."
         )
-    raw = entry.get("bgp_id")
-    if raw is None:
-        return node_id, ""
+    if "bgp_id" not in entry:
+        raise ValueError(
+            f"k8s_bgp.speakers entry {dict(entry)!r}: 'bgp_id' key is required."
+        )
+    raw = entry["bgp_id"]
     if not isinstance(raw, str):
         raise ValueError(
-            f"k8s_bgp.speakers entry {dict(entry)!r}: bgp_id must be an IPv4 string."
+            f"k8s_bgp.speakers entry {dict(entry)!r}: bgp_id must be an IPv4 string "
+            '("" uses the admin IP).'
         )
     return node_id, raw.strip()
 
@@ -306,8 +309,8 @@ def _validate_bgp_ids(
     missing = [f"speakers[{i}] {node!r}" for i, (node, bgp) in enumerate(parsed) if not bgp]
     if missing and len(missing) != len(parsed):
         raise ValueError(
-            "k8s_bgp.speakers: set bgp_id on every speaker or on none (the admin IP is then used as the "
-            f"BGP router ID); no bgp_id on {', '.join(missing)}."
+            'k8s_bgp.speakers: give bgp_id on every speaker or leave it "" on every speaker (the admin IP is '
+            f"then used as the BGP router ID); bgp_id is empty on {', '.join(missing)}."
         )
     for idx, (node_id, bgp_id) in enumerate(parsed):
         label = f"speakers[{idx}] {node_id!r}"

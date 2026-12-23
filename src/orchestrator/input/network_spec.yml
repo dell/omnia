@@ -106,13 +106,15 @@ Networks:
 #                         BFD control packets.
 #   - transmit_interval:  ms, 10-60000 (default: 300). Desired transmit interval.
 #   - detect_multiplier:  2-255 (default: 3). Failover = multiplier x interval (900 ms).
-# - speakers:  BGP speaker nodes (required, AC-026, AC-027). Each entry is a map:
-#                node:   admin IP or hostname of the speaker node (required).
-#                bgp_id: BGP router ID for this speaker (IPv4 dotted-decimal).
+# - speakers:  BGP speaker nodes (required, AC-026, AC-027). Each entry is a map with
+#              both keys required (do not remove bgp_id; removing it fails input validation):
+#                node:   admin IP or hostname of the speaker node.
+#                bgp_id: BGP router ID for this speaker (IPv4 dotted-decimal), or "" to use
+#                        the speaker's admin IP.
 #              Example: {node: "10.40.2.114", bgp_id: "10.255.2.114"}
-#              bgp_id is all or none: set it on every speaker, or on none of them and each
-#              speaker's admin IP is used as its router ID. Setting it on only some speakers
-#              fails input validation.
+#              bgp_id is all or none: give an ID on every speaker, or "" on every speaker.
+#              Mixing IDs and "" fails input validation. A given bgp_id need not match the
+#              node's IP.
 #              Every subnet that holds Kubernetes worker nodes needs 1-2 speakers (0 or >2 =
 #              error, 1 = warning, no redundancy). A subnet with only control-plane nodes
 #              needs none. bgp_id is a 32-bit IPv4 router ID

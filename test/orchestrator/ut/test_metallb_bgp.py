@@ -543,14 +543,19 @@ def test_network_spec_schema_accepts_the_bgp_block_and_rejects_bad_ones():
             {"node": "10.0.0.1", "bgp_id": "10.255.0.1"},
             {"node": "10.0.0.2", "bgp_id": "10.255.0.2"},
         ]},
-        # bgp_id omitted, empty or null is schema-valid (all-or-none is checked in Python)
-        {**BGP, "speakers": [{"node": "10.0.0.1"}, {"node": "10.0.0.2", "bgp_id": ""}, {"node": "10.0.0.3", "bgp_id": None}]},
+        # bgp_id "" is schema-valid (all-or-none is checked in Python)
+        {**BGP, "speakers": [{"node": "10.0.0.1", "bgp_id": ""}, {"node": "10.0.0.2", "bgp_id": ""}]},
+        # bgp_id need not match the node IP
+        {**BGP, "speakers": [{"node": "10.0.0.1", "bgp_id": "10.0.0.9"}]},
     ):
         validator.validate({**spec, "k8s_bgp": good})
     for bad in (
         {"peer_asn": 65000},
         {"my_asn": 0},
         {"my_asn": 1, "extra": 1},
+        # the bgp_id key is required: removing it from a speaker is a schema error
+        {"my_asn": 1, "speakers": [{"node": "10.0.0.1"}]},
+        {"my_asn": 1, "speakers": [{"node": "10.0.0.1", "bgp_id": None}]},
         # bare string speaker is no longer accepted
         {"my_asn": 1, "speakers": ["10.0.0.1"]},
         # list speaker is no longer accepted
@@ -762,11 +767,11 @@ def test_structured_map_missing_node_key_is_rejected():
 
 
 def test_no_bgp_id_on_any_speaker_uses_the_admin_ip():
-    """ORCH_UT_477 (TC-UT-015): no bgp_id anywhere (omitted, empty or null) uses each speaker's admin IP."""
+    """ORCH_UT_477 (TC-UT-015): bgp_id "" on every speaker uses each speaker's admin IP."""
     _, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
-        {"node": "r2-w1"},  # hostname resolves to its ADMIN_IP
+        {"node": "r2-w1", "bgp_id": ""},  # hostname resolves to its ADMIN_IP
         {"node": "10.40.2.115", "bgp_id": ""},
-        {"node": "10.40.3.122", "bgp_id": None},
+        {"node": "10.40.3.122", "bgp_id": ""},
         {"node": "10.40.3.124", "bgp_id": "  "},
     ])
     assert bgp_id_map == {
@@ -776,25 +781,37 @@ def test_no_bgp_id_on_any_speaker_uses_the_admin_ip():
 
 
 def test_bgp_id_on_some_speakers_only_is_rejected():
-    """ORCH_UT_483 (TC-UT-015): bgp_id on only some speakers fails and names the speakers without one."""
-    with pytest.raises(ValueError, match=r"every speaker or on none.*speakers\[1\] '10.40.2.115'") as err:
+    """ORCH_UT_483 (TC-UT-015): bgp_id on only some speakers fails and names the speakers with an empty one."""
+    with pytest.raises(ValueError, match=r"every speaker or leave it.*speakers\[1\] '10.40.2.115'") as err:
         bgp.resolve_speakers(ROWS, DECLARED, [
             {"node": "10.40.2.114", "bgp_id": "10.255.2.114"},
-            {"node": "10.40.2.115"},
+            {"node": "10.40.2.115", "bgp_id": ""},
             {"node": "10.40.3.122", "bgp_id": "10.255.3.122"},
             {"node": "10.40.3.124", "bgp_id": ""},
         ])
     assert "speakers[3] '10.40.3.124'" in str(err.value)
     errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, {**BGP, "speakers": [
-        {"node": "10.40.2.114", "bgp_id": "10.255.2.114"}, {"node": "10.40.2.115"},
+        {"node": "10.40.2.114", "bgp_id": "10.255.2.114"}, {"node": "10.40.2.115", "bgp_id": ""},
     ]})
-    assert len(errors) == 1 and "every speaker or on none" in errors[0]
+    assert len(errors) == 1 and "every speaker or leave it" in errors[0]
 
 
 def test_non_string_bgp_id_is_rejected():
     """ORCH_UT_484 (TC-UT-015): a non-string bgp_id is rejected."""
     with pytest.raises(ValueError, match="must be an IPv4 string"):
         bgp.normalize_speaker_entry({"node": "10.40.2.114", "bgp_id": 0})
+    with pytest.raises(ValueError, match="must be an IPv4 string"):
+        bgp.normalize_speaker_entry({"node": "10.40.2.114", "bgp_id": None})
+
+
+def test_missing_bgp_id_key_is_rejected():
+    """ORCH_UT_485 (TC-UT-015): a speaker without the bgp_id key fails; "" is how to ask for the admin IP."""
+    with pytest.raises(ValueError, match="'bgp_id' key is required"):
+        bgp.normalize_speaker_entry({"node": "10.40.2.114"})
+    errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, {**BGP, "speakers": [
+        {"node": "10.40.2.114"}, {"node": "10.40.2.115"},
+    ]})
+    assert len(errors) == 1 and "'bgp_id' key is required" in errors[0]
 
 
 def test_per_speaker_bgp_peer_name_is_unique_per_speaker():

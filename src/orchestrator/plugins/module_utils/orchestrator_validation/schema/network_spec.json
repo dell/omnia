@@ -273,16 +273,16 @@
         },
         "speakers": {
           "type": "array",
-          "description": "Speaker nodes. Each entry is a {node, bgp_id} map; bgp_id is set on every speaker or on none (the admin IP is then used).",
+          "description": "Speaker nodes. Each entry is a {node, bgp_id} map with both keys required; bgp_id is an IP on every speaker or an empty string on every speaker (the admin IP is then used).",
           "items": {
             "type": "object",
             "description": "Structured map {node, bgp_id}.",
-            "required": ["node"],
+            "required": ["node", "bgp_id"],
             "properties": {
               "node": {"type": "string", "description": "Speaker node admin IP or hostname."},
               "bgp_id": {
-                "type": ["string", "null"],
-                "description": "BGP router ID, IPv4 dotted-decimal. Empty or omitted uses the speaker admin IP (all speakers or none).",
+                "type": "string",
+                "description": "BGP router ID, IPv4 dotted-decimal. The key is required; an empty string uses the speaker admin IP (all speakers or none).",
                 "pattern": "^$|^(?:(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)$"
               }
             },
