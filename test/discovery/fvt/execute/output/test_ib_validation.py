@@ -51,8 +51,10 @@ def test_ib_conditional_population(host):
     """DISCOVERY_FVT_EXECUTE_V016: Verify IB columns populated consistently.
 
     Skips when no IB subnet is configured in network_spec.yml.
-    Rows WITH IB_NIC_NAME must have IB_IPV4 (if ib_subnet configured)
-    and IB_IPV6 (if ipv6_subnet configured).
+    Rows WITH IB_NIC_NAME must have IB_IPV4 (if ib_subnet configured and the
+    effective IB mode is not ipv6-only). IB_IPV6 is expected only when
+    admin_addr_mode is dual-stack, ib_addr_mode is dual-stack or ipv6-only and
+    the row has a BMC_IPV6; otherwise it must be empty.
     Rows WITHOUT IB_NIC_NAME must have empty IB_IPV4 and IB_IPV6.
     """
     tc = TC["ib_conditional_population"]
