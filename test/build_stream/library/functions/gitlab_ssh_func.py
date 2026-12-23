@@ -112,8 +112,11 @@ def ssh_to_gitlab(host, cmd: str, stdin_text: str = "") -> Dict[str, Any]:
         cmd=shlex.quote(cmd),
     )
     if stdin_text:
-        proc = subprocess.run(  # nosec B602 B404 - ssh_cmd is built from shell-quoted parts
-            ssh_cmd, shell=True, input=stdin_text, capture_output=True, text=True, check=False)
+        argv = ["ssh", "-i", GITLAB_SSH_KEY, "-o", "BatchMode=yes",
+                "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={GITLAB_KNOWN_HOSTS}",
+                "-o", "ConnectTimeout=10", f"{gitlab_user}@{gitlab_host}", cmd]
+        proc = subprocess.run(  # nosec B603 - fixed ssh argv, the remote command is one argument
+            argv, input=stdin_text, capture_output=True, text=True, check=False)
         result = SimpleNamespace(rc=proc.returncode, stdout=proc.stdout)
     else:
         result = run_on_host(host, ssh_cmd)
