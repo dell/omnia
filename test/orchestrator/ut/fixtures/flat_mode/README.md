@@ -9,12 +9,15 @@ the fixed inputs in `test_flat_mode_golden_render.py`.
 
 | File | Written to the node as |
 |---|---|
-| `kube-vip.yaml` | `/tmp/kube-vip.yaml`, then the kube-vip static pod manifest |
-| `ipaddress_pool.yaml` | `/tmp/ipaddress_pool.yaml` (`IPAddressPool first-pool`) |
-| `l2advertisement.yaml` | `/tmp/l2advertisement.yaml` (`L2Advertisement default`) |
+| `kube-vip.yaml.golden` | `/tmp/kube-vip.yaml`, then the kube-vip static pod manifest |
+| `ipaddress_pool.yaml.golden` | `/tmp/ipaddress_pool.yaml` (`IPAddressPool first-pool`) |
+| `l2advertisement.yaml.golden` | `/tmp/l2advertisement.yaml` (`L2Advertisement default`) |
 
 `test_flat_mode_golden_render.py` renders the current template with the same inputs and fails when a
 file differs, naming the resource.
+
+The files end in `.golden` on purpose: the kube-vip manifest holds a `{{ ds... }}` cloud-init placeholder, so it is not
+valid YAML on its own and a repository YAML scan would reject it.
 
 ## Changing a fixture
 

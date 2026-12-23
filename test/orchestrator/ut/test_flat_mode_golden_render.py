@@ -183,7 +183,7 @@ def test_flat_kube_vip_manifest_matches_the_golden_output() -> None:
     """ORCH_UT_570 (AC-006): the kube-vip static pod manifest is unchanged in flat mode."""
     config = _cloud_config(FIRST_CP)
     _assert_matches_golden(
-        "kube-vip manifest", "kube-vip.yaml", _write_file(config, "/tmp/kube-vip.yaml")
+        "kube-vip manifest", "kube-vip.yaml.golden", _write_file(config, "/tmp/kube-vip.yaml")
     )
 
 
@@ -192,7 +192,7 @@ def test_flat_l2_advertisement_matches_the_golden_output() -> None:
     config = _cloud_config(FIRST_CP)
     _assert_matches_golden(
         "L2Advertisement",
-        "l2advertisement.yaml",
+        "l2advertisement.yaml.golden",
         _write_file(config, "/tmp/l2advertisement.yaml"),
     )
     paths = {entry["path"] for entry in config["write_files"]}
@@ -203,7 +203,7 @@ def test_flat_ip_address_pool_keeps_the_pool_content() -> None:
     """ORCH_UT_572 (AC-006): the IPAddressPool follows the pool list, same content as before."""
     config = _cloud_config(FIRST_CP)
     rendered = yaml.safe_load(_write_file(config, "/tmp/ipaddress_pool.yaml"))
-    golden = yaml.safe_load((FIXTURES / "ipaddress_pool.yaml").read_text(encoding="utf-8"))
+    golden = yaml.safe_load((FIXTURES / "ipaddress_pool.yaml.golden").read_text(encoding="utf-8"))
     assert rendered == golden
     assert rendered["spec"]["addresses"] == [POOL]
 
@@ -253,7 +253,7 @@ def test_a_differing_flat_render_fails_and_names_the_resource() -> None:
     config = _cloud_config(FIRST_CP)
     changed = _write_file(config, "/tmp/l2advertisement.yaml").replace("first-pool", "other-pool")
     with pytest.raises(AssertionError) as error:
-        _assert_matches_golden("L2Advertisement", "l2advertisement.yaml", changed)
+        _assert_matches_golden("L2Advertisement", "l2advertisement.yaml.golden", changed)
     message = str(error.value)
     assert "flat-mode L2Advertisement differs" in message
     assert "-  - first-pool" in message and "+  - other-pool" in message
