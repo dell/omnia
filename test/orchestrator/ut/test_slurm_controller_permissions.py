@@ -146,25 +146,37 @@ class TestShellVariableQuoting:
     def test_no_unquoted_variables_in_dangerous_commands(
         self, script_fixture, request
     ):
-        """Verify that all shell variables in mkdir/chown/chmod/touch are quoted."""
+        """Verify that all shell variables and command substitutions in
+        mkdir/chown/chmod/touch are quoted."""
         script = request.getfixturevalue(script_fixture)
         violations = []
         for i, line in enumerate(script.splitlines(), 1):
             stripped = line.strip()
             if not any(stripped.startswith(cmd) for cmd in self.DANGEROUS_CMDS):
                 continue
-            # Find unquoted $Variable references (not inside double quotes)
-            # Pattern: a $ followed by a word char that is NOT preceded by "
-            # and not followed by a closing "
-            unquoted = re.findall(r'(?<!")\$\w+(?!")', stripped)
-            # Filter out variables that are properly quoted
-            # A variable is properly quoted if it appears as "$VAR" in the line
-            for var in unquoted:
-                # Check if this exact var reference is inside quotes somewhere
+            # Check for unquoted $Variable references
+            unquoted_vars = re.findall(r'(?<!")\$\w+(?!")', stripped)
+            for var in unquoted_vars:
                 quoted_pattern = f'"[^"]*\\{var}[^"]*"'
                 if not re.search(quoted_pattern, stripped):
-                    violations.append(f"Line {i}: {stripped.strip()} (unquoted: {var})")
+                    violations.append(
+                        f"Line {i}: {stripped} (unquoted var: {var})"
+                    )
+            # Check for unquoted command substitutions $(...) not inside
+            # double quotes. A properly quoted form is "$(dirname "$Var")".
+            for match in re.finditer(r'\$\(', stripped):
+                pos = match.start()
+                # Walk backwards to see if we are inside double quotes
+                in_quotes = False
+                for ch in stripped[:pos]:
+                    if ch == '"':
+                        in_quotes = not in_quotes
+                if not in_quotes:
+                    violations.append(
+                        f"Line {i}: {stripped} "
+                        f"(unquoted command substitution at col {pos})"
+                    )
         assert not violations, (
-            "Unquoted shell variables in dangerous commands:\n"
-            + "\n".join(violations)
+            "Unquoted shell variables or command substitutions "
+            "in dangerous commands:\n" + "\n".join(violations)
         )
