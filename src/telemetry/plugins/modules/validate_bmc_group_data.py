@@ -113,7 +113,14 @@ def is_valid_ip(ip) -> bool:
         bool: True if IP address is valid, False otherwise.
     """
     try:
-        return ipaddress.ip_address(str(ip)).version == 4
+        addr = ipaddress.ip_address(str(ip))
+        if addr.version != 4:
+            return False
+        if addr.is_unspecified or addr.is_loopback or addr.is_multicast:
+            return False
+        if addr == ipaddress.IPv4Address("255.255.255.255"):
+            return False
+        return True
     except (TypeError, ValueError):
         return False
 

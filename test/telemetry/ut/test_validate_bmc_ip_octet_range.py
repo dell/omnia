@@ -12,12 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for BMC IP address octet-range validation (Issue #2313).
+"""Unit tests for BMC IP address octet-range validation.
 
 The production module validate_bmc_group_data.is_valid_ip previously used a
 regex that checked only digit length (1-3 per octet) without verifying that
 each octet falls in 0-255. This allowed addresses like 999.999.999.999 to
-pass validation. The fix replaces the regex with ipaddress.ip_address().
+pass validation. The fix replaces the regex with ipaddress.ip_address() and
+also rejects unspecified (0.0.0.0), broadcast (255.255.255.255), multicast,
+and loopback addresses that are never valid BMC targets.
 """
 
 import sys
@@ -41,8 +43,6 @@ class TestIsValidIp:
     @pytest.mark.parametrize("ip", [
         "192.168.1.1",
         "10.0.0.1",
-        "255.255.255.255",
-        "0.0.0.0",
         "1.2.3.4",
         "172.16.0.100",
     ])
@@ -59,6 +59,17 @@ class TestIsValidIp:
     ])
     def test_out_of_range_octets_rejected(self, ip, reason):
         """Verify that IPv4 octets outside the 0-255 range are rejected."""
+        assert not is_valid_ip(ip), f"{ip} should be rejected ({reason})"
+
+    @pytest.mark.parametrize("ip,reason", [
+        ("0.0.0.0", "unspecified address"),
+        ("255.255.255.255", "broadcast address"),
+        ("127.0.0.1", "loopback address"),
+        ("224.0.0.1", "multicast address"),
+        ("239.255.255.255", "multicast upper bound"),
+    ])
+    def test_non_routable_bmc_addresses_rejected(self, ip, reason):
+        """Verify that unspecified, broadcast, loopback and multicast are rejected."""
         assert not is_valid_ip(ip), f"{ip} should be rejected ({reason})"
 
     @pytest.mark.parametrize("ip,reason", [
