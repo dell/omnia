@@ -24,7 +24,7 @@ import subprocess
 import pytest
 import yaml
 
-from .test_metallb_bgp import ACTIVE, BGP, DECLARED, TEMPLATES, _render_first_cp, bgp
+from .test_metallb_bgp import ACTIVE, BGP, DECLARED, ROWS, SPEAKERS, TEMPLATES, _render_first_cp, bgp
 
 METADATA = TEMPLATES / "metadata_svc"
 FIRST_CP = METADATA / "ms-group-service_kube_control_plane_first_x86_64.yaml.j2"
@@ -124,7 +124,9 @@ def test_rendered_bgp_resources_contain_no_credentials():
     """ORCH_UT_494 (TC-NFT-005, AC-019): the scan used by the NFT finds nothing in our resources."""
     from library.functions.metallb_nft_func import credential_findings  # pylint: disable=import-outside-toplevel
 
-    text = bgp.render_bgp_resources("10.50.10.0/25", bgp.resolve_peers(DECLARED, ACTIVE, BGP))
+    speakers_by_subnet, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
+    text = bgp.render_bgp_resources("10.50.10.0/25", bgp.resolve_peers(DECLARED, ACTIVE, BGP),
+                                    speakers_by_subnet, bgp_id_map)
     assert credential_findings("bgp-resources.yaml", text) == []
     planted = yaml.safe_dump({"kind": "BGPPeer", "spec": {"password": "x"}}) + "---\nkind: Secret\n"
     assert credential_findings("bgp-resources.yaml", planted) == [

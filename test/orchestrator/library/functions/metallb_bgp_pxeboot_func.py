@@ -24,11 +24,14 @@ import secrets
 import time
 from typing import Any, Dict
 
+from omnia_auto import run_on_host
+
 from ..vars.pxeboot_vars import (
     KUBERNETES_TEST_IMAGE_DEFAULT,
     PXEBOOT_COMMANDS,
 )
 from ._kubernetes_helpers import SPEAKER_LABEL, is_haproxy_endpoint_mode
+from ._metallb_lb_helpers import temporary_lb_service
 from ._pxeboot_helpers import (
     remote_command,
     remote_json,
@@ -127,8 +130,6 @@ def check_metallb_bgp_external_ip_reachable(host) -> Dict[str, Any]:
         node_items = nodes_payload.get("items", [])
         pods_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_pods"])
         pod_items = pods_payload.get("items", [])
-        svc_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_svc_lb"])
-        svc_items = svc_payload.get("items", [])
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
 
@@ -178,41 +179,27 @@ def check_metallb_bgp_external_ip_reachable(host) -> Dict[str, Any]:
 
     fields.append(("Subnets with BGP sessions", len(subnets_with_sessions)))
 
-    # Verify a LoadBalancer service IP is reachable from each rack
-    lb_svcs = _lb_services(svc_items)
-    if not lb_svcs:
-        failures.append("No LoadBalancer service with an external IP found")
-    else:
-        svc = lb_svcs[0]
-        svc_name = svc.get("metadata", {}).get("name", "")
-        ip = _svc_ip(svc)
-        ports = svc.get("spec", {}).get("ports") or [{}]
-        port = str(ports[0].get("port", "80"))
-        fields.append(("Test service", f"{svc_name} at {ip}:{port}"))
-
-        # Test from one node per rack
-        tested_racks: set[str] = set()
-        for row in rows:
-            row_ip = row.get("ADMIN_IP", "")
-            # Determine rack from node items
-            for n in node_items:
-                if _node_name(n) in (row_ip, row.get("HOSTNAME", "")):
-                    subnet = _node_subnet(n)
-                    if subnet and subnet not in tested_racks:
-                        tested_racks.add(subnet)
-                        curl_cmd = PXEBOOT_COMMANDS["metallb_curl_svc"] % (ip, port)
-                        result = remote_command(host, row, curl_cmd)
-                        ok = result.rc == 0
-                        fields.append((
-                            f"Reachable from rack {subnet} ({row_ip})",
-                            "yes" if ok else "no",
-                        ))
-                        if not ok:
-                            failures.append(
-                                f"Service {ip}:{port} not reachable from "
-                                f"rack {subnet} ({row_ip})"
-                            )
-                    break
+    # Verify a throwaway LoadBalancer service is reachable from each rack
+    with temporary_lb_service(host, control, "ext", fields) as lb:
+        if lb["error"]:
+            failures.append(lb["error"])
+        else:
+            ip, port = lb["ip"], lb["port"]
+            fields.append(("Test service", f"{lb['namespace']}/{lb['name']} at {ip}:{port}"))
+            tested_racks: set[str] = set()
+            for row in rows:
+                row_ip = row.get("ADMIN_IP", "")
+                for n in node_items:
+                    if _node_name(n) in (row_ip, row.get("HOSTNAME", "")):
+                        subnet = _node_subnet(n)
+                        if subnet and subnet not in tested_racks:
+                            tested_racks.add(subnet)
+                            result = remote_command(host, row, PXEBOOT_COMMANDS["metallb_curl_svc"] % (ip, port))
+                            ok = result.rc == 0
+                            fields.append((f"Reachable from rack {subnet} ({row_ip})", "yes" if ok else "no"))
+                            if not ok:
+                                failures.append(f"Service {ip}:{port} not reachable from rack {subnet} ({row_ip})")
+                        break
 
     return runtime_result(not failures, summary, fields, "; ".join(failures))
 
@@ -456,142 +443,106 @@ def check_metallb_bgp_pool_reachable_cross_rack(host) -> Dict[str, Any]:
             return _skip(summary, _FLAT_REASON)
         nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
         node_items = nodes_payload.get("items", [])
-        svc_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_svc_lb"])
-        svc_items = svc_payload.get("items", [])
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
 
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
 
-    lb_svcs = _lb_services(svc_items)
-    if not lb_svcs:
-        failures.append("No LoadBalancer service with an external IP found")
-        return runtime_result(False, summary, fields, "; ".join(failures))
+    with temporary_lb_service(host, control, "pool", fields) as lb:
+        if lb["error"]:
+            failures.append(lb["error"])
+            return runtime_result(False, summary, fields, "; ".join(failures))
+        ip, port = lb["ip"], lb["port"]
+        fields.append(("Test service", f"{lb['namespace']}/{lb['name']} at {ip}:{port}"))
+        # Identify racks
+        rack_nodes: dict[str, list[dict]] = {}
+        for n in node_items:
+            subnet = _node_subnet(n)
+            if subnet:
+                rack_nodes.setdefault(subnet, []).append(n)
 
-    svc = lb_svcs[0]
-    svc_name = svc.get("metadata", {}).get("name", "")
-    svc_ns = svc.get("metadata", {}).get("namespace", "")
-    ip = _svc_ip(svc)
-    ports = svc.get("spec", {}).get("ports") or [{}]
-    port = str(ports[0].get("port", "80"))
-    fields.append(("Test service", f"{svc_ns}/{svc_name} at {ip}:{port}"))
+        if len(rack_nodes) < 2:
+            failures.append("Less than 2 racks found; cross-rack test not possible")
+            return runtime_result(False, summary, fields, "; ".join(failures))
 
-    # Identify racks
-    rack_nodes: dict[str, list[dict]] = {}
-    for n in node_items:
-        subnet = _node_subnet(n)
-        if subnet:
-            rack_nodes.setdefault(subnet, []).append(n)
-
-    if len(rack_nodes) < 2:
-        failures.append("Less than 2 racks found; cross-rack test not possible")
-        return runtime_result(False, summary, fields, "; ".join(failures))
-
-    # Test reachability from one node in each rack
-    for rack, nodes in sorted(rack_nodes.items()):
-        node_name = _node_name(nodes[0])
-        # Find the row for this node
-        target_row = None
-        for row in rows:
-            if node_name in (row.get("ADMIN_IP", ""), row.get("HOSTNAME", "")):
-                target_row = row
-                break
-        if not target_row:
-            continue
-        curl_result = remote_command(
-            host, target_row,
-            PXEBOOT_COMMANDS["metallb_curl_svc"] % (ip, port),
-        )
-        ok = curl_result.rc == 0
-        fields.append((f"Rack {rack} ({node_name})", "reachable" if ok else "unreachable"))
-        if not ok:
-            failures.append(f"Service {ip}:{port} not reachable from rack {rack}")
+        # Test reachability from one node in each rack
+        for rack, nodes in sorted(rack_nodes.items()):
+            node_name = _node_name(nodes[0])
+            # Find the row for this node
+            target_row = None
+            for row in rows:
+                if node_name in (row.get("ADMIN_IP", ""), row.get("HOSTNAME", "")):
+                    target_row = row
+                    break
+            if not target_row:
+                continue
+            curl_result = remote_command(
+                host, target_row,
+                PXEBOOT_COMMANDS["metallb_curl_svc"] % (ip, port),
+            )
+            ok = curl_result.rc == 0
+            fields.append((f"Rack {rack} ({node_name})", "reachable" if ok else "unreachable"))
+            if not ok:
+                failures.append(f"Service {ip}:{port} not reachable from rack {rack}")
 
     return runtime_result(not failures, summary, fields, "; ".join(failures))
 
 
 # ---------------------------------------------------------------------------
-# TC-FVT-026: Telemetry service reachable through LoadBalancer IP from every rack
+# TC-FVT-026: Service pool IP reachable from the OIM, a control plane and every speaker
 # ---------------------------------------------------------------------------
+def check_metallb_bgp_lb_reachable_from_oim_cp_speakers(host) -> Dict[str, Any]:
+    """TC-FVT-026: a LoadBalancer IP from the service pool is reachable from every collector position.
 
-
-def check_metallb_bgp_telemetry_lb_reachable(host) -> Dict[str, Any]:
-    """TC-FVT-026: telemetry endpoint on LoadBalancer IP reachable from every rack.
-
-    Finds services in the telemetry namespace exposed through LoadBalancer and
-    verifies reachability from at least one node in each rack.
+    The check creates its own throwaway service, so it does not depend on telemetry or any other
+    domain, which are deployed after the orchestrator. It connects to the external IP from the OIM
+    (where collectors and operators run), from every Kubernetes control-plane node and from every
+    BGP speaker node, and removes the service afterwards.
     """
-    summary = "MetalLB BGP telemetry LoadBalancer reachability from every rack"
+    summary = "MetalLB BGP service pool IP reachable from the OIM, control plane and speaker nodes"
     try:
         workload, rows, control, _config = _context(host)
         if not rows:
             return _skip(summary, "No Kubernetes nodes are mapped")
-        net_spec = workload.get("network_spec") or {}
-        if not is_haproxy_endpoint_mode(rows, net_spec):
+        if not is_haproxy_endpoint_mode(rows, workload.get("network_spec") or {}):
             return _skip(summary, _FLAT_REASON)
-        nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
-        node_items = nodes_payload.get("items", [])
-        svc_payload = remote_json(host, control, PXEBOOT_COMMANDS["metallb_svc_lb"])
-        svc_items = svc_payload.get("items", [])
+        node_items = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"]).get("items", [])
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
 
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
+    speaker_names = {_node_name(n) for n in _speaker_nodes(node_items)}
+    targets: dict[str, tuple[dict, list[str]]] = {}
+    for row in rows:
+        roles = []
+        if "control_plane" in row.get("FUNCTIONAL_GROUP_NAME", ""):
+            roles.append("control plane")
+        if row.get("ADMIN_IP") in speaker_names or row.get("HOSTNAME") in speaker_names:
+            roles.append("speaker")
+        if roles:
+            targets[row["ADMIN_IP"]] = (row, roles)
+    if not speaker_names:
+        failures.append("No node carries the BGP speaker label")
 
-    # Find telemetry LoadBalancer services
-    telemetry_svcs = [
-        s for s in _lb_services(svc_items)
-        if "telemetry" in s.get("metadata", {}).get("namespace", "").lower()
-        or "telemetry" in s.get("metadata", {}).get("name", "").lower()
-        or "monitoring" in s.get("metadata", {}).get("namespace", "").lower()
-    ]
-
-    if not telemetry_svcs:
-        failures.append(
-            "No telemetry LoadBalancer service found "
-            "(expected a service in a telemetry/monitoring namespace)"
-        )
-        return runtime_result(False, summary, fields, "; ".join(failures))
-
-    svc = telemetry_svcs[0]
-    svc_name = svc.get("metadata", {}).get("name", "")
-    svc_ns = svc.get("metadata", {}).get("namespace", "")
-    ip = _svc_ip(svc)
-    ports = svc.get("spec", {}).get("ports") or [{}]
-    port = str(ports[0].get("port", "80"))
-    fields.append(("Telemetry service", f"{svc_ns}/{svc_name} at {ip}:{port}"))
-
-    # Test from one node in each rack
-    rack_nodes: dict[str, list[dict]] = {}
-    for n in node_items:
-        subnet = _node_subnet(n)
-        if subnet:
-            rack_nodes.setdefault(subnet, []).append(n)
-
-    racks_tested = 0
-    for rack, nodes in sorted(rack_nodes.items()):
-        node_name = _node_name(nodes[0])
-        target_row = None
-        for row in rows:
-            if node_name in (row.get("ADMIN_IP", ""), row.get("HOSTNAME", "")):
-                target_row = row
-                break
-        if not target_row:
-            continue
-        racks_tested += 1
-        curl_result = remote_command(
-            host, target_row,
-            PXEBOOT_COMMANDS["metallb_curl_svc"] % (ip, port),
-        )
-        ok = curl_result.rc == 0
-        fields.append((f"Rack {rack} ({node_name})", "reachable" if ok else "unreachable"))
-        if not ok:
-            failures.append(f"Telemetry service not reachable from rack {rack}")
-
-    if racks_tested == 0:
-        failures.append("No racks could be tested — no mapping rows matched cluster nodes")
+    with temporary_lb_service(host, control, "pool-probe", fields) as lb:
+        if lb["error"]:
+            failures.append(lb["error"])
+            return runtime_result(False, summary, fields, "; ".join(failures))
+        ip, port = lb["ip"], lb["port"]
+        fields.append(("Test service", f"{lb['namespace']}/{lb['name']} at {ip}:{port}"))
+        curl = PXEBOOT_COMMANDS["metallb_curl_svc"] % (ip, port)
+        probes = [("OIM", run_on_host(host, curl))]
+        probes += [
+            (f"{address} ({'+'.join(roles)})", remote_command(host, row, curl))
+            for address, (row, roles) in sorted(targets.items())
+        ]
+        for label, result in probes:
+            ok = result.rc == 0
+            fields.append((f"Reachable from {label}", "yes" if ok else "no"))
+            if not ok:
+                failures.append(f"Service {ip}:{port} not reachable from {label}")
 
     return runtime_result(not failures, summary, fields, "; ".join(failures))
 

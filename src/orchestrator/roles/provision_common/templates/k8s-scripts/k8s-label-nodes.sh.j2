@@ -8,14 +8,16 @@ DEADLINE=$(( $(date +%s) + ${LABEL_WAIT_SECONDS:-1800} ))
 [ -s "$PLAN" ] || { echo "No node label plan at $PLAN"; exit 1; }
 while true; do
   pending=0
-  while read -r node subnet speaker; do
+  while read -r node subnet speaker speaker_ip; do
     [ -n "$node" ] || continue
     if kubectl get node "$node" >/dev/null 2>&1; then
       kubectl label node "$node" "omnia.dell.com/subnet=${subnet}" --overwrite >/dev/null
       if [ "$speaker" = "true" ]; then
         kubectl label node "$node" "omnia.dell.com/bgp-speaker=true" --overwrite >/dev/null
+        kubectl label node "$node" "omnia.dell.com/bgp-speaker-ip=${speaker_ip}" --overwrite >/dev/null
       else
         kubectl label node "$node" "omnia.dell.com/bgp-speaker-" >/dev/null 2>&1 || true
+        kubectl label node "$node" "omnia.dell.com/bgp-speaker-ip-" >/dev/null 2>&1 || true
       fi
     else
       pending=$((pending + 1))

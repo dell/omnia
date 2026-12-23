@@ -15,11 +15,13 @@
 """MetalLB BGP non-functional verification for multi-subnet clusters (ER-ORCH-012).
 
 Story: ER-ORCH-012-metallb-bgp-lab-verification
-Validates:
   TC-NFT-003  Peer session count stays proportional to subnet count
   TC-NFT-006  Rerun with unchanged inputs changes nothing
   TC-NFT-008  Run completes with no internet access
   TC-NFT-009  Node identity cannot change speaker or subnet labels
+
+Story: ER-ORCH-012-bgp-id-and-per-speaker-peers (AC-026)
+  TC-NFT-003  (updated) distinct router IDs; FRR reports unique local router IDs per session
 """
 
 import pytest
@@ -27,6 +29,7 @@ from library.functions import (
     TestLogger,
     check_metallb_bgp_no_internet_access,
     check_metallb_bgp_node_identity_labels,
+    check_metallb_bgp_one_peer_per_speaker,
     check_metallb_bgp_peer_session_count,
     check_metallb_bgp_rerun_idempotency,
 )
@@ -117,3 +120,26 @@ def test_metallb_bgp_node_identity_labels(host):
     tc = TC["metallb_bgp_node_identity_labels"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_nft(test_log, tc, host, check_metallb_bgp_node_identity_labels)
+
+
+# ---------------------------------------------------------------------------
+# TC-NFT-003 (updated): distinct router IDs per speaker — AC-026
+# Story: ER-ORCH-012-bgp-id-and-per-speaker-peers
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.nft
+@pytest.mark.scale
+@pytest.mark.order(60024)
+def test_metallb_bgp_per_speaker_router_id(host):
+    """One BGPPeer per speaker; FRR reports distinct local router IDs on every session.
+
+    Covers ER-ORCH-012 TC-NFT-003 (updated, AC-026): the number of BGPPeer
+    objects equals the number of k8s_bgp.speakers; every peer carries a
+    distinct routerID that equals its speaker's bgp_id from the input; FRR
+    reports all BGP sessions Established with unique local router IDs; the
+    ToR switch sees no duplicate router ID events. Skipped on flat clusters.
+    """
+    tc = TC["metallb_bgp_per_speaker_router_id"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_nft(test_log, tc, host, check_metallb_bgp_one_peer_per_speaker)

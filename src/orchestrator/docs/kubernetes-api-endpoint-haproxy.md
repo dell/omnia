@@ -30,11 +30,13 @@ Control planes in one subnet keep kube-vip and layer 2 even when worker nodes si
 |---|---|---|
 | `k8s_bgp.my_asn` | `network_spec.yml` | ASN of the cluster, the same on every speaker (required). |
 | `k8s_bgp.peer_asn` | `network_spec.yml` | ASN shared by all ToR switches (required). Per-rack switch ASNs (`peers[]`) are not supported in this release. |
-| `k8s_bgp.speakers` | `network_spec.yml` | Speaker nodes by admin IP or hostname (required). At least one and at most two per subnet that holds Kubernetes worker nodes (more than two is rejected to stay within ToR switch BGP session limits). |
+| `k8s_bgp.speakers` | `network_spec.yml` | Speaker nodes (required). Each entry is a `{node, bgp_id}` map with both keys required. `node` is the admin IP or hostname; `bgp_id` is the BGP router ID (IPv4 dotted-decimal). At least one and at most two per subnet that holds Kubernetes worker nodes (more than two is rejected to stay within ToR switch BGP session limits). |
+| `k8s_bgp.bfd` | `network_spec.yml` | Optional BFD block. When `bfd.enabled` is `true`, a `BFDProfile` is rendered and every `BGPPeer` references it. When `false` or omitted (default), no `BFDProfile` is rendered and peers use standard BGP hold timers (90 s). |
 | `pod_external_ip_range` | `omnia_config.yml` | Pool outside every node subnet, for example `10.50.10.0/25`; each address is advertised as its own `/32`. |
 
-The peer address of each subnet is its `router`, so one `BGPPeer` exists per Kubernetes subnet. Input validation
-checks the block before any node changes:
+The peer address of each subnet is its `router`. One `BGPPeer` exists per speaker (not per subnet), named
+`tor-<subnet>-<speaker-ip>`, with `routerID` set to the speaker's `bgp_id`. Input validation checks the block
+before any node changes:
 
 | Condition | Result |
 |---|---|
@@ -53,19 +55,19 @@ What the `k8s_config` role publishes to `<k8s_mount>/metallb/` in this mode:
 | File | Content |
 |---|---|
 | `metallb-frr-k8s-<version>.yml` | The upstream FRR-K8s manifest with the `speaker` and `frr-k8s-daemon` DaemonSets restricted to speaker nodes and every FRR volume memory-backed (the FRR reload lock fails on NFS-backed storage otherwise). |
-| `bgp-resources.yaml` | `BFDProfile` (300 ms, multiplier 3), `IPAddressPool` (`avoidBuggyIPs: true`), `BGPAdvertisement` (`aggregationLength: 32`), one `BGPPeer` per subnet, and the admission policy that stops nodes changing the routing labels. |
-| `node-labels.txt` | `node subnet-label speaker` for every Kubernetes node. |
+| `bgp-resources.yaml` | `BFDProfile` (only when `k8s_bgp.bfd.enabled` is true), `IPAddressPool` (`avoidBuggyIPs: true`), `BGPAdvertisement` (`aggregationLength: 32`), one `BGPPeer` per speaker (named `tor-<subnet>-<speaker-ip>`, with `routerID` from the speaker's `bgp_id`), and the admission policy that stops nodes changing the routing labels (including `omnia.dell.com/bgp-speaker-ip`). |
+| `node-labels.txt` | `node subnet-label speaker speaker-ip` for every Kubernetes node. The fourth field is the speaker's admin IP (dashed format) or empty for non-speaker nodes. |
 
 ### BGP peer and pool defaults
 
 | Setting | Value | Reason |
 |---|---|---|
 | `avoidBuggyIPs` | `true` | Excludes `.0` and `.255` addresses from the pool to avoid silent failures with network equipment that treats these as broadcast or reserved. On upgrade, any service holding one of those addresses is reassigned by MetalLB. |
-| `holdTime` | `90s` | MetalLB default. Time a peer waits before declaring the session down. |
-| `keepaliveTime` | `30s` | MetalLB default. Interval between BGP keepalive messages (must be less than `holdTime`). |
-| `managed-by` label | `app.kubernetes.io/managed-by: omnia` | Applied to every `BGPPeer`; used by the sync timer to identify Omnia-managed resources. |
+| `holdTime` | `9s` (BFD off) / `90s` (BFD on) | With BFD off, the hold timer is the only failover path, so it is tightened to ~9 s. With BFD on, BFD handles sub-second detection and the hold timer is relaxed to the MetalLB default. |
+| `keepaliveTime` | `3s` (BFD off) / `30s` (BFD on) | Interval between BGP keepalive messages (must be less than `holdTime`). |
+| `managed-by` label | `app.kubernetes.io/managed-by: omnia` | Applied to every `BGPPeer`; identifies Omnia-managed peers so stale peers from removed speakers can be identified and manually deleted. |
 
-These values are not configurable in this release. Making them configurable via `network_spec.yml` is planned as a follow-up enhancement.
+BFD intervals are configurable via `k8s_bgp.bfd` in `network_spec.yml`. Hold/keepalive timers are not configurable — they are set automatically based on BFD state.
 
 ### Calico CrossSubnet IPIP mode
 
@@ -101,9 +103,11 @@ NFS share so they survive a reboot.
 The first control plane applies the manifest and resources, then labels the nodes with `k8s-label-nodes.sh` after a worker
 is Ready. `omnia-metallb-bgp-sync.timer` then re-applies `bgp-resources.yaml` and the labels every five minutes (and after
 every reboot), so nodes and racks added by a later orchestrator run get their labels and `BGPPeer` without a reboot.
-A `BGPPeer` whose subnet no longer holds Kubernetes nodes is not removed automatically. The FRR-K8s manifest must be in the catalog and the local repository; the run stops
-before any node change when it is missing. The switches need an explicit neighbor for every speaker IP, BFD timers of
-300 ms with multiplier 3, and `allowas-in 2` when all ToRs share an ASN.
+The sync timer only runs `kubectl apply`; it does not prune stale peers. A `BGPPeer` from a removed speaker or a subnet
+that no longer holds Kubernetes nodes must be deleted manually (`kubectl delete bgppeer <name>`). The FRR-K8s manifest
+must be in the catalog and the local repository; the run stops before any node change when it is missing. The switches
+need an explicit neighbor for every speaker IP; when BFD is enabled, BFD timers must match the configured intervals,
+and `allowas-in 2` is needed when all ToRs share an ASN.
 
 ### Log locations
 

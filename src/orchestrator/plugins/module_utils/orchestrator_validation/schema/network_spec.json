@@ -240,11 +240,22 @@
     },
     "k8s_bgp": {
       "type": "object",
-      "description": "MetalLB BGP settings. Required when Kubernetes nodes sit in more than one subnet; ignored otherwise.",
+      "description": "MetalLB BGP settings. Required when control-plane nodes span more than one subnet (multi-subnet mode). Ignored in flat mode.",
       "required": ["my_asn"],
       "properties": {
         "my_asn": {"type": "integer", "minimum": 1, "maximum": 4294967294},
         "peer_asn": {"type": "integer", "minimum": 1, "maximum": 4294967294},
+        "bfd": {
+          "type": "object",
+          "description": "Optional BFD fast-failover parameters (V16). Omit for standard 90 s BGP timers. When bfd.enabled is false (default) no BFDProfile is rendered.",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "receive_interval":  {"type": "integer", "minimum": 10, "maximum": 60000},
+            "transmit_interval": {"type": "integer", "minimum": 10, "maximum": 60000},
+            "detect_multiplier": {"type": "integer", "minimum": 2,  "maximum": 255}
+          },
+          "additionalProperties": false
+        },
         "peers": {
           "type": "array",
           "items": {
@@ -262,8 +273,21 @@
         },
         "speakers": {
           "type": "array",
-          "items": {"type": "string"},
-          "uniqueItems": true
+          "description": "Speaker nodes. Each entry is a {node, bgp_id} map with both keys required.",
+          "items": {
+            "type": "object",
+            "description": "Structured map {node, bgp_id}.",
+            "required": ["node", "bgp_id"],
+            "properties": {
+              "node": {"type": "string", "description": "Speaker node admin IP or hostname."},
+              "bgp_id": {
+                "type": "string",
+                "description": "BGP router ID, IPv4 dotted-decimal.",
+                "pattern": "^(?:(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)$"
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
