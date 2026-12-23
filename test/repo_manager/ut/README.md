@@ -623,19 +623,19 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_414 | `test_rollback_without_new_version_keeps_only_tag` | With no new version, the only remote tag is kept and the cleanup is reported incomplete. |
 | RM_UT_415 | `test_rollback_without_new_version_reports_update_failure` | With no new version, a failed remote update is reported as incomplete cleanup. |
 | RM_UT_416 | `test_rollback_without_new_version_with_absent_tag_is_clean` | With no new version, a failed tag already absent from the remote needs no change. |
-| RM_UT_432 | `test_pinned_and_unpinned_entries_for_one_tag_are_rejected` | A tag pinned in one catalog and unpinned in another fails before any Pulp work. |
-| RM_UT_433 | `test_pinned_remote_replaces_tag_with_digest` | An existing public remote syncs the pinned digest instead of the tag. |
-| RM_UT_434 | `test_pinned_remote_with_digest_present_is_not_updated` | A remote that already syncs the digest and not the tag is unchanged. |
-| RM_UT_435 | `test_configured_remote_replaces_pinned_tag_with_digest` | A configured-registry remote swaps the pinned tag for its digest. |
-| RM_UT_436 | `test_remote_includes_accept_tag_or_digest_only` | Remote includes are a tag or a digest; a combined `tag@digest` is rejected. |
-| RM_UT_437 | `test_failed_local_tag_blocks_distribution` | A pinned digest is not published when its catalog tag cannot be set. |
-| RM_UT_438 | `test_pinned_sync_failure_names_digest_and_registry` | A pinned image that is not published fails with digest and registry named, without blaming the registry. |
-| RM_UT_439 | `test_authenticated_remote_accepts_pinned_digest_include` | An authenticated remote sends a pinned digest as a remote include. |
-| RM_UT_440 | `test_unpinned_sync_verifies_tag_without_tagging` | An image without a digest checks its tag after sync and is never retagged in Pulp. |
-| RM_UT_441 | `test_unpinned_public_image_syncs_by_tag` | A public image without a digest validates its upstream tag and adds the tag, not a digest, to the remote. |
-| RM_UT_442 | `test_unpinned_configured_image_syncs_by_tag` | A configured-registry image without a digest validates its tag and adds the tag to the remote. |
-| RM_UT_443 | `test_unpinned_include_keeps_existing_remote_includes` | Adding a tag without a digest keeps every existing remote include. |
-| RM_UT_571 | `test_failed_sync_command_hints_missing_pinned_digest` | Only a failed Pulp sync of a pinned image suggests the registry no longer serves the digest. |
+| RM_UT_583 | `test_pinned_and_unpinned_entries_for_one_tag_are_rejected` | A tag pinned in one catalog and unpinned in another fails before any Pulp work. |
+| RM_UT_572 | `test_pinned_remote_replaces_tag_with_digest` | An existing public remote syncs the pinned digest instead of the tag. |
+| RM_UT_573 | `test_pinned_remote_with_digest_present_is_not_updated` | A remote that already syncs the digest and not the tag is unchanged. |
+| RM_UT_574 | `test_configured_remote_replaces_pinned_tag_with_digest` | A configured-registry remote swaps the pinned tag for its digest. |
+| RM_UT_575 | `test_remote_includes_accept_tag_or_digest_only` | Remote includes are a tag or a digest; a combined `tag@digest` is rejected. |
+| RM_UT_576 | `test_failed_local_tag_blocks_distribution` | A pinned digest is not published when its catalog tag cannot be set. |
+| RM_UT_577 | `test_pinned_sync_failure_names_digest_and_registry` | A pinned image that is not published fails with digest and registry named, without blaming the registry. |
+| RM_UT_584 | `test_authenticated_remote_accepts_pinned_digest_include` | An authenticated remote sends a pinned digest as a remote include. |
+| RM_UT_578 | `test_unpinned_sync_verifies_tag_without_tagging` | An image without a digest checks its tag after sync and is never retagged in Pulp. |
+| RM_UT_579 | `test_unpinned_public_image_syncs_by_tag` | A public image without a digest validates its upstream tag and adds the tag, not a digest, to the remote. |
+| RM_UT_580 | `test_unpinned_configured_image_syncs_by_tag` | A configured-registry image without a digest validates its tag and adds the tag to the remote. |
+| RM_UT_581 | `test_unpinned_include_keeps_existing_remote_includes` | Adding a tag without a digest keeps every existing remote include. |
+| RM_UT_582 | `test_failed_sync_command_hints_missing_pinned_digest` | Only a failed Pulp sync of a pinned image suggests the registry no longer serves the digest. |
 ## Registry summary
 
 | Suite | Count | Coverage |
