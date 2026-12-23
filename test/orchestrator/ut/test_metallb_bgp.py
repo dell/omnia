@@ -543,6 +543,8 @@ def test_network_spec_schema_accepts_the_bgp_block_and_rejects_bad_ones():
             {"node": "10.0.0.1", "bgp_id": "10.255.0.1"},
             {"node": "10.0.0.2", "bgp_id": "10.255.0.2"},
         ]},
+        # bgp_id omitted, empty or null is schema-valid (all-or-none is checked in Python)
+        {**BGP, "speakers": [{"node": "10.0.0.1"}, {"node": "10.0.0.2", "bgp_id": ""}, {"node": "10.0.0.3", "bgp_id": None}]},
     ):
         validator.validate({**spec, "k8s_bgp": good})
     for bad in (
@@ -562,7 +564,6 @@ def test_network_spec_schema_accepts_the_bgp_block_and_rejects_bad_ones():
         # leading zeros in bgp_id pattern
         {"my_asn": 1, "speakers": [{"node": "10.0.0.1", "bgp_id": "002.1.1.1"}]},
         # missing bgp_id
-        {"my_asn": 1, "speakers": [{"node": "10.0.0.1"}]},
         # missing node
         {"my_asn": 1, "speakers": [{"bgp_id": "10.255.0.1"}]},
     ):
@@ -760,17 +761,39 @@ def test_structured_map_missing_node_key_is_rejected():
         ])
 
 
-def test_structured_map_missing_bgp_id_key_is_rejected():
-    """ORCH_UT_477 (TC-UT-015): a dict without 'bgp_id' key is rejected."""
-    with pytest.raises(ValueError, match="'bgp_id' key is required"):
-        bgp.normalize_speaker_entry({"node": "10.40.2.114"})
+def test_no_bgp_id_on_any_speaker_uses_the_admin_ip():
+    """ORCH_UT_477 (TC-UT-015): no bgp_id anywhere (omitted, empty or null) uses each speaker's admin IP."""
+    _, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
+        {"node": "r2-w1"},  # hostname resolves to its ADMIN_IP
+        {"node": "10.40.2.115", "bgp_id": ""},
+        {"node": "10.40.3.122", "bgp_id": None},
+        {"node": "10.40.3.124", "bgp_id": "  "},
+    ])
+    assert bgp_id_map == {
+        "10.40.2.114": "10.40.2.114", "10.40.2.115": "10.40.2.115",
+        "10.40.3.122": "10.40.3.122", "10.40.3.124": "10.40.3.124",
+    }
 
 
-def test_empty_bgp_id_is_rejected():
-    """ORCH_UT_483 (TC-UT-015 / FR-7): empty-string and non-string bgp_id are rejected."""
-    with pytest.raises(ValueError, match="non-empty IPv4 string"):
-        bgp.normalize_speaker_entry({"node": "10.40.2.114", "bgp_id": ""})
-    with pytest.raises(ValueError, match="non-empty IPv4 string"):
+def test_bgp_id_on_some_speakers_only_is_rejected():
+    """ORCH_UT_483 (TC-UT-015): bgp_id on only some speakers fails and names the speakers without one."""
+    with pytest.raises(ValueError, match=r"every speaker or on none.*speakers\[1\] '10.40.2.115'") as err:
+        bgp.resolve_speakers(ROWS, DECLARED, [
+            {"node": "10.40.2.114", "bgp_id": "10.255.2.114"},
+            {"node": "10.40.2.115"},
+            {"node": "10.40.3.122", "bgp_id": "10.255.3.122"},
+            {"node": "10.40.3.124", "bgp_id": ""},
+        ])
+    assert "speakers[3] '10.40.3.124'" in str(err.value)
+    errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, {**BGP, "speakers": [
+        {"node": "10.40.2.114", "bgp_id": "10.255.2.114"}, {"node": "10.40.2.115"},
+    ]})
+    assert len(errors) == 1 and "every speaker or on none" in errors[0]
+
+
+def test_non_string_bgp_id_is_rejected():
+    """ORCH_UT_484 (TC-UT-015): a non-string bgp_id is rejected."""
+    with pytest.raises(ValueError, match="must be an IPv4 string"):
         bgp.normalize_speaker_entry({"node": "10.40.2.114", "bgp_id": 0})
 
 

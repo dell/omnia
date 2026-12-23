@@ -30,7 +30,7 @@ Control planes in one subnet keep kube-vip and layer 2 even when worker nodes si
 |---|---|---|
 | `k8s_bgp.my_asn` | `network_spec.yml` | ASN of the cluster, the same on every speaker (required). |
 | `k8s_bgp.peer_asn` | `network_spec.yml` | ASN shared by all ToR switches (required). Per-rack switch ASNs (`peers[]`) are not supported in this release. |
-| `k8s_bgp.speakers` | `network_spec.yml` | Speaker nodes (required). Each entry is a `{node, bgp_id}` map with both keys required. `node` is the admin IP or hostname; `bgp_id` is the BGP router ID (IPv4 dotted-decimal). At least one and at most two per subnet that holds Kubernetes worker nodes (more than two is rejected to stay within ToR switch BGP session limits). |
+| `k8s_bgp.speakers` | `network_spec.yml` | Speaker nodes (required). Each entry is a `{node, bgp_id}` map. `node` is the admin IP or hostname; `bgp_id` is the BGP router ID (IPv4 dotted-decimal) and is all or none: set it on every speaker, or on none and each speaker's admin IP is the router ID (a mix is an input error). At least one and at most two per subnet that holds Kubernetes worker nodes (more than two is rejected to stay within ToR switch BGP session limits). |
 | `k8s_bgp.bfd` | `network_spec.yml` | Optional BFD block. When `bfd.enabled` is `true`, a `BFDProfile` is rendered and every `BGPPeer` references it. When `false` or omitted (default), no `BFDProfile` is rendered and peers use standard BGP hold timers (90 s). |
 | `pod_external_ip_range` | `omnia_config.yml` | Pool outside every node subnet, for example `10.50.10.0/25`; each address is advertised as its own `/32`. |
 
@@ -45,6 +45,7 @@ before any node changes:
 | `peer_asn` is missing | Error |
 | `peers[]` is given (per-rack switch ASNs are not supported in this release) | Error |
 | `speakers` is empty, names a node that is not a Kubernetes node, or a subnet with worker nodes has no speaker | Error |
+| `bgp_id` is set on some speakers but not others | Error — set it on every speaker or on none |
 | A subnet with only control-plane nodes has no speaker | Accepted; its `BGPPeer` opens no session |
 | A Kubernetes subnet has one speaker | Warning (supported but degraded); the run continues |
 | `peer_asn` equals `my_asn` (iBGP) | Warning |
