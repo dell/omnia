@@ -4,11 +4,15 @@
 ---
 all:
   children:
-{% if inventory_kube_vip %}
+{# kube_vip_group in flat mode (single admin subnet, kube-vip): written with the floating VIP, as before.
+   Multi-subnet clusters use the node-local HAProxy API endpoint and have no VIP, so the group is
+   written with a BLANK address; consumers then pick a reachable service_kube_control_plane_* host.
+   inventory_write_vip_group decides whether the group is written; inventory_kube_vip is its address. #}
+{% if inventory_write_vip_group | default(inventory_kube_vip | default('') | length > 0) | bool %}
     kube_vip_group:
       hosts:
         kube-vip:
-          ansible_host: {{ inventory_kube_vip }}
+          ansible_host: "{{ inventory_kube_vip | default('') }}"
           ansible_user: root
 {% endif %}
 {% for group_name in mapping_nodes_var | map(attribute='value.FUNCTIONAL_GROUP_NAME') | unique | sort %}

@@ -234,9 +234,83 @@
               }
             },
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["pod_external"],
+            "properties": {
+              "pod_external": {
+                "type": "object",
+                "description": "Optional address space for the MetalLB external pools when it is not the admin network. Not validated unless an address entry of pod_external_ip_ranges lies inside it.",
+                "properties": {
+                  "subnet": {
+                    "type": "string"
+                  },
+                  "netmask_bits": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
         ]
       }
+    },
+    "k8s_bgp": {
+      "type": "object",
+      "description": "MetalLB BGP settings. Required when control-plane nodes span more than one subnet (multi-subnet mode). Ignored in flat mode.",
+      "required": ["my_asn"],
+      "properties": {
+        "my_asn": {"type": "integer", "minimum": 1, "maximum": 4294967294},
+        "peer_asn": {"type": "integer", "minimum": 1, "maximum": 4294967294},
+        "bfd": {
+          "type": "object",
+          "description": "Optional BFD fast-failover parameters (V16). Omit for standard 90 s BGP timers. When bfd.enabled is false (default) no BFDProfile is rendered.",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "receive_interval":  {"type": "integer", "minimum": 10, "maximum": 60000},
+            "transmit_interval": {"type": "integer", "minimum": 10, "maximum": 60000},
+            "detect_multiplier": {"type": "integer", "minimum": 2,  "maximum": 255}
+          },
+          "additionalProperties": false
+        },
+        "peers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["subnet", "peer_asn"],
+            "properties": {
+              "subnet": {
+                "type": "string",
+                "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
+              },
+              "peer_asn": {"type": "integer", "minimum": 1, "maximum": 4294967294}
+            },
+            "additionalProperties": false
+          }
+        },
+        "speakers": {
+          "type": "array",
+          "description": "Speaker nodes. Each entry is a {node, bgp_id} map with both keys required; bgp_id is an IP on every speaker or an empty string on every speaker (the admin IP is then used).",
+          "items": {
+            "type": "object",
+            "description": "Structured map {node, bgp_id}.",
+            "required": ["node", "bgp_id"],
+            "properties": {
+              "node": {"type": "string", "description": "Speaker node admin IP or hostname."},
+              "bgp_id": {
+                "type": "string",
+                "description": "BGP router ID, IPv4 dotted-decimal. The key is required; an empty string uses the speaker admin IP (all speakers or none).",
+                "pattern": "^$|^(?:(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)$"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

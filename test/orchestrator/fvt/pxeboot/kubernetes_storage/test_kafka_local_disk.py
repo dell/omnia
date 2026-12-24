@@ -23,6 +23,7 @@ import pytest
 from library.functions import (
     TestLogger,
     check_kubernetes_kafka_disk_status,
+    check_kubernetes_kafka_hardware_resolution,
     check_kubernetes_kafka_node_label,
 )
 from library.vars import TEST_CASES as TC
@@ -46,3 +47,12 @@ def test_kafka_disk_status_file(host):
     tc = TC["kafka_disk_status_file"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_kubernetes_kafka_disk_status)
+
+
+@pytest.mark.local_storage
+@pytest.mark.order(10603)
+def test_kafka_hardware_slot_resolution(host):
+    """TC-FVT-033: Kafka disk is resolved via hardware PCIe slot and target ID."""
+    tc = TC["kafka_hardware_slot_resolution"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_pxeboot(test_log, tc, host, check_kubernetes_kafka_hardware_resolution)

@@ -1,0 +1,74 @@
+#!/bin/bash
+# Prepares the node-local Kubernetes API server load balancer (HAProxy static pod).
+# The configuration is ONE central file on the shared NFS export, written by the OIM.
+# Runs before kubeadm init/join (after the first-boot cleanup) and again on every later boot.
+set -euo pipefail
+
+CENTRAL_DIR="{{ k8s_client_mount_path }}/haproxy"
+CENTRAL_CFG="$CENTRAL_DIR/haproxy.cfg"
+MANIFEST_DIR=/etc/kubernetes/manifests
+MANIFEST="$MANIFEST_DIR/haproxy-apiserver.yaml"
+# Staged outside the manifests directory: the kubelet parses every non-hidden file in it.
+STAGING=/etc/kubernetes/haproxy-apiserver.yaml.new
+KUBELET_CONFIG=/var/lib/kubelet/config.yaml
+LB_PORT={{ k8s_apiserver_lb_port }}
+IMAGE="{{ haproxy_image }}"
+CHANGED=0
+
+mkdir -p "$MANIFEST_DIR" /var/lib/kubelet /tmp/crio-storage/tmp
+
+for attempt in $(seq 1 90); do
+  [ -s "$CENTRAL_CFG" ] && break
+  echo "Waiting for the central load balancer configuration $CENTRAL_CFG (attempt ${attempt}/90)..."
+  sleep 5
+done
+if [ ! -s "$CENTRAL_CFG" ]; then
+  echo "ERROR: $CENTRAL_CFG is missing or empty" >&2
+  exit 1
+fi
+
+TMPDIR=/tmp/crio-storage/tmp podman run --rm --network host --read-only \
+  --cap-drop all --security-opt no-new-privileges \
+  -v "$CENTRAL_DIR:/etc/haproxy:ro" \
+  "$IMAGE" haproxy -c -f /etc/haproxy/haproxy.cfg
+
+cat > "$STAGING" <<'POD'
+{{ lookup('template', 'templates/haproxy/haproxy-apiserver.yaml.j2') }}
+POD
+if cmp -s "$STAGING" "$MANIFEST"; then
+  rm -f "$STAGING"
+else
+  mv -f "$STAGING" "$MANIFEST"
+  CHANGED=1
+fi
+
+if [ ! -f "$KUBELET_CONFIG" ]; then
+  # Pre-join only: run the kubelet standalone (no kubeconfig) so it can start the static pod.
+  # The drop-in MUST be removed before kubeadm init/join so the restart that kubeadm
+  # triggers uses the normal flags.
+  cat > "$KUBELET_CONFIG" <<'KCFG'
+{{ lookup('template', 'templates/haproxy/kubelet-standalone-config.yaml.j2') }}
+KCFG
+  mkdir -p /etc/systemd/system/kubelet.service.d
+  cat > /etc/systemd/system/kubelet.service.d/20-standalone.conf <<'DROPIN'
+[Service]
+Environment="KUBELET_KUBECONFIG_ARGS="
+DROPIN
+  systemctl daemon-reload
+  CHANGED=1
+fi
+
+if [ "$CHANGED" = 1 ] || ! systemctl is-active --quiet kubelet.service; then
+  systemctl restart kubelet.service
+fi
+
+for attempt in $(seq 1 60); do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$LB_PORT") 2>/dev/null; then
+    echo "API server load balancer is listening on 127.0.0.1:$LB_PORT"
+    exit 0
+  fi
+  echo "Waiting for 127.0.0.1:$LB_PORT (attempt ${attempt}/60)..."
+  sleep 2
+done
+echo "ERROR: API server load balancer did not start on 127.0.0.1:$LB_PORT" >&2
+exit 1

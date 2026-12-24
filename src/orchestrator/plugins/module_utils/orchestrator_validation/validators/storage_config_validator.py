@@ -422,6 +422,73 @@ def _check_local_storage_disks(
             )
 
 
+def _validate_etcd_extra_mounts(
+    name: str,
+    entry: dict[str, Any],
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Validate extra_mounts definitions on an etcd local_storage entry."""
+    extra_mounts = entry.get("extra_mounts", [])
+    if not isinstance(extra_mounts, list) or not extra_mounts:
+        return
+    pct_sum = 0
+    pct_count = 0
+    seen_points = {str(entry.get("mount_point", "/var/lib/etcd")).rstrip("/")}
+    seen_names: set[str] = set()
+    total_valid_mounts = 0
+
+    for em in extra_mounts:
+        if not isinstance(em, dict):
+            continue
+        total_valid_mounts += 1
+        em_name = em.get("name")
+        if em_name:
+            if em_name in seen_names:
+                record_error(
+                    errors,
+                    logger,
+                    f"Duplicate name '{em_name}' in extra_mounts of entry '{name}'.",
+                )
+            seen_names.add(str(em_name))
+
+        em_point = str(em.get("mount_point", "")).rstrip("/")
+        if em_point in seen_points:
+            record_error(
+                errors,
+                logger,
+                f"Duplicate mount_point '{em_point}' in local_storage entry '{name}'.",
+            )
+        seen_points.add(em_point)
+        pct = em.get("percentage")
+        if pct is not None:
+            pct_count += 1
+            if not isinstance(pct, int) or pct < 1 or pct > 99:
+                record_error(
+                    errors,
+                    logger,
+                    f"Invalid percentage '{pct}' for extra_mount in entry '{name}'. "
+                    "Must be 1-99.",
+                )
+            else:
+                pct_sum += pct
+
+    if 0 < pct_count < total_valid_mounts:
+        record_error(
+            errors,
+            logger,
+            f"In local_storage entry '{name}', either all extra_mounts must specify a "
+            "percentage, or all must omit it for an equal split.",
+        )
+    elif pct_count == total_valid_mounts and pct_sum >= 100:
+        record_error(
+            errors,
+            logger,
+            f"Sum of extra_mounts percentages ({pct_sum}%) in entry '{name}' "
+            "must be less than 100% to leave space for etcd.",
+        )
+
+
 def _validate_local_storage(
     storage_data: dict[str, Any],
     known_functional_groups: set[str],
@@ -439,8 +506,10 @@ def _validate_local_storage(
             continue
         name = _entry_name("local_storage", index, entry)
         purpose = entry.get("purpose", "")
-        if purpose == "etcd" and "nofail" in str(entry.get("mount_options", "")).split(","):
-            record_error(errors, logger, msg.local_storage_etcd_nofail_msg(name))
+        if purpose == "etcd":
+            if "nofail" in str(entry.get("mount_options", "")).split(","):
+                record_error(errors, logger, msg.local_storage_etcd_nofail_msg(name))
+            _validate_etcd_extra_mounts(name, entry, errors, logger)
         targets = _check_local_storage_targets(
             name,
             purpose,
@@ -477,8 +546,22 @@ def _check_local_storage_disabled(
         if not isinstance(override, dict):
             continue
         node = str(override.get("node", ""))
-        if is_disabled(override) and purpose == "etcd":
-            record_error(errors, logger, msg.local_storage_disabled_etcd_msg(entry_name, node))
+        if is_disabled(override):
+            if purpose == "etcd":
+                record_error(errors, logger, msg.local_storage_disabled_etcd_msg(entry_name, node))
+            if override.get("slot") is not None or override.get("target_id") is not None:
+                record_error(
+                    errors,
+                    logger,
+                    msg.local_storage_disabled_hardware_msg(entry_name, node),
+                )
+        elif override.get("target_id") is not None and override.get("slot") is None:
+            record_error(
+                errors,
+                logger,
+                f"storage_config.yml: in local_storage entry '{entry_name}', node '{node}' specifies "
+                "target_id without slot; target_id requires slot to identify the controller.",
+            )
         try:
             bounds = parse_node_range(node)
         except ValueError as exc:

@@ -400,8 +400,8 @@
           "lsscsi",
           "registry.k8s.io/kube-proxy",
           "registry.k8s.io/pause",
-          "docker.io/calico/cni",
-          "docker.io/calico/kube-controllers",
+          "docker.io/calico/calico",
+          "docker.io/calico/third-party-cni-plugins",
           "docker.io/calico/node",
           "quay.io/metallb/controller",
           "quay.io/metallb/speaker",
@@ -458,13 +458,15 @@
         "description": "Kubernetes control plane node packages",
         "components": [
           "ghcr.io/kube-vip/kube-vip",
+          "docker.io/library/haproxy",
           "registry.k8s.io/kube-apiserver",
           "registry.k8s.io/kube-controller-manager",
           "registry.k8s.io/kube-scheduler",
           "registry.k8s.io/coredns/coredns",
           "registry.k8s.io/etcd",
-          "calico_v3_32_1",
-          "metallb_native_v0_16_1",
+          "calico_v3_33_1",
+          "metallb_native_v0_16_2",
+          "metallb_frr_k8s_v0_16_2",
           "helm_v3_20_1_amd64",
           "nfs_subdir_external_provisioner_4_0_18",
           "prettytable==3_14_0",
@@ -477,7 +479,10 @@
         "type": "group",
         "description": "Kubernetes worker node packages",
         "components": [
-          "registry.k8s.io/sig-storage/nfs-subdir-external-provisioner"
+          "registry.k8s.io/sig-storage/nfs-subdir-external-provisioner",
+          "docker.io/library/haproxy",
+          "quay.io/metallb/frr-k8s",
+          "quay.io/frrouting/frr"
         ]
       },
       "powerscale_csi_group": {
@@ -727,8 +732,8 @@
           }
         ]
       },
-      "docker.io/calico/kube-controllers": {
-        "name": "docker.io/calico/kube-controllers",
+      "docker.io/calico/third-party-cni-plugins": {
+        "name": "docker.io/calico/third-party-cni-plugins",
         "packagetype": "image",
         "sources": [
           {
@@ -740,8 +745,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v3.32.1",
-        "digest": "sha256:18008f781c869376dbbc4dfb1ffe3afb46f7897887d4f20e080c420ac44a6612"
+        "tag": "v3.33.1",
+        "digest": "sha256:3e1f07559df83c36cc3ff6db7d288e8893893ea9517434d5d9cf1e326737b6f3"
       },
       "registry.k8s.io/sig-storage/nfs-subdir-external-provisioner": {
         "name": "registry.k8s.io/sig-storage/nfs-subdir-external-provisioner",
@@ -1067,8 +1072,8 @@
         ],
         "version": "3.2.1"
       },
-      "metallb_native_v0_16_1": {
-        "name": "metallb-native-v0.16.1",
+      "metallb_native_v0_16_2": {
+        "name": "metallb-native-v0.16.2",
         "packagetype": "manifest",
         "sources": [
           {
@@ -1077,7 +1082,21 @@
             "version": [
               "10.2"
             ],
-            "url": "https://raw.githubusercontent.com/metallb/metallb/v0.16.1/config/manifests/metallb-native.yaml"
+            "url": "https://raw.githubusercontent.com/metallb/metallb/v0.16.2/config/manifests/metallb-native.yaml"
+          }
+        ]
+      },
+      "metallb_frr_k8s_v0_16_2": {
+        "name": "metallb-frr-k8s-v0.16.2",
+        "packagetype": "manifest",
+        "sources": [
+          {
+            "architecture": "x86_64",
+            "name": "rhel",
+            "version": [
+              "10.2"
+            ],
+            "url": "https://raw.githubusercontent.com/metallb/metallb/v0.16.2/config/manifests/metallb-frr-k8s.yaml"
           }
         ]
       },
@@ -1440,8 +1459,56 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v0.16.1",
-        "digest": "sha256:16561e96531e1852d5c229ad7fae6e994dcfa983ff7f4de6b6208b34a4e2ddbc"
+        "tag": "v0.16.2",
+        "digest": "sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231"
+      },
+      "docker.io/library/haproxy": {
+        "name": "docker.io/library/haproxy",
+        "packagetype": "image",
+        "sources": [
+          {
+            "architecture": "x86_64",
+            "name": "rhel",
+            "version": [
+              "10.2"
+            ],
+            "registry": "docker.io"
+          }
+        ],
+        "tag": "3.4.9-alpine",
+        "digest": "sha256:6e95fb84d945cac83ce618e2223dee6ce2fca126f87c20e5186cd131c773d642"
+      },
+      "quay.io/metallb/frr-k8s": {
+        "name": "quay.io/metallb/frr-k8s",
+        "packagetype": "image",
+        "sources": [
+          {
+            "architecture": "x86_64",
+            "name": "rhel",
+            "version": [
+              "10.2"
+            ],
+            "registry": "quay.io"
+          }
+        ],
+        "tag": "v0.0.27",
+        "digest": "sha256:de862b74a3a314eb76c8fb4cabc9d2c55cca51002cd022704c32df717f9366b7"
+      },
+      "quay.io/frrouting/frr": {
+        "name": "quay.io/frrouting/frr",
+        "packagetype": "image",
+        "sources": [
+          {
+            "architecture": "x86_64",
+            "name": "rhel",
+            "version": [
+              "10.2"
+            ],
+            "registry": "quay.io"
+          }
+        ],
+        "tag": "10.6.2",
+        "digest": "sha256:89e5e1ec8b17c5dffaf57dbac58a29ebeb3731a84e5bc09dad1662adff2ba7f5"
       },
       "gedit": {
         "name": "gedit",
@@ -2324,8 +2391,8 @@
             "registry": "quay.io"
           }
         ],
-        "tag": "v0.16.1",
-        "digest": "sha256:f51ab515de9ccd20dc3dccb093e48df8adddac019326c456f449e55ba91b6420"
+        "tag": "v0.16.2",
+        "digest": "sha256:34a6f107f29c4fc6e9d084a7f3bdb781aae7b5ee2b534195a2775ab68c09c503"
       },
       "slurm_slurmdbd": {
         "name": "slurm-slurmdbd",
@@ -3037,8 +3104,8 @@
         "tag": "0.160.0",
         "digest": "sha256:e495787f07dbe432ce763ebaf5bc3d113850e9eee2250ade7a3da6a882d0d69a"
       },
-      "docker.io/calico/cni": {
-        "name": "docker.io/calico/cni",
+      "docker.io/calico/calico": {
+        "name": "docker.io/calico/calico",
         "packagetype": "image",
         "sources": [
           {
@@ -3050,8 +3117,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v3.32.1",
-        "digest": "sha256:bb1567e3ed81e2e8414e9a68f186e1f7ffd4067a4871a9ae90896793af0190dd"
+        "tag": "v3.33.1",
+        "digest": "sha256:fc7c26a079896ada2bea3b0bd7732430e0b095a9af726ed2150fe0894d748d4b"
       },
       "gcc_c++": {
         "name": "gcc-c++",
@@ -3405,8 +3472,8 @@
           }
         ]
       },
-      "calico_v3_32_1": {
-        "name": "calico-v3.32.1",
+      "calico_v3_33_1": {
+        "name": "calico-v3.33.1",
         "packagetype": "manifest",
         "sources": [
           {
@@ -3415,7 +3482,7 @@
             "version": [
               "10.2"
             ],
-            "url": "https://raw.githubusercontent.com/projectcalico/calico/v3.32.1/manifests/calico.yaml"
+            "url": "https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml"
           }
         ]
       },
@@ -4091,8 +4158,8 @@
             "registry": "docker.io"
           }
         ],
-        "tag": "v3.32.1",
-        "digest": "sha256:7f874b3f0b540c2b523aea9961ef5e2f43b0af9056a47874c916d6cf348168d3"
+        "tag": "v3.33.1",
+        "digest": "sha256:1820b229f4aa6192bd2fc73930fcebd724387e6b8ff944c45061e81529bbd337"
       },
       "docker.io/victoriametrics/victoria-logs": {
         "name": "docker.io/victoriametrics/victoria-logs",

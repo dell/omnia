@@ -188,6 +188,7 @@ from .dcgm_pxeboot_func import (
 from .cleanup_func import (
     check_cleanup_artifacts,
     check_cleanup_credentials,
+    check_cleanup_etcd_local_storage,
     check_cleanup_kafka_local_storage,
     check_cleanup_kubernetes,
     check_cleanup_openchami,
@@ -312,6 +313,20 @@ from .kubernetes_etcd_pxeboot_func import (
     check_kubernetes_etcd_health,
     check_kubernetes_etcd_topology,
 )
+from .kubernetes_crosssubnet_pxeboot_func import check_kubernetes_cross_rack_pod_networking
+from .kubernetes_endpoint_pxeboot_func import (
+    check_kubernetes_api_endpoint,
+    check_kubernetes_endpoint_clients,
+    check_kubernetes_haproxy_central_config,
+    check_kubernetes_haproxy_config_sync,
+)
+from .kubernetes_haproxy_recovery_pxeboot_func import (
+    check_kubernetes_haproxy_after_ordered_reboot,
+    check_kubernetes_haproxy_api_server_failover,
+    check_kubernetes_haproxy_config_reload,
+    check_kubernetes_haproxy_reboot_invalid_config,
+    check_kubernetes_haproxy_reboot_recovery,
+)
 from .kubernetes_pxeboot_func import (
     check_kubernetes_control_plane,
     check_kubernetes_local_etcd,
@@ -334,6 +349,7 @@ from .kubernetes_runtime_pxeboot_func import (
 )
 from .kafka_local_disk_pxeboot_func import (
     check_kubernetes_kafka_disk_status,
+    check_kubernetes_kafka_hardware_resolution,
     check_kubernetes_kafka_node_label,
 )
 from .topolvm_storageclass_pxeboot_func import (
@@ -393,6 +409,51 @@ from .metadata_service_provision_func import (
     check_metadata_instances,
 )
 from .network_inventory_func import check_network_inventory
+from .metallb_bgp_pxeboot_func import (
+    check_metallb_bgp_daemonset_scoping,
+    check_metallb_bgp_external_ip_reachable,
+    check_metallb_bgp_failover,
+    check_metallb_bgp_peer_asn_mismatch,
+    check_metallb_bgp_pool_reachable_cross_rack,
+    check_metallb_bgp_speaker_placement,
+    check_metallb_bgp_speaker_removal,
+    check_metallb_bgp_lb_reachable_from_oim_cp_speakers,
+)
+from .existing_cluster_guard_pxeboot_func import check_existing_cluster_mode_guard
+from .flat_mode_pxeboot_func import check_flat_mode_resources, check_flat_vip_certificate
+from .kube_vip_inventory_pxeboot_func import check_kube_vip_group_inventory
+from .metallb_pools_pxeboot_func import (
+    check_metallb_bgp_session_plan,
+    check_metallb_l2_announcers,
+    check_metallb_pools,
+)
+from .metallb_nft_func import (
+    check_metallb_bgp_bfd_profile_conditional,
+    check_metallb_bgp_no_internet_access,
+    check_metallb_bgp_node_identity_labels,
+    check_metallb_bgp_one_peer_per_speaker,
+    check_metallb_bgp_peer_session_count,
+    check_metallb_bgp_rerun_idempotency,
+    check_metallb_bgp_speaker_ip_label,
+    to_runtime_result,
+    check_metallb_rendered_no_credentials,
+)
+from .external_ip_range_precheck_func import (
+    check_external_ip_range_dedicated_subnet_passes,
+    check_external_ip_range_overlap_rejected,
+    check_external_ip_range_list_rejected,
+    check_external_ip_range_flat_mode_placement,
+)
+from .cluster_bootstrap_pxeboot_func import (
+    check_cluster_bootstrap,
+    check_whole_rack_failure_resilience,
+    check_whole_rack_failure_post_evidence,
+)
+from .multi_subnet_nft_func import (
+    check_multi_subnet_scale_validation,
+    check_etcd_stability_during_cp_restart,
+    check_no_credentials_in_logs,
+)
 from .nft_func import (
     check_clean_baseline,
     check_cleanup_idempotency,
@@ -776,9 +837,20 @@ __all__ = [
     "check_kubernetes_system_pods",
     "check_kubernetes_version_compatibility",
     "check_kubernetes_virtual_ip",
+    "check_kubernetes_api_endpoint",
+    "check_kubernetes_cross_rack_pod_networking",
+    "check_kubernetes_endpoint_clients",
+    "check_kubernetes_haproxy_central_config",
+    "check_kubernetes_haproxy_after_ordered_reboot",
+    "check_kubernetes_haproxy_api_server_failover",
+    "check_kubernetes_haproxy_config_reload",
+    "check_kubernetes_haproxy_config_sync",
+    "check_kubernetes_haproxy_reboot_invalid_config",
+    "check_kubernetes_haproxy_reboot_recovery",
     "check_kubernetes_workload_scheduling",
     "check_kubernetes_kafka_disk_status",
     "check_kubernetes_kafka_node_label",
+    "check_kubernetes_kafka_hardware_resolution",
     "check_topolvm_installed_when_kafka_declared",
     "check_topolvm_capacity_per_node",
     "check_kafka_storageclass_properties",
@@ -788,6 +860,40 @@ __all__ = [
     "check_lifecycle_performance",
     "check_lifecycle_provision_verify",
     "check_log_file_permissions",
+    "check_metallb_bgp_bfd_profile_conditional",
+    "check_metallb_bgp_daemonset_scoping",
+    "check_metallb_bgp_external_ip_reachable",
+    "check_metallb_bgp_failover",
+    "check_metallb_bgp_no_internet_access",
+    "check_metallb_bgp_node_identity_labels",
+    "check_metallb_bgp_one_peer_per_speaker",
+    "check_metallb_bgp_peer_asn_mismatch",
+    "check_metallb_bgp_peer_session_count",
+    "check_metallb_bgp_pool_reachable_cross_rack",
+    "check_metallb_bgp_rerun_idempotency",
+    "check_metallb_bgp_speaker_ip_label",
+    "to_runtime_result",
+    "check_metallb_bgp_speaker_placement",
+    "check_metallb_bgp_speaker_removal",
+    "check_existing_cluster_mode_guard",
+    "check_flat_mode_resources",
+    "check_flat_vip_certificate",
+    "check_kube_vip_group_inventory",
+    "check_metallb_bgp_session_plan",
+    "check_metallb_l2_announcers",
+    "check_metallb_pools",
+    "check_metallb_bgp_lb_reachable_from_oim_cp_speakers",
+    "check_metallb_rendered_no_credentials",
+    "check_external_ip_range_dedicated_subnet_passes",
+    "check_external_ip_range_overlap_rejected",
+    "check_external_ip_range_list_rejected",
+    "check_external_ip_range_flat_mode_placement",
+    "check_cluster_bootstrap",
+    "check_whole_rack_failure_resilience",
+    "check_whole_rack_failure_post_evidence",
+    "check_multi_subnet_scale_validation",
+    "check_etcd_stability_during_cp_restart",
+    "check_no_credentials_in_logs",
     "check_metadata_groups",
     "check_metadata_instances",
     "check_minimal_os_additional_packages",

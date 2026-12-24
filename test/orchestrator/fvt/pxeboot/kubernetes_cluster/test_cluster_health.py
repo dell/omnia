@@ -33,7 +33,16 @@ from fvt.result import verify_pxeboot
 @pytest.mark.kubernetes
 @pytest.mark.order(40801)
 def test_kubernetes_nodes(host):
-    """Verify mapped Kubernetes membership and Ready state."""
+    """Verify mapped Kubernetes membership and Ready state.
+
+    Every PXE-mapped node, control plane and worker alike, can only be a
+    member and Ready if it validated and joined regardless of which admin
+    subnet it is in. Covers ER-ORCH-012 TC-FVT-001 (control-plane nodes in
+    several subnets pass validation) and TC-FVT-003 (workers in subnets
+    different from the control plane pass validation and join). This is a
+    generic membership check, not subnet-specific: it passes the same way on
+    a single-subnet cluster.
+    """
     tc = TC["kubernetes_nodes"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_kubernetes_nodes)
@@ -55,7 +64,14 @@ def test_kubernetes_node_services(host):
 @pytest.mark.kubernetes
 @pytest.mark.order(40805)
 def test_kubernetes_control_plane(host):
-    """Verify API readiness and the configured control plane."""
+    """Verify API readiness and the configured control plane.
+
+    Covers ER-ORCH-012 TC-FVT-002 (the control-plane cluster bootstraps and
+    all mapped nodes join): the API is only ready, and a control plane only
+    configured, once the bootstrap and join sequence completed for every
+    control-plane node, including those in different admin subnets. Generic
+    check, not subnet-specific.
+    """
     tc = TC["kubernetes_control_plane"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_kubernetes_control_plane)

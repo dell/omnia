@@ -26,7 +26,10 @@ Module-specific functions live in separate files:
   - ufm_func.py         — UFM external service, VMServiceScrape, metrics
 """
 
+import base64
+import ipaddress
 import json
+import re
 import time
 import urllib.parse
 
@@ -49,6 +52,12 @@ from ..vars.common_vars import (
     ENV_OMNIA_PROJECT_NAME,
     TELEMETRY_CONFIG_FILE,
     TELEMETRY_NAMESPACE,
+    KUBE_VIP_PRIMARY_GROUP_PREFIX,
+    KUBE_VIP_CONTROL_PLANE_GROUP_PREFIX,
+    KUBE_VIP_PROBE_SSH_MARKER,
+    KUBE_VIP_PROBE_CONNECT_TIMEOUT,
+    KUBE_VIP_PROBE_TIMEOUT,
+    SSH_CONNECTION_FAILURE_RC,
     SVC_VMSELECT,
     SVC_VLSELECT,
     SVC_PORT_NAME_HTTP,
@@ -57,6 +66,12 @@ from ..vars.common_vars import (
 
 # Module-level cache for kube_vip IP
 _kube_vip_ip_cache = None
+# True when the cached kube_vip is a control plane chosen from the fallback
+# chain (no floating VIP), so it may be swapped if that node goes down.
+_kube_vip_from_chain = False  # pylint: disable=invalid-name
+# Hostnames used when an inventory host has no ansible_host; anything else is
+# never interpolated into an SSH command.
+_SAFE_HOSTNAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 
 # Retry settings for iDRAC service tag discovery
 _IDRAC_VM_POLL_ATTEMPTS = 12
@@ -131,51 +146,209 @@ def load_telemetry_config_from_target(host):
 # kube_vip Resolution & Remote Execution
 # -------------------------------------------------------------------------
 
-def resolve_kube_vip_ip(host):
-    """Resolve the kube_vip IP from OIM's telemetry config.
+def _safe_node_address(value):
+    """Return an IPv4/IPv6 address or plain hostname, else an empty string."""
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if not text or text.lower() in ("none", "null"):
+        return ""
+    try:
+        return str(ipaddress.ip_address(text))
+    except ValueError:
+        return text if _SAFE_HOSTNAME.match(text) else ""
 
-    Reads cluster_inventory path from telemetry_config.yml (or uses default if empty),
-    then parses the orchestrator inventory to extract the kube_vip ansible_host IP.
 
-    Default cluster_inventory: $OMNIA_DATA_PATH/orchestrator/output/$OMNIA_PROJECT_NAME/orchestrator_inventory.yml
+def _inventory_children(inventory):
+    """Return all.children from a parsed inventory, or an empty dict."""
+    all_group = inventory.get("all") if isinstance(inventory, dict) else None
+    children = all_group.get("children") if isinstance(all_group, dict) else None
+    return children if isinstance(children, dict) else {}
+
+
+def _group_hosts(group):
+    """Return the hosts mapping of an inventory group, or an empty dict."""
+    hosts = group.get("hosts") if isinstance(group, dict) else None
+    return hosts if isinstance(hosts, dict) else {}
+
+
+def _host_address(name, host_vars):
+    """Return a host's ansible_host when present, else its inventory name."""
+    if isinstance(host_vars, dict) and "ansible_host" in host_vars:
+        return host_vars["ansible_host"]
+    return name
+
+
+def kube_vip_from_inventory(inventory):
+    """Return the kube_vip_group address, or "" when blank or absent.
+
+    A blank address is how the orchestrator marks clusters without a floating
+    VIP (multi-subnet, node-local HAProxy API endpoint).
+    """
+    hosts = _group_hosts(_inventory_children(inventory).get("kube_vip_group"))
+    if not hosts:
+        return ""
+    name, host_vars = next(iter(hosts.items()))
+    return _safe_node_address(_host_address(name, host_vars))
+
+
+def control_plane_candidates(inventory):
+    """Return control-plane addresses: primary group first, then the rest.
+
+    Inventory order is kept within each group and duplicates are dropped.
+    """
+    children = _inventory_children(inventory)
+    candidates = []
+    # Two passes so a node listed in both groups keeps primary priority.
+    for want_primary in (True, False):
+        for group_name, group in children.items():
+            name_text = str(group_name)
+            if (not name_text.startswith(KUBE_VIP_CONTROL_PLANE_GROUP_PREFIX)
+                    or name_text.startswith(KUBE_VIP_PRIMARY_GROUP_PREFIX) != want_primary):
+                continue
+            for name, host_vars in _group_hosts(group).items():
+                address = _safe_node_address(_host_address(name, host_vars))
+                if address and address not in candidates:
+                    candidates.append(address)
+    return candidates
+
+
+def _probe_kube_vip_candidate(host, address):
+    """Probe one control plane from the OIM.
+
+    Returns:
+        tuple: (ssh_ok, api_ok). api_ok means kubectl on that node reached a
+        ready API server.
+    """
+    cmd = CMDS["probe_kube_vip_candidate"].format(
+        ip=address,
+        timeout=KUBE_VIP_PROBE_TIMEOUT,
+        connect_timeout=KUBE_VIP_PROBE_CONNECT_TIMEOUT,
+    )
+    lines = [line.strip() for line in (run_on_host(host, cmd).stdout or "").splitlines()]
+    ssh_ok = KUBE_VIP_PROBE_SSH_MARKER in lines
+    return ssh_ok, ssh_ok and "ok" in lines
+
+
+def select_control_plane(host, candidates, exclude=()):
+    """Pick the control plane that stands in for kube_vip.
+
+    Preference: first candidate where SSH and kubectl both work, then the
+    first SSH-reachable one, then the first candidate (so failures name a
+    real node). Probing stops at the first fully working candidate.
 
     Args:
         host: Testinfra host connection to the OIM.
+        candidates: Ordered control-plane addresses.
+        exclude: Addresses known to be down; tried only after all others.
 
     Returns:
-        str: kube_vip IP address, or empty string if not resolvable.
+        str: Chosen address, or "" when there are no candidates.
     """
-    global _kube_vip_ip_cache  # pylint: disable=global-statement
-    if _kube_vip_ip_cache:
-        return _kube_vip_ip_cache
+    ordered = ([c for c in candidates if c not in exclude]
+               + [c for c in candidates if c in exclude])
+    first_ssh = ""
+    for address in ordered:
+        ssh_ok, api_ok = _probe_kube_vip_candidate(host, address)
+        log(f"kube_vip candidate {address}: ssh={'ok' if ssh_ok else 'failed'}, "
+            f"kubectl={'ok' if api_ok else 'failed'}", "INFO")
+        if api_ok:
+            return address
+        if ssh_ok and not first_ssh:
+            first_ssh = address
+    if first_ssh:
+        log(f"No control plane has a working kubectl; using SSH-reachable {first_ssh}",
+            "WARN")
+        return first_ssh
+    if ordered:
+        log(f"No control plane answered on SSH ({', '.join(ordered)}); "
+            f"using {ordered[0]}", "WARN")
+        return ordered[0]
+    return ""
 
-    # Step 1: Get cluster_inventory path from telemetry_config.yml
+
+def _cluster_inventory_path(host):
+    """Return the cluster inventory path from telemetry_config.yml or the default."""
     input_path = _get_input_path(host)
     config_path = f"{input_path}/{TELEMETRY_CONFIG_FILE}"
     cmd = CMDS["read_telemetry_config_field"].format(
         config_path=config_path, field="cluster_inventory",
     )
     result = run_on_host(host, cmd)
-    
-    if result.rc == 0 and result.stdout.strip():
-        inventory_path = result.stdout.strip()
-    else:
-        # Default: $OMNIA_DATA_PATH/orchestrator/output/$OMNIA_PROJECT_NAME/orchestrator_inventory.yml
-        omnia_data_path = read_remote_env(host, ENV_OMNIA_DATA_PATH) or "/opt/omnia"
-        project = read_remote_env(host, ENV_OMNIA_PROJECT_NAME) or "project_default"
-        inventory_path = f"{omnia_data_path}/orchestrator/output/{project}/orchestrator_inventory.yml"
-        log(f"cluster_inventory is empty; using default: {inventory_path}", "INFO")
+    configured = (result.stdout or "").strip() if result.rc == 0 else ""
+    if configured and configured.lower() not in ("none", "null"):
+        return configured
+    # Default: $OMNIA_DATA_PATH/orchestrator/output/$OMNIA_PROJECT_NAME/orchestrator_inventory.yml
+    omnia_data_path = read_remote_env(host, ENV_OMNIA_DATA_PATH) or "/opt/omnia"
+    project = read_remote_env(host, ENV_OMNIA_PROJECT_NAME) or "project_default"
+    inventory_path = f"{omnia_data_path}/orchestrator/output/{project}/orchestrator_inventory.yml"
+    log(f"cluster_inventory is empty; using default: {inventory_path}", "INFO")
+    return inventory_path
 
-    # Step 2: Parse kube_vip_group from the inventory
-    cmd = CMDS["read_kube_vip_ip"].format(inventory_path=inventory_path)
-    result = run_on_host(host, cmd)
-    if result.rc != 0 or not result.stdout.strip():
-        log(f"Cannot parse kube_vip IP from {inventory_path}", "WARN")
+
+def _read_cluster_inventory(host):
+    """Read and parse the cluster inventory on the OIM; {} on failure."""
+    inventory_path = _cluster_inventory_path(host)
+    result = run_on_host(host, CMDS["cat_file"].format(path=inventory_path))
+    if result.rc != 0 or not (result.stdout or "").strip():
+        log(f"Cannot read cluster inventory {inventory_path}", "WARN")
+        return {}
+    try:
+        inventory = yaml.safe_load(result.stdout)
+    except yaml.YAMLError as error:
+        log(f"Cannot parse cluster inventory {inventory_path}: {error}", "WARN")
+        return {}
+    return inventory if isinstance(inventory, dict) else {}
+
+
+def resolve_kube_vip_ip(host, exclude=()):
+    """Resolve the node that kube_vip commands run on.
+
+    Reads cluster_inventory path from telemetry_config.yml (or uses default if empty),
+    then uses the kube_vip_group ansible_host. When that address is blank or
+    the group is absent (no floating VIP, e.g. multi-subnet clusters), a
+    control plane is chosen: service_kube_control_plane_first_* first, then
+    the other service_kube_control_plane_* hosts, preferring one where
+    kubectl works.
+
+    Default cluster_inventory: $OMNIA_DATA_PATH/orchestrator/output/$OMNIA_PROJECT_NAME/orchestrator_inventory.yml
+
+    Args:
+        host: Testinfra host connection to the OIM.
+        exclude: Control planes known to be down; used by the failover in
+            run_on_kube_vip.
+
+    Returns:
+        str: kube_vip address, or empty string if not resolvable.
+    """
+    global _kube_vip_ip_cache, _kube_vip_from_chain  # pylint: disable=global-statement
+    if _kube_vip_ip_cache:
+        return _kube_vip_ip_cache
+
+    inventory = _read_cluster_inventory(host)
+    vip = kube_vip_from_inventory(inventory)
+    if vip:
+        _kube_vip_ip_cache, _kube_vip_from_chain = vip, False
+        log(f"Resolved kube_vip IP: {vip}", "INFO")
+        return vip
+
+    candidates = control_plane_candidates(inventory)
+    if not candidates:
+        log("Cannot resolve kube_vip: no kube_vip_group address and no "
+            "service_kube_control_plane_* hosts in the cluster inventory", "WARN")
         return ""
+    log(f"No kube_vip_group address; trying control planes: {', '.join(candidates)}",
+        "INFO")
+    chosen = select_control_plane(host, candidates, exclude)
+    _kube_vip_ip_cache, _kube_vip_from_chain = chosen, True
+    log(f"Resolved kube_vip IP: {chosen} (control plane, no floating VIP)", "INFO")
+    return chosen
 
-    _kube_vip_ip_cache = result.stdout.strip()
-    log(f"Resolved kube_vip IP: {_kube_vip_ip_cache}", "INFO")
-    return _kube_vip_ip_cache
+
+def reset_kube_vip_cache():
+    """Forget the resolved kube_vip so the next call resolves it again."""
+    global _kube_vip_ip_cache, _kube_vip_from_chain  # pylint: disable=global-statement
+    _kube_vip_ip_cache, _kube_vip_from_chain = None, False
 
 
 def get_kube_vip_host(host):
@@ -226,7 +399,23 @@ def run_on_kube_vip(host, cmd):
         log("kube_vip IP not resolved; running on OIM", "WARN")
         return run_on_host(host, cmd)
 
-    import base64
+    result = _ssh_kube_vip(host, kube_vip_ip, cmd)
+    if result.rc != SSH_CONNECTION_FAILURE_RC or not _kube_vip_from_chain:
+        return result
+
+    # The chosen control plane went away (e.g. rebooted). A floating VIP is
+    # never swapped, so its outage stays visible; a stand-in control plane is.
+    log(f"kube_vip control plane {kube_vip_ip} unreachable; re-resolving", "WARN")
+    reset_kube_vip_cache()
+    replacement = resolve_kube_vip_ip(host, exclude=(kube_vip_ip,))
+    if not replacement or replacement == kube_vip_ip:
+        return result
+    log(f"Retrying on control plane {replacement}", "INFO")
+    return _ssh_kube_vip(host, replacement, cmd)
+
+
+def _ssh_kube_vip(host, kube_vip_ip, cmd):
+    """Run ``cmd`` on ``kube_vip_ip`` via SSH from the OIM."""
     b64_cmd = base64.b64encode(cmd.encode("utf-8")).decode("ascii")
     ssh_cmd = (
         f"ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR "
