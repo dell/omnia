@@ -328,6 +328,25 @@ UT_TEST_CASE_IDS = {
             254: "test_no_entries_after_header_raises_valueerror",
         },
     ),
+    # A key must equal the pytest node id below "ut/" with any parametrize
+    # bracket stripped, because that is what conftest._ut_test_node_key builds.
+    # Class-based tests therefore carry their class name, and one parametrized
+    # test resolves to one ID however many cases it expands to.
+    # TEL_UT_259-261 are retired: they were written as separate bracketed keys
+    # for the parametrized credential case, matched no node, and never reached
+    # a report. That case is TEL_UT_258. Do not reuse 259-261.
+    **_module_cases(
+        "test_kafka_export_dir_and_nolog.py",
+        {
+            255: "TestKafkaExportDirectoryMode::test_export_directory_mode_is_0700",
+            256: "TestKafkaExportDirectoryMode::test_tls_cert_files_mode_is_0600",
+            257: "TestKafkaExportDirectoryMode::test_connection_details_file_mode_is_0600",
+            258: "TestCredentialTasksHaveNoLog::test_credential_tasks_have_no_log",
+            262: "TestNoLogFailureReasons::test_failure_reason_is_surfaced",
+            263: "TestNoLogFailureReasons::test_every_suppressed_task_reports_its_reason",
+            264: "TestNoLogFailureReasons::test_bmc_validation_failure_stops_the_play",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
