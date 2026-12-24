@@ -22,11 +22,54 @@ Validates oci_image_ingest_config.yml for:
 - Credential-like keys (credentials belong in oci_image_ingest_credentials.yml)
 - Duplicate registry, mapping and functional group names
 - Mappings that reference an undefined registry
-- Registry hostnames that carry a port
+- Registry hosts that carry a port, brackets, or invalid IPv6 classes
 """
+import ipaddress
+import re
+
 from ansible.module_utils.input_validation.messages import (  # pylint: disable=E0401
     utils_messages as msg,
 )
+
+# RFC 1123 hostname: labels of 1-63 chars (alnum + hyphen, no leading or trailing hyphen)
+_HOSTNAME_RE = re.compile(
+    r"^(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.(?!-)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+)
+_NUMERIC_DOTTED_RE = re.compile(r"[0-9.]+")
+
+
+def _is_valid_hostname(value):
+    """Return True if value is a valid RFC 1123 hostname."""
+    if not value or len(value) > 253:
+        return False
+    if _NUMERIC_DOTTED_RE.fullmatch(value):
+        return False
+    return bool(_HOSTNAME_RE.match(value))
+
+
+def _is_allowed_ipv6(value):
+    """Return True if value is a global-unicast or unique-local IPv6 address.
+
+    Only 2000::/3 (global unicast) and fc00::/7 (unique-local) are accepted.
+    Link-local (fe80::), loopback (::1), multicast, unspecified, and all
+    other ranges are rejected (ER-UTIL-002 FR-2.2).
+    """
+    stripped = value.strip()
+    if "%" in stripped:
+        return False
+    try:
+        addr = ipaddress.IPv6Address(stripped)
+    except (ipaddress.AddressValueError, ValueError):
+        return False
+    if addr.ipv4_mapped is not None or addr.is_unspecified or addr.is_loopback:
+        return False
+    if addr.is_link_local or addr.is_multicast or addr.is_reserved:
+        return False
+    first_byte = addr.packed[0]
+    is_global_unicast = 0x20 <= first_byte <= 0x3F
+    is_unique_local = first_byte in (0xFC, 0xFD)
+    return is_global_unicast or is_unique_local
 
 CREDENTIAL_KEYS = {
     "username", "password", "token", "auth", "credentials", "secret",
@@ -111,25 +154,57 @@ def deprecation_warnings(config_data):
 
 
 def _validate_registry_host_alias(config_data, errors, logger=None):
-    """Validate registry_host / registry_hostname alias (FR-3.1, ER-UTIL-002).
+    """Validate registry_host / registry_hostname alias and address form (FR-2.2, FR-3.1).
 
     - Both names with different values: fail (conflict).
+    - Host given with brackets: fail.
     - Hostname with embedded port: fail.
+    - IPv6 address must be global unicast or unique-local.
+    - Malformed hostname / IP address: fail.
     """
-    for registry in config_data["registries"]:
+    for registry in config_data.get("registries") or []:
         new_val = registry.get("registry_host", "")
         old_val = registry.get("registry_hostname", "")
-        name = registry["registry_name"]
+        name = registry.get("registry_name", "")
 
         # Conflict: both set with different values
         if new_val and old_val and new_val != old_val:
             _add(errors, msg.OCI_REGISTRY_HOST_CONFLICT_MSG.format(name=name), logger)
             continue
 
-        # Port-in-hostname check
-        hostname = new_val or old_val
-        if hostname and ":" in hostname:
-            _add(errors, msg.OCI_HOSTNAME_PORT_MSG.format(name=name), logger)
+        host = str(new_val or old_val).strip()
+        if not host:
+            continue
+
+        # Bracketed input check
+        if host.startswith("[") or host.endswith("]"):
+            _add(errors, msg.OCI_REGISTRY_HOST_BRACKETED_MSG.format(name=name, host=host), logger)
+            continue
+
+        # IPv6 / port check
+        if ":" in host:
+            try:
+                ipaddress.IPv6Address(host)
+                if not _is_allowed_ipv6(host):
+                    _add(
+                        errors,
+                        msg.OCI_REGISTRY_HOST_CLASS_MSG.format(name=name, host=host),
+                        logger,
+                    )
+            except (ipaddress.AddressValueError, ValueError):
+                _add(errors, msg.OCI_HOSTNAME_PORT_MSG.format(name=name), logger)
+            continue
+
+        # IPv4 check
+        try:
+            ipaddress.IPv4Address(host)
+            continue
+        except (ipaddress.AddressValueError, ValueError):
+            pass
+
+        # Hostname check
+        if not _is_valid_hostname(host):
+            _add(errors, msg.OCI_REGISTRY_HOST_INVALID_MSG.format(name=name, host=host), logger)
 
 
 def _add(errors, error, logger=None):

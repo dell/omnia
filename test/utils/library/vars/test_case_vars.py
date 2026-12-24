@@ -843,6 +843,10 @@ TEST_CASES = {
         "id": "UTILS_FVT_OCI_IMAGE_INGEST_V047",
         "title": "Verify build_status.yml merge by functional group",
     },
+    "oci_boot_endpoint_url_empty_ipv4": {
+        "id": "UTILS_FVT_OCI_IMAGE_INGEST_V053",
+        "title": "Verify boot_endpoint_url is empty for an IPv4 S3 host",
+    },
     "oci_concurrent_run_rejected": {
         "id": "UTILS_FVT_OCI_IMAGE_INGEST_V048",
         "title": "Verify concurrent run for same project rejected",
@@ -916,6 +920,10 @@ TEST_CASES = {
     "ut_registry_host_alias": {
         "id": "UTILS_UT_OCI_IMAGE_INGEST_U009",
         "title": "registry_host alias, deprecation warning and conflict",
+    },
+    "ut_registry_host_endpoints_and_s3": {
+        "id": "UTILS_UT_OCI_IMAGE_INGEST_U010",
+        "title": "OCI ingest registry host endpoints, S3 host_base and boot endpoint",
     },
     "ut_orchestrator_build_type_allow_list": {
         "id": "UTILS_UT_OCI_IMAGE_INGEST_U008",
