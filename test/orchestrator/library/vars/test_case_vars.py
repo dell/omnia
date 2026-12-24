@@ -682,6 +682,26 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify one IPAddressPool per pool entry listed in the advertisement (TC-FVT-037)",
         "component": "MetalLB external address pools",
     },
+    "flat_mode_resources": {
+        "id": "ORCH_FVT_PXEBOOT_V935",
+        "title": "Verify a flat cluster keeps L2 with address pools and no BGP resources (TC-FVT-007)",
+        "component": "Kubernetes flat-mode MetalLB resources",
+    },
+    "flat_vip_certificate": {
+        "id": "ORCH_FVT_PXEBOOT_V936",
+        "title": "Verify the flat-mode VIP answers on 6443 with a certificate valid for its IP (TC-FVT-011)",
+        "component": "Kubernetes flat-mode VIP certificate",
+    },
+    "existing_cluster_mode_guard": {
+        "id": "ORCH_FVT_PXEBOOT_V934",
+        "title": "Verify the existing-cluster mode guard accepts the recorded mode and fails closed on the other (TC-FVT-016)",
+        "component": "Kubernetes existing-cluster mode guard",
+    },
+    "kube_vip_group_inventory": {
+        "id": "ORCH_FVT_PXEBOOT_V933",
+        "title": "Verify kube_vip_group is blank in multi-subnet mode and holds the VIP in flat mode (TC-FVT-036)",
+        "component": "Kubernetes kube_vip_group inventory",
+    },
     "metallb_l2_announcers": {
         "id": "ORCH_FVT_PXEBOOT_V932",
         "title": "Verify only control-plane nodes announce flat-mode services when workers are outside the subnet (TC-FVT-024)",

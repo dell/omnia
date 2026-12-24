@@ -190,7 +190,7 @@ def test_peers_follow_the_subnet_routers_with_a_shared_asn():
 
 
 def test_peer_asn_override_and_input_errors():
-    """ORCH_UT_437: a peers[] override wins; missing values name what to fix."""
+    """ORCH_UT_437 (TC-UT-003): a peers[] override wins; missing values name what to fix."""
     overridden = bgp.resolve_peers(
         DECLARED, ACTIVE, {**BGP, "peers": [{"subnet": "10.40.3.0", "peer_asn": 65003}]}
     )
@@ -234,7 +234,7 @@ def test_listed_speakers_are_accepted_by_ip_or_hostname():
 
 @pytest.mark.parametrize("requested", [None, []])
 def test_speakers_must_come_from_the_input(requested):
-    """ORCH_UT_439: no speaker list stops the run; Omnia does not pick speakers itself."""
+    """ORCH_UT_439 (TC-UT-003): no speaker list stops the run; Omnia does not pick speakers itself."""
     with pytest.raises(ValueError, match="requires k8s_bgp.speakers"):
         bgp.resolve_speakers(ROWS, DECLARED, requested)
 
@@ -594,7 +594,7 @@ def test_multi_subnet_without_k8s_bgp_fails_validation():
 
 
 def test_multi_subnet_with_empty_k8s_bgp_fails_validation():
-    """ORCH_UT_453 (TC-FVT-009): an empty k8s_bgp dict is treated as missing."""
+    """ORCH_UT_453 (TC-FVT-009, TC-UT-003): an empty k8s_bgp dict is treated as missing."""
     errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, {})
     assert len(errors) == 1
     assert "k8s_bgp" in errors[0]

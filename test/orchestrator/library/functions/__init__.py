@@ -419,6 +419,9 @@ from .metallb_bgp_pxeboot_func import (
     check_metallb_bgp_speaker_removal,
     check_metallb_bgp_lb_reachable_from_oim_cp_speakers,
 )
+from .existing_cluster_guard_pxeboot_func import check_existing_cluster_mode_guard
+from .flat_mode_pxeboot_func import check_flat_mode_resources, check_flat_vip_certificate
+from .kube_vip_inventory_pxeboot_func import check_kube_vip_group_inventory
 from .metallb_pools_pxeboot_func import (
     check_metallb_bgp_session_plan,
     check_metallb_l2_announcers,
@@ -872,6 +875,10 @@ __all__ = [
     "to_runtime_result",
     "check_metallb_bgp_speaker_placement",
     "check_metallb_bgp_speaker_removal",
+    "check_existing_cluster_mode_guard",
+    "check_flat_mode_resources",
+    "check_flat_vip_certificate",
+    "check_kube_vip_group_inventory",
     "check_metallb_bgp_session_plan",
     "check_metallb_l2_announcers",
     "check_metallb_pools",
