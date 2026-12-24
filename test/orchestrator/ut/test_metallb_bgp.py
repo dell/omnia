@@ -771,7 +771,7 @@ def test_structured_map_missing_node_key_is_rejected():
 
 
 def test_no_bgp_id_on_any_speaker_uses_the_admin_ip():
-    """ORCH_UT_477 (TC-UT-015): bgp_id "" on every speaker uses each speaker's admin IP."""
+    """ORCH_UT_620 (TC-UT-015): bgp_id "" on every speaker uses each speaker's admin IP."""
     _, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
         {"node": "r2-w1", "bgp_id": ""},  # hostname resolves to its ADMIN_IP
         {"node": "10.40.2.115", "bgp_id": ""},
@@ -785,7 +785,7 @@ def test_no_bgp_id_on_any_speaker_uses_the_admin_ip():
 
 
 def test_bgp_id_on_some_speakers_only_is_rejected():
-    """ORCH_UT_483 (TC-UT-015): bgp_id on only some speakers fails and names the speakers with an empty one."""
+    """ORCH_UT_621 (TC-UT-015): bgp_id on only some speakers fails and names the speakers with an empty one."""
     with pytest.raises(ValueError, match=r"every speaker or leave it.*speakers\[1\] '10.40.2.115'") as err:
         bgp.resolve_speakers(ROWS, DECLARED, [
             {"node": "10.40.2.114", "bgp_id": "10.255.2.114"},

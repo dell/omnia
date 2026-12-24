@@ -103,8 +103,9 @@ NFS share so they survive a reboot.
 
 The first control plane applies the manifest and resources, then labels the nodes with `k8s-label-nodes.sh` as they join
 (it waits up to 30 minutes for the others to register). There is no periodic re-sync: nodes added after that window must
-be labelled by running `/usr/local/bin/k8s-label-nodes.sh` on the first control plane, and `bgp-resources.yaml` re-applied
-with `kubectl apply`. `kubectl apply` does not prune: a `BGPPeer` from a removed speaker or a subnet that no longer holds
+be labelled by running `LABEL_WAIT_SECONDS=0 /usr/local/bin/k8s-label-nodes.sh` on the first control plane (without
+`LABEL_WAIT_SECONDS=0` the script waits up to 30 minutes for nodes that are not registered), and `bgp-resources.yaml`
+re-applied with `kubectl apply`. `kubectl apply` does not prune: a `BGPPeer` from a removed speaker or a subnet that no longer holds
 Kubernetes nodes must be deleted manually (`kubectl delete bgppeer <name>`). The FRR-K8s manifest must be in the catalog
 and the local repository; the run stops before any node change when it is missing. The switches need an explicit neighbor
 for every speaker IP; when BFD is enabled, BFD timers must match the configured intervals, and `allowas-in 2` is needed
