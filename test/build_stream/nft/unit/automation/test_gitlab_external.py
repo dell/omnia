@@ -356,46 +356,39 @@ class TestJournal:
 
 
 class TestCleanupChecksWithoutToken:
-    """After cleanup_credentials=true the API token is gone and the remote state is unverifiable."""
+    """The cleanup checks need a valid token; without one they fail and say how to set it."""
 
     CHECKS = ("check_external_project_removed", "check_external_namespace_preserved",
               "check_external_ci_resources_removed")
+    NO_TOKEN = ("No external GitLab API token: Cannot decrypt /d/build_stream_credentials.yml "
+                "(rc=1), and external_gitlab_api_token is not set in test_creds.yml. "
+                "Set it with ./setup_env.sh --set-gitlab-token (a personal access token with "
+                "the api scope)")
 
     @pytest.mark.parametrize("name", CHECKS)
-    def test_blanked_token_is_unverified_not_passed(self, name):
-        """GIVEN a blanked token THEN the check is flagged skipped and makes no API call."""
+    def test_missing_token_fails_with_the_setup_hint(self, name):
+        """GIVEN no token anywhere THEN the check fails (not skipped) and names the fix."""
         with patch.object(ext, "external_connection",
-                          return_value={"success": False, "error": "gitlab_api_token is empty"}), \
+                          return_value={"success": False, "error": self.NO_TOKEN}), \
                 patch.object(ext, "_api_get") as api:
-            result = getattr(ext, name)(object())
-        assert result.get("skipped") and "cannot be verified" in result["skip_reason"]
-        api.assert_not_called()
-
-    @staticmethod
-    def _decrypt_error():
-        return {"success": False,
-                "error": "Cannot decrypt /d/build_stream_credentials.yml (rc=1)"}
-
-    @pytest.mark.parametrize("name", CHECKS)
-    def test_removed_store_is_unverified_when_the_cleanup_deletes_credentials(self, name):
-        """GIVEN a deleted store and cleanup_credentials true THEN the check is skipped."""
-        with patch.object(ext, "external_connection", return_value=self._decrypt_error()), \
-                patch.object(ext, "load_test_config",
-                             return_value={"cleanup": {"cleanup_credentials": True}}), \
-                patch.object(ext, "_api_get") as api:
-            result = getattr(ext, name)(object())
-        assert result.get("skipped") and "removed by the cleanup" in result["skip_reason"]
-        assert "external_gitlab_api_token" in result["skip_reason"]
-        api.assert_not_called()
-
-    @pytest.mark.parametrize("name", CHECKS)
-    def test_undecryptable_store_fails_when_the_cleanup_keeps_credentials(self, name):
-        """GIVEN an undecryptable store and cleanup_credentials false THEN the check fails."""
-        with patch.object(ext, "external_connection", return_value=self._decrypt_error()), \
-                patch.object(ext, "load_test_config",
-                             return_value={"cleanup": {"cleanup_credentials": False}}):
             result = getattr(ext, name)(object())
         assert not result["success"] and not result.get("skipped")
+        assert "./setup_env.sh --set-gitlab-token" in result["error"]
+        api.assert_not_called()
+
+    @pytest.mark.parametrize("status", [401, 403])
+    @pytest.mark.parametrize("name", CHECKS)
+    def test_rejected_token_fails_with_the_setup_hint(self, name, status):
+        """GIVEN a token GitLab rejects THEN the check fails with that, after one API call."""
+        rejected = {"success": False, "status": status, "data": None, "error": f"HTTP {status}"}
+        connection = _connection(token_source="test_creds.yml")
+        with patch.object(ext, "external_connection", return_value=connection), \
+                patch.object(ext, "_api_get", return_value=rejected) as api:
+            result = getattr(ext, name)(object())
+        assert not result["success"] and not result.get("skipped")
+        assert f"rejected the token from test_creds.yml (HTTP {status})" in result["error"]
+        assert "./setup_env.sh --set-gitlab-token" in result["error"]
+        assert api.call_count == 1
 
     def test_test_credentials_token_verifies_the_removed_project(self):
         """GIVEN a deleted store and a test_creds token THEN the real project state is checked."""
@@ -404,19 +397,24 @@ class TestCleanupChecksWithoutToken:
         resolved = {"success": True, "mode": "external", "config": CONFIG, "path": "/d/c.yml",
                     "error": ""}
         removed = RuntimeError("Cannot decrypt /d/build_stream_credentials.yml (rc=1)")
+
+        def fake_api(_connection_dict, path):
+            if path == "/personal_access_tokens/self":
+                return {"success": True, "status": 200, "data": {}, "error": ""}
+            return {"success": False, "status": 404, "data": None, "error": "HTTP 404"}
+
         with patch.object(mode, "resolve_gitlab_mode", return_value=resolved), \
                 patch.object(mode, "domain_input_path", return_value="/d"), \
                 patch.object(mode, "external_tls", return_value=object()), \
                 patch.object(mode, "read_vault_mapping", side_effect=removed), \
                 patch.object(mode, "load_test_credentials",
                              return_value={"external_gitlab_api_token": token}), \
-                patch.object(ext, "_api_get",
-                             return_value={"success": False, "status": 404, "data": None,
-                                           "error": "HTTP 404"}) as api:
+                patch.object(ext, "_api_get", side_effect=fake_api) as api:
             result = ext.check_external_project_removed(object())
         mode.reset_gitlab_mode_cache()
         assert result["success"] and not result.get("skipped")
         assert api.call_args[0][0]["headers"] == {"PRIVATE-TOKEN": token}
+        assert api.call_args[0][0]["token_source"] == "test_creds.yml"
 
     @pytest.mark.parametrize("name", CHECKS)
     def test_other_connection_errors_still_fail(self, name):

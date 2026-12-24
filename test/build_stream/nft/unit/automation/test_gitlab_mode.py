@@ -160,6 +160,7 @@ class TestExternalConnection:
         assert connection["success"]
         assert connection["api"] == "https://gitlab.example.test/api/v4"
         assert connection["headers"] == {"PRIVATE-TOKEN": "glpat-x"}
+        assert connection["token_source"] == "build_stream_credentials.yml"
         assert connection["project_ref"] == "infra%2Fomnia-catalog"
         assert connection["project_id"] == "7"
 
@@ -182,6 +183,7 @@ class TestExternalConnection:
         connection = self._connect_without_store(test_creds={"external_gitlab_api_token": token})
         assert connection["success"]
         assert connection["headers"] == {"PRIVATE-TOKEN": token}
+        assert connection["token_source"] == "test_creds.yml"
         assert connection["project_id"] == ""
         assert connection["project_ref"] == "infra%2Fomnia-catalog"
 
@@ -201,7 +203,16 @@ class TestExternalConnection:
         """GIVEN a removed store and no test_creds token THEN the decrypt error is reported."""
         connection = self._connect_without_store()
         assert not connection["success"] and "Cannot decrypt" in connection["error"]
+        assert "external_gitlab_api_token is not set in test_creds.yml" in connection["error"]
+        assert "./setup_env.sh --set-gitlab-token" in connection["error"]
         assert "result" not in mode._CONNECTION_CACHE  # pylint: disable=protected-access
+
+    def test_blank_store_token_without_test_token_says_how_to_set_it(self):
+        """GIVEN a blanked store token and no test_creds token THEN the error names the fix."""
+        connection, _ = self._connect(credentials={"gitlab_api_token": ""})
+        assert not connection["success"]
+        assert "gitlab_api_token is empty in build_stream_credentials.yml" in connection["error"]
+        assert "./setup_env.sh --set-gitlab-token" in connection["error"]
 
     def test_unreadable_test_credentials_count_as_absent(self):
         """GIVEN unreadable test_creds THEN the store error is reported and nothing is leaked."""

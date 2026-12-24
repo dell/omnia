@@ -58,6 +58,7 @@ from ..vars.execute_vars import (
     GITLAB_MODE_HOSTED,
     GITLAB_MODE_KEY,
     GITLAB_MODES,
+    GITLAB_TOKEN_SETUP_HINT,
     OMNIA_ENV_FILE,
 )
 
@@ -198,15 +199,17 @@ def external_connection(host: Any) -> Dict[str, Any]:
     """Resolve the external GitLab API endpoint, token, TLS and project.
 
     The token comes from the BuildStream credential store. When the store is gone or its
-    token is blank (the cleanup removes both with ``cleanup_credentials: true``), the optional
-    ``external_gitlab_api_token`` of test_creds.yml is used, so the remote state can still
-    be verified.
+    token is blank (the cleanup removes both with ``cleanup_credentials: true``), the
+    ``external_gitlab_api_token`` of test_creds.yml (``./setup_env.sh --set-gitlab-token``) is
+    used, so the remote state can still be verified. With neither, the connection fails and
+    the error says how to set the token.
 
     Returns:
         Dict with keys: success, error and, on success, config, input_dir,
         settings (see ``external_settings``), url, api (``<url>/api/v4``),
-        headers (token header), tls, project_ref (URL-encoded project path),
-        project_id (from the credential store, "" when not persisted yet).
+        headers (token header), token_source (the file the token came from), tls,
+        project_ref (URL-encoded project path), project_id (from the credential store,
+        "" when not persisted yet).
     """
     if "result" in _CONNECTION_CACHE:
         return _CONNECTION_CACHE["result"]
@@ -226,11 +229,16 @@ def external_connection(host: Any) -> Dict[str, Any]:
         credentials = read_vault_mapping(host, input_dir)
     except (RuntimeError, ValueError, yaml.YAMLError) as exc:
         store_error = str(exc)
-    token = str(credentials.get(GITLAB_EXTERNAL_TOKEN_KEY) or "") or test_credentials_token()
+    token = str(credentials.get(GITLAB_EXTERNAL_TOKEN_KEY) or "")
+    token_source = BSM_CREDENTIALS_FILE
     if not token:
+        token, token_source = test_credentials_token(), "test_creds.yml"
+    if not token:
+        reason = store_error or f"{GITLAB_EXTERNAL_TOKEN_KEY} is empty in {BSM_CREDENTIALS_FILE}"
         return {"success": False,
-                "error": store_error
-                or f"{GITLAB_EXTERNAL_TOKEN_KEY} is empty in {BSM_CREDENTIALS_FILE}"}
+                "error": f"No external GitLab API token: {reason}, and "
+                         f"{GITLAB_EXTERNAL_TEST_TOKEN_KEY} is not set in test_creds.yml. "
+                         f"{GITLAB_TOKEN_SETUP_HINT}"}
     connection = {
         "success": True,
         "error": "",
@@ -240,6 +248,7 @@ def external_connection(host: Any) -> Dict[str, Any]:
         "url": settings["url"],
         "api": f"{settings['url']}{GITLAB_API}",
         "headers": {"PRIVATE-TOKEN": token},
+        "token_source": token_source,
         "tls": tls,
         "project_ref": urllib.parse.quote(settings["project_path"], safe=""),
         "project_id": str(credentials.get(GITLAB_EXTERNAL_PROJECT_ID_KEY) or ""),

@@ -17,33 +17,40 @@ For automation, pipe the password through standard input:
 approved-secret-provider | ./setup_env.sh --creds-stdin
 ```
 
-## External GitLab verification token (optional)
+## External GitLab API token (gitlab_mode: external)
 
 With `gitlab_mode: external`, the cleanup checks `BSM_FVT_CLEANUP_V031` to
 `V033` ask the external GitLab API whether the Omnia project is gone, the
 group is kept and the Omnia token, trigger and CI/CD variables are removed.
-They need a token. They read `gitlab_api_token` of
-`build_stream_credentials.yml` first, but the cleanup deletes that store when
-`cleanup.cleanup_credentials` is `true` (the default), so there is nothing left
-to authenticate with.
-
-Put a personal access token with the `api` scope (the cleanup does not revoke
-it) in `test_creds.yml` as `external_gitlab_api_token`. It is used only when the
-BuildStream store is missing or its token is blank:
+They need a token. The cleanup deletes `build_stream_credentials.yml` and its
+key when `cleanup.cleanup_credentials` is `true` (the default), so configure the
+token in `test_creds.yml`, as `external_gitlab_api_token`, with the same script
+as the SSH password. Use a personal access token with the `api` scope (the
+cleanup does not revoke it):
 
 ```bash
-printf '%s' "$GITLAB_TOKEN" | python3 -m omnia_auto write-field \
-    --creds-path test_creds.yml --key-path .test_creds.key \
-    --field external_gitlab_api_token --value-stdin
+./setup_env.sh --set-gitlab-token                    # prompt; asks before replacing
+approved-secret-provider | ./setup_env.sh --gitlab-token-stdin
 ```
+
+`./setup_env.sh --set-creds` and `--update-creds` ask for it too when
+`build_stream_config.yml` on the OIM has `gitlab_mode: external`, and the
+credential status at the end of the script shows whether it is set.
 
 In the test pipeline, add `external_gitlab_api_token: <token>` to the File
 variable `<CLUSTER>_TEST_CREDS`; the pipeline places it as `test_creds.yml` and
 vault-encrypts it on the OIM.
 
-Without any token the three checks are reported as skipped (the remote state
-is unverified, never passed) while `cleanup_credentials` is `true`. A store
-that cannot be decrypted with `cleanup_credentials: false` still fails.
+Behaviour of V031 to V033:
+
+- The token of the BuildStream store is used first; `external_gitlab_api_token`
+  when the store is gone or its token is blank.
+- No token at all fails the check with `No external GitLab API token: ...` and
+  the command above. It is not skipped: without a token the remote state is not
+  evidenced.
+- A token that GitLab rejects (HTTP 401 or 403: invalid, expired or revoked)
+  fails the check with `GitLab rejected the token from <file>`.
+- With `gitlab_mode: hosted` the checks skip and no token is needed.
 
 ## Domain credentials
 

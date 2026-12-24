@@ -24,7 +24,7 @@ field is also explained by the comments in the file itself.
 | `gitlab.token_min_days_remaining` | no (default `30`) | External mode: the `gitlab_api_token` personal access token must stay valid for at least this many days; `0` = only an expired token fails |
 | `debug_mode` | no (default `true`) | `true` streams pipeline stage, cadence sync and cleanup playbook logs live; `false` prints `tail -f <log>` and status lines |
 | `cleanup.postgres_backup` | no (default `false`) | Passed to `--tags cleanup`; `false` deletes the Postgres data and volumes, `true` keeps them |
-| `cleanup.cleanup_credentials` | no (default `true`) | Passed to `--tags cleanup`; `true` deletes the BuildStream credentials, `false` keeps them; with an external GitLab the cleanup checks then use `external_gitlab_api_token` of `test_creds.yml` ([test_creds.md](test_creds.md)) or are skipped as unverified |
+| `cleanup.cleanup_credentials` | no (default `true`) | Passed to `--tags cleanup`; `true` deletes the BuildStream credentials, `false` keeps them; with an external GitLab the cleanup checks then need `external_gitlab_api_token` in `test_creds.yml` (`./setup_env.sh --set-gitlab-token`, see [test_creds.md](test_creds.md)) and fail without it |
 | `job_id` | NFT | Job the resilience NFTs inspect when they did not create one (the cancellation NFT commits `installation.catalog`) |
 | `nft_allow_*` | NFT | Explicit permission for each disruptive NFT operation (default `false`). `nft_allow_security_mutation` also enables the `log_query` fixture-log cases (one disposable job, synthetic `fvt_*.log` files and `job_stages` rows, reset at the end) |
 | `nft_recovery_timeout_seconds` | NFT | Recovery wait, integer >= 10 |

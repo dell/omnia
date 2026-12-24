@@ -30,12 +30,9 @@ import re
 import urllib.parse
 from typing import Any, Dict, List
 
-from omnia_auto import load_test_config
-
 from library.functions.probe_func import Probe, domain_output_path, summarize_probes
 from library.gitlab_external_helpers import days_until, gitlab_major_version, mode_is_ca_safe
 
-from .config_func import cleanup_settings
 from .execute_probe_func import data_path, domain_input_path, run_cmd
 from .gitlab_mode_func import (
     external_connection,
@@ -69,6 +66,7 @@ from ..vars.execute_vars import (
     GITLAB_PEM_CERT_MARKER,
     GITLAB_PEM_KEY_MARKER,
     GITLAB_TOKEN_SELF_PATH,
+    GITLAB_TOKEN_SETUP_HINT,
     GITLAB_USER_PATH,
     GITLAB_VERSION_PATH,
 )
@@ -456,43 +454,31 @@ def check_external_journal(host: Any) -> Dict[str, Any]:
 # OIM. Every check only reads state over the GitLab REST API with verified TLS.
 
 
-def _credentials_removed_by_cleanup(error: str) -> bool:
-    """Return True when the token is missing because the cleanup removed the credential store.
+def _cleanup_connection(host: Any, name: str):
+    """Return (connection, None), or (None, failed result) when the API cannot be used.
 
-    A blank token is the cleanup's own doing. A store that cannot be decrypted is too only when
-    ``cleanup.cleanup_credentials`` is true: the cleanup deletes the file and its key then.
+    The cleanup deletes the BuildStream credential store with ``cleanup_credentials: true``, so
+    these checks use the ``external_gitlab_api_token`` of test_creds.yml then. No token, or a
+    token that GitLab rejects (invalid, expired or revoked), fails the check with the way to
+    fix it: the remote state is not evidenced without one, so the check is neither skipped
+    nor passed.
     """
-    if "is empty" in error:
-        return True
-    return "Cannot decrypt" in error and cleanup_settings(load_test_config())["cleanup_credentials"]
-
-
-def _cleanup_api_or_local(host: Any, name: str):
-    """Return (connection, None), or (None, result) when the API cannot be used.
-
-    After cleanup with ``cleanup_credentials: true`` the ``gitlab_api_token`` is blanked, or the
-    credential store and its key are deleted, so the remote GitLab can no longer be queried
-    with it. A token in test_creds.yml (``external_gitlab_api_token``) is used instead when
-    there is one. Without any token, the missing store is local evidence, not evidence of the
-    remote state, so the check is returned as ``skipped`` (unverified) instead of passed or
-    failed; the caller must skip the test rather than report a result.
-    """
-    connection = external_connection(host)
-    if connection["success"]:
-        return connection, None
-    if _credentials_removed_by_cleanup(connection.get("error", "")):
-        reason = ("the BuildStream credential store was removed by the cleanup "
-                  "(cleanup_credentials: true) and test_creds.yml has no "
-                  "external_gitlab_api_token; remote GitLab state cannot be verified")
-        result = summarize_probes(name, [("Remote GitLab state", f"UNVERIFIED ({reason})", True)])
-        result.update(skipped=True, skip_reason=reason)
+    connection, result = _connection(host, name)
+    if result is not None:
         return None, result
-    return None, _failed(name, "External GitLab connection", connection["error"])
+    response = _api_get(connection, "/personal_access_tokens/self")
+    if response.get("status") in (401, 403):
+        return None, _failed(
+            name, "External GitLab token",
+            f"GitLab rejected the token from {connection.get('token_source', 'the token store')} "
+            f"(HTTP {response['status']}): it is invalid, expired or revoked. "
+            f"{GITLAB_TOKEN_SETUP_HINT}")
+    return connection, None
 
 
 def check_external_project_removed(host: Any) -> Dict[str, Any]:
     """Verify the Omnia-owned project was permanently deleted from the external GitLab."""
-    connection, result = _cleanup_api_or_local(host, "external_cleanup_project_removed")
+    connection, result = _cleanup_connection(host, "external_cleanup_project_removed")
     if result is not None:
         return result
     settings = connection["settings"]
@@ -515,7 +501,7 @@ def check_external_project_removed(host: Any) -> Dict[str, Any]:
 
 def check_external_namespace_preserved(host: Any) -> Dict[str, Any]:
     """Verify the pre-existing group/namespace was NOT removed by the cleanup."""
-    connection, result = _cleanup_api_or_local(host, "external_cleanup_namespace_preserved")
+    connection, result = _cleanup_connection(host, "external_cleanup_namespace_preserved")
     if result is not None:
         return result
     namespace = connection["settings"]["namespace"]
@@ -534,7 +520,7 @@ def check_external_ci_resources_removed(host: Any) -> Dict[str, Any]:
     When the project was deleted they are removed with it; when an adopted
     project is preserved they must be gone from it one by one.
     """
-    connection, result = _cleanup_api_or_local(host, "external_cleanup_ci_resources_removed")
+    connection, result = _cleanup_connection(host, "external_cleanup_ci_resources_removed")
     if result is not None:
         return result
     project = _project(connection)
