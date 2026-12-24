@@ -46,6 +46,7 @@ _SPEC = importlib.util.spec_from_file_location("bsm_fvt_mapping_reader", _READER
 MAPPING_READER = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(MAPPING_READER)
 
+_IDENTITY_KEYS = ("SYSTEM_OIM_HOSTNAME", "SYSTEM_ADMIN_NIC_IPV6")
 _QUADLET = f"{QUADLET_DIR}/{BSM_CONTAINER_NAME}.container"
 _PREPARE_HINT = f"{BUILD_STREAM_STATUS_FILE} is missing: run build_stream.yml --tags prepare"
 
@@ -133,7 +134,9 @@ def check_watcher_identity(host: Any) -> Dict[str, Any]:
         return _skip(name, f"{PLAYBOOK_WATCHER_SERVICE_NAME} is not deployed")
     env = dict(word.partition("=")[::2] for word in shlex.split(unit) if "=" in word)
     env_format = "'{{range .Config.Env}}{{println .}}{{end}}'"
-    api = _run(host, f"podman inspect {BSM_CONTAINER_NAME} --format {env_format}")
+    # Only the two identity keys leave the container; the secrets in its environment stay there.
+    api = _run(host, f"podman inspect {BSM_CONTAINER_NAME} --format {env_format}"
+                     f" | grep -E '^({'|'.join(_IDENTITY_KEYS)})='")
     api_env = dict(line.partition("=")[::2] for line in api.splitlines() if "=" in line)
     want = {
         "SYSTEM_OIM_HOSTNAME": _env(host, "SYSTEM_OIM_HOSTNAME"),

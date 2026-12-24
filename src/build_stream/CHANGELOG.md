@@ -63,6 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   different values in both fail naming both fields. Hostnames, IPv4 and unbracketed IPv6 values are
   accepted (ER-BSM-006 FR-8.1). It previously read `build_stream_config.yml`, whose schema does not
   allow the field.
+- Build Stream FVT library: the GitLab root token is now `gitlab_root_token` (the personal access
+  token the product playbooks send as `PRIVATE-TOKEN`) instead of `gitlab_root_password`, which
+  GitLab rejects with HTTP 401 as a token; this applies to every FVT caller, including the project
+  checks. The runner network probe reads the token from the vault on the OIM and pipes it into the
+  ssh call there, so it also works in a remote FVT run and never reaches the tester's machine.
 - omnia_build_stream and postgres, whose quadlet `Image=` already uses the
   pinned reference, are now also pulled by tag and digest
   (`name:tag@sha256:...`), so the pinned image is present before the service

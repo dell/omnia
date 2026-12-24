@@ -25,8 +25,6 @@ SSH uses the key and the pinned host key that build_stream.yml sets up
 
 import shlex
 import ssl
-import subprocess  # nosec B404 - fixed ssh argv, token passed on stdin
-from types import SimpleNamespace
 from typing import Any, Dict
 
 from omnia_auto import read_remote_yaml, run_on_host
@@ -74,17 +72,19 @@ def get_gitlab_config(host) -> Dict[str, str]:
     return values
 
 
-def ssh_to_gitlab(host, cmd: str, stdin_text: str = "") -> Dict[str, Any]:
+def ssh_to_gitlab(host, cmd: str, vault_token: bool = False) -> Dict[str, Any]:
     """Run a command on the GitLab server via SSH from the OIM.
 
     Uses the OIM -> GitLab key and the pinned host key that build_stream.yml
-    installs (BatchMode, strict host key checking). ``stdin_text`` is piped to
-    the remote command, so secrets can reach it without a command line.
+    installs (BatchMode, strict host key checking). Always runs on the target
+    OIM through ``run_on_host``, also in a remote FVT run. With ``vault_token``
+    the GitLab root token is read from the vault on the OIM and piped to the
+    remote command's stdin; it never reaches the test process or a command line.
 
     Args:
         host: Testinfra host connection.
         cmd: Command to run on the GitLab server.
-        stdin_text: Optional text written to the remote command's stdin.
+        vault_token: Pipe the vault GitLab root token to the remote command's stdin.
 
     Returns:
         Dict with keys: success, stdout, error.
@@ -111,13 +111,21 @@ def ssh_to_gitlab(host, cmd: str, stdin_text: str = "") -> Dict[str, Any]:
         gitlab_host=shlex.quote(gitlab_host),
         cmd=shlex.quote(cmd),
     )
-    if stdin_text:
-        argv = ["ssh", "-i", GITLAB_SSH_KEY, "-o", "BatchMode=yes",
-                "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={GITLAB_KNOWN_HOSTS}",
-                "-o", "ConnectTimeout=10", f"{gitlab_user}@{gitlab_host}", cmd]
-        proc = subprocess.run(  # nosec B603 - fixed ssh argv, the remote command is one argument
-            argv, input=stdin_text, capture_output=True, text=True, check=False)
-        result = SimpleNamespace(rc=proc.returncode, stdout=proc.stdout)
+    if vault_token:
+        input_path = resolve_build_stream_input_path(host)
+        script = CMDS["ssh_to_gitlab_vault_token"].format(
+            cred=shlex.quote(f"{input_path}/build_stream_credentials.yml"),
+            vault_key=shlex.quote(f"{input_path}/.build_stream_credentials_key"),
+            ssh=ssh_cmd,
+        )
+        result = run_on_host(host, f"bash -c {shlex.quote(script)}")
+        if result.rc == 3:
+            return {
+                "success": False,
+                "stdout": "",
+                "error": ("gitlab_root_token could not be read from build_stream_credentials.yml "
+                          "on the OIM (vault key or token missing)."),
+            }
     else:
         result = run_on_host(host, ssh_cmd)
 

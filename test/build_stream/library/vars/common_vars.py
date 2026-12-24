@@ -561,6 +561,15 @@ CMDS: Dict[str, str] = {
         " -o UserKnownHostsFile={known_hosts}"
         " -o ConnectTimeout=10 {gitlab_user}@{gitlab_host} {cmd} 2>/dev/null"
     ),
+    # Runs on the OIM: the GitLab root token is read from the vault into a shell variable
+    # and piped (printf is a builtin) into the ssh call, so it never leaves the OIM and
+    # never appears in an argument list. Exit 3: the token is missing or unreadable.
+    "ssh_to_gitlab_vault_token": (
+        "TOKEN=$(ansible-vault view {cred} --vault-password-file {vault_key} 2>/dev/null"
+        " | sed -n 's/^gitlab_root_token:[[:space:]]*//p' | tr -d \"'\\\"\")\n"
+        "[ -n \"$TOKEN\" ] || exit 3\n"
+        "printf '%s\\n' \"$TOKEN\" | {ssh}"
+    ),
 
     # --- System ---
     "nproc_cmd": "nproc 2>/dev/null",
