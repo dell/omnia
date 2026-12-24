@@ -82,7 +82,7 @@ def registry():
     return {
         "registry_type": "harbor",
         "registry_protocol": "https",
-        "registry_hostname": "192.0.2.10",
+        "registry_host": "192.0.2.10",
         "registry_port": 443,
         "namespace_name": "hpc-images",
         "auth_type": "basic",
@@ -125,8 +125,8 @@ def test_external_registry_section_is_optional_and_valid(valid_config):
     [
         ("registry_type", "quay"),
         ("registry_protocol", "ftp"),
-        ("registry_hostname", "harbor example.com"),
-        ("registry_hostname", "harbor.example.com/path"),
+        ("registry_host", "harbor example.com"),
+        ("registry_host", "harbor.example.com/path"),
         ("registry_port", 0),
         ("registry_port", "443"),
         ("namespace_name", "HPC-Images"),
@@ -142,7 +142,7 @@ def test_external_registry_rejects_invalid_values(valid_config, field, value):
 
 
 @pytest.mark.parametrize(
-    "field", ["registry_type", "registry_protocol", "registry_hostname", "namespace_name", "auth_type"]
+    "field", ["registry_type", "registry_protocol", "registry_host", "namespace_name", "auth_type"]
 )
 def test_external_registry_required_fields_and_unknown_keys(valid_config, field):
     del valid_config["external_oci_registry"][field]
@@ -171,9 +171,40 @@ def test_https_with_tls_verify_false_is_a_warning(valid_config, caplog):
 
 
 def test_hostname_rejects_empty_labels(valid_config):
-    valid_config["external_oci_registry"]["registry_hostname"] = "harbor..example.com"
+    valid_config["external_oci_registry"]["registry_host"] = "harbor..example.com"
     errors = CONFIG_VALIDATOR.validate(valid_config)
-    assert any("registry_hostname" in error for error in errors)
+    assert any("registry_host" in error and "not a valid host" in error for error in errors)
+
+
+@pytest.mark.parametrize("host", ["fd00::90", "2001:db8::1", "harbor.site.example", "192.0.2.10"])
+def test_external_registry_host_valid_forms_accepted(valid_config, host):
+    """AC-007 / TC-UT-006: Hostname, IPv4, and IPv6 (global/unique-local) are accepted."""
+    valid_config["external_oci_registry"]["registry_host"] = host
+    assert _validate(valid_config, "image_build_config.json") == []
+    assert CONFIG_VALIDATOR.validate(valid_config) == []
+
+
+def test_bracketed_ipv6_host_rejected(valid_config):
+    """AC-007 / TC-UT-006: Bracketed IPv6 is accepted by schema but rejected by validator with dedicated message."""
+    valid_config["external_oci_registry"]["registry_host"] = "[fd00::90]"
+    assert _validate(valid_config, "image_build_config.json") == []
+    errors = CONFIG_VALIDATOR.validate(valid_config)
+    assert any("given without brackets" in error for error in errors)
+
+
+@pytest.mark.parametrize("host", ["fe80::1", "::1", "::", "ff02::1", "::ffff:192.0.2.1"])
+def test_unsupported_ipv6_class_rejected(valid_config, host):
+    """AC-007 / TC-UT-006: Non-global unicast and non-unique-local IPv6 addresses are rejected."""
+    valid_config["external_oci_registry"]["registry_host"] = host
+    errors = CONFIG_VALIDATOR.validate(valid_config)
+    assert any("global unicast or unique-local IPv6 address" in error for error in errors)
+
+
+def test_malformed_host_rejected(valid_config):
+    """AC-007 / TC-UT-006: Malformed colon form is rejected stating not a valid host."""
+    valid_config["external_oci_registry"]["registry_host"] = "fd00:::90"
+    errors = CONFIG_VALIDATOR.validate(valid_config)
+    assert any("not a valid host" in error for error in errors)
 
 
 @pytest.mark.parametrize(
@@ -453,3 +484,68 @@ def test_regctl_install_reinstalls_on_checksum_mismatch():
         installs = [t["ansible.builtin.get_url"] for t in leaves
                     if "checksum" in t.get("ansible.builtin.get_url", {})]
         assert installs and all(module.get("force") for module in installs), relative
+
+
+def test_endpoint_and_reference_construction_brackets_ipv6():
+    """AC-007: Registry URL and reference bracket IPv6 literals and leave hostname/IPv4 unchanged."""
+    tasks = yaml.safe_load((ROLE_DIR / "tasks/check_oci_registry_endpoint.yml").read_text(encoding="utf-8"))
+    format_task = next(
+        t for t in tasks if t.get("name") == "Format external OCI registry host for URLs and references"
+    )
+    build_task = next(
+        t for t in tasks if t.get("name") == "Build external OCI registry endpoint and reference host"
+    )
+    host_url_tmpl = format_task["ansible.builtin.set_fact"]["_ext_oci_host_url"].strip()
+    base_url_tmpl = build_task["ansible.builtin.set_fact"]["_ext_oci_base_url"].strip()
+    host_ref_tmpl = build_task["ansible.builtin.set_fact"]["_ext_oci_host_ref"].strip()
+
+    env = jinja2.Environment()
+    default_ports = {"https": 443, "http": 80}
+
+    # Scenario 1: IPv6 host with non-default port 5443
+    ctx1 = {
+        "_ext_oci_protocol": "https",
+        "_ext_oci_host": "fd00::90",
+        "_ext_oci_port": 5443,
+        "ext_oci_default_ports": default_ports,
+    }
+    ctx1["_ext_oci_host_url"] = env.from_string(host_url_tmpl).render(ctx1)
+    assert env.from_string(base_url_tmpl).render(ctx1) == "https://[fd00::90]:5443"
+    assert env.from_string(host_ref_tmpl).render(ctx1) == "[fd00::90]:5443"
+
+    # Scenario 2: IPv6 host with default port 443
+    ctx2 = {
+        "_ext_oci_protocol": "https",
+        "_ext_oci_host": "fd00::90",
+        "_ext_oci_port": 443,
+        "ext_oci_default_ports": default_ports,
+    }
+    ctx2["_ext_oci_host_url"] = env.from_string(host_url_tmpl).render(ctx2)
+    assert env.from_string(base_url_tmpl).render(ctx2) == "https://[fd00::90]:443"
+    assert env.from_string(host_ref_tmpl).render(ctx2) == "[fd00::90]"
+
+    # Scenario 3: Hostname with default port 443
+    ctx3 = {
+        "_ext_oci_protocol": "https",
+        "_ext_oci_host": "harbor.site.example",
+        "_ext_oci_port": 443,
+        "ext_oci_default_ports": default_ports,
+    }
+    ctx3["_ext_oci_host_url"] = env.from_string(host_url_tmpl).render(ctx3)
+    assert env.from_string(base_url_tmpl).render(ctx3) == "https://harbor.site.example:443"
+    assert env.from_string(host_ref_tmpl).render(ctx3) == "harbor.site.example"
+
+
+def test_tls_failure_message_names_host_and_suggests_hostname():
+    """AC-007: TLS verification failure message names the configured host and suggests using the hostname."""
+    role_vars = yaml.safe_load((ROLE_DIR / "vars/main.yml").read_text(encoding="utf-8"))
+    msg_template = role_vars["ext_oci_tls_fail_msg"]
+    env = jinja2.Environment()
+    ctx = {
+        "_ext_oci_base_url": "https://[fd00::90]:443",
+        "_ext_oci_host": "fd00::90",
+    }
+    rendered = env.from_string(msg_template).render(ctx)
+    assert "TLS verification failed for https://[fd00::90]:443" in rendered
+    assert "configured host: 'fd00::90'" in rendered
+    assert "configure registry_host with the registry's DNS hostname" in rendered
