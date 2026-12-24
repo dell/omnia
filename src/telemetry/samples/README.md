@@ -77,6 +77,7 @@ all:
 - `kube_vip_group`: Contains kube-vip host with ansible_host and ansible_user
 - Functional groups: Service groups (service_kube_*, slurm_*) with node attributes
 - Node attributes: `ansible_host`, `bmc_ip`, `service_tag`, `group_name`
+- Optional node attribute: `admin_ipv6` (admin-network IPv6 address of a Slurm node). When set and reachable from the service cluster pods, the LDMS aggregator connects to the node's sampler over IPv6; otherwise `ansible_host` is used. LDMS stays qualified on IPv4 (see `roles/deploy_ldms/README.md`).
 
 ### csm_observability_values.yml
 ```yaml

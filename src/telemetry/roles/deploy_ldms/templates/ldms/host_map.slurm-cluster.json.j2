@@ -17,10 +17,14 @@
 {% else %}
 {% set ldms_subrole = 'Unknown' %}
 {% endif %}
+{# Slurm nodes with an admin IPv6 address use the literal address chosen by
+   select_node_address_family.yml (IPv6 is written unbracketed because ldmsd
+   passes host= to getaddrinfo()). Every other node keeps its ansible_host. #}
+{% set node_address = (_ldms_node_address_map | default({})).get(host_name) or hostvars[host_name].ansible_host | default(host_name) %}
     {
         "hostname": "{{ host_name }}.{{ hostvars['localhost']['domain_name'] | default('localdomain') }}",
-        "hostaddr": "{{ hostvars[host_name].ansible_host | default(host_name) }}",
-        "ip_address": "{{ hostvars[host_name].ansible_host | default(host_name) }}",
+        "hostaddr": "{{ node_address }}",
+        "ip_address": "{{ node_address }}",
         "subrole": "{{ ldms_subrole }}"
     }{% if not loop.last %},{% endif %}
 {% endfor %}
