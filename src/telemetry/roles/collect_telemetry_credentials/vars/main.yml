@@ -43,13 +43,13 @@ telemetry_cred_config:
     - password: csi_password
       condition: "{{ (telemetry_config.telemetry_sources.powerscale.metrics_enabled | default(false) | bool) or (telemetry_config.telemetry_sources.powerscale.logs_enabled | default(false) | bool) }}"  # noqa: yaml[line-length]
     - username: ufm_username
-      condition: "{{ telemetry_config.telemetry_sources.ufm.metrics_enabled | default(false) | bool }}"
+      condition: "{{ (telemetry_config.telemetry_sources.ufm.metrics_enabled | default(false) | bool) and (telemetry_config.ufm_configuration.auth_mode | default('basic') == 'basic') }}"  # noqa: yaml[line-length]
     - password: ufm_password
-      condition: "{{ telemetry_config.telemetry_sources.ufm.metrics_enabled | default(false) | bool }}"
+      condition: "{{ (telemetry_config.telemetry_sources.ufm.metrics_enabled | default(false) | bool) and (telemetry_config.ufm_configuration.auth_mode | default('basic') == 'basic') }}"  # noqa: yaml[line-length]
     - username: vast_username
-      condition: "{{ telemetry_config.telemetry_sources.vast.metrics_enabled | default(false) | bool }}"
+      condition: "{{ (telemetry_config.telemetry_sources.vast.metrics_enabled | default(false) | bool) and (telemetry_config.vast_configuration.auth_mode | default('basic') == 'basic') }}"  # noqa: yaml[line-length]
     - password: vast_password
-      condition: "{{ telemetry_config.telemetry_sources.vast.metrics_enabled | default(false) | bool }}"
+      condition: "{{ (telemetry_config.telemetry_sources.vast.metrics_enabled | default(false) | bool) and (telemetry_config.vast_configuration.auth_mode | default('basic') == 'basic') }}"  # noqa: yaml[line-length]
 
 # Messages
 telemetry_mandatory_warning_msg: "WARNING: The following are mandatory telemetry credentials and cannot be left empty."
