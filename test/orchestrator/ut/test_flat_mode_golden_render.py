@@ -65,6 +65,7 @@ def _environment() -> Environment:
         loader=FileSystemLoader(str(TEMPLATES)),
         undefined=StrictUndefined,
         keep_trailing_newline=True,
+        trim_blocks=True,
     )
     environment.filters["bool"] = _ansible_bool
     environment.filters["quote"] = lambda value: shlex.quote(str(value))
