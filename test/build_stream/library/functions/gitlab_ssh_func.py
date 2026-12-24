@@ -72,15 +72,19 @@ def get_gitlab_config(host) -> Dict[str, str]:
     return values
 
 
-def ssh_to_gitlab(host, cmd: str) -> Dict[str, Any]:
+def ssh_to_gitlab(host, cmd: str, vault_token: bool = False) -> Dict[str, Any]:
     """Run a command on the GitLab server via SSH from the OIM.
 
     Uses the OIM -> GitLab key and the pinned host key that build_stream.yml
-    installs (BatchMode, strict host key checking).
+    installs (BatchMode, strict host key checking). Always runs on the target
+    OIM through ``run_on_host``, also in a remote FVT run. With ``vault_token``
+    the GitLab root token is read from the vault on the OIM and piped to the
+    remote command's stdin; it never reaches the test process or a command line.
 
     Args:
         host: Testinfra host connection.
         cmd: Command to run on the GitLab server.
+        vault_token: Pipe the vault GitLab root token to the remote command's stdin.
 
     Returns:
         Dict with keys: success, stdout, error.
@@ -107,7 +111,23 @@ def ssh_to_gitlab(host, cmd: str) -> Dict[str, Any]:
         gitlab_host=shlex.quote(gitlab_host),
         cmd=shlex.quote(cmd),
     )
-    result = run_on_host(host, ssh_cmd)
+    if vault_token:
+        input_path = resolve_build_stream_input_path(host)
+        script = CMDS["ssh_to_gitlab_vault_token"].format(
+            cred=shlex.quote(f"{input_path}/build_stream_credentials.yml"),
+            vault_key=shlex.quote(f"{input_path}/.build_stream_credentials_key"),
+            ssh=ssh_cmd,
+        )
+        result = run_on_host(host, f"bash -c {shlex.quote(script)}")
+        if result.rc == 3:
+            return {
+                "success": False,
+                "stdout": "",
+                "error": ("gitlab_root_token could not be read from build_stream_credentials.yml "
+                          "on the OIM (vault key or token missing)."),
+            }
+    else:
+        result = run_on_host(host, ssh_cmd)
 
     if result.rc == 0:
         return {
@@ -194,7 +214,9 @@ def get_gitlab_root_token(host) -> Dict[str, Any]:
             ),
         }
 
-    # Parse the decrypted YAML to extract gitlab_root_password
+    # Parse the decrypted YAML to extract gitlab_root_token. The API accepts the
+    # personal access token the deployment stores there; gitlab_root_password is
+    # the root login and is rejected with HTTP 401 as a PRIVATE-TOKEN.
     try:
         import yaml
         credentials = yaml.safe_load(decrypt_result.stdout)
@@ -205,12 +227,12 @@ def get_gitlab_root_token(host) -> Dict[str, Any]:
                 "error": "Decrypted credentials are not a dictionary",
             }
 
-        token = credentials.get("gitlab_root_password", "")
+        token = credentials.get("gitlab_root_token", "")
         if not token:
             return {
                 "success": False,
                 "token": "",
-                "error": "gitlab_root_password not found in credentials",
+                "error": "gitlab_root_token not found in credentials",
             }
 
         return {
