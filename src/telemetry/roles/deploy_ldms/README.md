@@ -11,6 +11,35 @@ Deploys LDMS (Lightweight Distributed Metric Service) for HPC telemetry collecti
 
 See `vars/main.yml` and `defaults/main.yml` for configurable variables.
 
+## IPv6 (dual-stack) support
+
+LDMS runs on the admin network. The aggregator pods reach each Slurm node at its
+inventory `ansible_host` (admin IPv4 address) and the sampler listens on the
+ANY address (`[::]` when IPv6 is enabled).
+
+- **IPv4-only inventories and IPv4-only service clusters** behave exactly as
+  before.
+- **InfiniBand-only IPv6** (`ib_addr_mode`, `IB_IPV6`) does not make LDMS IPv6:
+  the aggregator runs on service cluster nodes that have no InfiniBand
+  interface, so LDMS stays on the admin IPv4 network. A Slurm node keeps
+  reporting when its admin IPv4 address is reachable from the pod network on the
+  sampler port, `net.ipv6.bindv6only=0`, and LDMS is at least 4.5.4 on hosts or
+  pods with IPv6 disabled.
+- **Admin-network IPv6**: add an optional `admin_ipv6` attribute to a node in the
+  cluster inventory (or use an IPv6 literal as `ansible_host`). IPv6 is used for
+  that node only when a service cluster node has an IPv6 pod CIDR and a probe
+  pod reaches `[admin_ipv6]:22` from the pod network; otherwise the admin IPv4
+  address is used. The literal address, not a host name, is written to
+  `host_map.slurm-cluster.json`, because ldmsd resolves `host=` to a single
+  address with no fallback. A node with no reachable IPv6 address and no IPv4
+  address is skipped with reason `ipv6_unreachable_from_pods`, and a node whose
+  `net.ipv6.bindv6only` is 1 is skipped with reason `bindv6only_ipv4_rejected`
+  unless its IPv6 address is selected. The chosen family per node is recorded in
+  `telemetry_status.yml` under `ldms_node_addresses`.
+- When the service cluster has IPv6 pod CIDRs, the aggregator and store Services
+  use `ipFamilyPolicy: PreferDualStack` and the Vector-LDMS API listener binds
+  `[::]` instead of `0.0.0.0`.
+
 ## Dependencies
 
 None.

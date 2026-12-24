@@ -2,7 +2,7 @@
 
 # Check LDMS_REPO variable
 if [ -z "$LDMS_REPO" ] ; then
-    echo "Set path to your clone of https://github.com/ovis-hpc/ovis.git:
+    echo "Set path to your clone of https://github.com/ovis-hpc/ldms.git:
 Run command: export LDMS_REPO=<PATH_TO_LDMS_CLONE>
 "
     exit 1
