@@ -45,7 +45,7 @@
          or ('://[' in (oci_ingest_s3_endpoint | default('')))
          or ('[' in (oci_ingest_s3_endpoint | default(''))) }}
     _oci_imgbm_status_path: >-
-      {{ omnia_data_path | default('/opt/omnia') }}/image_build_manager/output/{{ project_name | default('project_default') }}/build_status.yml
+      {{ omnia_data_path }}/image_build_manager/output/{{ project_name }}/build_status.yml
 
 - name: Check for Image Build Manager build_status.yml when S3 host is IPv6
   ansible.builtin.stat:
