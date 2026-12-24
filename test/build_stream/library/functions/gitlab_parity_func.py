@@ -566,10 +566,11 @@ def check_gitlab_hosted_external_parity(
         ("Parity verification", "BLOCKED: missing multi-mode validate run data", False),
     ]
     result = summarize_probes("gitlab_hosted_external_parity", probes)
-    result["blocked_reason"] = (
-        "needs validate run artifacts of both hosted and external GitLab; "
-        f"hosted: {h_found}, external: {e_found}"
-    )
+    if hosted_data if active_mode == "hosted" else external_data:
+        result["blocked_reason"] = (
+            "needs validate run artifacts of both hosted and external GitLab; "
+            f"hosted: {h_found}, external: {e_found}"
+        )
     return result
 
 
