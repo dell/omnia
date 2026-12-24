@@ -358,3 +358,15 @@ def test_fvt_flat_pool_candidate_is_aligned_and_avoids_reserved_addresses():
     assert candidate == "192.168.10.16/29"
     assert ipaddress.IPv4Network(candidate).subnet_of(subnet)
     assert precheck._free_flat_pool(ipaddress.IPv4Network("192.168.10.0/29"), set()) is None  # pylint: disable=protected-access
+
+
+def test_duplicate_pool_names_are_rejected_at_input_time(tmp_path):
+    """ORCH_UT_644 (AC-030): two pools with the same name fail validation before any change."""
+    pools = [
+        {"name": "main", "addresses": ["192.168.10.200/29"]},
+        {"name": "main", "addresses": ["192.168.10.208/29"], "auto_assign": False},
+    ]
+    errors = _errors(tmp_path, pools)
+    assert any("main" in error and "more than once" in error for error in errors)
+    (tmp_path / "ok").mkdir()
+    assert not _errors(tmp_path / "ok", [pools[0], {**pools[1], "name": "extra"}])

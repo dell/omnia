@@ -473,7 +473,7 @@ def _check_pool_settings(
     errors: list[str],
     logger: Logger | None,
 ) -> None:
-    """Reject host bits in an address CIDR and more than one automatically assigned pool."""
+    """Reject host bits in an address CIDR, duplicate pool names and more than one automatic pool."""
     for field, text in entries:
         if not (isinstance(text, str) and "/" in text and parse_ipv4_range_or_cidr(text)):
             continue
@@ -487,6 +487,10 @@ def _check_pool_settings(
     pools = cluster.get("pod_external_ip_ranges")
     if not isinstance(pools, list):
         return
+    names = [pool["name"] for pool in pools if isinstance(pool, dict) and isinstance(pool.get("name"), str)]
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        record_error(errors, logger, msg.omnia_external_pool_duplicate_name_msg(cluster_name, duplicates))
     automatic = [
         str(pool.get("name", index + 1))
         for index, pool in enumerate(pools)

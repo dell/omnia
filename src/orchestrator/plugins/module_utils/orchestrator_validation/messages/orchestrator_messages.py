@@ -802,6 +802,14 @@ def omnia_external_pool_host_bits_msg(cluster: str, field: str, value: str, cano
     )
 
 
+def omnia_external_pool_duplicate_name_msg(cluster: str, names: list[str]) -> str:
+    """Return a message for pools that share a name."""
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' pod_external_ip_ranges: pool name(s) "
+        f"{', '.join(names)} are used more than once; every pool needs a unique name."
+    )
+
+
 def omnia_external_pool_multiple_auto_assign_msg(cluster: str, names: list[str]) -> str:
     """Return a message for more than one pool that is assigned addresses automatically."""
     return (
