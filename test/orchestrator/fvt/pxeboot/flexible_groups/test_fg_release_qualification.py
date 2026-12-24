@@ -36,6 +36,7 @@ from library.vars import TEST_CASES as TC
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_release_matrix
 @pytest.mark.fvt
 @pytest.mark.order(42710)
 def test_fg_release_qualification_single_build(host):
@@ -47,6 +48,7 @@ def test_fg_release_qualification_single_build(host):
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_release_matrix
 @pytest.mark.fvt
 @pytest.mark.order(42711)
 def test_fg_pipeline_evidence_dual_gitlab(host):

@@ -554,7 +554,8 @@ def check_fg_integration_matrix(host) -> Dict[str, Any]:
             )
 
         catalog = _resolve_catalog(host)
-        layers = catalog.get("functionallayer", []) if catalog else []
+        catalog_body = catalog.get("catalog", catalog) if catalog else {}
+        layers = catalog_body.get("functionallayer", [])
         catalog_fgs = {
             layer["name"]
             for layer in layers
@@ -673,5 +674,125 @@ def check_fg_integration_matrix(host) -> Dict[str, Any]:
         detail = "; ".join(outcome.findings) if outcome.findings else ""
 
         return runtime_result(is_success, summary, fields, detail)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)
+
+
+def _catalog_build_identity(catalog_body: Dict[str, Any]) -> str:
+    """Return the Image Build Manager catalog-mode build identity ``<identifier>-v<version>``."""
+    identifier = str(catalog_body.get("identifier") or "").strip()
+    version = str(catalog_body.get("version") or "").strip()
+    return f"{identifier}-v{version}" if identifier and version else ""
+
+
+def check_fg_active_deployment_cell(host) -> Dict[str, Any]:
+    """TC-FVT-011 (live cell): evaluate only the combination and architecture deployed now.
+
+    The full matrix check (``check_fg_integration_matrix``) needs evidence for every
+    combination and architecture on one build. This check evaluates just the deployment
+    that is running on the target, measured live, so a single-environment lab can verify it.
+    Missing evidence for other cells is not part of this check and is never reported as passed.
+    """
+    summary = "Flexible group live deployment cell evaluation"
+    try:
+        context = load_runtime_context(host)
+        all_rows = context.get("rows", [])
+        if not all_rows:
+            return runtime_result(
+                False, summary, [("Deployed nodes", 0)],
+                "No deployed nodes found in runtime context: not evidenced",
+            )
+
+        catalog = _resolve_catalog(host)
+        catalog_body = catalog.get("catalog", catalog) if catalog else {}
+        image_build_config = _resolve_image_build_config(host)
+        functional_groups_source = (
+            image_build_config.get("functional_groups_source") if image_build_config else None
+        )
+        build_status = _resolve_build_status(host)
+        build_id = (
+            (build_status.get("build_id") if build_status else None)
+            or os.getenv("OMNIA_BUILD_ID", "").strip()
+            or os.getenv("OMNIA_CANDIDATE_BUILD_ID", "").strip()
+            or (
+                _catalog_build_identity(catalog_body)
+                if functional_groups_source == "catalog" else ""
+            )
+        )
+        if not build_id:
+            return runtime_result(
+                False, summary, [("Candidate Build ID", "missing")],
+                "Build identity is missing: build_status.yml has no build_id, OMNIA_BUILD_ID is "
+                "not set and the build is not a catalog-mode build: not evidenced",
+            )
+
+        catalog_fgs = {
+            layer["name"]
+            for layer in catalog_body.get("functionallayer", [])
+            if is_flexible_group_name(layer.get("name", ""))
+        }
+        package_groups = _resolve_package_groups(host)
+        pg_fgs = (
+            set((package_groups.get("functional_groups") or {}).keys())
+            if package_groups else set()
+        )
+        active_roles = [
+            r.get("EXPECTED_FUNCTIONAL_GROUP", "")
+            for r in all_rows if r.get("EXPECTED_FUNCTIONAL_GROUP")
+        ]
+        active_comb = classify_deployment_combination(
+            active_roles, catalog_fgs, pg_fgs, functional_groups_source
+        )
+        if active_comb not in DEPLOYMENT_COMBINATIONS:
+            return runtime_result(
+                False, summary,
+                [("Candidate Build ID", build_id), ("Active Deployment Combination", active_comb)],
+                f"No flexible group deployment is active (classified '{active_comb}'): "
+                "not evidenced",
+            )
+
+        active_archs: Set[str] = set()
+        for r in all_rows:
+            arch, _, _ = parse_fg_identity(r.get("EXPECTED_FUNCTIONAL_GROUP", ""))
+            if arch in SUPPORTED_ARCHITECTURES:
+                active_archs.add(arch)
+        active_archs = active_archs or {"x86_64"}
+
+        stages = _measure_active_stages(
+            host, all_rows, catalog, package_groups, build_status, functional_groups_source
+        )
+        group_build_ids = _extract_build_ids(build_status)
+        role_build_ids = {group_build_ids[r] for r in active_roles if r in group_build_ids}
+        cell_build_id = next(iter(role_build_ids)) if len(role_build_ids) == 1 else build_id
+
+        fields: List[Tuple[str, Any]] = [
+            ("Candidate Build ID", build_id),
+            ("Active Deployment Combination", active_comb),
+        ]
+        if len(role_build_ids) > 1 or cell_build_id != build_id:
+            return runtime_result(
+                False, summary, fields,
+                "Mixed-build evidence detected: the deployed groups were not built on the "
+                f"candidate build ({sorted(role_build_ids) or cell_build_id}): not accepted",
+            )
+
+        runs = [
+            evaluate_matrix_combination(
+                combination=active_comb, architecture=arch, build_id=build_id,
+                environment_available=True, stage_outcomes=stages,
+            )
+            for arch in sorted(active_archs)
+        ]
+        for run in runs:
+            symbol = "✓" if run.verdict == VERDICT_PASSED else (
+                "⚠" if run.verdict == VERDICT_NOT_EVIDENCED else "✗")
+            fields.append((f"  {run.combination} ({run.architecture})", f"{symbol} {run.verdict}"))
+            for stage, outcome in run.stages.items():
+                fields.append((f"    {stage}", str(outcome)))
+        findings = [f for run in runs for f in run.findings]
+        return runtime_result(
+            all(run.verdict == VERDICT_PASSED for run in runs),
+            summary, fields, "; ".join(findings),
+        )
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)

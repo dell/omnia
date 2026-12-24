@@ -114,6 +114,10 @@ def load_svt_config(theme: str) -> Dict[str, Any]:
         raise ConfigError(CONFIG_MSGS["cleanup_moved"].format(theme_path=path, path=INPUTS_FILE))
     if "use_discovery_mapping" in data:
         _require_bool(data["use_discovery_mapping"], "use_discovery_mapping", path)
+    for fg_gate in ("enable_fg_aarch64", "enable_fg_scale",
+                    "enable_fg_cross_br", "enable_fg_airgap"):
+        if fg_gate in data:
+            _require_bool(data[fg_gate], fg_gate, path)
     unknown_keys = sorted(set(data) - {*CONFIG_KEYS, theme})
     if unknown_keys:
         raise ConfigError(CONFIG_MSGS["unknown_key"].format(
@@ -141,6 +145,10 @@ def load_svt_config(theme: str) -> Dict[str, Any]:
         cleanup[suite].setdefault(CLEANUP_ENABLED_KEY, True)
     return {"theme": theme, "path": path, "cleanup": cleanup,
             "use_discovery_mapping": bool(data.get("use_discovery_mapping", False)),
+            "enable_fg_aarch64": bool(data.get("enable_fg_aarch64", False)),
+            "enable_fg_scale": bool(data.get("enable_fg_scale", False)),
+            "enable_fg_cross_br": bool(data.get("enable_fg_cross_br", False)),
+            "enable_fg_airgap": bool(data.get("enable_fg_airgap", False)),
             "nfs": _load_nfs_block(theme, nfs_block, cleanup_path),
             "stages": _load_stages_block(theme, data.get("stages") or {}, path),
             "report": _load_report_block(data.get("report") or {}, path),

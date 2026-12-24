@@ -538,6 +538,76 @@ TEST_CASES = {
         "step": (_ORCH, ("pxeboot", "verify", "--suite", "kubernetes_cluster",
                          "--marker", "token_renew")),
     },
+    # =========================================================================
+    # THEME: cluster_lifecycle — Flexible Group Lifecycle (BR-21709)
+    # =========================================================================
+    # fg_lifecycle: sequential chain — add pipeline, cross-domain verification,
+    # manage operations (configure, override, remove). A failure correctly
+    # skips the later tests (they need what it set up).
+
+    # ---- Run: manage-functional-group add ----
+    "cluster_lifecycle_fg_add_run": {
+        "id": "SVT_CLUSTER_LIFECYCLE_030", "order": 3100, "stage": "fg_lifecycle",
+        "title": "Flexible group add: ./omnia.sh -r orchestrator "
+                 "--tags manage-functional-group (TC-001 run)",
+        "run": ("-r", "orchestrator", "--tags", "manage-functional-group"),
+    },
+    # ---- Verify: post-add cross-domain state (TC-001 to TC-007) ----
+    "cluster_lifecycle_fg_lifecycle_verify": {
+        "id": "SVT_CLUSTER_LIFECYCLE_031", "order": 3101, "stage": "fg_lifecycle",
+        "title": "Flexible group lifecycle: E2E add pipeline, config routing, "
+                 "IBM image contract, hybrid coexistence and predefined "
+                 "regression (TC-001, TC-003, TC-004, TC-006, TC-007)",
+        "step": (_ORCH, ("pxeboot", "verify", "--suite", "flexible_groups",
+                         "--marker", "fg_lifecycle")),
+    },
+    "cluster_lifecycle_fg_discovery_handoff_verify": {
+        "id": "SVT_CLUSTER_LIFECYCLE_032", "order": 3102, "stage": "fg_lifecycle",
+        "title": "Discovery-to-Orchestrator mapping handoff: fg_ identity "
+                 "preserved across domain boundary (TC-002)",
+        "step": ("discovery", ("execute", "verify", "--marker", "fg_handoff")),
+    },
+    "cluster_lifecycle_fg_utils_collection_verify": {
+        "id": "SVT_CLUSTER_LIFECYCLE_033", "order": 3103, "stage": "fg_lifecycle",
+        "title": "Utils log collection: fg_ group names accepted, role-prefix "
+                 "routing, graceful unreachable handling (TC-005)",
+        "step": ("utils", ("collect", "verify", "--marker", "fg_log_collection")),
+    },
+    # ---- Verify: manage operations on existing groups (TC-008 to TC-010) ----
+    "cluster_lifecycle_fg_manage_verify": {
+        "id": "SVT_CLUSTER_LIFECYCLE_034", "order": 3110, "stage": "fg_lifecycle",
+        "title": "Flexible group manage: configure, image override and remove "
+                 "on existing groups (TC-008, TC-009, TC-010)",
+        "step": (_ORCH, ("pxeboot", "verify", "--suite", "flexible_groups",
+                         "--marker", "fg_manage")),
+    },
+
+    # =========================================================================
+    # THEME: cluster_lifecycle — Flexible Group Environment Matrix (BR-21709)
+    # =========================================================================
+    # fg_environment_matrix: verification of the deployment running now and the
+    # release matrix. The stage is optional; enable it to run it.
+    # SVT_035 evaluates only the combination and architecture that is deployed
+    # (measured live, on the build that produced the images).
+    "cluster_lifecycle_fg_environment_verify": {
+        "id": "SVT_CLUSTER_LIFECYCLE_035", "order": 3300, "stage": "fg_environment_matrix",
+        "title": "Flexible group live deployment cell: the deployed combination and "
+                 "architecture evaluated on the candidate build (TC-011)",
+        "step": (_ORCH, ("pxeboot", "verify", "--suite", "flexible_groups",
+                         "--marker", "fg_environment")),
+    },
+    # SVT_036 is the release matrix: every combination (pure, mixed, hybrid) on
+    # both architectures on one build, plus the release-gate and pipeline
+    # evidence. It needs the aarch64 environment, so it is skipped without it.
+    "cluster_lifecycle_fg_release_matrix_verify": {
+        "id": "SVT_CLUSTER_LIFECYCLE_036", "order": 3310, "stage": "fg_environment_matrix",
+        "title": "Flexible group release matrix: all combinations x architectures on "
+                 "one build, release-gate and pipeline evidence (TC-011, TC-013)",
+        "skip_unless": "enable_fg_aarch64",
+        "step": (_ORCH, ("pxeboot", "verify", "--suite", "flexible_groups",
+                         "--marker", "fg_release_matrix")),
+    },
+
     # ============================================================ theme external_contract
     # Phase 1 — image_build_manager stage
     "external_contract_remote_exec": {
