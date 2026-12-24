@@ -267,7 +267,10 @@ def _stub_node(tmp_path, established):
         case "$*" in
           *"show bgp neighbors "*" json"*)
             for tor in {' '.join(established)}; do
-              case "$*" in *" $tor json"*) echo '{{"'"$tor"'": {{"bgpState": "Established"}}}}'; exit 0;; esac
+              case "$*" in *" $tor json"*)
+                echo '{{"'"$tor"'": {{"bgpState": "Established"}}}}'
+                if [ -n "$STUB_NOISE" ]; then sleep 0.3; head -c 300000 /dev/zero | tr '\\0' ' '; exit "${{PIPESTATUS[1]}}"; fi
+                exit 0;; esac
             done
             echo '{{"bgpState": "Active"}}';;
           *) echo "FRR-DIAGNOSTIC-LINE";;
@@ -280,7 +283,7 @@ def _stub_node(tmp_path, established):
     return {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
 
 
-def _run_script(tmp_path, node_ip, established, plan, wait=2):
+def _run_script(tmp_path, node_ip, established, plan, wait=2, noisy=False):
     mount = tmp_path / "mount"
     (mount / "metallb").mkdir(parents=True)
     (mount / "metallb" / "bgp-sessions.txt").write_text(plan, encoding="utf-8")
@@ -301,7 +304,7 @@ def _run_script(tmp_path, node_ip, established, plan, wait=2):
         text=True,
         timeout=60,
         check=False,
-        env=_stub_node(tmp_path, established),
+        env={**_stub_node(tmp_path, established), **({"STUB_NOISE": "1"} if noisy else {})},
     )
     return result, mount / "metallb" / "logs" / f"bgp-session-{node_ip}.log"
 
@@ -411,3 +414,24 @@ def test_fvt_pool_check_passes_for_matching_pools_and_names_every_difference(mon
     assert (
         "Unexpected pools: stray" in error and "not listed in the advertisement: reserved" in error
     )
+
+
+def test_session_check_passes_when_frr_keeps_writing_after_the_match(tmp_path):
+    """ORCH_UT_611: an established session is not lost to SIGPIPE when more output follows the match."""
+    result, _ = _run_script(tmp_path, "10.40.2.114", ["10.40.2.1"], PLAN, noisy=True)
+    assert result.returncode == 0 and "is established" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "10.40.2.114 10.40.2.0/24 10.40.2.1;reboot",
+        "10.40.2.114 10.40.2.0/24 $(id)",
+        "10.40.2.114 not-a-subnet 10.40.2.1",
+        "10.40.2.114 10.40.2.0/24",
+    ],
+)
+def test_session_check_rejects_an_invalid_plan_line_for_the_node(tmp_path, line):
+    """ORCH_UT_612: a malformed rack or ToR value for this node stops the check instead of reaching FRR."""
+    result, _ = _run_script(tmp_path, "10.40.2.114", ["10.40.2.1"], line + "\n")
+    assert result.returncode == 1 and "invalid line" in result.stderr

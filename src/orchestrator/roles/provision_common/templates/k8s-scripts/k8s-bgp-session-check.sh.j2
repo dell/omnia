@@ -24,8 +24,15 @@ if [ ! -s "$PLAN" ]; then
   exit 1
 fi
 pending=()
+ipv4='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
+cidr='^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$'
 while read -r speaker rack tor; do
-  if [ "$speaker" = "$NODE_IP" ]; then pending+=("$rack $tor"); fi
+  [ "$speaker" = "$NODE_IP" ] || continue
+  if ! [[ "$rack" =~ $cidr && "$tor" =~ $ipv4 ]]; then
+    echo "ERROR: The BGP session plan $PLAN has an invalid line for $NODE_IP; run the orchestrator again." >&2
+    exit 1
+  fi
+  pending+=("$rack $tor")
 done < "$PLAN"
 if [ -z "${pending[*]-}" ]; then
   echo "BGP session check: $NODE_IP is not a BGP speaker."
@@ -40,7 +47,9 @@ frr_exec() {
 }
 
 established() {
-  frr_exec "show bgp neighbors $1 json" | grep -Eq '"bgpState"[[:space:]]*:[[:space:]]*"Established"'
+  local output
+  output=$(frr_exec "show bgp neighbors $1 json") || return 1
+  grep -Eq '"bgpState"[[:space:]]*:[[:space:]]*"Established"' <<< "$output"
 }
 
 log "Waiting up to ${WAIT}s for the BGP sessions of speaker $NODE_IP: ${pending[*]}"
