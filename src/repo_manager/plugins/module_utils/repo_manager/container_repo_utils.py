@@ -33,6 +33,7 @@ from ansible.module_utils.repo_manager.pulp_object_state import query_pulp_objec
 from ansible.module_utils.repo_manager.pulp_commands import pulp_container_commands
 from ansible.module_utils.repo_manager.security_utils import (
     validate_container_digest,
+    validate_container_include,
     validate_container_reference,
     validate_container_tag,
     validate_repository_id,
@@ -45,10 +46,14 @@ _container_distribution_locks = {}
 _container_dist_locks_lock = multiprocessing.Lock()
 
 _REPOSITORY_VERSION_NUMBER = re.compile(r"/versions/(\d+)/$")
+_PULP_DIGEST_SYNC_HINT = (
+    "Syncing pinned digest %s needs pulp_container 2.28.0 or later; an older "
+    "Pulp syncs nothing for a digest"
+)
 
 
 class PinnedDigestMismatchError(RuntimeError):
-    """A tag sync finished but did not contain the catalog-pinned digest."""
+    """A pinned digest was synced but does not serve the target architecture."""
 
 
 def get_container_distribution_lock(dist_name):
@@ -134,6 +139,20 @@ def extract_existing_tags(remote_name, logger):
         raise ValueError("Container remote tag state is unknown") from error
 
 
+def merge_remote_includes(existing, include, replaces=None):
+    """Return remote includes with ``include`` added and ``replaces`` removed.
+
+    A pinned image is synced by its digest, so the tag it replaces is dropped
+    from the remote: an upstream tag that moves can then no longer be synced
+    into the repository.
+    """
+    values = [
+        validate_container_include(value)
+        for value in existing if value != replaces
+    ]
+    return list(dict.fromkeys(values + [validate_container_include(include)]))
+
+
 def create_container_distribution(repo_name, package_content, logger):
     """
     Create or update a distribution for a repository.
@@ -215,9 +234,12 @@ def sync_container_repository(
         remote_name (str): The name of the remote.
         package_content (str): Upstream name.
         logger: Logger instance.
-        tag (str, optional): The tag to validate in repository content.
-        digest (str, optional): The pinned digest that must be present for
-            the target architecture before the repository is distributed.
+        tag (str, optional): The tag to validate in repository content. For a
+            pinned image, the tag that is set on the pinned digest.
+        digest (str, optional): The pinned digest. The remote syncs this
+            digest; it must be present for the target architecture, and
+            ``tag`` is then set on it in Pulp before the repository is
+            distributed.
     Returns:
         bool: True if the synchronization is successful, False otherwise.
     """
@@ -252,6 +274,11 @@ def sync_container_repository(
         result = execute_command(command, logger)
         if result is False or (isinstance(result, dict) and result.get("returncode", 1) != 0):
             logger.error(f"Sync command failed for repository {repo_name}")
+            if digest is not None:
+                logger.error(
+                    "The registry may no longer serve pinned digest %s", digest
+                )
+                logger.error(_PULP_DIGEST_SYNC_HINT, digest)
             return False
 
         logger.info(f"Validating sync result for repository {repo_name}")
@@ -270,8 +297,41 @@ def sync_container_repository(
                 "Sync completed but no content was downloaded for %s",
                 repo_name,
             )
+            if digest is not None:
+                logger.error(_PULP_DIGEST_SYNC_HINT, digest)
             return False
-        if tag is not None:
+        if digest is not None:
+            digest_state = verify_container_reference(
+                version_after, digest, architecture, logger, execute_command
+            )
+            if digest_state is not True:
+                logger.error(
+                    "Pinned digest '%s' is %s after sync; it does not serve "
+                    "the target architecture %s",
+                    digest,
+                    "unknown" if digest_state is None else "absent or incompatible",
+                    architecture or "(unspecified)",
+                )
+                if digest_state is None:
+                    return False
+                logger.error(_PULP_DIGEST_SYNC_HINT, digest)
+                if not rollback_failed_digest_sync(
+                        repo_name, remote_name, digest, version_before,
+                        version_after, logger):
+                    logger.error(
+                        "Automatic removal of the failed download from %s did "
+                        "not complete; remove it with cleanup_repos "
+                        "(cleanup_containers=<image>) before rerunning",
+                        repo_name,
+                    )
+                raise PinnedDigestMismatchError(repo_name)
+            if tag is not None:
+                version_after = tag_pinned_digest(
+                    repo_name, tag, digest, architecture, logger
+                )
+                if version_after is None:
+                    return False
+        elif tag is not None:
             reference_state = verify_container_reference(
                 version_after, tag, architecture, logger, execute_command
             )
@@ -282,32 +342,6 @@ def sync_container_repository(
                     "unknown" if reference_state is None else "absent or incompatible",
                 )
                 return False
-        if digest is not None:
-            digest_state = verify_container_reference(
-                version_after, tag, architecture, logger, execute_command,
-                expected_digest=digest,
-            )
-            if digest_state is not True:
-                logger.error(
-                    "Pinned digest '%s' is %s after syncing tag '%s'; the "
-                    "catalog digest is wrong or the upstream tag has moved. "
-                    "Re-pin the catalog digest.",
-                    digest,
-                    "unknown" if digest_state is None else "absent or incompatible",
-                    tag,
-                )
-                if digest_state is None:
-                    return False
-                if not rollback_failed_digest_sync(
-                        repo_name, remote_name, tag, version_before,
-                        version_after, logger):
-                    logger.error(
-                        "Automatic removal of the failed download from %s did "
-                        "not complete; remove it with cleanup_repos "
-                        "(cleanup_containers=<image>) before rerunning",
-                        repo_name,
-                    )
-                raise PinnedDigestMismatchError(repo_name)
         logger.info(
             "Sync validation successful: repository %s version changed "
             "from %s to %s",
@@ -322,6 +356,40 @@ def sync_container_repository(
     except Exception:
         logger.error("Failed to synchronize the container repository")
         return False
+
+
+def tag_pinned_digest(repo_name, tag, digest, architecture, logger):
+    """Set the catalog tag on a pinned digest in Pulp and verify it.
+
+    Nodes that pull by tag then receive the pinned image, whatever the
+    upstream tag points to now.
+
+    Returns:
+        str | None: The repository version that serves the tag, or ``None``
+        when the tag could not be set or verified.
+    """
+    repo_name = validate_repository_id(repo_name)
+    tag = validate_container_tag(tag)
+    digest = validate_container_digest(digest)
+    if not execute_command(
+            pulp_container_commands["tag_repository"] % (repo_name, tag, digest),
+            logger):
+        logger.error("Unable to set tag '%s' on pinned digest %s", tag, digest)
+        return None
+    state, details = query_pulp_object(
+        pulp_container_commands["show_repository"] % repo_name,
+        logger,
+        execute_command,
+    )
+    version = details.get("latest_version_href") if (
+        state is True and isinstance(details, dict)) else None
+    if not isinstance(version, str) or verify_container_reference(
+            version, tag, architecture, logger, execute_command,
+            expected_digest=digest) is not True:
+        logger.error("Tag '%s' does not point to pinned digest %s", tag, digest)
+        return None
+    logger.info("Tag '%s' set on pinned digest %s in %s", tag, digest, repo_name)
+    return version
 
 
 def _delete_if_present(show_command, delete_command, logger):
