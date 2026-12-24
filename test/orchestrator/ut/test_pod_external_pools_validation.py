@@ -20,6 +20,7 @@ entry by entry with the same checks as a single range, and every entry must sit 
 network of network_spec.yml when it is declared.
 """
 
+import importlib
 import ipaddress
 import json
 import sys
@@ -345,3 +346,15 @@ def test_flat_cluster_pool_must_not_contain_the_gateway(tmp_path):
             str(tmp_path),
         )
         assert any("192.0.2.254" in error and "gateway" in error for error in errors), address
+
+
+def test_fvt_flat_pool_candidate_is_aligned_and_avoids_reserved_addresses():
+    """ORCH_UT_643 (TC-FVT-025): the lab check picks an aligned /29 inside the subnet clear of reserved addresses."""
+    precheck = importlib.import_module("library.functions.external_ip_range_precheck_func")
+    subnet = ipaddress.IPv4Network("192.168.10.0/24")
+    avoid = {int(ipaddress.IPv4Address(address)) for address in ("192.168.10.1", "192.168.10.9", "192.168.10.254")}
+    avoid.update(range(int(ipaddress.IPv4Address("192.168.10.100")), int(ipaddress.IPv4Address("192.168.10.150")) + 1))
+    candidate = precheck._free_flat_pool(subnet, avoid)  # pylint: disable=protected-access
+    assert candidate == "192.168.10.16/29"
+    assert ipaddress.IPv4Network(candidate).subnet_of(subnet)
+    assert precheck._free_flat_pool(ipaddress.IPv4Network("192.168.10.0/29"), set()) is None  # pylint: disable=protected-access
