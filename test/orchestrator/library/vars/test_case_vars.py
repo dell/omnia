@@ -299,34 +299,34 @@ PRECHECK_TEST_CASES: dict[str, dict[str, str]] = {
     "external_ip_range_dedicated_subnet_passes": {
         "id": "ORCH_FVT_PRECHECK_V822",
         "title": (
-            "Verify pod_external_ip_range in a dedicated subnet passes "
+            "Verify a pool in a declared pod_external network passes "
             "network validation in BGP mode (TC-FVT-004)"
         ),
-        "component": "pod_external_ip_range validation",
+        "component": "pod_external_ip_ranges validation",
     },
     "external_ip_range_overlap_rejected": {
         "id": "ORCH_FVT_PRECHECK_V823",
         "title": (
-            "Verify pod_external_ip_range overlapping DHCP or mapped node "
+            "Verify pod_external_ip_ranges overlapping DHCP or mapped node "
             "is rejected (TC-FVT-005)"
         ),
-        "component": "pod_external_ip_range validation",
+        "component": "pod_external_ip_ranges validation",
     },
     "external_ip_range_list_rejected": {
         "id": "ORCH_FVT_PRECHECK_V824",
         "title": (
-            "Verify pod_external_ip_range as a list value is rejected "
-            "naming the field (TC-FVT-006 / AC-005a)"
+            "Verify a missing pod_external_ip_ranges list is rejected "
+            "naming the field (TC-FVT-006)"
         ),
-        "component": "pod_external_ip_range validation",
+        "component": "pod_external_ip_ranges validation",
     },
     "external_ip_range_flat_mode_placement": {
         "id": "ORCH_FVT_PRECHECK_V825",
         "title": (
-            "Verify pod_external_ip_range flat-mode placement: inside passes, "
+            "Verify pod_external_ip_ranges flat-mode placement: inside passes, "
             "outside fails, CIDR overlap fails (TC-FVT-025)"
         ),
-        "component": "pod_external_ip_range flat-mode validation",
+        "component": "pod_external_ip_ranges flat-mode validation",
     },
 }
 
@@ -640,13 +640,13 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         ),
         "component": "MetalLB BGP cross-rack pool reachability",
     },
-    "metallb_bgp_telemetry_lb_reachable": {
+    "metallb_bgp_lb_reachable_from_oim_cp_speakers": {
         "id": "ORCH_FVT_PXEBOOT_V910",
         "title": (
-            "Verify telemetry service is reachable through a LoadBalancer IP "
-            "from every rack (TC-FVT-026)"
+            "Verify a service pool LoadBalancer IP is reachable from the OIM, "
+            "a control plane and every speaker node (TC-FVT-026)"
         ),
-        "component": "MetalLB BGP telemetry LoadBalancer reachability",
+        "component": "MetalLB BGP service pool reachability from OIM, control plane and speakers",
     },
     "metallb_bgp_speaker_placement": {
         "id": "ORCH_FVT_PXEBOOT_V911",
@@ -676,6 +676,16 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
             "Verify speaker removal and zero-match peer selector (TC-FVT-035)"
         ),
         "component": "MetalLB BGP speaker removal and zero-match selector",
+    },
+    "metallb_pools": {
+        "id": "ORCH_FVT_PXEBOOT_V930",
+        "title": "Verify one IPAddressPool per pool entry listed in the advertisement (TC-FVT-037)",
+        "component": "MetalLB external address pools",
+    },
+    "metallb_bgp_session_plan": {
+        "id": "ORCH_FVT_PXEBOOT_V931",
+        "title": "Verify every planned BGP session of every speaker is established (TC-FVT-033)",
+        "component": "MetalLB BGP session plan and session check",
     },
     # ── Cluster bootstrap and rack resilience (ER-ORCH-012) ──
     "cluster_bootstrap": {
@@ -2405,6 +2415,47 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
             "No credential in logs; no_log on all credential tasks "
             "(TC-NFT-007)"
         ),
+    },
+    # TC-NFT-003 (updated): per-speaker routerID and distinct router IDs
+    "metallb_bgp_per_speaker_router_id": {
+        "id": "ORCH_NFT_030",
+        "title": (
+            "Verify one BGPPeer per speaker with distinct routerID values (TC-NFT-003 "
+            "updated AC-026)"
+        ),
+    },
+}
+
+# ---------------------------------------------------------------------------
+# FVT test-cases added by story ER-ORCH-012-bgp-id-and-per-speaker-peers
+# ---------------------------------------------------------------------------
+FVT_BGP_PEER_TEST_CASES: dict[str, dict[str, str]] = {
+    # TC-FVT-038 (AC-026): one BGPPeer per speaker on a live cluster
+    "metallb_bgp_one_peer_per_speaker": {
+        "id": "ORCH_FVT_PXEBOOT_V923",
+        "title": (
+            "Verify one BGPPeer per speaker: count, routerID, selector, and no stale "
+            "per-subnet peers (TC-FVT-038, AC-026)"
+        ),
+        "component": "MetalLB BGP per-speaker BGPPeer",
+    },
+    # BFD conditional rendering — ER NFR-3; pending dedicated test-plan ID (spec PR)
+    "metallb_bgp_bfd_profile_conditional": {
+        "id": "ORCH_FVT_PXEBOOT_V924",
+        "title": (
+            "Verify BFDProfile rendered only when bfd.enabled=true and peers reference it "
+            "(ER NFR-3, sub-check of TC-FVT-038)"
+        ),
+        "component": "MetalLB BGP BFDProfile conditional rendering",
+    },
+    # Speaker-IP label — AC-026 FR-7; pending dedicated test-plan ID (spec PR)
+    "metallb_bgp_speaker_ip_label": {
+        "id": "ORCH_FVT_PXEBOOT_V925",
+        "title": (
+            "Verify omnia.dell.com/bgp-speaker-ip label applied to speaker nodes and "
+            "absent from non-speakers (AC-026 FR-7, sub-check of TC-FVT-038)"
+        ),
+        "component": "MetalLB BGP speaker-IP node label",
     },
 }
 

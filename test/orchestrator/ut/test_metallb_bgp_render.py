@@ -24,7 +24,7 @@ import subprocess
 import pytest
 import yaml
 
-from .test_metallb_bgp import ACTIVE, BGP, DECLARED, TEMPLATES, _render_first_cp, bgp
+from .test_metallb_bgp import ACTIVE, BGP, DECLARED, ROWS, SPEAKERS, TEMPLATES, _render_first_cp, bgp
 
 METADATA = TEMPLATES / "metadata_svc"
 FIRST_CP = METADATA / "ms-group-service_kube_control_plane_first_x86_64.yaml.j2"
@@ -92,12 +92,12 @@ def test_failed_metallb_install_fails_the_deployment_and_logs_to_the_share():
     """ORCH_UT_503 (HLD M-5): a failed manifest or BGP apply stops init; the log survives a reboot."""
     out = _render_first_cp(FIRST_CP, **MULTI_SUBNET)
     install = out[out.index('METALLB_LOG="/mnt/k8s/metallb/logs/install.log"'):]
-    install = install[: install.index("systemctl enable --now omnia-metallb-bgp-sync.timer")]
+    install = install[: install.index("Cluster already initialized")]
     assert "ERROR: Failed to create the MetalLB FRR-K8s manifest." in install
     assert "ERROR: Failed to apply the BGP configuration within 5 minutes." in install
     assert ') 2>&1 | tee -a "$METALLB_LOG"' in install
     assert "if [ ! -f /tmp/metallb-install.ok ]; then" in install and "exit 1" in install
-    assert "Failed to apply the BGP configuration; omnia-metallb-bgp-sync.timer retries it" not in out
+    assert "omnia-metallb-bgp-sync" not in out
     assert ">> /mnt/k8s/metallb/logs/label-nodes.log 2>&1 &" in out
     assert "/var/log/k8s-label-nodes.log" not in out
 
@@ -124,7 +124,9 @@ def test_rendered_bgp_resources_contain_no_credentials():
     """ORCH_UT_494 (TC-NFT-005, AC-019): the scan used by the NFT finds nothing in our resources."""
     from library.functions.metallb_nft_func import credential_findings  # pylint: disable=import-outside-toplevel
 
-    text = bgp.render_bgp_resources("10.50.10.0/25", bgp.resolve_peers(DECLARED, ACTIVE, BGP))
+    speakers_by_subnet, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
+    text = bgp.render_bgp_resources(bgp.normalize_pools([{"name": "first-pool", "addresses": ["10.50.10.0/25"]}]), bgp.resolve_peers(DECLARED, ACTIVE, BGP),
+                                    speakers_by_subnet, bgp_id_map)
     assert credential_findings("bgp-resources.yaml", text) == []
     planted = yaml.safe_dump({"kind": "BGPPeer", "spec": {"password": "x"}}) + "---\nkind: Secret\n"
     assert credential_findings("bgp-resources.yaml", planted) == [

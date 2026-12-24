@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for pod_external_ip_range validation (ER-ORCH-012).
+"""Unit tests for pod_external_ip_ranges validation (ER-ORCH-012).
 
 Story: ER-ORCH-012-external-ip-range-validation
 Parent issue: #6125
@@ -27,10 +27,7 @@ NOT YET COVERED (validator does not implement these checks):
              against declared admin subnets themselves.
   TC-UT-013  gateway address conflict — no gateway-overlap check exists in the validator.
 
-NOTE: These tests validate the validator as it stands today (single-CIDR string input).
-ER-ORCH-012 revision 13 changes pod_external_ip_range to a list of named pools (FR-3);
-the validator will be updated separately and these tests will be revised at that point.
-They serve as a behavioural baseline for the current implementation.
+NOTE: These tests give one pool with one address entry and keep every check the single range had.
 """
 
 import sys
@@ -69,7 +66,9 @@ _OMNIA_CONFIG_TEMPLATE = textwrap.dedent("""\
     service_k8s_cluster:
       - cluster_name: "test_cluster"
         deployment: true
-        pod_external_ip_range: "{external_range}"
+        pod_external_ip_ranges:
+          - name: "pool"
+            addresses: ["{external_range}"]
         k8s_service_addresses: "{service_cidr}"
         k8s_pod_network_cidr: "{pod_cidr}"
         nfs_storage_name: "nfs"
@@ -101,6 +100,7 @@ def _make_project(
     pod_cidr: str = "10.244.0.0/16",
     admin_ip: str = "192.168.10.10",
     worker_ip: str = "192.168.10.11",
+    pod_external: tuple[str, str] | None = None,
 ) -> str:
     """Write a minimal scratch project into pytest's tmp_path; return the dir path string."""
     network_spec = _NETWORK_SPEC_TEMPLATE.format(
@@ -108,6 +108,11 @@ def _make_project(
         dhcp_start=dhcp_start, dhcp_end=dhcp_end,
         additional=additional,
     )
+    if pod_external:
+        network_spec += (
+            f'  - pod_external:\n      subnet: "{pod_external[0]}"\n'
+            f'      netmask_bits: "{pod_external[1]}"\n'
+        )
     omnia_config = _OMNIA_CONFIG_TEMPLATE.format(
         external_range=external_range,
         service_cidr=service_cidr,
@@ -141,6 +146,7 @@ def _run_validation(
     worker_ip: str = "192.168.10.11",
     service_cidr: str = "10.96.0.0/12",
     pod_cidr: str = "10.244.0.0/16",
+    pod_external: tuple[str, str] | None = None,
 ) -> list[str]:
     """Build a scratch project and return errors from _validate_k8s_networks."""
     errors: list[str] = []
@@ -157,12 +163,13 @@ def _run_validation(
         worker_ip=worker_ip,
         service_cidr=service_cidr,
         pod_cidr=pod_cidr,
+        pod_external=pod_external,
     )
     clusters = [
         {
             "cluster_name": "test_cluster",
             "deployment": True,
-            "pod_external_ip_range": external_range,
+            "pod_external_ip_ranges": [{"name": "pool", "addresses": [external_range]}],
             "k8s_service_addresses": service_cidr,
             "k8s_pod_network_cidr": pod_cidr,
         }
@@ -183,7 +190,7 @@ def _run_validation(
 
 
 class TestPodExternalIpRangeFormat:
-    """ORCH_UT_533: pod_external_ip_range must be a string; list values are rejected."""
+    """ORCH_UT_533: pod_external_ip_ranges must be a list of pools with addresses."""
 
     def test_valid_cidr_produces_no_errors(self, tmp_path):
         """TC-UT-008 (a): a well-formed disjoint CIDR passes validation."""
@@ -191,42 +198,24 @@ class TestPodExternalIpRangeFormat:
         # No overlap-with-service or pod CIDR, range outside DHCP pool — expect no errors
         assert not errors, f"Expected no errors, got: {errors}"
 
-    def test_list_value_rejected(self, tmp_path):
-        """TC-UT-008 (b): a list value (non-string) is rejected naming the field."""
+    @pytest.mark.parametrize(
+        "value", [None, [], ["192.168.10.200/29"], 12345, [{"name": "p"}], [{"name": "p", "addresses": []}]]
+    )
+    def test_missing_or_malformed_pool_list_rejected(self, tmp_path, value):
+        """TC-UT-008 (c): a missing, empty, non-pool or address-less pool list is rejected."""
         errors: list[str] = []
-        clusters = [
-            {
-                "cluster_name": "test_cluster",
-                "deployment": True,
-                "pod_external_ip_range": ["192.168.10.200/29"],  # list — invalid
-                "k8s_service_addresses": "10.96.0.0/12",
-                "k8s_pod_network_cidr": "10.244.0.0/16",
-            }
-        ]
+        cluster = {
+            "cluster_name": "test_cluster",
+            "deployment": True,
+            "k8s_service_addresses": "10.96.0.0/12",
+            "k8s_pod_network_cidr": "10.244.0.0/16",
+        }
+        if value is not None:
+            cluster["pod_external_ip_ranges"] = value
         project_dir = _make_project(tmp_path)
-        _validate_k8s_networks(clusters, project_dir, [], errors, None)
-        assert errors, "Expected a validation error for a list pod_external_ip_range"
-        combined = " ".join(errors)
-        assert "pod_external_ip_range" in combined, (
-            f"Error message must name the field 'pod_external_ip_range': {errors}"
-        )
-
-    def test_integer_value_rejected(self, tmp_path):
-        """TC-UT-008 (c): an integer value is rejected naming the field."""
-        errors: list[str] = []
-        clusters = [
-            {
-                "cluster_name": "test_cluster",
-                "deployment": True,
-                "pod_external_ip_range": 12345,  # integer — invalid
-                "k8s_service_addresses": "10.96.0.0/12",
-                "k8s_pod_network_cidr": "10.244.0.0/16",
-            }
-        ]
-        project_dir = _make_project(tmp_path)
-        _validate_k8s_networks(clusters, project_dir, [], errors, None)
-        assert errors
-        assert "pod_external_ip_range" in " ".join(errors)
+        _validate_k8s_networks([cluster], project_dir, [], errors, None)
+        assert errors, f"Expected a validation error for {value!r}"
+        assert "pod_external_ip_ranges" in " ".join(errors)
 
     def test_range_overlapping_dhcp_pool_rejected(self, tmp_path):
         """TC-UT-008 (d): range overlapping the DHCP range is rejected naming both values.
@@ -448,7 +437,8 @@ class TestPodExternalIpRangeBoundaryCases:
         """TC-UT-013 (b): adjacent non-overlapping ranges produce no errors.
 
         Node subnet:   192.168.10.0/24  (.100-.150 DHCP)
-        External pool: 192.168.11.0/28  — adjacent but different /24, no overlap
+        External pool: 192.168.11.0/28  — adjacent but different /24, no overlap,
+        inside the declared pod_external network 192.168.11.0/24
         """
         # Node subnet: 192.168.10.0/24, DHCP: .100-.150
         # External pool: 192.168.11.0/28 — adjacent block in a neighbouring /24
@@ -464,6 +454,7 @@ class TestPodExternalIpRangeBoundaryCases:
             dhcp_end="192.168.10.150",
             pod_cidr="10.244.0.0/16",
             service_cidr="10.96.0.0/12",
+            pod_external=("192.168.11.0", "24"),
         )
         assert not errors, f"Expected no errors for adjacent non-overlapping ranges: {errors}"
 
