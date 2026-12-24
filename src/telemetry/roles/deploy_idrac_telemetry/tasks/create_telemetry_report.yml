@@ -20,6 +20,8 @@
 # - Total IPs with telemetry activated
 # - IPs with telemetry not supported (firmware/connectivity issues)
 # - Deleted nodes (removed from database)
+# - The address family (IPv6 or IPv4) used for each BMC that has a BMC_IPV6
+#   value, the fallback reason, and BMCs whose record moved to the other family
 # =============================================================================
 
 - name: Set default values for report variables
@@ -36,6 +38,9 @@
     idrac_unreachable: "{{ idrac_unreachable | default([]) }}"
     deleted_idrac_count: "{{ deleted_idrac_count | default(0) }}"
     deleted_idrac_ips: "{{ deleted_idrac_ips | default([]) }}"
+    idrac_address_selection: "{{ idrac_address_selection | default([]) }}"
+    bmc_address_invalid: "{{ bmc_address_invalid | default([]) }}"
+    idrac_family_changes: "{{ idrac_family_changes | default([]) }}"
     telemetry_config: "{{ hostvars['localhost']['telemetry_config'] | default({}) }}"
     _report_output_dir: >-
       {{ output_project_dir | default('/opt/omnia/telemetry/output/' + (project_name | default('project_default'))) }}
