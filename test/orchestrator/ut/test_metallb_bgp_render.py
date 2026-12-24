@@ -214,7 +214,7 @@ def test_cross_rack_probe_pods_are_pinned_and_need_no_extra_capability():
 
 
 def test_label_script_warning_names_the_no_wait_rerun():
-    """ORCH_UT_622: the warning for nodes that register late tells the operator to re-run without the 30-minute wait."""
+    """ORCH_UT_622: the late-node warning names the re-run without the 30-minute wait."""
     script = (TEMPLATES / "k8s-scripts" / "k8s-label-nodes.sh.j2").read_text(encoding="utf-8")
     assert "re-run LABEL_WAIT_SECONDS=0 /usr/local/bin/k8s-label-nodes.sh after they join" in script
     assert "${LABEL_WAIT_SECONDS:-1800}" in script
