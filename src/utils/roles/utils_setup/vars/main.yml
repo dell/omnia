@@ -27,6 +27,7 @@ supported_tags:
   - slurm_config_backup
   - slurm_config_cleanup
   - slurm_config_rollback
+  - refresh_k8s_tokens
   - cleanup
   - cleanup_logs
   - cleanup_install_os

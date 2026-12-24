@@ -422,6 +422,32 @@
         "disk_identity": {
           "$ref": "#/definitions/diskIdentity"
         },
+        "slot": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9]|[1-5][0-9]|6[0-4])$"
+            }
+          ]
+        },
+        "target_id": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$"
+            }
+          ]
+        },
         "enabled": {
           "type": "boolean"
         }
@@ -456,6 +482,16 @@
               "required": [
                 "disk_identity"
               ]
+            },
+            {
+              "required": [
+                "slot"
+              ]
+            },
+            {
+              "required": [
+                "target_id"
+              ]
             }
           ]
         }
@@ -471,7 +507,17 @@
             "required": [
               "disk_type"
             ]
+          },
+          {
+            "required": [
+              "slot"
+            ]
           }
+        ]
+      },
+      "dependencies": {
+        "target_id": [
+          "slot"
         ]
       },
       "additionalProperties": false
@@ -515,6 +561,32 @@
             "$ref": "#/definitions/nodeOverride"
           }
         },
+        "slot": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9]|[1-5][0-9]|6[0-4])$"
+            }
+          ]
+        },
+        "target_id": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$"
+            }
+          ]
+        },
         "fs_type": {
           "$ref": "#/definitions/mountFileSystem"
         },
@@ -526,6 +598,37 @@
           "enum": [
             "/var/lib/etcd"
           ]
+        },
+        "extra_mounts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+              },
+              "mount_point": {
+                "$ref": "#/definitions/absolutePath"
+              },
+              "percentage": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 99
+              },
+              "fs_type": {
+                "$ref": "#/definitions/mountFileSystem"
+              },
+              "mount_options": {
+                "$ref": "#/definitions/mountOptions"
+              }
+            },
+            "required": [
+              "mount_point"
+            ],
+            "additionalProperties": false
+          }
         },
         "volume_group": {
           "$ref": "#/definitions/name"
@@ -575,6 +678,11 @@
                 {
                   "required": [
                     "mount_point"
+                  ]
+                },
+                {
+                  "required": [
+                    "extra_mounts"
                   ]
                 }
               ]

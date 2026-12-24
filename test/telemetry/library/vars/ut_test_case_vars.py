@@ -347,6 +347,40 @@ UT_TEST_CASE_IDS = {
             264: "TestNoLogFailureReasons::test_bmc_validation_failure_stops_the_play",
         },
     ),
+    **_module_cases(
+        "test_kube_vip_control_plane_fallback.py",
+        {
+            265: "test_vip_address_wins_without_probing",
+            266: "test_primary_control_plane_used",
+            267: "test_chain_skips_unreachable_primary",
+            268: "test_primary_group_ordered_first",
+            269: "test_none_reachable_returns_first_candidate",
+            270: "test_no_control_planes_stays_blank",
+            271: "test_probe_errors_are_tolerated",
+            272: "test_invalid_addresses_not_probed",
+        },
+    ),
+    **_module_cases(
+        "test_kube_vip_fvt_resolution.py",
+        {
+            273: "test_floating_vip_used_without_probing",
+            274: "test_missing_vip_uses_primary_control_plane",
+            275: "test_yaml_null_vip_uses_control_plane",
+            276: "test_chain_skips_unreachable_primary",
+            277: "test_prefers_control_plane_with_working_kubectl",
+            278: "test_ssh_only_control_plane_used_when_no_kubectl_works",
+            279: "test_all_down_reports_first_candidate",
+            280: "test_candidate_order_and_safety",
+            281: "test_unusable_inventory_resolves_empty",
+            282: "test_no_control_planes_resolves_empty",
+            283: "test_empty_cluster_inventory_uses_default_path",
+            284: "test_resolution_is_cached",
+            285: "test_run_fails_over_when_chosen_control_plane_dies",
+            286: "test_floating_vip_outage_is_not_masked",
+            287: "test_failover_returns_failure_when_no_other_node",
+            288: "test_non_connection_failures_do_not_fail_over",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

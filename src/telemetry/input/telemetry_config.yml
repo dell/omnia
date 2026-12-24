@@ -76,7 +76,10 @@
 # ============================================================================
 # Path to the Ansible inventory file used for telemetry deployment.
 # This inventory defines all cluster nodes including:
-#   - kube_vip_group: Kubernetes control plane VIP
+#   - kube_vip_group: Kubernetes control plane VIP. When its address is blank
+#     or the group is absent (multi-subnet clusters without a VIP), telemetry
+#     uses the first SSH-reachable service_kube_control_plane_* host, trying
+#     service_kube_control_plane_first_* first.
 #   - service_kube_control_plane_*: Kubernetes control plane nodes
 #   - service_kube_node_*: Kubernetes worker nodes
 #   - slurm_control_node: Slurm controller nodes (required for LDMS)

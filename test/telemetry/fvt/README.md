@@ -51,7 +51,7 @@ in each section's header, or in the Marker column where they differ.
 | TEL_FVT_PRECHECK_E001 | Deploy telemetry (`--tags precheck`) | deploy, sanity |
 | TEL_FVT_PRECHECK_V001 | Verify `omnia.env` variables present | sanity |
 | TEL_FVT_PRECHECK_V002 | Verify Kubernetes nodes are Ready | sanity |
-| TEL_FVT_PRECHECK_V003 | Verify `kube_vip` is reachable | sanity |
+| TEL_FVT_PRECHECK_V003 | Verify `kube_vip` is reachable (without a floating VIP: a control plane with working kubectl) | sanity |
 | TEL_FVT_PRECHECK_V004 | Verify PowerScale user privileges | sanity + source + powerscale |
 
 ### Validate

@@ -338,7 +338,8 @@ Phase 2: Cleanup WITH volume deletion (all PVCs deleted)
    +-- Assert: Results returned (data survived restart)
 
 7. TEL_NFT_012: Node reboot recovery
-   |-- Resolve kube_vip IP (skip if unavailable)
+   |-- Resolve kube_vip IP (skip if unavailable; without a floating VIP,
+   |   a control plane with working kubectl, re-selected if it goes down)
    |-- Reboot node via SSH
    |-- Wait for node to come back (600s timeout)
    |-- Wait for all telemetry pods to reach Running (600s timeout)

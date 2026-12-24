@@ -22,6 +22,7 @@ k8s_packages_file: >-
   }}/service_k8s_v{{ hostvars['localhost']['service_k8s_version'] }}.json
 calico_manifest_yaml_url: "{{ offline_manifest_path | regex_replace('/$', '') }}/{{ calico_package }}/{{ calico_package }}.yml"
 metallb_manifest_yaml_url: "{{ offline_manifest_path | regex_replace('/$', '') }}/{{ metallb_package }}/{{ metallb_package }}.yml"
+metallb_frr_manifest_yaml_url: "{{ offline_manifest_path | regex_replace('/$', '') }}/{{ metallb_frr_package }}/{{ metallb_frr_package }}.yml"
 multus_manifest_yaml_url: "{{ offline_manifest_path | regex_replace('/$', '') }}/{{ multus_package }}/{{ multus_package }}.yml"
 helm_tarball_url: "{{ offline_tarball_path | regex_replace('/$', '') }}/{{ helm_package }}/{{ helm_package }}.tar.gz"
 nfs_client_provisioner_tarball_url: >-
@@ -112,7 +113,11 @@ nfs_export_help_msg: |
   is exporting the directory ({{ k8s_nfs_server_path.split(':')[1] }}) with correct permissions.
   Example /etc/exports line on your NFS server:
 
-    {{ k8s_nfs_server_path.split(':')[1] }} *(rw,sync,no_root_squash,no_subtree_check)
+    {{ k8s_nfs_server_path.split(':')[1] }} {{ admin_nic_cidr }}(rw,sync,no_root_squash,no_subtree_check)
+
+  Note: Use the admin NIC subnet ({{ admin_nic_cidr }}) instead of '*' to
+  restrict NFS access to cluster nodes only. For multi-subnet clusters,
+  add each admin subnet separated by a space.
 
   After updating /etc/exports
   1) Run 'exportfs -ra' on the NFS server and verify permissions/mounts
@@ -144,6 +149,9 @@ repo_status_vars_fail_msg: >-
   URLs for the service Kubernetes OS version and architecture. Ensure
   repo_manager_output_path is correct and rerun Repo Manager with the active
   catalog before rerunning Orchestrator.
+
+# Node-name layout of this run; recorded in the node marker and compared by the existing-cluster guard.
+k8s_node_name_layout: ipv4
 
 # ---------------------------------------------------------------------------
 # TopoLVM — FR-3.1, FR-3.2 (ER-ORCH-011-topolvm-kafka-storageclass)

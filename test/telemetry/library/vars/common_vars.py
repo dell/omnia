@@ -85,6 +85,17 @@ PLAYBOOK_TAGS = [
 
 TELEMETRY_NAMESPACE = "telemetry"
 
+# kube_vip fallback: clusters without a floating VIP (multi-subnet, node-local
+# HAProxy API endpoint) leave the kube_vip_group address blank. Tests then use
+# a control plane, primary group first, preferring one where kubectl works.
+KUBE_VIP_PRIMARY_GROUP_PREFIX = "service_kube_control_plane_first_"
+KUBE_VIP_CONTROL_PLANE_GROUP_PREFIX = "service_kube_control_plane_"
+KUBE_VIP_PROBE_SSH_MARKER = "KUBE_VIP_PROBE_SSH_OK"
+KUBE_VIP_PROBE_CONNECT_TIMEOUT = 5
+KUBE_VIP_PROBE_TIMEOUT = 20
+# ssh exits 255 when the connection itself fails (host down or rebooting).
+SSH_CONNECTION_FAILURE_RC = 255
+
 # =============================================================================
 # SINK COMPONENT NAMES
 # =============================================================================
@@ -529,14 +540,15 @@ CMDS = {
         " && echo exists || echo missing"
     ),
 
-    # --- Resolve kube_vip from orchestrator inventory ---
-    "read_kube_vip_ip": (
-        "python3 -c \""
-        "import yaml;"
-        "inv=yaml.safe_load(open('{inventory_path}'));"
-        "print(inv['all']['children']['kube_vip_group']"
-        "['hosts']['kube-vip']['ansible_host'])"
-        "\" 2>/dev/null"
+    # --- Probe a control plane standing in for kube_vip (no floating VIP) ---
+    # Prints KUBE_VIP_PROBE_SSH_OK once SSH works, then "ok" when kubectl on
+    # that node reaches a ready API server (through its node-local HAProxy).
+    "probe_kube_vip_candidate": (
+        "timeout {timeout} ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR"
+        " -o BatchMode=yes -o ConnectTimeout={connect_timeout} root@{ip}"
+        " \"echo KUBE_VIP_PROBE_SSH_OK;"
+        " kubectl get --raw=/readyz --request-timeout={connect_timeout}s"
+        " 2>/dev/null\" 2>/dev/null"
     ),
 
     # --- Resolve telemetry config field ---
