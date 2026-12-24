@@ -64,12 +64,12 @@ def test_retry_that_failed_again_blocks_even_with_a_stale_pass(status_dir, monke
     assert pipeline_ci.failed_cleanups() == ["test_cleanup_utils"]
 
 
-def test_failed_job_without_a_status_file_is_found_through_the_api(status_dir, monkeypatch):
-    """A job that died before it could leave a status file still counts as failed."""
+def test_jobs_that_run_later_are_not_judged(status_dir, monkeypatch):
+    """The API lists the later jobs too: a failed test_cleanup_omnia must not stop cleanup_omnia."""
     status_dir(cleanup_utils="success")
-    _api(monkeypatch, cleanup_utils="success", cleanup_telemetry="failed")
+    _api(monkeypatch, cleanup_utils="success", cleanup_omnia="running", test_cleanup_omnia="failed")
 
-    assert pipeline_ci.failed_cleanups() == ["cleanup_telemetry"]
+    assert pipeline_ci.failed_cleanups() == []
 
 
 def test_status_files_decide_when_the_api_cannot_be_read(status_dir, monkeypatch):
@@ -91,7 +91,7 @@ def test_only_cleanup_jobs_count(status_dir, monkeypatch):
 def test_tolerated_failure_does_not_count(status_dir, monkeypatch):
     """A job named in TOLERATE_FAILURES may fail without blocking the install."""
     monkeypatch.setenv("TOLERATE_FAILURES", "test_cleanup_telemetry")
-    status_dir(test_cleanup_telemetry="failed")
+    status_dir(test_cleanup_telemetry="failed", test_cleanup_utils="failed")
     _api(monkeypatch, test_cleanup_telemetry="failed", test_cleanup_utils="failed")
 
     assert pipeline_ci.failed_cleanups() == ["test_cleanup_utils"]

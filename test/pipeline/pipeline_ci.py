@@ -510,17 +510,18 @@ def _latest_attempts() -> Dict[str, str]:
 def failed_cleanups() -> List[str]:
     """Return the cleanup jobs and cleanup verifications whose newest attempt failed.
 
-    Tolerated jobs do not count. A job you retried is judged by its newest attempt: the jobs
-    that ran after its failed attempt carry the old ``failed`` status file in their artifacts,
-    and the stale file must not hold a passed retry against the pipeline (nor a stale pass
-    hide a failed retry). The status files decide only when the API cannot be read.
+    Tolerated jobs do not count. Only the jobs this job has a status file of are judged (the
+    API also lists the jobs that run after it). A job you retried is judged by its newest
+    attempt: the jobs that ran after its failed attempt carry the old ``failed`` status file
+    in their artifacts, and the stale file must not hold a passed retry against the pipeline
+    (nor a stale pass hide a failed retry). The status files decide only when the API cannot
+    be read.
     """
     latest = _latest_attempts()
-    status_of = {name: status for name, status, _ in _statuses()}
     tolerated = tolerated_jobs()
-    names = sorted(name for name in {*status_of, *latest}
-                   if name.startswith(("cleanup_", "test_cleanup_")) and name not in tolerated)
-    return [name for name in names if (latest.get(name) or status_of.get(name)) == "failed"]
+    return sorted(name for name, status, _ in _statuses()
+                  if name.startswith(("cleanup_", "test_cleanup_")) and name not in tolerated
+                  and (latest.get(name) or status) == "failed")
 
 
 def missing_cleanup_markers() -> List[str]:
