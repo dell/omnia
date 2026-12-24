@@ -168,15 +168,60 @@ def test_flat_mode_pools_must_be_in_the_control_plane_subnet_and_vip_conflicts_a
     network = ipaddress.IPv4Network("192.168.10.0/24")
     vip = ipaddress.IPv4Address("192.168.10.50")
     errors: list[str] = []
+    entries = [
+        ("pod_external_ip_ranges.main[0]", "192.168.10.200/29"),
+        ("pod_external_ip_ranges.far[0]", "192.168.20.0/29"),
+        ("pod_external_ip_ranges.far[1]", "192.168.30.0/29"),
+    ]
     ha._validate_subnet_compatibility(  # pylint: disable=protected-access
-        vip, ["192.168.10.200/29", "192.168.20.0/29", "192.168.30.0/29"], network, errors, None
+        vip, entries, network, errors, None
     )
-    assert len(errors) == 2 and "192.168.20.0/29" in errors[0] and "192.168.30.0/29" in errors[1]
+    assert len(errors) == 2
+    assert "pod_external_ip_ranges.far[0]" in errors[0] and "192.168.20.0/29" in errors[0]
+    assert "pod_external_ip_ranges.far[1]" in errors[1] and "192.168.30.0/29" in errors[1]
     errors = []
     ha._validate_vip_conflicts(  # pylint: disable=protected-access
-        vip, ["192.168.10.200/29", "192.168.10.48/29"], [], [], {}, errors, None
+        vip,
+        [
+            ("pod_external_ip_ranges.main[0]", "192.168.10.200/29"),
+            ("pod_external_ip_ranges.vip[0]", "192.168.10.48/29"),
+        ],
+        [],
+        [],
+        {},
+        errors,
+        None,
     )
-    assert len(errors) == 1 and "192.168.10.48/29" in errors[0]
+    assert len(errors) == 1
+    assert "pod_external_ip_ranges.vip[0]" in errors[0] and "192.168.10.48/29" in errors[0]
+
+
+def test_no_user_facing_message_names_the_removed_single_range_key(tmp_path):
+    """ORCH_UT_610: pool errors and warnings name the pool entry, never the removed key."""
+    from module_utils.orchestrator_validation.messages import (  # pylint: disable=C0415
+        orchestrator_messages as msg,
+    )
+
+    entry = "pod_external_ip_ranges.main[0]"
+    messages = [
+        msg.ha_vip_external_pool_conflict_msg("192.168.10.50", "192.168.10.48/29", entry),
+        msg.ha_external_pool_control_plane_subnet_msg("192.168.20.0/29", "192.168.10.0/24", entry),
+        msg.bgp_pool_node_subnet_msg("192.168.10.0/29", ["192.168.10.0/24"], entry),
+        msg.omnia_external_pool_address_conflict_msg("c", "mapped nodes", ["192.168.10.10"], entry),
+        msg.omnia_external_pool_dhcp_overlap_msg("c", ["192.168.10.100-192.168.10.150"], entry),
+    ]
+    for text in messages:
+        assert (
+            entry in text
+            and "pod_external_ip_range " not in text
+            and "pod_external_ip_range'" not in text
+        )
+    for text in (
+        msg.ha_vip_external_pool_conflict_msg("192.168.10.50", "192.168.10.48/29"),
+        msg.ha_external_pool_control_plane_subnet_msg("192.168.20.0/29", "192.168.10.0/24"),
+        msg.bgp_pool_node_subnet_msg("192.168.10.0/29", ["192.168.10.0/24"]),
+    ):
+        assert "pod_external_ip_ranges" in text and "pod_external_ip_range " not in text
 
 
 def test_schemas_accept_the_sample_inputs_and_reject_bad_pools():

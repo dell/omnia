@@ -1057,11 +1057,13 @@ def ha_vip_dhcp_conflict_msg(vip: str, ranges: list[str]) -> str:
     )
 
 
-def ha_vip_external_pool_conflict_msg(vip: str, pool: str) -> str:
+def ha_vip_external_pool_conflict_msg(
+    vip: str, pool: str, entry: str = "pod_external_ip_ranges"
+) -> str:
     """Return an HA virtual-IP external-pool collision error message."""
     return (
         f"omnia_config.yml service_k8s_cluster: virtual_ip_address '{vip}' belongs "
-        f"to Kubernetes pod_external_ip_range '{pool}'."
+        f"to Kubernetes {entry} '{pool}'."
     )
 
 
@@ -1134,21 +1136,24 @@ def bgp_input_msg(detail: str) -> str:
     return f"network_spec.yml k8s_bgp: {detail}"
 
 
-def bgp_pool_node_subnet_msg(pool: str, networks: list[str]) -> str:
+def bgp_pool_node_subnet_msg(
+    pool: str, networks: list[str], entry: str = "pod_external_ip_ranges"
+) -> str:
     """Return the advisory for a BGP pool that overlaps a node subnet."""
     return (
-        "omnia_config.yml service_k8s_cluster: Kubernetes pod_external_ip_range "
+        f"omnia_config.yml service_k8s_cluster: Kubernetes {entry} "
         f"'{pool}' overlaps node subnet(s) {', '.join(networks)}. In multi-subnet "
-        "(BGP) mode the pool should sit outside every node subnet."
+        "(BGP) mode every service address is advertised as its own /32 route, so the "
+        "fabric must route it."
     )
 
 
 def ha_external_pool_control_plane_subnet_msg(
-    pool: str, network: str
+    pool: str, network: str, entry: str = "pod_external_ip_ranges"
 ) -> str:
     """Return a MetalLB pool/control-plane subnet error message."""
     return (
-        "omnia_config.yml service_k8s_cluster: Kubernetes pod_external_ip_range "
+        f"omnia_config.yml service_k8s_cluster: Kubernetes {entry} "
         f"'{pool}' must be fully contained in the control-plane subnet "
         f"{network} for MetalLB L2 operation."
     )

@@ -349,7 +349,7 @@ def _control_plane_network(
 
 def _validate_vip_conflicts(
     vip: ipaddress.IPv4Address,
-    external_pools: list[Any],
+    external_entries: list[tuple[str, Any]],
     mapping_rows: list[dict[str, str]],
     dhcp_ranges: list[AddressRange],
     oim_addresses: dict[str, set[str]],
@@ -385,21 +385,21 @@ def _validate_vip_conflicts(
             msg.ha_vip_dhcp_conflict_msg(vip_text, matching_dhcp),
         )
 
-    for external_pool in external_pools:
+    for entry_field, external_pool in external_entries:
         parsed_external = parse_ipv4_range_or_cidr(external_pool)
         if parsed_external and parsed_external[0] <= vip <= parsed_external[1]:
             record_error(
                 errors,
                 logger,
                 msg.ha_vip_external_pool_conflict_msg(
-                    vip_text, str(external_pool)
+                    vip_text, str(external_pool), entry_field
                 ),
             )
 
 
 def _validate_subnet_compatibility(
     vip: ipaddress.IPv4Address,
-    external_pools: list[Any],
+    external_entries: list[tuple[str, Any]],
     control_plane_network: ipaddress.IPv4Network,
     errors: list[str],
     logger: Logger | None,
@@ -418,7 +418,7 @@ def _validate_subnet_compatibility(
             ),
         )
 
-    for external_pool in external_pools:
+    for entry_field, external_pool in external_entries:
         parsed_external = parse_ipv4_range_or_cidr(external_pool)
         if parsed_external and not all(
             address in control_plane_network for address in parsed_external
@@ -427,7 +427,7 @@ def _validate_subnet_compatibility(
                 errors,
                 logger,
                 msg.ha_external_pool_control_plane_subnet_msg(
-                    str(external_pool), str(control_plane_network)
+                    str(external_pool), str(control_plane_network), entry_field
                 ),
             )
 
@@ -493,7 +493,7 @@ def _admin_network_and_bgp(
 
 
 def _validate_bgp_input(
-    external_pools: list[Any],
+    external_entries: list[tuple[str, Any]],
     input_project_dir: str,
     mapping_rows: list[dict[str, str]],
     node_subnets: set[ipaddress.IPv4Network],
@@ -512,7 +512,7 @@ def _validate_bgp_input(
         record_error(errors, logger, msg.bgp_input_msg(message))
     for message in bgp_warnings:
         record_warning(logger, msg.bgp_input_msg(message), warnings)
-    for external_pool in external_pools:
+    for entry_field, external_pool in external_entries:
         pool = parse_ipv4_range_or_cidr(external_pool)
         if pool is None:
             continue
@@ -523,7 +523,7 @@ def _validate_bgp_input(
         ]
         if overlapping:
             record_warning(
-                logger, msg.bgp_pool_node_subnet_msg(str(external_pool), overlapping), warnings
+                logger, msg.bgp_pool_node_subnet_msg(str(external_pool), overlapping, entry_field), warnings
             )
 
 
@@ -593,7 +593,7 @@ def validate_deployed_cluster_ha(
         )
         if not node_errors:
             _validate_bgp_input(
-                [text for _, text in external_range_entries(deployed_cluster)],
+                external_range_entries(deployed_cluster),
                 input_project_dir,
                 mapping_rows,
                 node_subnets,
@@ -628,10 +628,10 @@ def validate_deployed_cluster_ha(
         record_error(errors, logger, msg.ha_vip_invalid_msg(str(raw_vip or "")))
         return errors
 
-    external_pools = [text for _, text in external_range_entries(deployed_cluster)]
+    external_entries = external_range_entries(deployed_cluster)
     _validate_vip_conflicts(
         vip,
-        external_pools,
+        external_entries,
         mapping_rows,
         dhcp_ranges,
         oim_addresses,
@@ -644,7 +644,7 @@ def validate_deployed_cluster_ha(
     if control_plane_network:
         _validate_subnet_compatibility(
             vip,
-            external_pools,
+            external_entries,
             control_plane_network,
             errors,
             logger,

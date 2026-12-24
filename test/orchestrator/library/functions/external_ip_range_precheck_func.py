@@ -409,7 +409,7 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
 
 
 def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
-    """TC-FVT-005: pod_external_ip_range overlapping DHCP range or mapped node is rejected.
+    """TC-FVT-005: pod_external_ip_ranges overlapping DHCP range or mapped node is rejected.
 
     Verifies two sub-cases:
     (a) External range overlapping the DHCP pool in network_spec.yml produces an error
@@ -417,7 +417,7 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
     (b) External range containing a mapped node's admin IP produces an error naming
         the conflicting address.
     """
-    summary = "pod_external_ip_range overlap with DHCP or mapped node is rejected (TC-FVT-005)"
+    summary = "pod_external_ip_ranges overlap with DHCP or mapped node is rejected (TC-FVT-005)"
     name = _scratch_name()
     scratch_dir = ""
     fields: list[tuple[str, object]] = []
@@ -461,7 +461,7 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
             fields.append(("DHCP overlap case — injected range", overlap_cidr))
             fields.append(("DHCP overlap case — new errors", len(new)))
             dhcp_overlap_error = any(
-                "pod_external_ip_range" in e or dhcp_range_str in e for e in new
+                "pod_external_ip_ranges" in e or dhcp_range_str in e for e in new
             )
             if not new:
                 failures.append(
@@ -469,7 +469,7 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
                 )
             elif not dhcp_overlap_error:
                 failures.append(
-                    f"DHCP overlap error message does not name 'pod_external_ip_range' "
+                    f"DHCP overlap error message does not name 'pod_external_ip_ranges' "
                     f"or the DHCP range {dhcp_range_str}: {sorted(new)[:3]}"
                 )
             else:
@@ -504,7 +504,7 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
                 fields.append(("Node IP overlap case — injected range", node_overlap_cidr))
                 fields.append(("Node IP overlap case — new errors", len(new2)))
                 node_error = any(
-                    node_admin_ip in e or "pod_external_ip_range" in e for e in new2
+                    node_admin_ip in e or "pod_external_ip_ranges" in e for e in new2
                 )
                 if not new2:
                     failures.append(
@@ -605,14 +605,14 @@ def check_external_ip_range_list_rejected(host) -> dict[str, Any]:
 
 
 def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
-    """TC-FVT-025: flat-mode placement rules for pod_external_ip_range.
+    """TC-FVT-025: flat-mode placement rules for pod_external_ip_ranges.
 
     Verifies three sub-cases for flat (single-subnet, L2) mode:
     (a) Range inside the node subnet passes
     (b) Range outside the node subnet fails naming the range
     (c) Range overlapping pod or service CIDR fails naming both values
     """
-    summary = "pod_external_ip_range flat-mode placement validation (TC-FVT-025)"
+    summary = "pod_external_ip_ranges flat-mode placement validation (TC-FVT-025)"
     name = _scratch_name()
     scratch_dir = ""
     fields: list[tuple[str, object]] = []
@@ -788,7 +788,7 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
             )
         else:
             both_named = any(
-                ("pod_external_ip_range" in e or "k8s_pod_network_cidr" in e) for e in new_c
+                ("pod_external_ip_ranges" in e or "k8s_pod_network_cidr" in e) for e in new_c
             )
             if not both_named:
                 failures.append(
