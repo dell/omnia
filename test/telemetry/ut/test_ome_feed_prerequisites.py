@@ -533,3 +533,74 @@ def test_other_topics_are_always_expected(monkeypatch, topic):
 
     assert module._ome_feed_reason(None, topic) == ""
     assert not module.kafka_probes
+
+
+def _listing(found=(), missing=(), error=""):
+    """Build a verify_ome_kafka_topics answer."""
+    return {
+        "success": not missing and not error, "found_topics": list(found),
+        "missing_topics": list(missing), "error": error, "attempts": 3,
+        "elapsed_seconds": 6, "bridge_ip": "192.0.2.5", "port": 8080,
+    }
+
+
+def test_topic_listing_is_repeated_for_a_feed_topic_created_late(monkeypatch):
+    """TEL_UT_234: Only the feed topics are listed again, and an error keeps them missing."""
+    module = _load_ome_fvt()
+    asked = []
+
+    def verify(_host, expected_topics, timeout_seconds):
+        asked.append((list(expected_topics), timeout_seconds))
+        return _listing(found=expected_topics)
+
+    monkeypatch.setattr(module, "verify_ome_kafka_topics", verify)
+
+    found, missing = module._recheck_feed_topics(None, ["ome.telemetry", "ome.health"])
+
+    assert (found, missing) == (["ome.telemetry"], ["ome.health"])
+    assert asked == [(["ome.telemetry"], module.OME_KAFKA_TOPIC_RECHECK_SECONDS)]
+    assert module._recheck_feed_topics(None, ["ome.health"]) == ([], ["ome.health"])
+    assert len(asked) == 1
+
+    monkeypatch.setattr(
+        module, "verify_ome_kafka_topics",
+        lambda *_a, **_k: _listing(missing=["ome.telemetry"], error="bridge down"),
+    )
+    assert module._recheck_feed_topics(None, ["ome.telemetry"]) == ([], ["ome.telemetry"])
+
+
+def _run_topics_test(monkeypatch, listings):
+    """Run test_ome_kafka_topics with the topic listings in turn."""
+    module = _load_ome_fvt()
+    answers = list(listings)
+    monkeypatch.setattr(
+        module, "_skip_if_ome_source_disabled",
+        lambda _h, test_log=None: {"expected_topics": ["ome.telemetry", "ome.health"]},
+    )
+    monkeypatch.setattr(module, "_skip_if_configure_ome_false", lambda _t: None)
+    monkeypatch.setattr(module, "_skip_if_certs_not_uploaded", lambda _t: None)
+    monkeypatch.setattr(module, "_ome_feed_reason", lambda *_a: "")
+    monkeypatch.setattr(module, "verify_ome_kafka_topics", lambda *_a, **_k: answers.pop(0))
+    return module
+
+
+def test_kafka_topics_test_passes_when_the_feed_topic_appears_after_the_first_listing(
+        monkeypatch):
+    """TEL_UT_235: The topic OME creates on its first transfer is not judged by the old listing."""
+    module = _run_topics_test(monkeypatch, [
+        _listing(found=["ome.health"], missing=["ome.telemetry"]),
+        _listing(found=["ome.telemetry"]),
+    ])
+
+    module.test_ome_kafka_topics(object())
+
+
+def test_kafka_topics_test_still_fails_when_the_feed_topic_never_appears(monkeypatch):
+    """TEL_UT_236: The second listing does not hide a topic that is really missing."""
+    module = _run_topics_test(monkeypatch, [
+        _listing(found=["ome.health"], missing=["ome.telemetry"]),
+        _listing(missing=["ome.telemetry"]),
+    ])
+
+    with pytest.raises(AssertionError):
+        module.test_ome_kafka_topics(object())
