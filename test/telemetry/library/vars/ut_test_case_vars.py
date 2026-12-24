@@ -295,6 +295,14 @@ UT_TEST_CASE_IDS = {
         },
     ),
     **_module_cases(
+        "test_telemetry_cleaner_rbac.py",
+        {
+            234: "test_telemetry_cleaner_rbac_is_namespaced_role",
+            235: "test_telemetry_cleaner_rbac_no_cluster_roles",
+            236: "test_telemetry_cleaner_rbac_permissions",
+        },
+    ),
+    **_module_cases(
         "test_activemq_loopback_hardening.py",
         {
             239: "test_activemq_config_binds_to_loopback",
@@ -302,6 +310,22 @@ UT_TEST_CASE_IDS = {
             241: "test_activemq_config_has_no_wildcard_binds",
             242: "test_statefulset_clients_use_loopback_stomp",
             243: "test_statefulset_activemq_container_has_no_external_ports",
+        },
+    ),
+    **_module_cases(
+        "test_validate_bmc_ip_octet_range.py",
+        {
+            244: "test_valid_ipv4_accepted",
+            245: "test_out_of_range_octets_rejected",
+            246: "test_malformed_input_rejected",
+            247: "test_none_input_rejected",
+            248: "test_integer_input_rejected",
+            249: "test_valid_entries_accepted",
+            250: "test_out_of_range_ip_raises_valueerror",
+            251: "test_256_octet_raises_valueerror",
+            252: "test_mixed_valid_and_invalid_reports_all_invalid",
+            253: "test_empty_bmc_data_raises_valueerror",
+            254: "test_no_entries_after_header_raises_valueerror",
         },
     ),
     **_module_cases(

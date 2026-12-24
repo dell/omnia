@@ -79,6 +79,21 @@
         - hostvars['localhost']['cluster_inv'] is defined
   tags: deploy
 
+# ── Phase 1.6: Migrate legacy cluster-scoped cleaner RBAC ────────────────────
+# Omnia <= v2.3.0.0-rc3 deployed telemetry-cleaner with ClusterRole /
+# ClusterRoleBinding.  Re-applying the new namespaced manifest does NOT remove
+# them.  This one-shot migration deletes the old objects (idempotent via
+# --ignore-not-found) so upgraded clusters lose the CVSS 8.4 overprivilege.
+- name: "Phase 1.6 | Migrate legacy cleaner RBAC"
+  hosts: kube_vip_group
+  gather_facts: false
+  tags: deploy
+  tasks:
+    - name: Remove legacy cluster-scoped cleaner RBAC
+      ansible.builtin.include_role:
+        name: common
+        tasks_from: migrate_cleaner_rbac
+
 # ── Phase 2: Source deployment ──────────────────────────────────────────────
 # Each source: generates manifests and applies its own resources independently
 - name: "Phase 2 | Deploy iDRAC telemetry"
