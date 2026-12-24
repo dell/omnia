@@ -79,16 +79,43 @@
     msg: "{{ s3cfg_missing_msg }}"
   when: not _oci_s3cfg_stat.stat.exists
 
+- name: Read S3 configuration parameters from .s3cfg
+  ansible.builtin.set_fact:
+    _oci_s3_host_base: "{{ lookup('ini', 'host_base section=default file=' ~ oci_ingest_s3cfg_path, errors='ignore') | default('', true) | trim }}"
+    _oci_s3_use_https: "{{ lookup('ini', 'use_https section=default file=' ~ oci_ingest_s3cfg_path, errors='ignore') | default('False', true) | trim }}"
+
+- name: Validate host_base from S3 configuration
+  ansible.builtin.set_fact:
+    _oci_s3_host_validation: "{{ _oci_s3_host_base | validate_s3_host_base }}"
+
+- name: Fail when host_base in .s3cfg is empty
+  ansible.builtin.fail:
+    msg: "Precheck failed: {{ oci_ingest_s3cfg_path }} key 'host_base' is empty or missing."
+  when: _oci_s3_host_validation.is_empty
+
+- name: Fail when host_base in .s3cfg is an unbracketed IPv6 address
+  ansible.builtin.fail:
+    msg: >-
+      Precheck failed: {{ oci_ingest_s3cfg_path }} key 'host_base' '{{ _oci_s3_host_base }}'
+      is an unbracketed IPv6 address; an IPv6 host_base must be bracketed, for example '[fd00::200]:9021'.
+  when: _oci_s3_host_validation.is_unbracketed_ipv6
+
+- name: Fail when host_base in .s3cfg is malformed
+  ansible.builtin.fail:
+    msg: "Precheck failed: {{ oci_ingest_s3cfg_path }} key 'host_base' '{{ _oci_s3_host_base }}' is malformed."
+  when:
+    - not _oci_s3_host_validation.valid
+    - not _oci_s3_host_validation.is_empty
+    - not _oci_s3_host_validation.is_unbracketed_ipv6
+
 - name: Set run facts
   ansible.builtin.set_fact:
     oci_ingest_run_id: "{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}-{{ 99999 | random }}"
     oci_ingest_lock_dir: "{{ oci_ingest_base_workdir }}/.lock"
     oci_ingest_status_path: "{{ output_project_dir }}/build_status.yml"
     oci_ingest_s3_endpoint: >-
-      {{ 'https'
-         if (lookup('ini', 'use_https section=default file=' ~ oci_ingest_s3cfg_path, errors='ignore')
-             | default('False') | lower == 'true')
-         else 'http' }}://{{ lookup('ini', 'host_base section=default file=' ~ oci_ingest_s3cfg_path) }}
+      {{ 'https' if (_oci_s3_use_https | lower == 'true') else 'http' }}://{{ _oci_s3_host_base }}
+    oci_ingest_s3_is_ipv6: "{{ _oci_s3_host_validation.is_ipv6 | bool }}"
     oci_ingest_results: []
     oci_ingest_log_dir: "{{ omnia_data_path }}/utils/log/{{ project_name }}"
     oci_ingest_started_epoch: "{{ now(utc=true).timestamp() | int }}"
