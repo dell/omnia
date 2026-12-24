@@ -138,6 +138,7 @@ _CLASS_TC_KEY = {
     "TestS3PathConstructor": "ut_s3_path_constructor",
     "TestCleanupHandler": "ut_cleanup_handler",
     "TestRegistryHostAlias": "ut_registry_host_alias",
+    "TestRegistryHostEndpointsAndS3": "ut_registry_host_endpoints_and_s3",
     "TestOrchestratorBuildTypeAllowList": "ut_orchestrator_build_type_allow_list",
 }
 
@@ -701,6 +702,225 @@ class TestRegistryHostAlias:
         assert fake.result.get("msg") == "oci_image_ingest_config.yml is valid"
         assert len(fake.warnings) == 1
         assert "registry_host" in fake.warnings[0]
+
+
+# =========================================================================
+# TC-UT-004: Registry host validator, URL builder, S3 host_base and boot endpoint
+# =========================================================================
+
+
+class TestRegistryHostEndpointsAndS3:
+    """TC-UT-004: FR-2.2, FR-2.3, FR-2.4 (ER-UTIL-002, AC-004, AC-007)."""
+
+    def test_ipv6_registry_host_is_accepted_without_brackets(self, val_mod, schema):
+        """FR-2.2 / AC-004: registry_host accepts global unicast or unique-local IPv6 without brackets."""
+        cfg = _registry(_valid_config(), registry_host="fd00::90")
+        errors, norm = val_mod.run_validation(cfg, schema)
+        assert not errors
+        assert norm["registries"][0]["registry_host"] == "fd00::90"
+
+    def test_ipv4_registry_host_is_accepted(self, val_mod, schema):
+        """FR-2.2 / AC-004: registry_host accepts IPv4 address."""
+        cfg = _registry(_valid_config(), registry_host="172.16.107.90")
+        errors, norm = val_mod.run_validation(cfg, schema)
+        assert not errors
+        assert norm["registries"][0]["registry_host"] == "172.16.107.90"
+
+    def test_hostname_registry_is_accepted(self, val_mod, schema):
+        """FR-2.2 / AC-004: registry_host accepts DNS hostname."""
+        cfg = _registry(_valid_config(), registry_host="harbor.site.example")
+        errors, norm = val_mod.run_validation(cfg, schema)
+        assert not errors
+        assert norm["registries"][0]["registry_host"] == "harbor.site.example"
+
+    def test_bracketed_input_rejected(self, val_mod, schema):
+        """FR-2.2 / AC-004: bracketed IPv6 is rejected stating host must be without brackets."""
+        cfg = _registry(_valid_config(), registry_host="[fd00::90]")
+        errors, _ = val_mod.run_validation(cfg, schema)
+        assert len(errors) == 1
+        assert "without brackets" in errors[0]
+
+    @pytest.mark.parametrize("bad_ip", ["fe80::1", "::1", "ff02::1", "::ffff:192.0.2.1"])
+    def test_unsupported_ipv6_classes_rejected(self, val_mod, schema, bad_ip):
+        """FR-2.2 / AC-004: Link-local, loopback, multicast, and IPv4-mapped are rejected."""
+        cfg = _registry(_valid_config(), registry_host=bad_ip)
+        errors, _ = val_mod.run_validation(cfg, schema)
+        assert len(errors) == 1
+        assert "global unicast or unique-local IPv6" in errors[0]
+
+    def test_hostname_with_port_rejected(self, val_mod, schema):
+        """FR-2.2 / AC-004: Hostname containing port is rejected stating port is in registry_port."""
+        cfg = _registry(_valid_config(), registry_host="harbor.site.example:5000")
+        errors, _ = val_mod.run_validation(cfg, schema)
+        assert len(errors) == 1
+        assert "port is given in registry_port" in errors[0]
+
+    def test_endpoint_and_reference_construction_brackets_ipv6(self):
+        """FR-2.2 / AC-004: Registry base URL and host reference bracket IPv6 and omit default port."""
+        import jinja2
+
+        tasks_file = ROLES_DIR / "validate_registry_connection" / "tasks" / "registry.yml"
+        tasks = yaml.safe_load(tasks_file.read_text(encoding="utf-8"))
+        format_task = next(t for t in tasks if t.get("name") == "Format registry host for URLs and references")
+        resolve_task = next(t for t in tasks if t.get("name") == "Resolve registry addressing")
+
+        host_tmpl = format_task["ansible.builtin.set_fact"]["_oci_registry_host"].strip()
+        base_url_tmpl = resolve_task["ansible.builtin.set_fact"]["_oci_base_url"].strip()
+        host_ref_tmpl = resolve_task["ansible.builtin.set_fact"]["_oci_host_ref"].strip()
+
+        env = jinja2.Environment()
+        default_ports = {"https": 443, "http": 80}
+
+        # Case 1: IPv6 with default port 443
+        ctx1 = {
+            "reg": {"registry_host": "fd00::90", "registry_port": 443, "registry_protocol": "https"},
+            "oci_ingest_default_ports": default_ports,
+        }
+        ctx1["_oci_registry_host"] = env.from_string(host_tmpl).render(ctx1)
+        assert env.from_string(base_url_tmpl).render(ctx1) == "https://[fd00::90]:443"
+        assert env.from_string(host_ref_tmpl).render(ctx1) == "[fd00::90]"
+
+        # Case 2: IPv6 with non-default port 5443
+        ctx2 = {
+            "reg": {"registry_host": "fd00::90", "registry_port": 5443, "registry_protocol": "https"},
+            "oci_ingest_default_ports": default_ports,
+        }
+        ctx2["_oci_registry_host"] = env.from_string(host_tmpl).render(ctx2)
+        assert env.from_string(base_url_tmpl).render(ctx2) == "https://[fd00::90]:5443"
+        assert env.from_string(host_ref_tmpl).render(ctx2) == "[fd00::90]:5443"
+
+        # Case 3: Hostname with default port 443
+        ctx3 = {
+            "reg": {"registry_host": "harbor.site.example", "registry_port": 443, "registry_protocol": "https"},
+            "oci_ingest_default_ports": default_ports,
+        }
+        ctx3["_oci_registry_host"] = env.from_string(host_tmpl).render(ctx3)
+        assert env.from_string(base_url_tmpl).render(ctx3) == "https://harbor.site.example:443"
+        assert env.from_string(host_ref_tmpl).render(ctx3) == "harbor.site.example"
+
+        # Case 4: IPv4 with default port 443
+        ctx4 = {
+            "reg": {"registry_host": "172.16.107.90", "registry_port": 443, "registry_protocol": "https"},
+            "oci_ingest_default_ports": default_ports,
+        }
+        ctx4["_oci_registry_host"] = env.from_string(host_tmpl).render(ctx4)
+        assert env.from_string(base_url_tmpl).render(ctx4) == "https://172.16.107.90:443"
+        assert env.from_string(host_ref_tmpl).render(ctx4) == "172.16.107.90"
+
+    def test_tls_verification_message_names_host_and_suggests_hostname(self):
+        """FR-2.2 / AC-004: TLS failure message names configured host and suggests DNS hostname."""
+        import jinja2
+
+        vars_file = ROLES_DIR / "validate_registry_connection" / "vars" / "main.yml"
+        role_vars = yaml.safe_load(vars_file.read_text(encoding="utf-8"))
+        msg_tmpl = role_vars["tls_fail_msg"]
+
+        env = jinja2.Environment()
+        ctx = {
+            "_oci_base_url": "https://[fd00::90]:443",
+            "_oci_raw_host": "fd00::90",
+            "_oci_registry_host": "[fd00::90]",
+        }
+        rendered = env.from_string(msg_tmpl).render(ctx)
+        assert "TLS verification failed for https://[fd00::90]:443" in rendered
+        assert "configured host: 'fd00::90'" in rendered
+        assert "configure registry_host with the registry's DNS hostname" in rendered
+
+    def test_validate_s3_host_base_accepted_forms(self):
+        """FR-2.4 / AC-004: Accepted host_base forms in .s3cfg."""
+        filt_path = SRC_DIR / "plugins" / "filter" / "security_filters.py"
+        spec = importlib.util.spec_from_file_location("sec_filters", filt_path)
+        sec_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sec_mod)
+
+        # Hostname with port
+        res1 = sec_mod.validate_s3_host_base("omniacp.omnia.test:9000")
+        assert res1["valid"] is True
+        assert res1["is_ipv6"] is False
+
+        # IPv4 with port
+        res2 = sec_mod.validate_s3_host_base("172.16.107.254:9000")
+        assert res2["valid"] is True
+        assert res2["is_ipv6"] is False
+
+        # Bracketed IPv6 with port
+        res3 = sec_mod.validate_s3_host_base("[fd00::200]:9021")
+        assert res3["valid"] is True
+        assert res3["is_ipv6"] is True
+
+        # Bracketed IPv6 without port
+        res4 = sec_mod.validate_s3_host_base("[fd00::200]")
+        assert res4["valid"] is True
+        assert res4["is_ipv6"] is True
+
+    def test_validate_s3_host_base_unbracketed_ipv6_rejected(self):
+        """FR-2.4 / AC-004: Unbracketed IPv6 host_base is rejected stating it must be bracketed."""
+        filt_path = SRC_DIR / "plugins" / "filter" / "security_filters.py"
+        spec = importlib.util.spec_from_file_location("sec_filters", filt_path)
+        sec_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sec_mod)
+
+        res = sec_mod.validate_s3_host_base("fd00::200:9021")
+        assert res["valid"] is False
+        assert res["is_unbracketed_ipv6"] is True
+        assert "an IPv6 host_base must be bracketed" in res["message"]
+
+    def test_validate_s3_host_base_empty_or_malformed_rejected(self):
+        """FR-2.4 / AC-004: Empty or malformed host_base is rejected."""
+        filt_path = SRC_DIR / "plugins" / "filter" / "security_filters.py"
+        spec = importlib.util.spec_from_file_location("sec_filters", filt_path)
+        sec_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sec_mod)
+
+        assert sec_mod.validate_s3_host_base("")["is_empty"] is True
+        assert sec_mod.validate_s3_host_base("   ")["is_empty"] is True
+        assert sec_mod.validate_s3_host_base("malformed:port:extra")["valid"] is False
+
+    def test_boot_endpoint_url_resolution_in_generate_build_status(self):
+        """FR-2.3 / AC-007: boot_endpoint_url rules in build_status.yml."""
+        import jinja2
+
+        tasks_file = ROLES_DIR / "generate_build_status" / "tasks" / "main.yml"
+        tasks = yaml.safe_load(tasks_file.read_text(encoding="utf-8"))
+        task = next(t for t in tasks if t.get("name") == "Determine boot_endpoint_url and reason for status document")
+
+        boot_tmpl = task["ansible.builtin.set_fact"]["_oci_boot_endpoint_url"].strip()
+        reason_tmpl = task["ansible.builtin.set_fact"]["_oci_boot_endpoint_reason"].strip()
+        env = jinja2.Environment()
+        env.filters["bool"] = lambda v: bool(v) and str(v).lower() not in ("false", "0", "no", "")
+        env.tests["search"] = lambda s, p: bool(re.search(p, str(s or "")))
+
+        # Scenario 1: Local MinIO (not IPv6) -> boot_endpoint_url is empty
+        ctx1 = {"_oci_s3_is_ipv6": False}
+        assert env.from_string(boot_tmpl).render(ctx1).strip() == ""
+        assert "S3 host is not an IPv6 literal" in env.from_string(reason_tmpl).render(ctx1)
+
+        # Scenario 2: IPv6 S3 with Image Build Manager status containing valid IPv4 endpoint
+        ctx2 = {
+            "_oci_s3_is_ipv6": True,
+            "_oci_imgbm_status_stat": {"stat": {"exists": True}},
+            "_oci_imgbm_parsed": {"s3_configurations": {"boot_endpoint_url": "https://172.16.107.200:9021"}},
+        }
+        assert env.from_string(boot_tmpl).render(ctx2).strip() == "https://172.16.107.200:9021"
+        assert "copied from Image Build Manager" in env.from_string(reason_tmpl).render(ctx2)
+
+        # Scenario 3: IPv6 S3 with no Image Build Manager status file
+        ctx3 = {
+            "_oci_s3_is_ipv6": True,
+            "_oci_imgbm_status_stat": {"stat": {"exists": False}},
+            "_oci_imgbm_parsed": {},
+        }
+        assert env.from_string(boot_tmpl).render(ctx3).strip() == ""
+        assert "Orchestrator will reject PXE" in env.from_string(reason_tmpl).render(ctx3)
+
+        # Scenario 4: IPv6 S3 with Image Build Manager status having IPv6 literal (never copied)
+        ctx4 = {
+            "_oci_s3_is_ipv6": True,
+            "_oci_imgbm_status_stat": {"stat": {"exists": True}},
+            "_oci_imgbm_parsed": {"s3_configurations": {"boot_endpoint_url": "https://[fd00::201]:9021"}},
+        }
+        assert env.from_string(boot_tmpl).render(ctx4).strip() == ""
+        assert "IPv6 literal is never copied" in env.from_string(reason_tmpl).render(ctx4)
 
 
 # =========================================================================
