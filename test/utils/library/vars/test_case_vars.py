@@ -843,6 +843,10 @@ TEST_CASES = {
         "id": "UTILS_FVT_OCI_IMAGE_INGEST_V047",
         "title": "Verify build_status.yml merge by functional group",
     },
+    "oci_boot_endpoint_url_empty_ipv4": {
+        "id": "UTILS_FVT_OCI_IMAGE_INGEST_V053",
+        "title": "Verify boot_endpoint_url is empty for an IPv4 S3 host",
+    },
     "oci_concurrent_run_rejected": {
         "id": "UTILS_FVT_OCI_IMAGE_INGEST_V048",
         "title": "Verify concurrent run for same project rejected",
