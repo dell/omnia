@@ -106,7 +106,10 @@
   ansible.builtin.debug:
     msg:
       - "s3_configurations.endpoint_url: {{ oci_ingest_s3_endpoint | trim }}"
-      - "s3_configurations.boot_endpoint_url: {{ (_oci_boot_endpoint_url | trim) if ((_oci_boot_endpoint_url | trim) | length > 0) else '(empty)' }}"
+      - >-
+        s3_configurations.boot_endpoint_url:
+        {{ (_oci_boot_endpoint_url | default('', true) | trim)
+           if ((_oci_boot_endpoint_url | default('', true) | trim) | length > 0) else '(empty)' }}
       - "boot_endpoint_url reason: {{ _oci_boot_endpoint_reason | trim }}"
 
 - name: Build the status document
@@ -117,7 +120,7 @@
       s3_configurations:
         endpoint_url: "{{ oci_ingest_s3_endpoint | trim }}"
         bucket: "{{ oci_ingest_bucket }}"
-        boot_endpoint_url: "{{ _oci_boot_endpoint_url | default('') | trim }}"
+        boot_endpoint_url: "{{ _oci_boot_endpoint_url | default('', true) | trim }}"
       functional_group_images: >-
         {%- set out = [] -%}
         {%- for a in oci_ingest_status_arches -%}
@@ -146,5 +149,5 @@
     message: >-
       build_status.yml written: path={{ oci_ingest_status_path }}
       endpoint_url={{ oci_ingest_s3_endpoint | trim }}
-      boot_endpoint_url={{ _oci_boot_endpoint_url | default('') | trim }}
+      boot_endpoint_url={{ _oci_boot_endpoint_url | default('', true) | trim }}
       functional_groups={{ oci_ingest_results | map(attribute='functional_group') | join(',') }}

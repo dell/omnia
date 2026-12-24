@@ -931,6 +931,32 @@ class TestRegistryHostEndpointsAndS3:
         assert env.from_string(boot_tmpl).render(ctx4).strip() == ""
         assert "IPv6 literal is never copied" in env.from_string(reason_tmpl).render(ctx4)
 
+    def test_empty_boot_endpoint_url_is_written_as_empty_string_under_native_rendering(self):
+        """FR-2.3 / AC-007: Ansible renders with native types; an empty boot_endpoint_url must not become None or 'None'."""
+        from jinja2.nativetypes import NativeEnvironment
+
+        tasks_file = ROLES_DIR / "generate_build_status" / "tasks" / "main.yml"
+        tasks = yaml.safe_load(tasks_file.read_text(encoding="utf-8"))
+        boot_task = next(t for t in tasks if t.get("name") == "Determine boot_endpoint_url and reason for status document")
+        doc_task = next(t for t in tasks if t.get("name") == "Build the status document")
+
+        boot_tmpl = boot_task["ansible.builtin.set_fact"]["_oci_boot_endpoint_url"].strip()
+        doc_boot_tmpl = doc_task["ansible.builtin.set_fact"]["_oci_status_doc"]["s3_configurations"]["boot_endpoint_url"]
+        env = NativeEnvironment()
+        env.filters["bool"] = lambda v: bool(v) and str(v).lower() not in ("false", "0", "no", "")
+        env.tests["search"] = lambda s, p: bool(re.search(p, str(s or "")))
+
+        boot_value = env.from_string(boot_tmpl).render({"_oci_s3_is_ipv6": False})
+        rendered = env.from_string(doc_boot_tmpl).render({"_oci_boot_endpoint_url": boot_value})
+        assert rendered == ""
+
+        copied = env.from_string(boot_tmpl).render({
+            "_oci_s3_is_ipv6": True,
+            "_oci_imgbm_status_stat": {"stat": {"exists": True}},
+            "_oci_imgbm_parsed": {"s3_configurations": {"boot_endpoint_url": "https://172.16.107.200:9021"}},
+        })
+        assert env.from_string(doc_boot_tmpl).render({"_oci_boot_endpoint_url": copied}) == "https://172.16.107.200:9021"
+
 
 # =========================================================================
 # TC-UT-008: Orchestrator image build type allow-list
