@@ -13,7 +13,10 @@
 # limitations under the License.
 """Pulp remote handling for catalog-mapped configured registries."""
 
-from ansible.module_utils.repo_manager.container_repo_utils import extract_existing_tags
+from ansible.module_utils.repo_manager.container_repo_utils import (
+    extract_existing_tags,
+    merge_remote_includes,
+)
 from ansible.module_utils.repo_manager.parse_and_download import execute_command
 from ansible.module_utils.repo_manager.pulp_object_state import query_pulp_object
 from ansible.module_utils.repo_manager.pulp_commands import (
@@ -25,8 +28,8 @@ from ansible.module_utils.repo_manager.pulp_container_remote_api import (
 )
 from ansible.module_utils.repo_manager.security_utils import (
     validate_container_policy,
+    validate_container_include,
     validate_container_reference,
-    validate_container_tag,
     validate_repository_id,
     validate_repository_url,
 )
@@ -41,7 +44,7 @@ def _build_remote_command(
     policy_type = validate_container_policy(policy_type)
     base_url = validate_repository_url(registry_context["base_url"])
     if tags is not None:
-        tags = [validate_container_tag(tag) for tag in tags]
+        tags = [validate_container_include(tag) for tag in tags]
     tls = registry_context.get("tls") or {}
     return build_container_remote_command(
         action,
@@ -65,18 +68,22 @@ def _build_remote_command(
 
 
 def create_or_update_configured_remote(
-    remote_name, registry_context, image_path, policy_type, logger, tag=None
+    remote_name, registry_context, image_path, policy_type, logger, tag=None,
+    replaces=None
 ):
     """Create or fully reconcile a configured-registry Pulp remote.
 
-    Existing tags are retained and deduplicated. Authentication, URL, policy,
-    and TLS options are reconciled even when the requested tag already exists.
+    ``tag`` is the include to add: an image tag, or the catalog digest of a
+    pinned image. Existing includes are retained and deduplicated, except
+    ``replaces`` (the tag of a pinned image), which is removed. Authentication,
+    URL, policy, and TLS options are reconciled even when the include already
+    exists.
     """
     remote_name = validate_repository_id(remote_name)
     image_path = validate_container_reference(image_path)
     policy_type = validate_container_policy(policy_type)
     if tag is not None:
-        tag = validate_container_tag(tag)
+        tag = validate_container_include(tag)
     remote_exists, remote_details = query_pulp_object(
         pulp_container_commands["show_remote"] % remote_name,
         logger,
@@ -89,10 +96,11 @@ def create_or_update_configured_remote(
         )
         return False
 
-    tags = None if tag is None else list(dict.fromkeys(
-        extract_existing_tags(remote_name, logger) + [tag]
-        if remote_exists is True else [tag]
-    ))
+    tags = None if tag is None else merge_remote_includes(
+        extract_existing_tags(remote_name, logger)
+        if remote_exists is True else [],
+        tag, replaces,
+    )
     action = "update" if remote_exists is True else "create"
     if registry_context.get("auth_type") == "basic":
         result = reconcile_authenticated_container_remote(

@@ -86,8 +86,8 @@ data:
             </systemUsage>
 
             <transportConnectors>
-                <transportConnector name="openwire" uri="tcp://0.0.0.0:61616?maximumConnections=1000&amp;wireFormat.maxFrameSize=104857600"/>
-                <transportConnector name="stomp" uri="stomp://0.0.0.0:61613?maximumConnections=1000&amp;wireFormat.maxFrameSize=104857600"/>
+                <!-- STOMP connector bound to loopback for in-pod telemetry clients (CG-232/233) -->
+                <transportConnector name="stomp" uri="stomp://127.0.0.1:{{ messagebus_http_port | default(61613) }}?maximumConnections=1000&amp;wireFormat.maxFrameSize=104857600"/>
             </transportConnectors>
 
             <shutdownHooks>
