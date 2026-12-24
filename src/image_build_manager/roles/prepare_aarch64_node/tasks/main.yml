@@ -66,14 +66,20 @@
 
 - name: Verify OIM PXE IP and hostname in /etc/hosts
   ansible.builtin.command:
-    cmd: "grep {{ hostvars['localhost']['oim_pxe_ip'] }} /etc/hosts"
+    argv:
+      - grep
+      - "{{ hostvars['localhost']['oim_pxe_ip'] }}"
+      - /etc/hosts
   register: etc_hosts_check
   changed_when: false
   failed_when: etc_hosts_check.stdout == ""
 
 - name: Verify OIM IPv6 and hostname in /etc/hosts when declared
   ansible.builtin.command:
-    cmd: "grep {{ hostvars['localhost']['oim_admin_ipv6'] }} /etc/hosts"
+    argv:
+      - grep
+      - "{{ hostvars['localhost']['oim_admin_ipv6'] }}"
+      - /etc/hosts
   register: etc_hosts_check_v6
   changed_when: false
   failed_when: etc_hosts_check_v6.stdout == ""
