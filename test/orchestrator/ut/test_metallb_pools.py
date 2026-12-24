@@ -597,3 +597,20 @@ def test_fvt_l2_announcer_check_names_a_missing_selector_and_a_worker_announcer(
     fvt = _announcer_cluster(monkeypatch, None, "10.40.2.114")
     error = fvt.check_metallb_l2_announcers(None)["error"]
     assert "not limited to control-plane nodes" in error and "10.40.2.114" in error
+
+
+def test_fvt_declared_speaker_count_reads_the_node_of_each_speaker_map():
+    """ORCH_UT_624: the lab helper counts mapped nodes from the {node, bgp_id} speaker maps, by IP or hostname."""
+    helpers = importlib.import_module("library.functions._kubernetes_helpers")
+    rows = [
+        {"ADMIN_IP": "10.40.2.114", "HOSTNAME": "w1"},
+        {"ADMIN_IP": "10.40.3.122", "HOSTNAME": "w2"},
+        {"ADMIN_IP": "10.40.3.123", "HOSTNAME": "w3"},
+    ]
+    spec = {
+        "k8s_bgp": {
+            "speakers": [{"node": "10.40.2.114", "bgp_id": ""}, {"node": "w2", "bgp_id": ""}]
+        }
+    }
+    assert helpers.declared_speaker_count(rows, spec) == 2
+    assert helpers.declared_speaker_count(rows, {}) == 0

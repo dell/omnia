@@ -409,7 +409,13 @@ def _make_node(name, labelled: bool) -> dict:
 # Three declared speakers, by admin IP and by hostname.
 BGP_NETWORK_SPEC = {
     **NETWORK_SPEC,
-    "k8s_bgp": {"speakers": ["192.0.2.10", "198.51.100.20", "worker-2"]},
+    "k8s_bgp": {
+        "speakers": [
+            {"node": "192.0.2.10", "bgp_id": ""},
+            {"node": "198.51.100.20", "bgp_id": ""},
+            {"node": "worker-2", "bgp_id": ""},
+        ]
+    },
 }
 
 
