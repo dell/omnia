@@ -30,9 +30,12 @@ import re
 import urllib.parse
 from typing import Any, Dict, List
 
+from omnia_auto import load_test_config
+
 from library.functions.probe_func import Probe, domain_output_path, summarize_probes
 from library.gitlab_external_helpers import days_until, gitlab_major_version, mode_is_ca_safe
 
+from .config_func import cleanup_settings
 from .execute_probe_func import data_path, domain_input_path, run_cmd
 from .gitlab_mode_func import (
     external_connection,
@@ -453,21 +456,34 @@ def check_external_journal(host: Any) -> Dict[str, Any]:
 # OIM. Every check only reads state over the GitLab REST API with verified TLS.
 
 
+def _credentials_removed_by_cleanup(error: str) -> bool:
+    """Return True when the token is missing because the cleanup removed the credential store.
+
+    A blank token is the cleanup's own doing. A store that cannot be decrypted is too only when
+    ``cleanup.cleanup_credentials`` is true: the cleanup deletes the file and its key then.
+    """
+    if "is empty" in error:
+        return True
+    return "Cannot decrypt" in error and cleanup_settings(load_test_config())["cleanup_credentials"]
+
+
 def _cleanup_api_or_local(host: Any, name: str):
     """Return (connection, None), or (None, result) when the API cannot be used.
 
-    After cleanup with ``cleanup_credentials: true`` the ``gitlab_api_token`` is
-    blanked in the credential store, so the remote GitLab can no longer be
-    queried. Blanking credentials is local evidence, not evidence of remote
-    state, so the check is returned as ``skipped`` (unverified) instead of
-    passed; the caller must skip the test rather than report a pass.
+    After cleanup with ``cleanup_credentials: true`` the ``gitlab_api_token`` is blanked, or the
+    credential store and its key are deleted, so the remote GitLab can no longer be queried
+    with it. A token in test_creds.yml (``external_gitlab_api_token``) is used instead when
+    there is one. Without any token, the missing store is local evidence, not evidence of the
+    remote state, so the check is returned as ``skipped`` (unverified) instead of passed or
+    failed; the caller must skip the test rather than report a result.
     """
     connection = external_connection(host)
     if connection["success"]:
         return connection, None
-    if "is empty" in connection.get("error", ""):
-        reason = ("gitlab_api_token was removed from the credential store "
-                  "(cleanup_credentials: true); remote GitLab state cannot be verified")
+    if _credentials_removed_by_cleanup(connection.get("error", "")):
+        reason = ("the BuildStream credential store was removed by the cleanup "
+                  "(cleanup_credentials: true) and test_creds.yml has no "
+                  "external_gitlab_api_token; remote GitLab state cannot be verified")
         result = summarize_probes(name, [("Remote GitLab state", f"UNVERIFIED ({reason})", True)])
         result.update(skipped=True, skip_reason=reason)
         return None, result

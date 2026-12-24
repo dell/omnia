@@ -102,6 +102,8 @@ GITLAB_EXTERNAL_CONFIG_KEYS = {
     "hosted_host": "gitlab_host",
 }
 GITLAB_EXTERNAL_TOKEN_KEY = "gitlab_api_token"
+# Optional token in test_creds.yml, for checks that run after the BuildStream store is gone.
+GITLAB_EXTERNAL_TEST_TOKEN_KEY = "external_gitlab_api_token"
 GITLAB_EXTERNAL_PROJECT_ID_KEY = "gitlab_project_id"
 GITLAB_DEFAULT_PROJECT_NAME = "omnia-catalog"
 GITLAB_DEFAULT_BRANCH = "main"

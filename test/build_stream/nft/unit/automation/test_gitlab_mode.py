@@ -45,6 +45,11 @@ HOSTED_CONFIG = {"gitlab_mode": "hosted", "gitlab_host": "10.0.0.2"}
 CREDENTIALS = {"gitlab_api_token": "glpat-x", "gitlab_project_id": 7}
 
 
+def _token(prefix):
+    """Return a token-shaped test value built at run time (no secret-like literal in source)."""
+    return f"{prefix}-" + "abcdefghij" + "1234567890"
+
+
 @pytest.fixture(autouse=True)
 def _fresh_mode_cache():
     """Every test resolves the mode and connection again."""
@@ -128,13 +133,26 @@ class TestExternalConnection:
     """The external connection uses the PAT, the CA bundle and the project path."""
 
     @staticmethod
-    def _connect(config=None, credentials=None):
+    def _connect(config=None, credentials=None, test_creds=None):
         credentials = CREDENTIALS if credentials is None else credentials
         _resolve(config or EXTERNAL_CONFIG)
         with patch.object(mode, "domain_input_path", return_value="/data/input/p"), \
                 patch.object(mode, "read_vault_mapping", return_value=credentials) as vault, \
+                patch.object(mode, "load_test_credentials", return_value=test_creds or {}), \
                 patch.object(mode, "external_tls", return_value=object()):
             return mode.external_connection(object()), vault
+
+    @staticmethod
+    def _connect_without_store(test_creds=None, test_creds_error=None):
+        """Connect when the BuildStream credential store (file and key) was removed."""
+        _resolve(EXTERNAL_CONFIG)
+        creds = patch.object(mode, "load_test_credentials", return_value=test_creds or {},
+                             side_effect=test_creds_error)
+        removed = RuntimeError("Cannot decrypt /data/input/p/build_stream_credentials.yml (rc=1)")
+        with patch.object(mode, "domain_input_path", return_value="/data/input/p"), \
+                patch.object(mode, "read_vault_mapping", side_effect=removed), \
+                creds, patch.object(mode, "external_tls", return_value=object()):
+            return mode.external_connection(object())
 
     def test_connection_fields(self):
         """GIVEN valid inputs THEN URL, API base, token header and project ref are built."""
@@ -157,6 +175,39 @@ class TestExternalConnection:
         connection, _ = self._connect(credentials={"gitlab_api_token": ""})
         assert not connection["success"] and "gitlab_api_token" in connection["error"]
         assert "result" not in mode._CONNECTION_CACHE  # pylint: disable=protected-access
+
+    def test_token_of_test_credentials_is_used_when_the_store_is_gone(self):
+        """GIVEN a removed credential store and a test_creds token THEN that token is used."""
+        token = _token("test")
+        connection = self._connect_without_store(test_creds={"external_gitlab_api_token": token})
+        assert connection["success"]
+        assert connection["headers"] == {"PRIVATE-TOKEN": token}
+        assert connection["project_id"] == ""
+        assert connection["project_ref"] == "infra%2Fomnia-catalog"
+
+    def test_token_of_test_credentials_replaces_a_blank_store_token(self):
+        """GIVEN a blanked store token and a test_creds token THEN the test_creds token is used."""
+        token = _token("test")
+        connection, _ = self._connect(credentials={"gitlab_api_token": "", "gitlab_project_id": ""},
+                                      test_creds={"external_gitlab_api_token": token})
+        assert connection["success"] and connection["headers"] == {"PRIVATE-TOKEN": token}
+
+    def test_store_token_wins_over_test_credentials(self):
+        """GIVEN both tokens THEN the BuildStream store token is used, as before."""
+        connection, _ = self._connect(test_creds={"external_gitlab_api_token": _token("test")})
+        assert connection["headers"] == {"PRIVATE-TOKEN": "glpat-x"}
+
+    def test_removed_store_without_test_token_reports_the_decrypt_error(self):
+        """GIVEN a removed store and no test_creds token THEN the decrypt error is reported."""
+        connection = self._connect_without_store()
+        assert not connection["success"] and "Cannot decrypt" in connection["error"]
+        assert "result" not in mode._CONNECTION_CACHE  # pylint: disable=protected-access
+
+    def test_unreadable_test_credentials_count_as_absent(self):
+        """GIVEN unreadable test_creds THEN the store error is reported and nothing is leaked."""
+        connection = self._connect_without_store(test_creds_error=ValueError("bad key"))
+        assert not connection["success"] and "Cannot decrypt" in connection["error"]
+        assert "bad key" not in connection["error"]
 
     def test_hosted_mode_is_rejected(self):
         """GIVEN gitlab_mode hosted THEN no external connection is built."""

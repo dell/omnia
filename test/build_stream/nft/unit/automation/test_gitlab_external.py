@@ -24,6 +24,7 @@ pytest.importorskip("omnia_auto", reason="FVT toolchain (omnia_auto plugin) is n
 
 # pylint: disable=wrong-import-position
 from library.functions import gitlab_external_func as ext
+from library.functions import gitlab_mode_func as mode
 from library.functions.gitlab_mode_func import external_settings
 
 pytestmark = pytest.mark.unit
@@ -369,6 +370,53 @@ class TestCleanupChecksWithoutToken:
             result = getattr(ext, name)(object())
         assert result.get("skipped") and "cannot be verified" in result["skip_reason"]
         api.assert_not_called()
+
+    @staticmethod
+    def _decrypt_error():
+        return {"success": False,
+                "error": "Cannot decrypt /d/build_stream_credentials.yml (rc=1)"}
+
+    @pytest.mark.parametrize("name", CHECKS)
+    def test_removed_store_is_unverified_when_the_cleanup_deletes_credentials(self, name):
+        """GIVEN a deleted store and cleanup_credentials true THEN the check is skipped."""
+        with patch.object(ext, "external_connection", return_value=self._decrypt_error()), \
+                patch.object(ext, "load_test_config",
+                             return_value={"cleanup": {"cleanup_credentials": True}}), \
+                patch.object(ext, "_api_get") as api:
+            result = getattr(ext, name)(object())
+        assert result.get("skipped") and "removed by the cleanup" in result["skip_reason"]
+        assert "external_gitlab_api_token" in result["skip_reason"]
+        api.assert_not_called()
+
+    @pytest.mark.parametrize("name", CHECKS)
+    def test_undecryptable_store_fails_when_the_cleanup_keeps_credentials(self, name):
+        """GIVEN an undecryptable store and cleanup_credentials false THEN the check fails."""
+        with patch.object(ext, "external_connection", return_value=self._decrypt_error()), \
+                patch.object(ext, "load_test_config",
+                             return_value={"cleanup": {"cleanup_credentials": False}}):
+            result = getattr(ext, name)(object())
+        assert not result["success"] and not result.get("skipped")
+
+    def test_test_credentials_token_verifies_the_removed_project(self):
+        """GIVEN a deleted store and a test_creds token THEN the real project state is checked."""
+        token = "test-" + "abcdefghij" + "1234567890"
+        mode.reset_gitlab_mode_cache()
+        resolved = {"success": True, "mode": "external", "config": CONFIG, "path": "/d/c.yml",
+                    "error": ""}
+        removed = RuntimeError("Cannot decrypt /d/build_stream_credentials.yml (rc=1)")
+        with patch.object(mode, "resolve_gitlab_mode", return_value=resolved), \
+                patch.object(mode, "domain_input_path", return_value="/d"), \
+                patch.object(mode, "external_tls", return_value=object()), \
+                patch.object(mode, "read_vault_mapping", side_effect=removed), \
+                patch.object(mode, "load_test_credentials",
+                             return_value={"external_gitlab_api_token": token}), \
+                patch.object(ext, "_api_get",
+                             return_value={"success": False, "status": 404, "data": None,
+                                           "error": "HTTP 404"}) as api:
+            result = ext.check_external_project_removed(object())
+        mode.reset_gitlab_mode_cache()
+        assert result["success"] and not result.get("skipped")
+        assert api.call_args[0][0]["headers"] == {"PRIVATE-TOKEN": token}
 
     @pytest.mark.parametrize("name", CHECKS)
     def test_other_connection_errors_still_fail(self, name):
