@@ -5,7 +5,8 @@ These files are the flat-mode resources that the first control-plane cloud-init 
 writes when all control planes are in one subnet (kube-vip VIP and MetalLB L2). They are the
 output **before** ER-ORCH-012: they were rendered from `main` at commit
 `4934bb510911cf2bffad2b6ce3c01acfc10ffa45`, which does not contain any ER-ORCH-012 change, with
-the fixed inputs in `test_flat_mode_golden_render.py`.
+the fixed inputs in `test_flat_mode_golden_render.py`. The `IPAddressPool` fixture has one reviewed
+change: AC-028 always sets `autoAssign`, so it now has `autoAssign: true`.
 
 | File | Written to the node as |
 |---|---|
