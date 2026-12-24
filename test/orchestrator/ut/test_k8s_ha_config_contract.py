@@ -157,7 +157,7 @@ def _write_two_subnet_inputs(tmp_path, rows):
     (tmp_path / "orchestrator_config.yml").write_text(
         "pxe_mapping_file_path: ''\n", encoding="utf-8"
     )
-    speakers = "".join(f"    - {ip}\n" for _, ip in rows)
+    speakers = "".join(f'    - {{node: "{ip}", bgp_id: "{ip}"}}\n' for _, ip in rows)
     (tmp_path / "network_spec.yml").write_text(
         "Networks:\n"
         "  - admin_network:\n"

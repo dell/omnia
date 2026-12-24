@@ -33,7 +33,6 @@ SPEAKER_LABEL = "omnia.dell.com/bgp-speaker"
 # (e.g. "10-40-2-114").  Used to scope each BGPPeer to exactly one speaker node so that
 # each peer can carry a distinct routerID (AC-026, FR-7).
 SPEAKER_IP_LABEL = "omnia.dell.com/bgp-speaker-ip"
-POOL_NAME = "first-pool"
 BFD_PROFILE = "tor-bfd"
 ADVERTISEMENT_NAME = "bgp-advertisement"
 POLICY_NAME = "omnia-protect-bgp-labels"
