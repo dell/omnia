@@ -20,11 +20,37 @@
 # (deleted nodes) and removes them from the database so Omnia stops collecting
 # from them. The iDRAC's own telemetry settings are left untouched, matching
 # the iDRAC disable flow (disable.yml), which never changes BMC configuration.
+#
+# Each BMC has exactly one database record, keyed by the address that is
+# collected. When a BMC's selected address family changes (for example
+# IPv4 -> IPv6), its previous address is no longer in bmc_ips. That address is
+# kept until the new address is active (already in the DB, or validated and
+# successfully inserted in this run), so a failed switch never stops collection
+# from that BMC; once the new address is active the previous record is removed
+# in the same run, so the BMC is never collected twice. The run output then
+# states that the earlier record is not carried over (ER-TELE-001 FR-4.1).
 # =============================================================================
+
+- name: Identify previous-family addresses to keep until the new address is active
+  ansible.builtin.set_fact:
+    family_switch_kept_ips: >-
+      {%- set kept = [] -%}
+      {%- set active = db_idrac_ip_list + (idrac_inserted_ips | default(telemetry_idrac | default([]))) -%}
+      {%- for item in idrac_address_selection | default([]) if item.selected and item.selected not in active -%}
+        {%- for other in [item.ipv4, item.ipv6] if other and other != item.selected and other in db_idrac_ip_list -%}
+          {%- set _ = kept.append(other) -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ kept }}
 
 - name: Identify iDRAC IPs to remove (present in DB but not in bmc_group_data.csv)
   ansible.builtin.set_fact:
-    ips_to_remove: "{{ db_idrac_ip_list | difference(bmc_ips) }}"
+    ips_to_remove: "{{ db_idrac_ip_list | difference(bmc_ips) | difference(family_switch_kept_ips) }}"
+
+- name: Show iDRAC IPs kept until their new address family is active
+  ansible.builtin.debug:
+    msg: "{{ family_switch_kept_msg }}"
+  when: family_switch_kept_ips | length > 0
 
 - name: Show iDRAC IPs to be removed
   ansible.builtin.debug:
@@ -78,3 +104,23 @@
     failed_delete_count: "{{ delete_idrac_result.failed_ips | default([]) | length }}"
     failed_delete_ips: "{{ delete_idrac_result.failed_ips | default([]) }}"
   when: ips_to_remove | length > 0
+
+# A BMC whose record moved to the other address family in this run: the new
+# address was added in this run and the previous address was deleted in this run.
+- name: Identify BMCs whose database record moved to another address family
+  ansible.builtin.set_fact:
+    idrac_family_changes: >-
+      {%- set changes = [] -%}
+      {%- set removed = deleted_idrac_ips | default([]) -%}
+      {%- for item in idrac_address_selection | default([])
+            if item.selected and item.selected not in db_idrac_ip_list -%}
+        {%- for other in [item.ipv4, item.ipv6] if other and other != item.selected and other in removed -%}
+          {%- set _ = changes.append({'previous': other, 'current': item.selected, 'family': item.family}) -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ changes }}
+
+- name: State that the previous record is not carried over on an address family change
+  ansible.builtin.debug:
+    msg: "{{ idrac_family_change_msg }}"
+  when: idrac_family_changes | length > 0

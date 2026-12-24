@@ -17,8 +17,10 @@
 # Initiate Telemetry Service Cluster
 # =============================================================================
 # Synchronizes BMC inventory from bmc_group_data.csv with MySQL database
-# in the iDRAC telemetry StatefulSet. Validates BMC reachability, filters
-# by firmware version, and enables telemetry collection on supported iDRACs.
+# in the iDRAC telemetry StatefulSet. Selects one address per BMC (IPv6 first,
+# IPv4 fallback), validates BMC reachability, filters by firmware version,
+# enables telemetry collection on supported iDRACs, and then removes entries
+# that are no longer in the inventory.
 #
 # Prerequisites:
 #   - iDRAC telemetry StatefulSet deployed
@@ -39,6 +41,11 @@
     deleted_idrac_ips: []
     failed_delete_count: 0
     failed_delete_ips: []
+
+# Rebuilds bmc_ips_dict with one address per BMC (IPv6 first, IPv4 fallback)
+# when bmc_group_data.csv carries BMC_IPV6 values; IPv4-only files are unchanged.
+- name: Select BMC address family (IPv6 first, IPv4 fallback)
+  ansible.builtin.include_tasks: select_bmc_address_family.yml
 
 - name: Fetch iDRAC BMC IPs for each pod
   fetch_idrac_ips:
@@ -91,9 +98,30 @@
   ansible.builtin.debug:
     msg: "Filtered BMC IPs (new): {{ filtered_bmc_ip_list }}"
 
+# A BMC whose selected address is IPv6 carries its IPv4 address as
+# fallback_bmc_ip, so validation can still use IPv4 when the IPv6 address fails.
+- name: Map selected IPv6 BMC addresses to their IPv4 fallback
+  ansible.builtin.set_fact:
+    idrac_ipv4_fallback_map: >-
+      {%- set fallback = {} -%}
+      {%- for item in idrac_address_selection | default([])
+            if item.family == 'ipv6' and item.ipv4 -%}
+      {%- set _ = fallback.update({item.selected: item.ipv4}) -%}
+      {%- endfor -%}
+      {{ fallback }}
+
 - name: Convert filtered BMC IP list to dictionary format
   ansible.builtin.set_fact:
-    filtered_bmc_ip_dict_list: "{{ filtered_bmc_ip_list | map('community.general.dict_kv', 'bmc_ip') | list }}"
+    filtered_bmc_ip_dict_list: >-
+      {%- set nodes = [] -%}
+      {%- for ip in filtered_bmc_ip_list -%}
+      {%- if ip in idrac_ipv4_fallback_map -%}
+      {%- set _ = nodes.append({'bmc_ip': ip, 'fallback_bmc_ip': idrac_ipv4_fallback_map[ip]}) -%}
+      {%- else -%}
+      {%- set _ = nodes.append({'bmc_ip': ip}) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ nodes }}
 
 # Load cluster inventory to get worker node IPs for BMC validation
 # cluster_inv is loaded in common.load_telemetry_config from telemetry_config.cluster_inventory
@@ -146,9 +174,6 @@
     msg: >-
       Worker node for BMC validation: {{ worker_node | default('none') }},
       All worker nodes: {{ worker_node_list | default([]) }}
-
-- name: Remove deleted nodes from telemetry (nodes not in bmc_group_data.csv)
-  ansible.builtin.include_tasks: remove_deleted_nodes.yml
 
 - name: Test SSH connectivity to worker node
   ansible.builtin.command: >
@@ -257,11 +282,29 @@
     - name: Build retry BMC list from unreachable IPs
       ansible.builtin.set_fact:
         retry_bmc_ip_list: "{{ idrac_unreachable }}"
-        retry_bmc_ip_dict_list: "{{ idrac_unreachable | map('community.general.dict_kv', 'bmc_ip') | list }}"
+        retry_bmc_ip_dict_list: >-
+          {%- set nodes = [] -%}
+          {%- for ip in idrac_unreachable -%}
+          {%- if ip in idrac_ipv4_fallback_map -%}
+          {%- set _ = nodes.append({'bmc_ip': ip, 'fallback_bmc_ip': idrac_ipv4_fallback_map[ip]}) -%}
+          {%- else -%}
+          {%- set _ = nodes.append({'bmc_ip': ip}) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ nodes }}
         retry_worker_node: "{{ worker_node_list[1] }}"
 
     - name: Retry unreachable BMCs from second worker node
       ansible.builtin.include_tasks: retry_unreachable_bmcs.yml
+
+# A BMC whose IPv6 address failed validation but whose IPv4 address passed is
+# collected over IPv4: its selection, its pod mapping and bmc_ips are rebuilt
+# so that exactly one address (the IPv4 one) is written to the database.
+- name: Fall back to IPv4 for BMCs whose IPv6 address failed validation
+  ansible.builtin.include_tasks: apply_bmc_ipv4_fallback.yml
+  when: >-
+    ((bmc_result.address_fallback | default([]))
+     + (retry_bmc_result.address_fallback | default([]))) | length > 0
 
 - name: Add iDRAC details to MySQL database
   when:
@@ -299,10 +342,26 @@
     msg: "iDRACs failed to add to MySQL database: {{ add_idrac_to_db.failed_ips | default('No failed IPs') }}"
   when: add_idrac_to_db is defined
 
+# Only addresses that were actually written count as active. A BMC whose new
+# address could not be inserted keeps its previous record (remove_deleted_nodes.yml).
+- name: Record iDRAC addresses inserted into MySQL in this run
+  ansible.builtin.set_fact:
+    idrac_inserted_ips: >-
+      {{ (telemetry_idrac | default([]))
+         | difference((add_idrac_to_db.failed_ips | default([])) | map(attribute='ip') | list) }}
+
+# Runs after validation and insertion so that a BMC whose address family
+# changed keeps its existing database entry until the new address is active.
+- name: Remove deleted nodes from telemetry (nodes not in bmc_group_data.csv)
+  ansible.builtin.include_tasks: remove_deleted_nodes.yml
+
+# dbdiscauth reads the services table only at start-up, so the StatefulSet is
+# restarted after any insert or delete; otherwise a removed (for example
+# previous-family) address would stay collected until the next restart.
 - name: Trigger rolling restart of iDRAC telemetry StatefulSet
-  when:
-    - telemetry_idrac is defined
-    - telemetry_idrac | length > 0
+  when: >-
+    (telemetry_idrac | default([]) | length > 0)
+    or (deleted_idrac_count | default(0) | int > 0)
   block:
     - name: Restart iDRAC telemetry StatefulSet
       ansible.builtin.command: >

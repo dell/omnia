@@ -19,6 +19,8 @@ Functions for verifying iDRAC telemetry pods, MySQL data,
 and receiver metrics collection.
 """
 
+import csv
+import ipaddress
 import json
 import re
 import shlex
@@ -449,7 +451,7 @@ def get_bmc_group_data(host, csv_path=None):
         host: Testinfra host (OIM).
 
     Returns:
-        list of dicts with bmc_ip, group_name, parent keys.
+        list of dicts with bmc_ip, bmc_ipv6, group_name, parent keys.
         Empty list if the file is not found.
     """
     path = csv_path or get_bmc_group_data_path(host)
@@ -459,37 +461,82 @@ def get_bmc_group_data(host, csv_path=None):
     return parse_bmc_group_data(result.stdout)
 
 
-def parse_bmc_group_data(csv_text):
-    """Parse bmc_group_data.csv text exactly like prepare_bmc_inventory.yml.
+_BMC_IPV4_COLUMNS = ("BMC_IPV4", "BMC_IP")
+_BMC_IPV6_COLUMN = "BMC_IPV6"
+_BMC_REQUIRED_COLUMNS = ("GROUP_NAME", "PARENT")
 
-    Blank lines, ``#`` comments, the ``BMC_IP`` header, and rows with fewer
-    than three columns are ignored, matching the deploy-time parser so the
-    test and the playbook always agree on the inventory.
+
+def _canonical_ipv6(value):
+    """Return the compressed form of an IPv6 literal, or '' when it is not one."""
+    try:
+        return ipaddress.IPv6Address(value.strip().strip("[]")).compressed
+    except ValueError:
+        return ""
+
+
+def parse_bmc_group_data(csv_text):
+    """Parse bmc_group_data.csv text by header, like parse_bmc_group_data.py.
+
+    The first line that is not blank or a ``#`` comment is the header. The
+    IPv4 column is ``BMC_IPV4`` or the legacy ``BMC_IP``; ``GROUP_NAME`` and
+    ``PARENT`` are required and ``BMC_IPV6`` is optional, in any order. Rows
+    too short to hold the required columns, repeated header lines and rows
+    without any address are ignored, so the test and the playbook always
+    agree on the inventory. A header without these columns is read with the
+    legacy positional layout ``BMC_IP,GROUP_NAME,PARENT``.
     """
+    lines = [line for line in csv_text.splitlines()
+             if line.strip() and not line.lstrip().startswith("#")]
+    if not lines:
+        return []
+    rows = list(csv.reader(lines))
+    header = [name.strip() for name in rows[0]]
+    ipv4_column = next((name for name in _BMC_IPV4_COLUMNS if name in header), None)
+    if ipv4_column is None or any(name not in header for name in _BMC_REQUIRED_COLUMNS):
+        header, ipv4_column = ["BMC_IP", "GROUP_NAME", "PARENT"], "BMC_IP"
+    width = max(header.index(name) for name in (ipv4_column, *_BMC_REQUIRED_COLUMNS)) + 1
+
     entries = []
-    for line in csv_text.splitlines()[1:]:
-        if not line.strip() or line.lstrip().startswith("#"):
+    for values in rows[1:]:
+        if len(values) < width:
             continue
-        parts = line.split(",")
-        bmc_ip = parts[0].strip()
-        if len(parts) < 3 or not bmc_ip or bmc_ip == "BMC_IP":
+        row = dict(zip(header, (value.strip() for value in values)))
+        bmc_ip = row.get(ipv4_column, "")
+        bmc_ipv6 = row.get(_BMC_IPV6_COLUMN, "")
+        if bmc_ip == ipv4_column or not (bmc_ip or bmc_ipv6):
             continue
         entries.append({
             "bmc_ip": bmc_ip,
-            "group_name": parts[1].strip(),
-            "parent": parts[2].strip(),
+            "bmc_ipv6": bmc_ipv6,
+            "group_name": row.get("GROUP_NAME", ""),
+            "parent": row.get("PARENT", ""),
         })
     return entries
+
+
+def expected_bmc_address(entry, ipv6_selected):
+    """Return the single address the deployment stores for a BMC entry.
+
+    The deployment keeps exactly one database row per BMC: its IPv6 address
+    when the iDRAC report lists it under "BMCs using IPv6 List:", otherwise
+    its IPv4 address. An IPv6-only BMC that was not selected is not stored.
+    """
+    ipv6 = _canonical_ipv6(entry.get("bmc_ipv6", ""))
+    selected = {_canonical_ipv6(address) for address in ipv6_selected}
+    if ipv6 and ipv6 in selected:
+        return ipv6
+    return entry.get("bmc_ip", "")
 
 
 def get_idrac_pod_inventory(host):
     """Map StatefulSet pod ordinals to the BMCs assigned at deployment."""
     bmc_data = get_bmc_group_data(host)
+    ipv6_selected = get_idrac_report_ips(host)["ipv6"]
     inventory = {f"{IDRAC_POD_PREFIX}-0": []}
     parent_ips = {}
 
     for entry in bmc_data:
-        bmc_ip = entry.get("bmc_ip", "")
+        bmc_ip = expected_bmc_address(entry, ipv6_selected)
         parent = entry.get("parent", "")
         if not bmc_ip:
             continue
@@ -530,8 +577,8 @@ def _parse_report_ip_section(report, heading):
 
 
 def get_idrac_report_ips(host):
-    """Read activated, unsupported and removed BMC IPs from the project report."""
-    empty = {"activated": [], "unsupported": [], "removed": []}
+    """Read activated, unsupported, removed and IPv6-selected BMC IPs from the project report."""
+    empty = {"activated": [], "unsupported": [], "removed": [], "ipv6": []}
     report_path = f"{get_output_path(host)}/idrac_telemetry_report.yml"
     quoted_path = shlex.quote(report_path)
     stat_result = run_on_host(
@@ -553,6 +600,9 @@ def get_idrac_report_ips(host):
         ),
         "removed": _parse_report_ip_section(
             result.stdout, "Removed IPs List:",
+        ),
+        "ipv6": _parse_report_ip_section(
+            result.stdout, "BMCs using IPv6 List:",
         ),
     }
 
