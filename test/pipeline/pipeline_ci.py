@@ -1065,12 +1065,15 @@ def _hash_build_stream_auth(file_path: str, key_path: str) -> str:
     The BuildStream API refuses registration (503 "Registration service is not available") without
     build_stream_auth_password_hash, and OpenBao only holds the password. It is the step of the FVT
     setup_env.sh (``hash-auth``). The helper rewrites the file as root, so the API user gets it back.
+    It needs argon2-cffi, which is a test requirement and is not in a fresh Omnia venv (the install
+    stage creates it after the cleanup), so the requirements of the suite are installed first.
     """
     return f"""{_activate(_NO_VENV)}
 set -e
+cd {shlex.quote(install_path())}/test/build_stream
+{PIP_INSTALL}
 f={shlex.quote(file_path)}; k={shlex.quote(key_path)}
-python3 {shlex.quote(install_path())}/test/build_stream/library/domain_credentials.py hash-auth \\
-  --creds-path "$f" --key-path "$k"
+python3 library/domain_credentials.py hash-auth --creds-path "$f" --key-path "$k"
 echo 'BuildStream auth password hash stored'
 chown {BUILD_STREAM_API_UID}:{BUILD_STREAM_API_UID} "$f"; chmod 600 "$f"
 """
