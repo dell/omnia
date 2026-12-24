@@ -30,6 +30,7 @@
 #     tasks_from: powerscale       # Cleanup PowerScale
 #     tasks_from: ufm              # Cleanup UFM
 #     tasks_from: vast             # Cleanup VAST
+#     tasks_from: powervault       # Cleanup PowerVault
 #     tasks_from: cleanup_credentials  # Cleanup credentials (auto-invoked)
 
 #

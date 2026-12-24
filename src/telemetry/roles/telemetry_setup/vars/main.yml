@@ -46,6 +46,7 @@ telemetry_usage_info_msg:
   - "  cleanup_powerscale         - PowerScale only"
   - "  cleanup_ufm                - UFM only"
   - "  cleanup_vast               - VAST only"
+  - "  cleanup_powervault         - PowerVault only"
   - ""
   - "Sink cleanup (with dependency checking):"
   - "  cleanup_sinks              - All sinks (default)"
@@ -97,6 +98,7 @@ supported_tags:
   - cleanup_powerscale
   - cleanup_ufm
   - cleanup_vast
+  - cleanup_powervault
   - cleanup_sinks
   - external_kafka
   - external_victoria

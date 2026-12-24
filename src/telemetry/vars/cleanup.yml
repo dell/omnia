@@ -27,6 +27,7 @@ valid_cleanup_components:
   - cleanup_powerscale
   - cleanup_ufm
   - cleanup_vast
+  - cleanup_powervault
 
 # Timeouts
 cleanup_kafka_wait_timeout: "300s"
@@ -317,6 +318,18 @@ vast_resources:
   - { type: "vmservicescrape", name: "vast-storage-metrics" }
 
 vast_pod_label: "app=vast-external"
+
+# ---------------------------------------------------------------------------
+# PowerVault cleanup resources
+# ---------------------------------------------------------------------------
+powervault_resources:
+  - { type: "deployment", name: "powervault-exporter" }
+  - { type: "service", name: "powervault-exporter" }
+  - { type: "configmap", name: "powervault-exporter-script" }
+  - { type: "secret", name: "powervault-telemetry-credentials" }
+  - { type: "vmservicescrape", name: "powervault-storage-metrics" }
+
+powervault_pod_label: "app=powervault-exporter"
 
 # ---------------------------------------------------------------------------
 # Victoria Operator cleanup (shared between VictoriaMetrics and VictoriaLogs)

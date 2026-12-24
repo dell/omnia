@@ -1,6 +1,6 @@
 # Omnia Telemetry
 
-Telemetry (`omnia.telemetry`) deploys telemetry sources, Vector bridges, and sinks as Kubernetes workloads on the service Kubernetes cluster. It collects metrics and logs from iDRAC, LDMS, OME, UFM, PowerScale, and VAST, and stores them in Kafka, VictoriaMetrics, and VictoriaLogs.
+Telemetry (`omnia.telemetry`) deploys telemetry sources, Vector bridges, and sinks as Kubernetes workloads on the service Kubernetes cluster. It collects metrics and logs from iDRAC, LDMS, OME, UFM, PowerScale, VAST, and PowerVault, and stores them in Kafka, VictoriaMetrics, and VictoriaLogs.
 
 ## Overview
 
@@ -23,6 +23,7 @@ Telemetry follows a Sources → Bridge (Vector) → Sinks architecture:
 - **UFM**: Unified Fabric Manager (InfiniBand)
 - **PowerScale**: Dell PowerScale (Isilon) storage
 - **VAST**: VAST Data storage
+- **PowerVault**: Dell PowerVault ME storage (REST API JSON converted to Prometheus metrics by an Omnia-deployed exporter)
 
 ### External integrations
 
@@ -69,10 +70,10 @@ telemetry/
 │   │   ├── deploy.yml             # Deploy orchestrator
 │   │   ├── telemetry_prereq.yml   # Prerequisites (config, flags, kube_vip)
 │   │   ├── sinks/deploy_sinks.yml
-│   │   └── sources/               # deploy_{idrac_telemetry,ldms,ome,ufm,powerscale,vast}.yml
+│   │   └── sources/               # deploy_{idrac_telemetry,ldms,ome,ufm,powerscale,vast,powervault}.yml
 │   ├── cleanup/
 │   │   ├── cleanup.yml            # Cleanup orchestrator
-│   │   └── sources/               # cleanup_{idrac,ldms,ome,ufm,powerscale,vast}.yml
+│   │   └── sources/               # cleanup_{idrac,ldms,ome,ufm,powerscale,vast,powervault}.yml
 │   └── utils/                     # external_kafka_connect.yml, external_victoria_connect.yml
 ├── roles/
 │   ├── telemetry_setup/           # omnia.env loading, path derivation, directory creation
@@ -87,6 +88,7 @@ telemetry/
 │   ├── deploy_ufm/                # UFM
 │   ├── deploy_powerscale/         # PowerScale
 │   ├── deploy_vast/               # VAST
+│   ├── deploy_powervault/         # PowerVault
 │   ├── cleanup/                   # Cleanup tasks
 │   ├── external_kafka_connect/    # External Kafka connection details
 │   └── external_victoria_connect/ # External VictoriaMetrics/VictoriaLogs connection details
@@ -112,6 +114,7 @@ Roles are invoked as `omnia.telemetry.<role>`.
 | [`deploy_powerscale`](roles/deploy_powerscale/README.md) | Deploys PowerScale telemetry collection for Dell PowerScale storage monitoring |
 | [`deploy_ufm`](roles/deploy_ufm/README.md) | Deploys UFM (Unified Fabric Manager) telemetry for InfiniBand fabric monitoring |
 | [`deploy_vast`](roles/deploy_vast/README.md) | Deploys VAST Data telemetry collection for VAST storage monitoring |
+| [`deploy_powervault`](roles/deploy_powervault/README.md) | Deploys the PowerVault exporter that converts the PowerVault ME REST API (JSON) to Prometheus metrics |
 | [`deploy_victoria`](roles/deploy_victoria/README.md) | Deploys VictoriaMetrics and VictoriaLogs for telemetry data storage and querying |
 | [`external_kafka_connect`](roles/external_kafka_connect/README.md) | Fetches Kafka external connection details (mTLS and HTTP endpoints, TLS certs) from the Kubernetes cluster for external client integration (e.g., OME) |
 | [`external_victoria_connect`](roles/external_victoria_connect/README.md) | Fetches VictoriaMetrics and VictoriaLogs external connection details (endpoints, TLS certs, syslog target) from the Kubernetes cluster for external client integration (e.g., SFM, PowerScale) |
@@ -243,6 +246,7 @@ Running without a tag runs setup, validate, precheck, and deploy; `cleanup` neve
 | `cleanup_powerscale` | PowerScale telemetry |
 | `cleanup_ufm` | UFM InfiniBand telemetry |
 | `cleanup_vast` | VAST storage telemetry |
+| `cleanup_powervault` | PowerVault storage telemetry (exporter, secret, scrape job) |
 
 **Tag safety**: `cleanup` uses Ansible's `never` tag;
 it never executes unless explicitly requested with `--tags`. `precheck` runs

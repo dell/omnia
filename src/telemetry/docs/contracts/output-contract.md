@@ -49,6 +49,8 @@ sources:
   vast:
     metrics: "skipped"
     logs: "skipped"
+  powervault:
+    metrics: "skipped"
   ome:
     metrics: "deployed"
     logs: "deployed"
@@ -174,6 +176,7 @@ volumes:
     powerscale: "preserved"
     ufm: "skipped"
     vast: "skipped"
+    powervault: "skipped"
     kafka: "preserved"
     victoria_metrics: "preserved"
     victoria_logs: "preserved"

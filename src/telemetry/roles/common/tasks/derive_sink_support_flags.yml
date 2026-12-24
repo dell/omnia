@@ -52,6 +52,7 @@
     ufm_log_enabled: "{{ telemetry_config.telemetry_sources.ufm.logs_enabled | default(false) | bool }}"
     vast_telemetry_support: "{{ telemetry_config.telemetry_sources.vast.metrics_enabled | default(false) | bool }}"
     vast_log_enabled: "{{ telemetry_config.telemetry_sources.vast.logs_enabled | default(false) | bool }}"
+    powervault_telemetry_support: "{{ telemetry_config.telemetry_sources.powervault.metrics_enabled | default(false) | bool }}"
     ome_metrics_enabled: "{{ telemetry_config.telemetry_sources.ome.metrics_enabled | default(false) | bool }}"
     ome_logs_enabled: "{{ telemetry_config.telemetry_sources.ome.logs_enabled | default(false) | bool }}"
     cacheable: true
@@ -81,7 +82,9 @@
      'victoria_metrics' in (telemetry_config.telemetry_sources.ufm.collection_targets | default([]))) or
     (((telemetry_config.telemetry_sources.vast.metrics_enabled | default(false) | bool) or
       (telemetry_config.telemetry_sources.vast.logs_enabled | default(false) | bool)) and
-     'victoria_metrics' in (telemetry_config.telemetry_sources.vast.collection_targets | default([])))
+     'victoria_metrics' in (telemetry_config.telemetry_sources.vast.collection_targets | default([]))) or
+    ((telemetry_config.telemetry_sources.powervault.metrics_enabled | default(false) | bool) and
+     'victoria_metrics' in (telemetry_config.telemetry_sources.powervault.collection_targets | default([])))
 
 - name: Check if any enabled source targets victoria_logs
   ansible.builtin.set_fact:
@@ -167,6 +170,7 @@
     (telemetry_config.telemetry_sources.ufm.logs_enabled | default(false) | bool) or
     (telemetry_config.telemetry_sources.vast.metrics_enabled | default(false) | bool) or
     (telemetry_config.telemetry_sources.vast.logs_enabled | default(false) | bool) or
+    (telemetry_config.telemetry_sources.powervault.metrics_enabled | default(false) | bool) or
     (telemetry_config.telemetry_sources.ome.metrics_enabled | default(false) | bool) or
     (telemetry_config.telemetry_sources.ome.logs_enabled | default(false) | bool) or
     (telemetry_config.telemetry_bridges.vector_ldms.metrics_enabled | default(false) | bool) or

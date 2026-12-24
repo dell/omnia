@@ -31,6 +31,7 @@ volumes:
     powerscale: "{{ _cleanup_volume_results.powerscale | default('skipped') }}"
     ufm: "{{ _cleanup_volume_results.ufm | default('skipped') }}"
     vast: "{{ _cleanup_volume_results.vast | default('skipped') }}"
+    powervault: "{{ _cleanup_volume_results.powervault | default('skipped') }}"
     kafka: "{{ _cleanup_volume_results.kafka | default('skipped') }}"
     victoria_metrics: "{{ _cleanup_volume_results.victoria_metrics | default('skipped') }}"
     victoria_logs: "{{ _cleanup_volume_results.victoria_logs | default('skipped') }}"
@@ -68,6 +69,8 @@ sources:
   vast:
     metrics: "{{ _cleanup_results.vast_metrics | default('skipped') }}"
     logs: "{{ _cleanup_results.vast_logs | default('skipped') }}"
+  powervault:
+    metrics: "{{ _cleanup_results.powervault_metrics | default('skipped') }}"
   ome:
     metrics: "{{ _cleanup_results.ome_metrics | default('skipped') }}"
     logs: "{{ _cleanup_results.ome_logs | default('skipped') }}"
@@ -85,6 +88,8 @@ sources:
   vast:
     metrics: "{{ deploy_component_status(_source_results.vast_metrics | default('skipped')) }}"
     logs: "{{ deploy_component_status(_source_results.vast_logs | default('skipped')) }}"
+  powervault:
+    metrics: "{{ deploy_component_status(_source_results.powervault_metrics | default('skipped')) }}"
   ome:
     metrics: "{{ deploy_component_status(_source_results.ome_metrics | default('skipped')) }}"
     logs: "{{ deploy_component_status(_source_results.ome_logs | default('skipped')) }}"
@@ -114,6 +119,7 @@ cleanup_components:
   powerscale: "{{ _cleanup_components.powerscale | default('skipped') }}"
   ufm: "{{ _cleanup_components.ufm | default('skipped') }}"
   vast: "{{ _cleanup_components.vast | default('skipped') }}"
+  powervault: "{{ _cleanup_components.powervault | default('skipped') }}"
   source_drain: "{{ _cleanup_components.source_drain | default('skipped') }}"
   kafka: "{{ _cleanup_components.kafka | default('skipped') }}"
   victoria_metrics: "{{ _cleanup_components.victoria_metrics | default('skipped') }}"

@@ -41,6 +41,7 @@
       powerscale: "{{ (_cleanup_component_results | default({})).powerscale | default('skipped') }}"
       ufm: "{{ (_cleanup_component_results | default({})).ufm | default('skipped') }}"
       vast: "{{ (_cleanup_component_results | default({})).vast | default('skipped') }}"
+      powervault: "{{ (_cleanup_component_results | default({})).powervault | default('skipped') }}"
       source_drain: >-
         {{ (_cleanup_component_results | default({})).source_drain | default('skipped') }}
       kafka: "{{ (_cleanup_component_results | default({})).kafka | default('skipped') }}"
@@ -111,6 +112,12 @@
           if _cleanup_capability_enabled.vast_logs | default(false) | bool
           else 'skipped'
         }}
+      powervault_metrics: >-
+        {{
+          _cleanup_components.powervault
+          if _cleanup_capability_enabled.powervault_metrics | default(false) | bool
+          else 'skipped'
+        }}
       ome_metrics: >-
         {{
           _cleanup_components.ome
@@ -172,6 +179,7 @@
         }}
       ufm: skipped
       vast: skipped
+      powervault: skipped
       kafka: >-
         {{
           'skipped' if _cleanup_components.kafka in ['skipped', 'blocked']
@@ -267,6 +275,7 @@
       - >-
         vast: metrics={{ _cleanup_results.vast_metrics }},
         logs={{ _cleanup_results.vast_logs }}
+      - "powervault: metrics={{ _cleanup_results.powervault_metrics }}"
       - >-
         ome: metrics={{ _cleanup_results.ome_metrics }},
         logs={{ _cleanup_results.ome_logs }}
