@@ -225,6 +225,21 @@
       {%- endfor -%}
       {{ ns.items }}
 
+# In flat mode the L2 announcement must come from a node on the pool's subnet. When a worker sits
+# outside the control-plane subnet, only control-plane nodes are allowed to announce.
+- name: Check whether Kubernetes workers sit outside the control-plane subnet
+  ansible.builtin.set_fact:
+    k8s_workers_outside_control_plane: >-
+      {%- set cp_subnet = k8s_control_plane_cidr.split(',')[0] -%}
+      {%- set ns = namespace(outside=false) -%}
+      {%- for row in pxe_data_for_cidr.list
+          | selectattr('FUNCTIONAL_GROUP_NAME', 'match', '^service_kube_node') -%}
+      {%- if not (row.ADMIN_IP | ansible.utils.ipaddr(cp_subnet)) -%}
+      {%- set ns.outside = true -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.outside }}
+
 # Converting an existing cluster between flat and multi-subnet modes is unsupported. Compare the
 # mode each initialized node recorded in its marker file with the mode derived for this run and
 # stop, before anything is published or changed, when they differ.

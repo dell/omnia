@@ -18,12 +18,14 @@ Story: ER-ORCH-012-pool-rendering-and-bgp-session-check
 Validates:
   TC-FVT-037  One IPAddressPool per pool entry, all listed in the advertisement
   TC-FVT-033  Every planned BGP session of every speaker is established
+  TC-FVT-024  Only control-plane nodes announce flat-mode services when workers are elsewhere
 """
 
 import pytest
 from library.functions import (
     TestLogger,
     check_metallb_bgp_session_plan,
+    check_metallb_l2_announcers,
     check_metallb_pools,
 )
 from library.vars import TEST_CASES as TC
@@ -59,3 +61,19 @@ def test_metallb_bgp_session_plan(host):
     tc = TC["metallb_bgp_session_plan"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_metallb_bgp_session_plan)
+
+
+@pytest.mark.functional
+@pytest.mark.kubernetes
+@pytest.mark.order(40933)
+def test_metallb_l2_announcers(host):
+    """Only control-plane nodes announce flat-mode services when workers are elsewhere.
+
+    Covers ER-ORCH-012 TC-FVT-024 (AC-024): with the control planes in one
+    subnet and workers in other subnets, every L2Advertisement is limited to
+    control-plane nodes and every LoadBalancer service is announced from one.
+    Skipped on multi-subnet clusters and when all nodes share the subnet.
+    """
+    tc = TC["metallb_l2_announcers"]
+    test_log = TestLogger(tc["title"], tc["id"])
+    verify_pxeboot(test_log, tc, host, check_metallb_l2_announcers)

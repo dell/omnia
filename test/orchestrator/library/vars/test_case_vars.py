@@ -682,6 +682,11 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify one IPAddressPool per pool entry listed in the advertisement (TC-FVT-037)",
         "component": "MetalLB external address pools",
     },
+    "metallb_l2_announcers": {
+        "id": "ORCH_FVT_PXEBOOT_V932",
+        "title": "Verify only control-plane nodes announce flat-mode services when workers are outside the subnet (TC-FVT-024)",
+        "component": "MetalLB L2 announcer selection",
+    },
     "metallb_bgp_session_plan": {
         "id": "ORCH_FVT_PXEBOOT_V931",
         "title": "Verify every planned BGP session of every speaker is established (TC-FVT-033)",

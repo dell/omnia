@@ -19,10 +19,12 @@ Story: ER-ORCH-012-pool-rendering-and-bgp-session-check
 ER test-plan cases: TC-FVT-037, TC-FVT-033
 """
 
+import ipaddress
+import re
 from typing import Any, Dict
 
-from ..vars.pxeboot_vars import PXEBOOT_COMMANDS
-from ._kubernetes_helpers import is_haproxy_endpoint_mode
+from ..vars.pxeboot_vars import KUBERNETES_CONTROL_PLANE_PREFIX, PXEBOOT_COMMANDS
+from ._kubernetes_helpers import admin_subnets, is_haproxy_endpoint_mode
 from ._pxeboot_helpers import (
     remote_command,
     remote_json,
@@ -155,4 +157,81 @@ def check_metallb_bgp_session_plan(host) -> Dict[str, Any]:  # pylint: disable=t
         fields.append((f"Speaker {speaker} to {tor} ({rack})", state))
         if state != "Established":
             failures.append(f"Speaker {speaker}: session to {tor} ({rack}) is {state}")
+    return runtime_result(not failures, summary, fields, "; ".join(failures))
+
+
+CONTROL_PLANE_LABEL = "node-role.kubernetes.io/control-plane"
+_ANNOUNCING_NODE = re.compile(r'announcing from node "([^"]+)"')
+
+
+def workers_outside_control_plane(rows, network_spec) -> bool:
+    """Return True when a Kubernetes worker lies outside the control-plane subnet."""
+    subnets = admin_subnets(network_spec)
+    control = next(
+        ipaddress.ip_address(row["ADMIN_IP"])
+        for row in rows
+        if row.get("EXPECTED_FUNCTIONAL_GROUP", "").startswith(KUBERNETES_CONTROL_PLANE_PREFIX)
+    )
+    control_subnet = next(subnet for subnet in subnets if control in subnet)
+    return any(
+        ipaddress.ip_address(row["ADMIN_IP"]) not in control_subnet
+        for row in rows
+        if not row.get("EXPECTED_FUNCTIONAL_GROUP", "").startswith(KUBERNETES_CONTROL_PLANE_PREFIX)
+    )
+
+
+def check_metallb_l2_announcers(host) -> Dict[str, Any]:  # pylint: disable=too-many-locals
+    """TC-FVT-024: only control-plane nodes announce when workers sit outside their subnet.
+
+    Applies to flat mode with workers in other subnets. Verifies:
+    - Every L2Advertisement is limited to the control-plane role label
+    - Every LoadBalancer service is announced from a control-plane node
+    """
+    summary = "Flat-mode L2 announcements come from control-plane nodes only"
+    try:
+        workload, rows, control, _config = _context(host)
+        if not rows:
+            return _skip(summary, "No Kubernetes nodes are mapped")
+        network_spec = workload.get("network_spec") or {}
+        if is_haproxy_endpoint_mode(rows, network_spec):
+            return _skip(summary, "Multi-subnet cluster: services are advertised with BGP")
+        if not workers_outside_control_plane(rows, network_spec):
+            return _skip(summary, "All nodes share the control-plane subnet; no selector is rendered")
+        advertisements = remote_json(host, control, PXEBOOT_COMMANDS["metallb_l2_advertisements"])
+        nodes = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"]).get("items", [])
+        services = remote_json(host, control, PXEBOOT_COMMANDS["metallb_svc_lb"]).get("items", [])
+        events = remote_json(host, control, PXEBOOT_COMMANDS["metallb_node_assigned_events"])
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError, StopIteration) as exc:
+        return runtime_exception(summary, exc)
+
+    failures: list[str] = []
+    expected = [{"matchLabels": {CONTROL_PLANE_LABEL: ""}}]
+    items = advertisements.get("items", [])
+    fields: list[tuple[str, object]] = [("L2Advertisements", len(items))]
+    if not items:
+        failures.append("No L2Advertisement exists")
+    for item in items:
+        if item.get("spec", {}).get("nodeSelectors") != expected:
+            failures.append(f"L2Advertisement {item['metadata']['name']} is not limited to control-plane nodes")
+    masters = {
+        node["metadata"]["name"]
+        for node in nodes
+        if CONTROL_PLANE_LABEL in (node["metadata"].get("labels") or {})
+    }
+    latest: dict[tuple[str, str], str] = {}
+    for event in sorted(events.get("items", []), key=lambda e: e.get("lastTimestamp") or e.get("eventTime") or ""):
+        found = _ANNOUNCING_NODE.search(event.get("message", ""))
+        target = event.get("involvedObject", {})
+        if found:
+            latest[(target.get("namespace", ""), target.get("name", ""))] = found.group(1)
+    for service in services:
+        if service.get("spec", {}).get("type") != "LoadBalancer":
+            continue
+        key = (service["metadata"]["namespace"], service["metadata"]["name"])
+        node = latest.get(key)
+        if node is None:
+            continue
+        fields.append((f"Service {key[0]}/{key[1]} announced from", node))
+        if node not in masters:
+            failures.append(f"Service {key[0]}/{key[1]} is announced from {node}, which is not a control-plane node")
     return runtime_result(not failures, summary, fields, "; ".join(failures))

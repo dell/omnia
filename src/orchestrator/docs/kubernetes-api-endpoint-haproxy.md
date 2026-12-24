@@ -117,6 +117,19 @@ the mode: the `BGPAdvertisement` in multi-subnet mode and the `L2Advertisement` 
 list of `addresses` and an optional `auto_assign` (true for the first pool and false for the others when omitted). The
 inputs and their rules are in the input contract.
 
+### Flat mode with workers in other subnets
+
+When the control planes share one subnet and at least one worker is in another subnet, the `L2Advertisement` is limited
+to control-plane nodes (`node-role.kubernetes.io/control-plane`). A worker in a different subnet cannot answer ARP for an
+address in the control-plane subnet, so only the masters, which are on that subnet, may announce. Calico carries the
+traffic from the announcing master to pods in any subnet. When all nodes share one subnet the advertisement has no
+selector and every node can announce, as before.
+
+Limits of this layout: services must use `externalTrafficPolicy: Cluster` (the default). With `Local`, no master has a
+local endpoint, so nothing is announced. With `Cluster` the backend pod sees the master's address instead of the client's,
+and all LoadBalancer traffic enters through the control-plane nodes. The advertisement is created at first boot; on a
+running cluster apply the same `L2Advertisement` with the `nodeSelectors` by hand.
+
 ### BGP session check
 
 After the node joins, the cloud-init of each Kubernetes node runs `k8s-bgp-session-check.sh` in multi-subnet mode.

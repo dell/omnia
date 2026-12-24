@@ -1094,6 +1094,10 @@ PXEBOOT_COMMANDS: dict[str, str] = {
         "kubectl get l2advertisements.metallb.io -o json"
     ),
     "metallb_bgp_session_plan": "cat /opt/omnia/k8s_mount/metallb/bgp-sessions.txt",
+    "metallb_node_assigned_events": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get events -A --field-selector reason=nodeAssigned -o json"
+    ),
     "metallb_pods": (
         "KUBECONFIG=/etc/kubernetes/admin.conf "
         "kubectl get pods -n metallb-system -o wide --output=json"
