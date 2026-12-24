@@ -14,6 +14,13 @@
 
 """Immutable contracts for PXE boot and post-boot cluster verification."""
 
+# pylint: disable=too-many-lines
+# This is a data contract file of fixed node commands and constants; the line
+# count reflects the number of verified behaviours, not code complexity.
+
+import os
+import re
+
 ORCHESTRATOR_STATUS = "orchestrator_status.yml"
 OMNIA_CONFIG = "omnia_config.yml"
 STORAGE_CONFIG = "storage_config.yml"
@@ -50,6 +57,11 @@ ETCD_RAFT_INDEX_DELTA_MAX = 100
 # A rebooted etcd member must resynchronize its raft log before every
 # endpoint reports healthy; five minutes covers a full snapshot transfer.
 ETCD_HEALTH_WAIT_TIMEOUT_SECONDS = 300
+# A rebooted CP node must boot, run cloud-init, start kubelet, and pass the
+# node-ready condition before we declare it rejoined.  RHEL 10.2 bare-metal
+# nodes with cloud-init take longer than the etcd raft resync alone; allow
+# up to 15 minutes for the full OS boot + kubelet start cycle.
+NODE_REJOIN_WAIT_TIMEOUT_SECONDS = 900
 ETCD_MEDIA_TYPES = ("ssd", "hdd", "nvme")
 ETCD_SETUP_LOG = "/var/log/local-disk-prep.log"
 ETCD_UPDATE_LOG = "/var/log/local-disk-prep.log"
@@ -139,6 +151,59 @@ KUBERNETES_PREFIX = "service_kube_"
 KUBERNETES_CONTROL_PLANE_PREFIX = "service_kube_control_plane_"
 KUBERNETES_PRIMARY_CONTROL_PLANE_PREFIX = "service_kube_control_plane_first_"
 KUBERNETES_NODE_PREFIX = "service_kube_node_"
+
+# Kubernetes API endpoint modes: one admin subnet keeps the kube-vip VIP, several
+# admin subnets use a node-local HAProxy at the loopback address.
+KUBERNETES_ENDPOINT_MODE_VIP = "vip"
+KUBERNETES_ENDPOINT_MODE_HAPROXY = "haproxy"
+KUBERNETES_LOCAL_ENDPOINT_HOST = "127.0.0.1"
+KUBERNETES_LOCAL_ENDPOINT_PORT = 16443
+KUBERNETES_LOCAL_ENDPOINT_URL = (
+    f"https://{KUBERNETES_LOCAL_ENDPOINT_HOST}:{KUBERNETES_LOCAL_ENDPOINT_PORT}"
+)
+KUBERNETES_HAPROXY_MANIFEST = "/etc/kubernetes/manifests/haproxy-apiserver.yaml"
+KUBERNETES_KUBE_VIP_MANIFEST = "/etc/kubernetes/manifests/kube-vip.yaml"
+KUBERNETES_CA_CERT = "/etc/kubernetes/pki/ca.crt"
+KUBERNETES_KUBELET_KUBECONFIG = "/etc/kubernetes/kubelet.conf"
+KUBERNETES_HAPROXY_POD_PREFIX = "haproxy-apiserver-"
+KUBERNETES_CONTROL_PLANE_ENDPOINT_PATTERN = re.compile(r"controlPlaneEndpoint:\s*(\S+)")
+KUBERNETES_KUBECONFIG_SERVER_PATTERN = re.compile(r"server:\s*(\S+)")
+# Central HAProxy configuration on the shared NFS export. Every node mounts the
+# directory that the static pod manifest names as its hostPath volume.
+KUBERNETES_API_SERVER_PORT = 6443
+KUBERNETES_HAPROXY_CONFIG_SEPARATOR = "---HAPROXY-CONFIG---"
+# Only "server <name> <ipv4>:<port>" lines are backends; "timeout server 3h" is not.
+# NOTE: IPv4 only. ER-ORCH-012 backends are IPv4 admin IPs; bracketed IPv6 backends
+# would be skipped silently, so extend this pattern if dual-stack backends are added.
+KUBERNETES_HAPROXY_BACKEND_PATTERN = re.compile(
+    r"^\s*server\s+(\S+)\s+(\d{1,3}(?:\.\d{1,3}){3}):(\d+)\b"
+)
+KUBERNETES_HAPROXY_BIND_PATTERN = re.compile(r"^\s*bind\s+(\S+)")
+KUBERNETES_HAPROXY_RELOADER_MD5_PATTERN = re.compile(r"md5 ([0-9a-f]{32})")
+# HAProxy logs backend health changes to stdout ("Server apiservers/<name> is DOWN, ...").
+KUBERNETES_HAPROXY_SERVER_STATE_PATTERN = re.compile(r"Server apiservers/\S+ is (UP|DOWN)\b")
+# Fault-injection and recovery windows. The backend check is inter 3s fall 3
+# (9 s to mark a server down); the config-reloader polls the shared file every 30 s.
+KUBERNETES_APISERVER_MANIFEST = "/etc/kubernetes/manifests/kube-apiserver.yaml"
+KUBERNETES_APISERVER_PARKED_MANIFEST = "/etc/kubernetes/kube-apiserver.yaml.fvt-stopped"
+KUBERNETES_HAPROXY_FAILOVER_WINDOW_SECONDS = 45
+KUBERNETES_APISERVER_STOP_TIMEOUT_SECONDS = 90
+# Time for a restored API server and its HAProxy backend to come back. It covers the
+# kubelet noticing the returned static pod manifest (file check about 20 s, plus its sync
+# period), the kube-apiserver start and /readyz on a loaded control plane (a minute or
+# more), and HAProxy's "rise 2" at a 3 s interval. 300 s is about three times a normal
+# restore; raise it with OMNIA_FVT_APISERVER_RESTORE_TIMEOUT_SECONDS on a slow lab.
+KUBERNETES_APISERVER_RESTORE_TIMEOUT_SECONDS = int(
+    os.environ.get("OMNIA_FVT_APISERVER_RESTORE_TIMEOUT_SECONDS", "300")
+)
+KUBERNETES_HAPROXY_RELOAD_WINDOW_SECONDS = 120
+KUBERNETES_HAPROXY_INVALID_BOOT_OBSERVE_SECONDS = 90
+KUBERNETES_HAPROXY_CONFIG_BACKUP = "/root/.omnia_fvt_haproxy.cfg.original"
+# Static pod hostPath directory that holds the shared haproxy.cfg.
+_HAPROXY_CONFIG_DIR_PROBE = (
+    "D=$(awk '/hostPath:/{f=1} f&&/^ *path:/{print $2; exit}' "
+    "/etc/kubernetes/manifests/haproxy-apiserver.yaml)"
+)
 
 SLURM_CONTROL_PREFIX = "slurm_control_node_"
 SLURM_COMPUTE_PREFIX = "slurm_node_"
@@ -328,6 +393,117 @@ PXEBOOT_COMMANDS: dict[str, str] = {
     "kubernetes_readyz": (
         "KUBECONFIG=/etc/kubernetes/admin.conf kubectl get --raw='/readyz?verbose'"
     ),
+    "kubernetes_endpoint_configmaps": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get configmap -n kube-system kubeadm-config kube-proxy -o json"
+    ),
+    # One fixed node probe that prints key=value lines: static pod manifest,
+    # kube-vip manifest, certificate verification against the cluster CA,
+    # 127.0.0.1 in the served certificate SANs, /readyz through the local
+    # proxy, and the kubelet kubeconfig server. No client-side verification
+    # is disabled.
+    "kubernetes_endpoint_probe": "; ".join(
+        [
+            f"echo manifest=$(test -f {KUBERNETES_HAPROXY_MANIFEST} "
+            "&& echo present || echo missing)",
+            f"echo kube_vip=$(test -f {KUBERNETES_KUBE_VIP_MANIFEST} "
+            "&& echo present || echo missing)",
+            f"echo tls=$(openssl s_client -connect {KUBERNETES_LOCAL_ENDPOINT_HOST}"
+            f":{KUBERNETES_LOCAL_ENDPOINT_PORT} -CAfile {KUBERNETES_CA_CERT} "
+            "-verify_return_error -brief </dev/null 2>&1 "
+            "| grep -q 'Verification: OK' && echo ok || echo failed)",
+            f"echo san=$(echo | openssl s_client -connect {KUBERNETES_LOCAL_ENDPOINT_HOST}"
+            f":{KUBERNETES_LOCAL_ENDPOINT_PORT} 2>/dev/null "
+            "| openssl x509 -noout -ext subjectAltName 2>/dev/null "
+            f"| grep -q 'IP Address:{KUBERNETES_LOCAL_ENDPOINT_HOST}' "
+            "&& echo ok || echo missing)",
+            f"echo readyz=$(curl -sS --max-time 5 --cacert {KUBERNETES_CA_CERT} "
+            f"{KUBERNETES_LOCAL_ENDPOINT_URL}/readyz 2>/dev/null)",
+            "echo kubelet_server=$(grep -E '^[[:space:]]+server:' "
+            f"{KUBERNETES_KUBELET_KUBECONFIG} | head -1 | tr -d ' ' | cut -d: -f2-)",
+        ]
+    ),
+    # Central HAProxy configuration, read on the primary control plane: the
+    # hostPath directory from the static pod manifest, its checksum, the result
+    # of `haproxy -c` inside the running container, then the file itself.
+    "kubernetes_haproxy_central_config": "; ".join(
+        [
+            f"D=$(awk '/hostPath:/{{f=1}} f&&/^ *path:/{{print $2; exit}}' "
+            f"{KUBERNETES_HAPROXY_MANIFEST})",
+            "echo config_dir=$D",
+            "echo config_md5=$(md5sum < \"$D/haproxy.cfg\" | cut -d' ' -f1)",
+            "C=$(crictl ps --name '^haproxy$' -q | head -1)",
+            "if [ -n \"$C\" ] && crictl exec \"$C\" haproxy -c -f /etc/haproxy/haproxy.cfg "
+            ">/dev/null 2>&1; then echo config_valid=ok; else echo config_valid=failed; fi",
+            f"echo {KUBERNETES_HAPROXY_CONFIG_SEPARATOR}",
+            "cat \"$D/haproxy.cfg\"",
+        ]
+    ),
+    # Per-node view of the same configuration: its checksum, whether both
+    # static pod containers run, and the last status line of the reloader.
+    "kubernetes_haproxy_node_sync": "; ".join(
+        [
+            f"D=$(awk '/hostPath:/{{f=1}} f&&/^ *path:/{{print $2; exit}}' "
+            f"{KUBERNETES_HAPROXY_MANIFEST})",
+            "echo config_md5=$(md5sum < \"$D/haproxy.cfg\" | cut -d' ' -f1)",
+            "echo haproxy=$(crictl ps --name '^haproxy$' -q | grep -q . "
+            "&& echo running || echo missing)",
+            "R=$(crictl ps --name '^config-reloader$' -q | head -1)",
+            "echo reloader=$([ -n \"$R\" ] && echo running || echo missing)",
+            "echo reloader_last=$([ -n \"$R\" ] && crictl logs --tail 50 \"$R\" 2>&1 "
+            "| grep -E 'watching|reloaded|invalid|failed' | tail -1)",
+        ]
+    ),
+    # TC-FVT-017: stop one API server by parking its static pod manifest, probe
+    # the backend state HAProxy logged, and restore the manifest afterwards.
+    "kubernetes_apiserver_park": (
+        f"test -f {KUBERNETES_APISERVER_MANIFEST} "
+        f"&& mv -f {KUBERNETES_APISERVER_MANIFEST} {KUBERNETES_APISERVER_PARKED_MANIFEST}"
+    ),
+    "kubernetes_apiserver_unpark": (
+        f"if test -f {KUBERNETES_APISERVER_PARKED_MANIFEST}; then "
+        f"mv -f {KUBERNETES_APISERVER_PARKED_MANIFEST} {KUBERNETES_APISERVER_MANIFEST}; fi; "
+        f"test -f {KUBERNETES_APISERVER_MANIFEST}"
+    ),
+    "kubernetes_apiserver_ready": (
+        f"test \"$(curl -sS --max-time 3 --cacert {KUBERNETES_CA_CERT} "
+        f"https://%s:{KUBERNETES_API_SERVER_PORT}/readyz 2>/dev/null)\" = ok"
+    ),
+    "kubernetes_haproxy_backend_state": "; ".join(
+        [
+            "C=$(crictl ps --name '^haproxy$' -q | head -1)",
+            "[ -n \"$C\" ] && crictl logs --tail 500 \"$C\" 2>&1 "
+            "| grep -F 'Server apiservers/%s is ' | tail -1",
+        ]
+    ),
+    "kubernetes_nodes_through_local_endpoint": (
+        f"KUBECONFIG=/etc/kubernetes/admin.conf kubectl --server {KUBERNETES_LOCAL_ENDPOINT_URL} "
+        "get nodes -o name --request-timeout=10s"
+    ),
+    # A kubelet identity may not list nodes (Node authorizer), so workers read /readyz.
+    "kubernetes_readyz_through_kubelet_endpoint": (
+        f"KUBECONFIG={KUBERNETES_KUBELET_KUBECONFIG} "
+        "kubectl get --raw=/readyz --request-timeout=10s"
+    ),
+    # TC-FVT-030: change the shared haproxy.cfg and watch every node's config-reloader.
+    "kubernetes_haproxy_config_backup": (
+        f"{_HAPROXY_CONFIG_DIR_PROBE}; cp -p \"$D/haproxy.cfg\" {KUBERNETES_HAPROXY_CONFIG_BACKUP}"
+    ),
+    "kubernetes_haproxy_config_append": (
+        f"{_HAPROXY_CONFIG_DIR_PROBE}; cp -p \"$D/haproxy.cfg\" \"$D/haproxy.cfg.fvt-new\" "
+        "&& echo '%s' >> \"$D/haproxy.cfg.fvt-new\" "
+        "&& mv -f \"$D/haproxy.cfg.fvt-new\" \"$D/haproxy.cfg\""
+    ),
+    "kubernetes_haproxy_config_restore": (
+        f"{_HAPROXY_CONFIG_DIR_PROBE}; cp -p {KUBERNETES_HAPROXY_CONFIG_BACKUP} "
+        "\"$D/haproxy.cfg.fvt-new\" && mv -f \"$D/haproxy.cfg.fvt-new\" \"$D/haproxy.cfg\" "
+        f"&& rm -f {KUBERNETES_HAPROXY_CONFIG_BACKUP}"
+    ),
+    "kubernetes_haproxy_container_state": (
+        "C=$(crictl ps -a --name '^haproxy$' -q | head -1); "
+        "[ -n \"$C\" ] && crictl inspect -o go-template --template '{{.status.state}}' \"$C\""
+    ),
+    "kubernetes_haproxy_container_id": "crictl ps --name '^haproxy$' -q | head -1",
     "kubernetes_storage_classes": (
         "KUBECONFIG=/etc/kubernetes/admin.conf kubectl get storageclass -o json"
     ),
@@ -362,6 +538,15 @@ PXEBOOT_COMMANDS: dict[str, str] = {
         "KUBECONFIG=/etc/kubernetes/admin.conf "
         "kubectl get pod,pvc --namespace %s -o json"
     ),
+    "calico_ippools": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get ippools.crd.projectcalico.org -o json"
+    ),
+    "kubernetes_pod_http_get": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl exec --namespace %s %s -- wget -q -O - -T 5 http://%s:8080/"
+    ),
+    "ip_route_get": "ip -o route get %s",
     "kubernetes_read_probe": (
         "KUBECONFIG=/etc/kubernetes/admin.conf "
         "kubectl exec --namespace %s workload -- cat /data/probe"
@@ -861,6 +1046,12 @@ PXEBOOT_COMMANDS: dict[str, str] = {
     "kafka_error_log": (
         "grep -m 1 'ERROR node=%s' /var/log/local-disk-prep.log 2>/dev/null || true"
     ),
+    "kafka_slot_resolution_log": (
+        "grep -m 1 'Resolving disk by PCIe Slot' /var/log/local-disk-prep.log 2>/dev/null || true"
+    ),
+    "etcd_extra_mounts_check": (
+        "df -h /var/lib/etcd %s 2>/dev/null"
+    ),
     # ── TopoLVM / Kafka StorageClass — ER-ORCH-011 Story 4 ──────────────────
     # Return all StorageClass objects as JSON (run on the control plane)
     "topolvm_storageclasses": (
@@ -880,6 +1071,108 @@ PXEBOOT_COMMANDS: dict[str, str] = {
     "topolvm_node_capacity": (
         "KUBECONFIG=/etc/kubernetes/admin.conf "
         "kubectl get nodes -o json"
+    ),
+    # ── MetalLB BGP verification commands (ER-ORCH-012) ──────────────────────
+    "metallb_bgp_peers": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get bgppeers.metallb.io -n metallb-system -o json"
+    ),
+    "metallb_bfd_profiles": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get bfdprofiles.metallb.io -n metallb-system -o json"
+    ),
+    "metallb_bgp_advertisements": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get bgpadvertisements.metallb.io -o json"
+    ),
+    "metallb_ip_address_pools": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get ipaddresspools.metallb.io -o json"
+    ),
+    "metallb_l2_advertisements": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get l2advertisements.metallb.io -o json"
+    ),
+    "metallb_bgp_session_plan": "cat /opt/omnia/k8s_mount/metallb/bgp-sessions.txt",
+    "kubernetes_vip_certificate": (
+        "echo | openssl s_client -connect {vip}:6443 -verify_ip {vip} "
+        "-CAfile /etc/kubernetes/pki/ca.crt 2>&1"
+    ),
+    "metallb_node_assigned_events": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get events -A --field-selector reason=nodeAssigned -o json"
+    ),
+    "metallb_pods": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get pods -n metallb-system -o wide --output=json"
+    ),
+    "metallb_svc_lb": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get svc -A -o json"
+    ),
+    "metallb_frr_bgp_summary": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl exec -n metallb-system %s -c frr -- "
+        "vtysh -c 'show bgp summary json'"
+    ),
+    "metallb_curl_svc": "curl -sS --max-time 10 http://%s:%s/",
+    "metallb_node_label_get": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl get node %s -o jsonpath='{.metadata.labels}'"
+    ),
+    "metallb_label_node": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl label node %s %s=%s --overwrite"
+    ),
+    "metallb_remove_label": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl label node %s %s-"
+    ),
+    "metallb_node_identity_label": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl --as=system:node:%s label node %s %s=%s"
+    ),
+    "metallb_kubectl_apply_dry_run": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl apply -f %s --dry-run=server -o json"
+    ),
+    "metallb_kubectl_apply_dry_run_text": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl apply -f %s --dry-run=server 2>&1"
+    ),
+    "metallb_kubectl_diff": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf "
+        "kubectl diff -f %s"
+    ),
+    "node_tcp_listeners": "ss -tlnp sport = %s",
+    "kubernetes_node_label_remove": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl label node %s %s-"
+    ),
+    "kubernetes_node_cordon": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl cordon %s"
+    ),
+    "kubernetes_node_uncordon": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl uncordon %s"
+    ),
+    "kubernetes_delete_pods_all": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl delete pod "
+        "-n %s --all --wait=true --timeout=60s"
+    ),
+    "kubernetes_create_deployment": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl create deployment "
+        "%s -n %s --image=%s --port=8080 -- sh -c "
+        "'echo ok > /tmp/index.html && httpd -f -p 8080 -h /tmp'"
+    ),
+    "kubernetes_expose_deployment": (
+        "KUBECONFIG=/etc/kubernetes/admin.conf kubectl expose deployment "
+        "%s -n %s --type=LoadBalancer --port=8080 --target-port=8080"
+    ),
+    "iptables_outbound_check": (
+        "iptables -L OUTPUT -n -v 2>/dev/null | grep -c DROP || echo 0"
+    ),
+    "conntrack_external_check": (
+        "conntrack -L -d 0.0.0.0/0 2>/dev/null | "
+        "grep -v -E '(%s)' | grep -c ESTABLISHED || echo 0"
     ),
 }
 

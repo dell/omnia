@@ -1,0 +1,520 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+---
+# =============================================================================
+# k8s_token_refresh - Refresh K8s bootstrap tokens & regenerate join configs
+# =============================================================================
+# Implements Ticket #2225: playbook-driven token refresh with CP failover,
+# dynamic node discovery, marker-based filtering, and multi-CP distribution.
+#
+# See HA_JOIN_ARCHITECTURE_DESIGN.md for the full design rationale.
+
+# -------------------------------------------------------------------------
+# Step 1: Resolve environment (paths, omnia_config, storage_config)
+# -------------------------------------------------------------------------
+- name: Resolve project paths
+  ansible.builtin.set_fact:
+    _tr_omnia_data_path: >-
+      {{ lookup('env', 'OMNIA_DATA_PATH') | default('/opt/omnia', true) }}
+    _tr_project_name: >-
+      {{ lookup('env', 'OMNIA_PROJECT_NAME') | default('project_default', true) }}
+
+- name: Resolve input file paths
+  ansible.builtin.set_fact:
+    _tr_pxe_mapping_path: >-
+      {{ pxe_mapping_path | default('', true) | ternary(
+           pxe_mapping_path,
+           _tr_omnia_data_path ~ '/orchestrator/input/' ~ _tr_project_name ~ '/pxe_mapping_file.csv') }}
+    _tr_omnia_config_path: >-
+      {{ omnia_config_path | default('', true) | ternary(
+           omnia_config_path,
+           _tr_omnia_data_path ~ '/orchestrator/input/' ~ _tr_project_name ~ '/omnia_config.yml') }}
+    _tr_storage_config_path: >-
+      {{ _tr_omnia_data_path ~ '/orchestrator/input/' ~ _tr_project_name ~ '/storage_config.yml' }}
+
+- name: Validate PXE mapping file exists
+  ansible.builtin.stat:
+    path: "{{ _tr_pxe_mapping_path }}"
+  register: _tr_pxe_stat
+
+- name: Fail if PXE mapping file not found
+  ansible.builtin.fail:
+    msg: >-
+      PXE mapping file not found at {{ _tr_pxe_mapping_path }}.
+      Provide the path with: -e pxe_mapping_path=<path>
+  when: not _tr_pxe_stat.stat.exists
+
+- name: Read omnia_config.yml
+  ansible.builtin.include_vars:
+    file: "{{ _tr_omnia_config_path }}"
+    name: _tr_omnia_config
+  ignore_errors: false
+
+# Resolve k8s_client_mount_path dynamically from storage_config.yml,
+# exactly as the orchestrator does in create_k8s_config_nfs.yml:
+#   nfs_storage_name from omnia_config -> lookup mount_point in storage_config
+- name: Check if storage_config.yml exists
+  ansible.builtin.stat:
+    path: "{{ _tr_storage_config_path }}"
+  register: _tr_storage_config_stat
+
+- name: Read storage_config.yml
+  ansible.builtin.include_vars:
+    file: "{{ _tr_storage_config_path }}"
+    name: _tr_storage_config
+  when: _tr_storage_config_stat.stat.exists
+
+- name: Resolve nfs_storage_name from omnia_config
+  ansible.builtin.set_fact:
+    _tr_nfs_storage_name: >-
+      {{ (_tr_omnia_config.service_k8s_cluster | default([]) | first | default({})).nfs_storage_name
+         | default('nfs_k8s') }}
+
+- name: Resolve k8s_client_mount_path from storage_config
+  ansible.builtin.set_fact:
+    k8s_client_mount_path: >-
+      {{ (_tr_storage_config.mounts | default([])
+          | selectattr('name', 'equalto', _tr_nfs_storage_name | trim)
+          | list | first | default({})).mount_point
+         | default(k8s_client_mount_path_fallback) }}
+  when: _tr_storage_config_stat.stat.exists
+
+- name: Use fallback k8s_client_mount_path when storage_config is absent
+  ansible.builtin.set_fact:
+    k8s_client_mount_path: "{{ k8s_client_mount_path_fallback }}"
+  when: not _tr_storage_config_stat.stat.exists
+
+- name: Display resolved NFS mount path
+  ansible.builtin.debug:
+    msg: "k8s_client_mount_path: {{ k8s_client_mount_path }}"
+
+- name: Resolve bootstrap token TTL
+  ansible.builtin.set_fact:
+    _tr_token_ttl: >-
+      {{ k8s_bootstrap_token_ttl | default('', true) | ternary(
+           k8s_bootstrap_token_ttl,
+           (_tr_omnia_config.service_k8s_cluster | default([]) | first | default({})).k8s_bootstrap_token_ttl
+             | default('2h')) }}
+
+- name: Validate TTL is non-zero (VRT-68125)
+  ansible.builtin.assert:
+    that:
+      - _tr_token_ttl | trim | regex_search('^([0-9]+(\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$') is not none
+      - _tr_token_ttl | trim | regex_search('[1-9]') is not none
+    fail_msg: >-
+      k8s_bootstrap_token_ttl must be a valid non-zero Go duration (e.g. 2h, 30m, 1h30m).
+      VRT-68125 prohibits non-expiring bootstrap tokens.
+      Current value: {{ _tr_token_ttl }}
+    quiet: true
+
+# -------------------------------------------------------------------------
+# Step 2: Discover all CP IPs from PXE mapping CSV
+# -------------------------------------------------------------------------
+- name: Read PXE mapping CSV
+  ansible.builtin.read_csv:
+    path: "{{ _tr_pxe_mapping_path }}"
+  register: _tr_pxe_csv
+
+- name: Extract all control-plane IPs from PXE mapping
+  ansible.builtin.set_fact:
+    _tr_all_cp_ips: >-
+      {{ _tr_pxe_csv.list
+         | selectattr('FUNCTIONAL_GROUP_NAME', 'search', 'service_kube_control_plane')
+         | map(attribute='ADMIN_IP')
+         | list }}
+
+- name: Validate at least one CP found in PXE mapping
+  ansible.builtin.assert:
+    that:
+      - _tr_all_cp_ips | length > 0
+    fail_msg: >-
+      No control-plane nodes found in {{ _tr_pxe_mapping_path }}.
+      Ensure pxe_mapping_file.csv contains rows with
+      FUNCTIONAL_GROUP_NAME matching 'service_kube_control_plane'.
+    quiet: true
+
+# The first CP is the first row in the CSV that matches control_plane.
+# Additional CPs are the rest.
+- name: Identify first CP and additional CPs
+  ansible.builtin.set_fact:
+    _tr_first_cp_ip: "{{ _tr_all_cp_ips | first }}"
+    _tr_additional_cp_ips: "{{ _tr_all_cp_ips[1:] }}"
+
+# -------------------------------------------------------------------------
+# Step 3: Select a healthy control plane (two-stage CP failover)
+# -------------------------------------------------------------------------
+# A CP is "healthy" only when BOTH conditions are met:
+#   1. SSH reachable (port 22)
+#   2. kube-apiserver is responding (kubectl get --raw /readyz returns "ok")
+# SSH-reachable but apiserver-down CPs are skipped — they cannot generate tokens.
+
+- name: Use operator-specified control plane
+  ansible.builtin.set_fact:
+    _tr_active_cp_ip: "{{ k8s_control_plane_ip }}"
+  when: k8s_control_plane_ip | default('') | length > 0
+
+# Stage 1: SSH reachability probe
+- name: Probe all CPs for SSH reachability
+  ansible.builtin.wait_for:
+    host: "{{ item }}"
+    port: 22
+    timeout: "{{ k8s_cp_ssh_timeout }}"
+  loop: "{{ _tr_all_cp_ips }}"
+  register: _tr_cp_probe
+  ignore_errors: true
+  when: k8s_control_plane_ip | default('') | length == 0
+
+- name: Build list of SSH-reachable CPs
+  ansible.builtin.set_fact:
+    _tr_ssh_reachable_cps: >-
+      {{ _tr_cp_probe.results
+         | selectattr('failed', 'false')
+         | map(attribute='item')
+         | list }}
+  when: k8s_control_plane_ip | default('') | length == 0
+
+# Register SSH-reachable CPs as dynamic hosts for Ansible native delegation
+- name: Register SSH-reachable CPs as dynamic hosts
+  ansible.builtin.add_host:
+    name: "k8s_cp_{{ item | replace('.', '_') }}"
+    ansible_host: "{{ item }}"
+    ansible_user: root
+    ansible_port: 22
+    ansible_ssh_private_key_file: "{{ k8s_cp_ssh_key }}"
+    ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+    groups: k8s_token_refresh_cps
+  loop: "{{ _tr_ssh_reachable_cps | default([]) }}"
+  when:
+    - k8s_control_plane_ip | default('') | length == 0
+    - _tr_ssh_reachable_cps | default([]) | length > 0
+
+# Stage 2: kube-apiserver health check on each SSH-reachable CP
+- name: Check kube-apiserver health on SSH-reachable CPs
+  ansible.builtin.command:
+    cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf get --raw /readyz"
+  delegate_to: "k8s_cp_{{ item | replace('.', '_') }}"
+  loop: "{{ _tr_ssh_reachable_cps | default([]) }}"
+  register: _tr_api_health
+  changed_when: false
+  failed_when: false
+  when:
+    - k8s_control_plane_ip | default('') | length == 0
+    - _tr_ssh_reachable_cps | default([]) | length > 0
+
+- name: Select first CP with healthy apiserver
+  ansible.builtin.set_fact:
+    _tr_active_cp_ip: >-
+      {{ (_tr_api_health.results
+          | default([])
+          | selectattr('rc', 'defined')
+          | selectattr('rc', 'equalto', 0)
+          | map(attribute='item')
+          | list | first | default('')) }}
+  when: k8s_control_plane_ip | default('') | length == 0
+
+- name: Warn about SSH-reachable but unhealthy CPs
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: CP {{ item }} is SSH-reachable but kube-apiserver is not healthy.
+      Skipping this CP for token generation.
+  loop: >-
+    {{ _tr_ssh_reachable_cps | default([]) | difference([_tr_active_cp_ip | default('')]) }}
+  when:
+    - k8s_control_plane_ip | default('') | length == 0
+    - _tr_api_health is defined
+    - item in (_tr_api_health.results
+        | default([])
+        | rejectattr('rc', 'equalto', 0)
+        | map(attribute='item')
+        | list)
+
+- name: Fail if no healthy control plane found
+  ansible.builtin.fail:
+    msg: >-
+      No healthy control plane found among: {{ _tr_all_cp_ips | join(', ') }}.
+      SSH-reachable CPs: {{ _tr_ssh_reachable_cps | default([]) | join(', ') | default('none') }}.
+      Ensure at least one CP has SSH access AND a healthy kube-apiserver
+      (kubectl get --raw /readyz returns ok).
+      Or specify a CP with: -e k8s_control_plane_ip=<ip>
+  when: _tr_active_cp_ip | default('') | length == 0
+
+- name: Display selected control plane
+  ansible.builtin.debug:
+    msg: "Selected control plane: {{ _tr_active_cp_ip }} (SSH + apiserver healthy)"
+
+- name: Add active CP as dynamic host
+  ansible.builtin.add_host:
+    name: k8s_active_cp
+    ansible_host: "{{ _tr_active_cp_ip }}"
+    ansible_user: root
+    ansible_port: 22
+    ansible_ssh_private_key_file: "{{ k8s_cp_ssh_key }}"
+    ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+
+# -------------------------------------------------------------------------
+# Step 4: Discover all target candidate IPs
+# -------------------------------------------------------------------------
+- name: Extract worker IPs from PXE mapping
+  ansible.builtin.set_fact:
+    _tr_worker_ips: >-
+      {{ _tr_pxe_csv.list
+         | selectattr('FUNCTIONAL_GROUP_NAME', 'search', 'service_kube_node')
+         | map(attribute='ADMIN_IP')
+         | list }}
+
+# Candidates = workers + additional CPs (first CP runs kubeadm init, never joins)
+- name: Build candidate node list
+  ansible.builtin.set_fact:
+    _tr_candidate_nodes: "{{ _tr_worker_ips + _tr_additional_cp_ips }}"
+
+# Build a lookup of IP -> FUNCTIONAL_GROUP_NAME for role detection
+- name: Build IP-to-role mapping
+  ansible.builtin.set_fact:
+    _tr_ip_role_map: >-
+      {{ _tr_ip_role_map | default({}) | combine({
+           item.ADMIN_IP: ('control_plane'
+             if 'service_kube_control_plane' in item.FUNCTIONAL_GROUP_NAME
+             else 'worker')
+         }) }}
+  loop: "{{ _tr_pxe_csv.list }}"
+  loop_control:
+    label: "{{ item.ADMIN_IP }}"
+  when: >-
+    'service_kube_control_plane' in item.FUNCTIONAL_GROUP_NAME or
+    'service_kube_node' in item.FUNCTIONAL_GROUP_NAME
+
+# -------------------------------------------------------------------------
+# Step 5: Filter to target nodes
+# -------------------------------------------------------------------------
+- name: Filter to operator-specified target nodes
+  ansible.builtin.set_fact:
+    _tr_target_list: >-
+      {{ (target_nodes | split(',') | map('trim') | list)
+         | intersect(_tr_candidate_nodes) }}
+  when: target_nodes | default('') | length > 0
+
+- name: Check cluster_initialized markers for auto-discovery
+  ansible.builtin.stat:
+    path: "{{ k8s_client_mount_path }}/cluster_state/cluster_initialized_{{ item }}"
+  loop: "{{ _tr_candidate_nodes }}"
+  register: _tr_marker_check
+  delegate_to: k8s_active_cp
+  when: target_nodes | default('') | length == 0
+
+- name: Filter to unjoined nodes (missing marker)
+  ansible.builtin.set_fact:
+    _tr_target_list: >-
+      {{ _tr_marker_check.results
+         | selectattr('stat.exists', 'false')
+         | map(attribute='item')
+         | list }}
+  when: target_nodes | default('') | length == 0
+
+- name: Exit cleanly if all nodes already joined
+  ansible.builtin.debug:
+    msg: "All nodes have already joined the cluster. Nothing to refresh."
+  when: _tr_target_list | default([]) | length == 0
+
+- name: End play if nothing to do
+  ansible.builtin.meta: end_play
+  when: _tr_target_list | default([]) | length == 0
+
+- name: Display target nodes
+  ansible.builtin.debug:
+    msg: "Target nodes for token refresh ({{ _tr_target_list | length }}): {{ _tr_target_list | join(', ') }}"
+
+# -------------------------------------------------------------------------
+# Step 6: Determine role for each target node
+# -------------------------------------------------------------------------
+- name: Classify target nodes as worker or control_plane
+  ansible.builtin.set_fact:
+    _tr_target_workers: >-
+      {{ _tr_target_list | select('in',
+           _tr_ip_role_map | dict2items
+           | selectattr('value', 'equalto', 'worker')
+           | map(attribute='key') | list) | list }}
+    _tr_target_cps: >-
+      {{ _tr_target_list | select('in',
+           _tr_ip_role_map | dict2items
+           | selectattr('value', 'equalto', 'control_plane')
+           | map(attribute='key') | list) | list }}
+
+- name: Display role classification
+  ansible.builtin.debug:
+    msg: >-
+      Workers: {{ _tr_target_workers | join(', ') | default('(none)') }}.
+      Control planes: {{ _tr_target_cps | join(', ') | default('(none)') }}.
+
+# -------------------------------------------------------------------------
+# Step 7: Revoke stale bootstrap tokens (delegated to active CP)
+# -------------------------------------------------------------------------
+- name: List existing bootstrap tokens
+  ansible.builtin.command:
+    cmd: >-
+      kubeadm token list
+      -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'
+  delegate_to: k8s_active_cp
+  register: _tr_existing_tokens
+  changed_when: false
+  failed_when: false
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: Revoke stale bootstrap tokens
+  ansible.builtin.command:
+    cmd: >-
+      kubectl delete secret bootstrap-token-{{ item }}
+      -n kube-system --ignore-not-found
+  delegate_to: k8s_active_cp
+  loop: "{{ _tr_existing_tokens.stdout_lines | select | list }}"
+  loop_control:
+    label: "{{ item }}"
+  changed_when: true
+  when: _tr_existing_tokens.stdout_lines | default([]) | select | list | length > 0
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+# -------------------------------------------------------------------------
+# Step 8: Compute CA cert hash (read-only, delegated to active CP)
+# -------------------------------------------------------------------------
+- name: Compute CA certificate hash
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail &&
+      openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt
+      | openssl rsa -pubin -outform der 2>/dev/null
+      | openssl dgst -sha256 -hex
+      | awk '{print $2}'
+    executable: /bin/bash
+  delegate_to: k8s_active_cp
+  register: _tr_ca_hash_result
+  changed_when: false
+
+- name: Store CA hash
+  ansible.builtin.set_fact:
+    _tr_ca_hash: "{{ _tr_ca_hash_result.stdout | trim }}"
+
+- name: Validate CA hash
+  ansible.builtin.assert:
+    that:
+      - _tr_ca_hash | length > 0
+    fail_msg: "Failed to compute CA certificate hash on {{ _tr_active_cp_ip }}"
+    quiet: true
+
+# -------------------------------------------------------------------------
+# Step 9: Determine API endpoint (detect haproxy vs vip mode)
+# -------------------------------------------------------------------------
+# Check if the active CP runs HAProxy (haproxy mode indicator)
+- name: Check for HAProxy configuration on active CP
+  ansible.builtin.stat:
+    path: "{{ k8s_client_mount_path }}/haproxy/haproxy.cfg"
+  delegate_to: k8s_active_cp
+  register: _tr_haproxy_check
+
+- name: Resolve kube_vip from omnia_config
+  ansible.builtin.set_fact:
+    _tr_kube_vip: >-
+      {{ (_tr_omnia_config.service_k8s_cluster | default([]) | first | default({})).virtual_ip_address
+         | default('') }}
+
+- name: Set API endpoint based on mode
+  ansible.builtin.set_fact:
+    _tr_api_endpoint: >-
+      {{ '127.0.0.1:' ~ k8s_apiserver_lb_port
+         if _tr_haproxy_check.stat.exists
+         else _tr_kube_vip ~ ':6443' }}
+    _tr_haproxy_mode: "{{ _tr_haproxy_check.stat.exists }}"
+
+- name: Display API endpoint mode
+  ansible.builtin.debug:
+    msg: >-
+      API endpoint mode: {{ 'haproxy' if _tr_haproxy_mode else 'vip' }},
+      endpoint: {{ _tr_api_endpoint }}
+
+# -------------------------------------------------------------------------
+# Step 10: Upload certs ONLY if targets contain CP nodes
+# -------------------------------------------------------------------------
+- name: Upload certificates for control-plane joins
+  ansible.builtin.command:
+    cmd: kubeadm init phase upload-certs --upload-certs
+  delegate_to: k8s_active_cp
+  register: _tr_upload_certs_result
+  changed_when: true
+  no_log: true
+  when: _tr_target_cps | length > 0
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: Extract certificate key
+  ansible.builtin.set_fact:
+    _tr_cert_key: "{{ _tr_upload_certs_result.stdout_lines | last | trim }}"
+  no_log: true
+  when: _tr_target_cps | length > 0
+
+# -------------------------------------------------------------------------
+# Step 11: Generate per-node join configs (one unique token per node)
+# -------------------------------------------------------------------------
+- name: Create join config base directory on active CP
+  ansible.builtin.file:
+    path: "{{ k8s_join_base }}"
+    state: directory
+    mode: "0700"
+    owner: root
+    group: root
+  delegate_to: k8s_active_cp
+
+- name: Generate join config for each target node
+  ansible.builtin.include_tasks: generate_join_config.yml
+  loop: "{{ _tr_target_list }}"
+  loop_control:
+    loop_var: _tr_node_ip
+
+# -------------------------------------------------------------------------
+# Step 12: Distribute join files to other healthy CPs
+# -------------------------------------------------------------------------
+- name: Identify other CPs for distribution (excluding active CP)
+  ansible.builtin.set_fact:
+    _tr_distribution_cps: >-
+      {{ _tr_all_cp_ips | difference([_tr_active_cp_ip]) }}
+
+- name: Distribute join files to other healthy CPs
+  ansible.builtin.include_tasks: distribute_join_files.yml
+  loop: "{{ _tr_distribution_cps }}"
+  loop_control:
+    loop_var: _tr_dist_cp_ip
+  when: _tr_distribution_cps | length > 0
+
+# -------------------------------------------------------------------------
+# Step 13: Summary
+# -------------------------------------------------------------------------
+- name: Display summary
+  ansible.builtin.debug:
+    msg: |
+      =====================================================
+      Token Refresh Complete
+      =====================================================
+      Active control plane: {{ _tr_active_cp_ip }}
+      Nodes refreshed: {{ _tr_target_list | length }}
+        Workers: {{ _tr_target_workers | join(', ') | default('(none)') }}
+        Control planes: {{ _tr_target_cps | join(', ') | default('(none)') }}
+      Distributed to: {{ _tr_distribution_cps | length }} additional CP(s)
+      Token TTL: {{ _tr_token_ttl }}
+      API endpoint: {{ _tr_api_endpoint }} ({{ 'haproxy' if _tr_haproxy_mode else 'vip' }})
+      NFS mount: {{ k8s_client_mount_path }}
+      Join files: {{ k8s_join_base }}/<node_ip>/join.yaml
+
+      Next steps:
+        ansible-playbook src/orchestrator/playbooks/orchestrator.yml
+      =====================================================

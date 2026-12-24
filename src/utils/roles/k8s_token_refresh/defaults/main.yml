@@ -1,0 +1,44 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# ---------------------------------------------------------------------------
+# k8s_token_refresh operator-overridable defaults
+# ---------------------------------------------------------------------------
+
+# Optional: force a specific control-plane IP instead of auto-detecting.
+# When empty, the role probes all CPs from PXE mapping and selects the
+# first responsive one.
+# Override: -e k8s_control_plane_ip=<ip>
+k8s_control_plane_ip: ""
+
+# Optional: comma-separated list of node IPs to refresh.
+# When empty, the role discovers all unjoined nodes (missing
+# cluster_initialized_<ip> marker) from the PXE mapping CSV.
+# Override: -e target_nodes="10.60.0.104,10.60.0.105"
+target_nodes: ""
+
+# Path to pxe_mapping_file.csv.
+# Default: auto-resolved from OMNIA_DATA_PATH / OMNIA_PROJECT_NAME.
+# Override: -e pxe_mapping_path=<path>
+pxe_mapping_path: ""
+
+# Path to omnia_config.yml.
+# Default: auto-resolved from OMNIA_DATA_PATH / OMNIA_PROJECT_NAME.
+# Override: -e omnia_config_path=<path>
+omnia_config_path: ""
+
+# Bootstrap token TTL (must be non-zero per VRT-68125).
+# Default: read from omnia_config.yml -> k8s_bootstrap_token_ttl.
+# Override: -e k8s_bootstrap_token_ttl=4h
+k8s_bootstrap_token_ttl: ""

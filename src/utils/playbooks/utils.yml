@@ -26,6 +26,7 @@
 #   ansible-playbook playbooks/utils.yml --tags slurm_config_backup   # Backup Slurm controller config
 #   ansible-playbook playbooks/utils.yml --tags slurm_config_cleanup   # Delete active Slurm config
 #   ansible-playbook playbooks/utils.yml --tags slurm_config_rollback # Rollback Slurm config from backup
+#   ansible-playbook playbooks/utils.yml --tags refresh_k8s_tokens  # Refresh K8s tokens with CP failover + HA
 #   ansible-playbook playbooks/utils.yml --tags cleanup         # Cleanup all utilities
 #   ansible-playbook playbooks/utils.yml --tags cleanup_logs    # Cleanup log collection only
 #   ansible-playbook playbooks/utils.yml --tags cleanup_install_os  # Cleanup OS installation only
@@ -46,6 +47,7 @@
 #   slurm_config_backup     - Backup the active Slurm controller configuration
 #   slurm_config_cleanup     - Delete the active Slurm configuration from the NFS share
 #   slurm_config_rollback   - Restore a Slurm configuration backup and reconfigure slurmctld
+#   refresh_k8s_tokens - Refresh K8s tokens with CP failover, dynamic node discovery, multi-CP distribution
 #   cleanup           - Cleanup all utilities, backups, and stored install-OS credentials
 #   cleanup_logs      - Cleanup log collection artifacts only
 #   cleanup_install_os - Cleanup OS installation artifacts only
@@ -88,6 +90,7 @@
           - deploy
           - build_iso
           - generate_ks
+          - refresh_k8s_tokens
 
 # =========================================================================
 # Step 1: Input validation (schema + logic) — tag-aware validation
@@ -191,6 +194,15 @@
 # it is imported once here and selected via those tags directly.
 - name: Slurm configuration utilities
   ansible.builtin.import_playbook: slurm_config_util/slurm_config_util.yml
+
+# =========================================================================
+# FLOW: refresh_k8s_tokens - Refresh K8s tokens with CP failover + HA
+# =========================================================================
+- name: Refresh Kubernetes tokens (HA)
+  ansible.builtin.import_playbook: refresh_k8s_tokens.yml
+  tags:
+    - never
+    - refresh_k8s_tokens
 
 # =========================================================================
 # FLOW: cleanup - Cleanup utils artifacts (standalone cleanup playbooks)

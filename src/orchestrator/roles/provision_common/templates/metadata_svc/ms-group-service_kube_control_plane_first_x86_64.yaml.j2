@@ -49,6 +49,26 @@
             {{ lookup('template', 'templates/powerscale/deploy_powerscale_csi.sh.j2') | indent(12) }}
 {% endif %}
 
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+        - path: /usr/local/bin/k8s-apiserver-lb.sh
+          owner: root:root
+          permissions: '0755'
+          content: |
+            {{ lookup('template', 'templates/k8s-scripts/k8s-apiserver-lb.sh.j2') | indent(12) }}
+
+        - path: /usr/local/bin/k8s-bgp-session-check.sh
+          owner: root:root
+          permissions: '0755'
+          content: |
+            {{ lookup('template', 'templates/k8s-scripts/k8s-bgp-session-check.sh.j2') | indent(12) }}
+
+        - path: /usr/local/bin/k8s-label-nodes.sh
+          owner: root:root
+          permissions: '0755'
+          content: |
+            {{ lookup('template', 'templates/k8s-scripts/k8s-label-nodes.sh.j2') | indent(12) }}
+
+{% endif %}
         - path: /usr/local/bin/set-ssh.sh
           permissions: '0755'
           content: |
@@ -211,6 +231,7 @@
 {% endfor %}
 {% endif %}
 
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
         - path: /tmp/kube-vip.yaml
           owner: root:root
           permissions: '0644'
@@ -289,6 +310,7 @@
                 name: kubeconfig
             status: {}
 
+{% endif %}
         - path: /usr/local/bin/k8s-cluster-setup.sh
           permissions: '0755'
           content: |
@@ -300,41 +322,138 @@
               --apiserver-advertise-address={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }} \
               --node-name {{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }} \
               --cri-socket=unix:///var/run/crio/crio.sock \
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+              --control-plane-endpoint=127.0.0.1:{{ k8s_apiserver_lb_port }} \
+              --apiserver-cert-extra-sans 127.0.0.1 \
+              --patches {{ kubeadm_patch_dir }} \
+              --ignore-preflight-errors=Port-10250
+{% else %}
               --control-plane-endpoint={{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}:6443 \
               --apiserver-cert-extra-sans {{ kube_vip }} \
               --patches {{ kubeadm_patch_dir }}
+{% endif %}
 
 {% include 'kubeadm_pinned_images.yaml.j2' %}
 
-        - path: /tmp/generate-control-plane-join.sh
-          permissions: '0744'
+        - path: /usr/local/bin/generate-join-configs.sh
+          permissions: '0700'
           content: |
             #!/bin/bash
-            set -e
-            # Shared mount path where the join commands will be saved
-            K8S_CLIENT_MOUNT_PATH="{{ k8s_client_mount_path }}"
-            mkdir -p "$K8S_CLIENT_MOUNT_PATH"
-            echo "Generating Kubernetes join commands..."
+            # VRT-68125: Generate per-node join configs in RAM only.
+            # Join credentials never touch NFS. Each node gets a unique token
+            # and a self-contained JoinConfiguration YAML — no secrets on the
+            # command line, no shared credential files.
+            set -euo pipefail
+            umask 077
 
-            # Generate certificate key and control plane join command
-            CERT_KEY=$(kubeadm init phase upload-certs --upload-certs | tail -1 | tr -d '\r\n ')
-            if [ -n "$CERT_KEY" ]; then
-                CONTROL_PLANE_JOIN_CMD=$(kubeadm token create --ttl {{ k8s_bootstrap_token_ttl }} --print-join-command --certificate-key "$CERT_KEY")
-                echo "$CONTROL_PLANE_JOIN_CMD" > "${K8S_CLIENT_MOUNT_PATH}/control-plane-join-command.sh"
-                chmod 600 "${K8S_CLIENT_MOUNT_PATH}/control-plane-join-command.sh"
-                echo "Saved control-plane join command."
-            else
-                echo "ERROR: Certificate key is empty! Cannot generate control-plane join command."
+            JOIN_BASE="/run/omnia/join"
+            TTL="{{ k8s_bootstrap_token_ttl }}"
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            API_ENDPOINT="127.0.0.1:{{ k8s_apiserver_lb_port }}"
+{% else %}
+            API_ENDPOINT="{{ kube_vip }}:6443"
+{% endif %}
+
+            # Strict IPv4 validation — prevent path traversal via node_ip
+            validate_ip() {
+              local ip="$1"
+              if ! [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+                echo "ERROR: Invalid IPv4 address: '$ip'" >&2
                 exit 1
+              fi
+            }
+
+            echo "Generating per-node join configs in RAM ($JOIN_BASE)..."
+            mkdir -p "$JOIN_BASE"
+            chmod 0700 "$JOIN_BASE"
+
+            # Compute CA certificate hash once
+            CA_HASH=$(openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt \
+              | openssl rsa -pubin -outform der 2>/dev/null \
+              | openssl dgst -sha256 -hex | awk '{print $2}')
+            if [ -z "$CA_HASH" ]; then
+              echo "ERROR: Failed to compute CA certificate hash."
+              exit 1
             fi
+            echo "CA hash computed."
 
-            # Worker join command — always refresh alongside control-plane
-            WORKER_JOIN_CMD=$(kubeadm token create --ttl {{ k8s_bootstrap_token_ttl }} --print-join-command | sed 's/[[:space:]]*$//')
-            echo "$WORKER_JOIN_CMD" > "${K8S_CLIENT_MOUNT_PATH}/worker-join-command.sh"
-            chmod 600 "${K8S_CLIENT_MOUNT_PATH}/worker-join-command.sh"
-            echo "Saved worker join command."
+            # --- Worker join configs (one per worker, unique token each) ---
+{% for node_ip in worker_ip_list %}
+            validate_ip "{{ node_ip }}"
+            TOKEN=$(kubeadm token create --ttl "$TTL" 2>/dev/null)
+            if [ -z "$TOKEN" ]; then echo "ERROR: token create failed for {{ node_ip }}"; exit 1; fi
+            mkdir -p "$JOIN_BASE/{{ node_ip }}"
+            chmod 0700 "$JOIN_BASE/{{ node_ip }}"
+            cat > "$JOIN_BASE/{{ node_ip }}/join.yaml" <<JOINCFG
+            apiVersion: kubeadm.k8s.io/v1beta3
+            kind: JoinConfiguration
+            discovery:
+              bootstrapToken:
+                apiServerEndpoint: "${API_ENDPOINT}"
+                token: "${TOKEN}"
+                caCertHashes:
+                  - "sha256:${CA_HASH}"
+            nodeRegistration:
+              criSocket: unix:///var/run/crio/crio.sock
+              name: "{{ node_ip }}"
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+              # The standalone kubelet that runs the node-local HAProxy static pod holds port 10250
+              ignorePreflightErrors:
+                - Port-10250
+{% endif %}
+            JOINCFG
+            sed -i 's/^            //' "$JOIN_BASE/{{ node_ip }}/join.yaml"
+            chmod 0600 "$JOIN_BASE/{{ node_ip }}/join.yaml"
+            echo "Worker join config: {{ node_ip }}"
+{% endfor %}
 
-            echo "All join commands refreshed. Nodes may now join the cluster."
+            # --- Additional control-plane join configs (single cert key) ---
+{% if cp_ip_list | default([]) | length > 0 %}
+            CERT_KEY=$(kubeadm init phase upload-certs --upload-certs 2>/dev/null \
+              | tail -1 | tr -d '\r\n ')
+            if [ -z "$CERT_KEY" ]; then
+              echo "ERROR: Certificate key is empty."
+              exit 1
+            fi
+            echo "Certificate key generated."
+{% for node_ip in cp_ip_list %}
+            validate_ip "{{ node_ip }}"
+            TOKEN=$(kubeadm token create --ttl "$TTL" 2>/dev/null)
+            if [ -z "$TOKEN" ]; then echo "ERROR: token create failed for {{ node_ip }}"; exit 1; fi
+            mkdir -p "$JOIN_BASE/{{ node_ip }}"
+            chmod 0700 "$JOIN_BASE/{{ node_ip }}"
+            cat > "$JOIN_BASE/{{ node_ip }}/join.yaml" <<JOINCFG
+            apiVersion: kubeadm.k8s.io/v1beta3
+            kind: JoinConfiguration
+            discovery:
+              bootstrapToken:
+                apiServerEndpoint: "${API_ENDPOINT}"
+                token: "${TOKEN}"
+                caCertHashes:
+                  - "sha256:${CA_HASH}"
+            controlPlane:
+              certificateKey: "${CERT_KEY}"
+              localAPIEndpoint:
+                advertiseAddress: "{{ node_ip }}"
+                bindPort: 6443
+            nodeRegistration:
+              criSocket: unix:///var/run/crio/crio.sock
+              name: "{{ node_ip }}"
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+              # The standalone kubelet that runs the node-local HAProxy static pod holds port 10250
+              ignorePreflightErrors:
+                - Port-10250
+{% endif %}
+            patches:
+              directory: "{{ kubeadm_patch_dir }}"
+            JOINCFG
+            sed -i 's/^            //' "$JOIN_BASE/{{ node_ip }}/join.yaml"
+            chmod 0600 "$JOIN_BASE/{{ node_ip }}/join.yaml"
+            echo "Control-plane join config: {{ node_ip }}"
+{% endfor %}
+{% endif %}
+
+            echo "All per-node join configs generated in RAM."
 
         - path: /usr/local/bin/install-helm.sh
           permissions: '0755'
@@ -350,18 +469,27 @@
             /usr/local/bin/helm completion bash > /etc/bash_completion.d/helm.sh
             chmod 0755 /etc/bash_completion.d/helm.sh
 
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
         - path: /tmp/ipaddress_pool.yaml
           owner: root:root
           permissions: '0644'
           content: |
+{% for pool in metallb_pools %}
+{% if not loop.first %}
+            ---
+{% endif %}
             apiVersion: metallb.io/v1beta1
             kind: IPAddressPool
             metadata:
-              name: first-pool
+              name: {{ pool.name }}
               namespace: metallb-system
             spec:
+              autoAssign: {{ pool.auto_assign | lower }}
               addresses:
-              - {{ pod_external_ip_range }}
+{% for address in pool.addresses %}
+              - {{ address }}
+{% endfor %}
+{% endfor %}
 
         - path: /tmp/l2advertisement.yaml
           owner: root:root
@@ -374,7 +502,15 @@
               namespace: metallb-system
             spec:
               ipAddressPools:
-              - first-pool
+{% for pool in metallb_pools %}
+              - {{ pool.name }}
+{% endfor %}
+{% if k8s_workers_outside_control_plane | default(false) | bool %}
+              nodeSelectors:
+              - matchLabels:
+                  node-role.kubernetes.io/control-plane: ""
+{% endif %}
+{% endif %}
 
 {% for pv_entry in metadata_svc_groups_dict[functional_group_name].powervault_scripts | default([], true) %}
         - path: /usr/local/bin/setup_iscsi_storage_{{ pv_entry.name }}.sh
@@ -401,13 +537,22 @@
         - bash /usr/local/bin/setup_iscsi_storage_{{ pv_entry.name }}.sh
 {% endfor %}
         # K8s NFS mount entries
+        # When etcd_disk_entry has extra_mounts for a path, that path is on
+        # local disk (LVM) — skip the NFS fstab entry so it is not overwritten.
+{% set _local_mounts = (etcd_disk_entry.extra_mounts | default([]) | map(attribute='mount_point') | list) if (etcd_disk_entry is defined and etcd_disk_entry is not none) else [] %}
         - mkdir -p /tmp/crio-storage {{ k8s_client_mount_path }} /var/lib/etcd  /var/lib/kubelet /etc/kubernetes /var/log/pods /var/lib/packages
 {% if etcd_disk_entry is none %}
         - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/etcd      /var/lib/etcd        nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
 {% endif %}
+{% if '/var/lib/kubelet' not in _local_mounts %}
         - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/kubelet   /var/lib/kubelet     nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
+{% endif %}
+{% if '/etc/kubernetes' not in _local_mounts %}
         - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/kubernetes   /etc/kubernetes      nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
+{% endif %}
+{% if '/var/log/pods' not in _local_mounts %}
         - echo "{{ k8s_nfs_server_path }}/{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}/pod-logs   /var/log/pods      nfs {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }} 0 0" >> /etc/fstab
+{% endif %}
         - echo "{{ k8s_nfs_server_path }}/packages   /var/lib/packages        nfs    {{ k8s_nfs_mnt_opts | default(k8s_nfs_default_mnt_opts) }}     0 0" >> /etc/fstab
         - echo "tmpfs   /tmp/crio-storage   tmpfs   size={{ k8s_crio_storage_size }},noatime,nodev,nosuid   0 0" >> /etc/fstab
         - sudo swapoff -a
@@ -439,6 +584,12 @@
         - firewall-cmd --permanent --zone=trusted --add-port=7472/udp
         - firewall-cmd --permanent --zone=trusted --add-port=7946/tcp
         - firewall-cmd --permanent --zone=trusted --add-port=7946/udp
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+        # Multi-subnet: BFD to the rack routers and Calico IPIP (IP protocol 4, not 'ipip', which is 94)
+        - firewall-cmd --permanent --zone=trusted --add-port=3784/udp
+        - firewall-cmd --permanent --zone=trusted --add-port=3785/udp
+        - firewall-cmd --permanent --zone=trusted --add-protocol=4
+{% endif %}
         - firewall-cmd --permanent --zone=trusted --add-port=9090/tcp
         - firewall-cmd --permanent --zone=trusted --add-port=8080/tcp
         
@@ -526,7 +677,7 @@
         - systemctl start crio.service
         - systemctl enable crio.service
         - sudo systemctl enable --now kubelet
-        - mv /tmp/generate-control-plane-join.sh {{ k8s_client_mount_path }}
+
 {% set role_name = 'service_kube_control_plane_first' %}
 {% include 'pull_additional_images.yaml.j2' %}
         - echo "Installing helm"
@@ -545,14 +696,17 @@
                   --trusted-host "{{ pulp_server_ip }}" \
                   --no-index
           done
-          MARKER="/etc/kubernetes/.cluster_initialized"
+          MARKER="{{ k8s_client_mount_path }}/cluster_state/cluster_initialized_{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
+          mkdir -p "{{ k8s_client_mount_path }}/cluster_state"
           export KUBECONFIG="/etc/kubernetes/admin.conf"
           if [ ! -f "$MARKER" ]; then
             # FIRST BOOT - CLUSTER INIT
             # -- All the commands below this line should be run ONCE ONLY:
             echo "Initial boot - initializing and setting up service_kube_control_plane_first_x86_64"
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
             mv /tmp/ipaddress_pool.yaml {{ k8s_client_mount_path }}/metallb/ipaddress_pool.yaml
             mv /tmp/l2advertisement.yaml {{ k8s_client_mount_path }}/metallb/l2advertisement.yaml
+{% endif %}
             # Stop and reset any incomplete state left by an earlier PXE attempt.
             systemctl stop kubelet.service || true
             kubeadm reset --force --cri-socket=unix:///var/run/crio/crio.sock || true
@@ -582,6 +736,13 @@
               echo "Re-run repo_manager.yml or fix the image digest in the catalog, then re-provision this node."
               exit 1
             fi
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            # Node-local API server load balancer (static pod) must answer before kubeadm init.
+            /usr/local/bin/k8s-apiserver-lb.sh
+            # The standalone kubelet drop-in must go before kubeadm restarts the kubelet.
+            rm -f /etc/systemd/system/kubelet.service.d/20-standalone.conf
+            systemctl daemon-reload
+{% else %}
             systemctl start kubelet.service
 
             NODE_IP="{{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}"
@@ -591,10 +752,12 @@
             sed -i "s/value: vip_interface/value: ${VIP_IFACE}/" /tmp/kube-vip.yaml
             mkdir -p /etc/kubernetes/manifests/
             cp /tmp/kube-vip.yaml /etc/kubernetes/manifests/kube-vip.yaml
+{% endif %}
 
             /usr/local/bin/k8s-cluster-setup.sh
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
+            chmod 600 /root/.kube/config
             chown root:root /root/.kube/config
 
             echo "Waiting for the Kubernetes API to become ready ..."
@@ -635,6 +798,13 @@
             else
               echo "IP_AUTODETECTION_METHOD already present in $CALICO_YAML"
             fi
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            # Multi-subnet: encapsulate pod traffic only between subnets; nodes in one rack route directly.
+            sed -i '/name: CALICO_IPV4POOL_IPIP/{n;s/value: "Always"/value: "CrossSubnet"/}' "$CALICO_YAML"
+            grep -A1 'name: CALICO_IPV4POOL_IPIP' "$CALICO_YAML" | grep -q '"CrossSubnet"' \
+              || { echo "ERROR: Could not set CALICO_IPV4POOL_IPIP to CrossSubnet in $CALICO_YAML"; exit 1; }
+            echo "CALICO_IPV4POOL_IPIP set to CrossSubnet in $CALICO_YAML"
+{% endif %}
             
             echo "Applying the Calico manifest ..."
             calico_applied=false
@@ -801,6 +971,7 @@
             echo "Listing all Kubernetes pods in all namespaces:"
             kubectl get pods --all-namespaces -o wide
 
+{% if k8s_api_endpoint_mode | default('vip') != 'haproxy' %}
             kube_vip="{{ kube_vip }}"
             kubectl get configmap kubeadm-config -n kube-system -o yaml > /tmp/kubeadm-config.yaml
             if grep -q 'controlPlaneEndpoint:' /tmp/kubeadm-config.yaml; then
@@ -825,7 +996,9 @@
             fi
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
-            
+            chmod 600 /root/.kube/config
+            chown root:root /root/.kube/config
+
             # Update kube-proxy configmap
             kubectl -n kube-system get configmap kube-proxy -o yaml > /tmp/kube-proxy.yaml
 
@@ -850,25 +1023,9 @@
               echo "FAIL: kube_vip (${KUBE_VIP}) is NOT set in kubeconfig."
             fi
 
-            K8S_CLIENT_MOUNT_PATH="{{ k8s_client_mount_path }}"
-
-            # Get the certificate key
-            CERT_KEY=$(kubeadm init phase upload-certs --upload-certs | tail -1 | tr -d '\r\n ')
-            if [ -n "$CERT_KEY" ]; then
-              CONTROL_PLANE_JOIN_CMD=$(kubeadm token create --ttl {{ k8s_bootstrap_token_ttl }} --print-join-command --certificate-key "$CERT_KEY")
-              echo "$CONTROL_PLANE_JOIN_CMD" > "${K8S_CLIENT_MOUNT_PATH}/control-plane-join-command.sh"
-              chmod 600 "${K8S_CLIENT_MOUNT_PATH}/control-plane-join-command.sh"
-              echo "Saved control-plane join command."
-            else
-              echo "ERROR: Certificate key is empty! Cannot generate control-plane join command."
-              exit 1
-            fi
-
-            # For joining worker nodes (regular join command)
-            WORKER_JOIN_CMD=$(kubeadm token create --ttl {{ k8s_bootstrap_token_ttl }} --print-join-command | sed 's/[[:space:]]*$//')
-            echo "$WORKER_JOIN_CMD" > "${K8S_CLIENT_MOUNT_PATH}/worker-join-command.sh"
-            chmod 600 "${K8S_CLIENT_MOUNT_PATH}/worker-join-command.sh"
-            echo "Saved worker join command."
+{% endif %}
+            # VRT-68125: Generate per-node join configs in RAM (no NFS)
+            /usr/local/bin/generate-join-configs.sh
 
             
             export KUBECONFIG=/etc/kubernetes/admin.conf
@@ -884,6 +1041,11 @@
                 sleep 10
               fi
             done
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            echo "Labelling nodes with their subnet and BGP speaker role (waits for the others to join)"
+            mkdir -p {{ k8s_client_mount_path }}/metallb/logs
+            nohup setsid /usr/local/bin/k8s-label-nodes.sh >> {{ k8s_client_mount_path }}/metallb/logs/label-nodes.log 2>&1 &
+{% endif %}
 
             #update the kubelet config.yaml
             CONFIG_FILE="/var/lib/kubelet/config.yaml"
@@ -930,6 +1092,50 @@
               kubectl wait --for=condition=Ready pod -l app=nfs-subdir-external-provisioner -n default --timeout=300s || true
             fi
 
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            # A failed MetalLB install fails the deployment (HLD M-5). The log is kept on the NFS share
+            # because this node's /var/log is lost on reboot.
+            METALLB_LOG="{{ k8s_client_mount_path }}/metallb/logs/install.log"
+            rm -f /tmp/metallb-install.ok
+            (
+              echo "=== MetalLB install on $(hostname -s) at $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+              echo "Installing MetalLB (FRR-K8s, BGP mode)"
+              kubectl create -f {{ k8s_client_mount_path }}/metallb/{{ metallb_frr_package }}.yml \
+                || { echo "ERROR: Failed to create the MetalLB FRR-K8s manifest."; exit 1; }
+              echo "Waiting for MetalLB pods to be ready..."
+              kubectl wait --namespace metallb-system --for=condition=Ready pods --all --timeout=300s || echo "WARNING: Some MetalLB pods are not Ready yet. Continuing initialization."
+              echo "Waiting for MetalLB webhook to be ready..."
+              METALLB_WEBHOOK_ATTEMPTS=0
+              METALLB_WEBHOOK_MAX=120
+              until kubectl get endpoints metallb-webhook-service -n metallb-system \
+                -o jsonpath='{.subsets[*].addresses[*].ip}' | grep -qE '[0-9]'; do
+                METALLB_WEBHOOK_ATTEMPTS=$((METALLB_WEBHOOK_ATTEMPTS + 1))
+                if [ "$METALLB_WEBHOOK_ATTEMPTS" -ge "$METALLB_WEBHOOK_MAX" ]; then
+                  echo "WARNING: MetalLB webhook not ready after ${METALLB_WEBHOOK_MAX} attempts. Continuing."
+                  break
+                fi
+                echo "Webhook endpoints not ready yet (attempt ${METALLB_WEBHOOK_ATTEMPTS}/${METALLB_WEBHOOK_MAX}). Retrying in 5s..."
+                sleep 5
+              done
+              echo "MetalLB webhook wait completed."
+              echo "Deploy BGP configuration (pool, advertisement, per-subnet peers, label protection)"
+              bgp_applied=false
+              for attempt in $(seq 1 30); do
+                if kubectl apply -f {{ k8s_client_mount_path }}/metallb/bgp-resources.yaml; then
+                  bgp_applied=true
+                  break
+                fi
+                echo "BGP configuration apply failed (attempt ${attempt}/30), retrying in 10s ..."
+                sleep 10
+              done
+              [ "$bgp_applied" = "true" ] || { echo "ERROR: Failed to apply the BGP configuration within 5 minutes."; exit 1; }
+              touch /tmp/metallb-install.ok
+            ) 2>&1 | tee -a "$METALLB_LOG"
+            if [ ! -f /tmp/metallb-install.ok ]; then
+              echo "ERROR: MetalLB installation failed. See $METALLB_LOG on the Kubernetes NFS share."
+              exit 1
+            fi
+{% else %}
             echo "Installing Metallb"
             kubectl create -f {{ k8s_client_mount_path }}/metallb/{{ metallb_package }}.yml
             echo "Waiting for MetalLB pods to be ready..."
@@ -952,6 +1158,7 @@
             kubectl create -f {{ k8s_client_mount_path }}/metallb/ipaddress_pool.yaml || echo "WARNING: Failed to create IP address pool. Continuing."
             echo "Deploy Layer2 Configuration"
             kubectl create -f {{ k8s_client_mount_path }}/metallb/l2advertisement.yaml || echo "WARNING: Failed to create L2 advertisement. Continuing."
+{% endif %}
 {% if local_storage | default([]) | selectattr('purpose', 'equalto', 'kafka') | list | length > 0 %}
             echo "Installing TopoLVM for Kafka local storage (ER-ORCH-011 Story 4)"
             if bash {{ k8s_client_mount_path }}/topolvm/install-topolvm.sh; then
@@ -1001,7 +1208,7 @@
             echo "Waiting for coredns pods to appear.."
             kubectl wait --for=condition=Ready pod -l k8s-app=kube-dns -n kube-system --timeout=300s || echo "WARNING: CoreDNS pods not fully ready. Continuing."
             # Mark initialization complete so all of above is skipped on reboot!
-            touch "$MARKER"
+            printf 'layout: ipv4\nadvertisement_mode: {% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}bgp{% else %}l2{% endif %}\n' > "$MARKER"
             echo "Cloud-Init has completed successfully."
           else
             # SUBSEQUENT BOOT - SKIP INIT
@@ -1012,12 +1219,17 @@
             echo "Reapplying kubelet feature gate: ChangeContainerStatusOnKubeletRestart=true"
             echo 'KUBELET_EXTRA_ARGS="--feature-gates=ChangeContainerStatusOnKubeletRestart=true"' > /etc/sysconfig/kubelet
             systemctl daemon-reload
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+            /usr/local/bin/k8s-apiserver-lb.sh
+{% else %}
             systemctl restart kubelet
+{% endif %}
             
             # CRI and kubelet already enabled above
             # You can log health status etc if you wish:
             mkdir -p /root/.kube
             cp -f /etc/kubernetes/admin.conf /root/.kube/config
+            chmod 600 /root/.kube/config
             chown root:root /root/.kube/config
             kubectl get nodes -o wide || echo "Cluster not yet fully up"
             kubectl get pods --all-namespaces -o wide || echo "Pods may not be ready yet"
@@ -1040,6 +1252,20 @@
               fi
             done
 
+            # VRT-68125: Revoke old bootstrap tokens and regenerate per-node
+            # join configs in RAM. /run is tmpfs — wiped on reboot — so configs
+            # must be recreated for any workers still in SCP retry loops.
+            echo "Revoking existing bootstrap tokens..."
+            kubeadm token list -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | \
+              grep -v '^$' | \
+              xargs -r -I{} kubectl delete secret bootstrap-token-{} \
+              -n kube-system --ignore-not-found 2>/dev/null || true
+            echo "Existing tokens revoked."
+
+            echo "Regenerating per-node join configs in RAM after reboot..."
+            /usr/local/bin/generate-join-configs.sh
+            echo "Join configs regenerated. Workers in SCP retry will pick them up."
+
             echo "Listing all Kubernetes nodes:"
             kubectl get nodes -o wide
             echo "Listing all Kubernetes pods in all namespaces:"
@@ -1047,3 +1273,6 @@
             echo "Cloud-Init finished successfully after the reboot."
 
           fi
+{% if k8s_api_endpoint_mode | default('vip') == 'haproxy' %}
+        - /usr/local/bin/k8s-bgp-session-check.sh {{ "{{" }} ds.meta_data.instance_data.v1.local_ipv4 {{ "}}" }}
+{% endif %}
