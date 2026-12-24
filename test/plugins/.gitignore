@@ -20,3 +20,6 @@ env/
 # OS
 .DS_Store
 Thumbs.db
+
+# build_wheel.sh also writes a source distribution; only the wheel is committed
+dist/*.tar.gz
