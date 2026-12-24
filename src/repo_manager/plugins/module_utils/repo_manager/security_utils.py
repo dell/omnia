@@ -650,6 +650,13 @@ def validate_container_digest(digest):
     return digest
 
 
+def validate_container_include(value):
+    """Return one Pulp container remote include: a tag or a manifest digest."""
+    if isinstance(value, str) and value.startswith("sha256:"):
+        return validate_container_digest(value)
+    return validate_container_tag(value)
+
+
 def validate_pulp_policy(policy):
     """Return a Pulp download policy from the supported allowlist."""
     if policy not in ("immediate", "on_demand", "streamed"):

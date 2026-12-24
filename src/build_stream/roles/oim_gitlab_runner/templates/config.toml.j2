@@ -1,0 +1,38 @@
+# {{ ansible_managed }}
+# ER-BSM-005 Omnia OIM Runner. Every security setting is explicit (NFR-3, RTI-3 to RTI-9).
+# This file holds the Runner authentication token: owner {{ oim_runner_account }}, mode 0600.
+concurrent = {{ oim_runner_concurrent | int }}
+check_interval = 3
+shutdown_timeout = 30
+log_level = "info"
+
+[[runners]]
+  name = {{ oim_runner_description | to_json }}
+  url = {{ _egl_url | to_json }}
+  token = {{ _ogr_runner_token | to_json }}
+  executor = "docker"
+  limit = {{ oim_runner_concurrent | int }}
+  request_concurrency = 1
+{% if _egl_ca | length > 0 %}
+  tls-ca-file = {{ ('/etc/gitlab-runner/certs/' ~ oim_runner_ca_file_name) | to_json }}
+{% endif %}
+  [runners.docker]
+    host = "unix:///var/run/docker.sock"
+    tls_verify = false
+    image = {{ oim_runner_job_image | to_json }}
+    helper_image = {{ _ogr_helper_image | to_json }}
+    allowed_images = [{{ oim_runner_job_image | to_json }}]
+    pull_policy = ["never"]
+    allowed_pull_policies = ["never"]
+    services_limit = 0
+    privileged = false
+    disable_cache = true
+    volumes = []
+    devices = []
+    network_mode = {{ oim_runner_network_name | to_json }}
+    cap_drop = ["ALL"]
+    cap_add = {{ oim_runner_job_cap_add | to_json }}
+    security_opt = ["no-new-privileges:true"]
+    cpus = {{ oim_runner_job_cpus | string | to_json }}
+    memory = {{ oim_runner_job_memory | to_json }}
+    oom_kill_disable = false
