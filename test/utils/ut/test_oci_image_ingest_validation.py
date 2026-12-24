@@ -875,6 +875,15 @@ class TestRegistryHostEndpointsAndS3:
         assert sec_mod.validate_s3_host_base("")["is_empty"] is True
         assert sec_mod.validate_s3_host_base("   ")["is_empty"] is True
         assert sec_mod.validate_s3_host_base("malformed:port:extra")["valid"] is False
+        assert sec_mod.validate_s3_host_base("[unclosed")["valid"] is False
+        assert sec_mod.validate_s3_host_base("[bad_ipv6]")["valid"] is False
+        assert sec_mod.validate_s3_host_base("[fd00::200]extra")["valid"] is False
+        assert sec_mod.validate_s3_host_base("[fd00::200]:0")["valid"] is False
+        assert sec_mod.validate_s3_host_base("[fd00::200]:70000")["valid"] is False
+        assert sec_mod.validate_s3_host_base("[fd00::200]:abc")["valid"] is False
+        assert sec_mod.validate_s3_host_base("172.16.107.254:0")["valid"] is False
+        assert sec_mod.validate_s3_host_base("172.16.107.254:70000")["valid"] is False
+        assert sec_mod.validate_s3_host_base("172.16.107.254:abc")["valid"] is False
 
     def test_boot_endpoint_url_resolution_in_generate_build_status(self):
         """FR-2.3 / AC-007: boot_endpoint_url rules in build_status.yml."""

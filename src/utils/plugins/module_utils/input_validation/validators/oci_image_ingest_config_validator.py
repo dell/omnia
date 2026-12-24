@@ -154,7 +154,7 @@ def deprecation_warnings(config_data):
 
 
 def _validate_registry_host_alias(config_data, errors, logger=None):
-    """Validate registry_host / registry_hostname alias and address form (FR-2.2, FR-3.1, ER-UTIL-002).
+    """Validate registry_host / registry_hostname alias and address form (FR-2.2, FR-3.1).
 
     - Both names with different values: fail (conflict).
     - Host given with brackets: fail.
@@ -186,7 +186,11 @@ def _validate_registry_host_alias(config_data, errors, logger=None):
             try:
                 ipaddress.IPv6Address(host)
                 if not _is_allowed_ipv6(host):
-                    _add(errors, msg.OCI_REGISTRY_HOST_CLASS_MSG.format(name=name, host=host), logger)
+                    _add(
+                        errors,
+                        msg.OCI_REGISTRY_HOST_CLASS_MSG.format(name=name, host=host),
+                        logger,
+                    )
             except (ipaddress.AddressValueError, ValueError):
                 _add(errors, msg.OCI_HOSTNAME_PORT_MSG.format(name=name), logger)
             continue

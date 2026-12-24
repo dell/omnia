@@ -166,7 +166,7 @@ def validate_s3_host_base(value):
             port_str = rest[1:]
             try:
                 port = int(port_str)
-                if not (1 <= port <= 65535):
+                if not 1 <= port <= 65535:
                     result['message'] = f"key host_base '{v}' is malformed"
                     return result
             except ValueError:
@@ -193,7 +193,7 @@ def validate_s3_host_base(value):
         host_part, port_str = v.split(':', 1)
         try:
             port = int(port_str)
-            if not (1 <= port <= 65535):
+            if not 1 <= port <= 65535:
                 result['message'] = f"key host_base '{v}' is malformed"
                 return result
         except ValueError:
