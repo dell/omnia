@@ -64,7 +64,7 @@ BGP_HOLD_TIME_BFD_ON = "90s"
 BGP_KEEPALIVE_TIME_BFD_ON = "30s"
 BGP_HOLD_TIME_BFD_OFF = "9s"
 BGP_KEEPALIVE_TIME_BFD_OFF = "3s"
-# Marks the BGPPeers Omnia owns so stale peers can be identified during pruning.
+# Marks the BGPPeers Omnia owns, so Omnia-owned BGPPeers can be told apart from any others.
 MANAGED_BY_LABEL = "app.kubernetes.io/managed-by"
 MANAGED_BY = "omnia"
 MAX_ASN = 4294967294
@@ -262,7 +262,8 @@ def normalize_speaker_entry(entry: Any) -> tuple[str, str]:
 
         {node: "10.40.2.114", bgp_id: "10.255.2.114"}
 
-    Both ``node`` and ``bgp_id`` are required.
+    Both keys are required. ``bgp_id: ""`` means "use the admin IP"; whether that is allowed is decided
+    across all speakers by ``_validate_bgp_ids`` (all or none).
     """
     if not isinstance(entry, Mapping):
         raise ValueError(
@@ -273,15 +274,15 @@ def normalize_speaker_entry(entry: Any) -> tuple[str, str]:
         raise ValueError(
             f"k8s_bgp.speakers entry {dict(entry)!r}: 'node' key is required."
         )
-    raw = entry.get("bgp_id")
-    if raw is None:
+    if "bgp_id" not in entry:
         raise ValueError(
             f"k8s_bgp.speakers entry {dict(entry)!r}: 'bgp_id' key is required."
         )
-    if not isinstance(raw, str) or not raw.strip():
+    raw = entry["bgp_id"]
+    if not isinstance(raw, str):
         raise ValueError(
-            f"k8s_bgp.speakers entry {dict(entry)!r}: bgp_id must be a non-empty "
-            "IPv4 string."
+            f"k8s_bgp.speakers entry {dict(entry)!r}: bgp_id must be an IPv4 string "
+            '("" uses the admin IP).'
         )
     return node_id, raw.strip()
 
@@ -298,14 +299,24 @@ def _validate_bgp_ids(
     - V8b: ``bgp_id`` is not a subnet gateway address (ToR collision).
     - V9: ``bgp_id`` is unique across ALL speakers.
 
-    Both ``node`` and ``bgp_id`` are required in every speaker entry.
+    ``bgp_id`` is all or none: either every speaker sets one, or none does and each speaker then uses its
+    admin IP (``resolve_speakers``); a mix is an error. Blank values in the result mean "use the admin IP".
     Final uniqueness on resolved admin IPs runs in ``resolve_speakers``.
     """
     seen_ids: dict[str, str] = {}  # bgp_id -> "speakers[i] <node_id>"
     result: dict[str, str] = {}
-    for idx, entry in enumerate(entries):
-        node_id, bgp_id = normalize_speaker_entry(entry)
+    parsed = [normalize_speaker_entry(entry) for entry in entries]
+    missing = [f"speakers[{i}] {node!r}" for i, (node, bgp) in enumerate(parsed) if not bgp]
+    if missing and len(missing) != len(parsed):
+        raise ValueError(
+            'k8s_bgp.speakers: give bgp_id on every speaker or leave it "" on every speaker (the admin IP is '
+            f"then used as the BGP router ID); bgp_id is empty on {', '.join(missing)}."
+        )
+    for idx, (node_id, bgp_id) in enumerate(parsed):
         label = f"speakers[{idx}] {node_id!r}"
+        if not bgp_id:
+            result[node_id] = ""
+            continue
         # V7 — strict IPv4 dotted-decimal (ipaddress rejects leading zeros and non-IPv4)
         try:
             ipaddress.IPv4Address(bgp_id)
@@ -389,7 +400,7 @@ def resolve_speakers(
                 f"k8s_bgp.speakers[{idx}] {node_id!r}: resolves to the same node as a "
                 f"previous entry ({admin_ip}); remove the duplicate."
             )
-        bgp_id_map[admin_ip] = bgp_id
+        bgp_id_map[admin_ip] = bgp_id or admin_ip
     empty = [
         str(network)
         for network, members in sorted(by_subnet.items())
