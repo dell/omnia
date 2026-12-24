@@ -1,0 +1,35 @@
+# {{ ansible_managed }}
+# ER-BSM-005 RTI-1, RTI-2, RTI-4, RTI-7, RTI-9: rootless Omnia OIM Runner manager.
+# Only this container mounts a container runtime socket: the account's own
+# rootless socket. The rootful Podman socket is never mounted.
+[Unit]
+Description=Omnia OIM GitLab Runner (rootless)
+Wants=network-online.target podman.socket
+After=network-online.target podman.socket
+StartLimitIntervalSec={{ oim_runner_start_limit_interval_sec | int }}
+StartLimitBurst={{ oim_runner_start_limit_burst | int }}
+
+[Container]
+ContainerName={{ oim_runner_container_name }}
+Image={{ oim_runner_image }}
+Pull=never
+Network={{ oim_runner_network_unit }}
+NoNewPrivileges=true
+DropCapability=all
+ReadOnly=true
+Tmpfs=/home/gitlab-runner
+{% if oim_runner_manager_label_disable | bool %}
+SecurityLabelDisable=true
+{% endif %}
+Volume={{ oim_runner_config_dir }}:/etc/gitlab-runner
+Volume={{ _ogr_runtime_dir }}/podman/podman.sock:/var/run/docker.sock
+Exec=run --config /etc/gitlab-runner/config.toml --working-directory /tmp
+PodmanArgs=--cpus={{ oim_runner_manager_cpus }} --memory={{ oim_runner_manager_memory }} --pids-limit={{ oim_runner_manager_pids | int }}
+
+[Service]
+Restart=on-failure
+RestartSec={{ oim_runner_restart_sec | int }}
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

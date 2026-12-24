@@ -20,7 +20,7 @@ Validates the opt-in SFM workflow in dependency order:
   required Omnia VictoriaMetrics services and endpoints
   SFM Prometheus pod, hosts mapping, and vminsert reachability
   SFM certificate import, Remote Write readback, and forwarding health
-  default SFM metrics (interface counters, CPU) with earliest/latest timestamps
+  SFM housekeeping metrics (telegraf feed up, scrape, Go runtime) with earliest/latest timestamps
   three attributed SFM transceiver metrics with earliest/latest timestamps
 """
 
@@ -32,7 +32,7 @@ from library.functions import (
     TestLogger,
     configure_sfm_observability,
     configure_sfm_switch,
-    verify_sfm_default_metrics_in_victoria,
+    verify_sfm_housekeeping_metrics_in_victoria,
     verify_sfm_metrics_in_victoria,
     verify_sfm_omnia_pods,
     verify_sfm_omnia_services,
@@ -154,28 +154,28 @@ def test_sfm_observability_configuration(host):
 @pytest.mark.functional
 @pytest.mark.sfm
 @pytest.mark.order(114)
-def test_sfm_default_metrics_in_victoria(host):
-    """Verify the default SFM metrics and their Victoria timestamp bounds."""
-    test_case = TC["sfm_default_metrics_in_victoria"]
+def test_sfm_housekeeping_metrics_in_victoria(host):
+    """Verify the SFM housekeeping metrics and their Victoria timestamp bounds."""
+    test_case = TC["sfm_housekeeping_metrics_in_victoria"]
     test_log = TestLogger(test_case["title"], test_case["id"])
-    test_log.check(LOG["default_metrics_check"])
-    result = verify_sfm_default_metrics_in_victoria(host)
+    test_log.check(LOG["housekeeping_metrics_check"])
+    result = verify_sfm_housekeeping_metrics_in_victoria(host)
     if result.get("skipped", False):
         _log_skip(test_log, result["details"])
         pytest.skip(result["details"])
     if result["success"]:
         test_log.passed(
-            LOG["default_metrics_passed"].format(
+            LOG["housekeeping_metrics_passed"].format(
                 count=result["found_metric_count"],
             ),
             result["details"],
         )
     else:
         test_log.failed(
-            LOG["default_metrics_failed"],
+            LOG["housekeeping_metrics_failed"],
             result.get("details") or result["error"],
         )
-    assert result["success"], ASSERT["default_metrics_failed"].format(
+    assert result["success"], ASSERT["housekeeping_metrics_failed"].format(
         error=result["error"],
     )
 
