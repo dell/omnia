@@ -903,6 +903,7 @@ def _load_admin_ipv6_config(
         "ipv6_prefix": None,
         "primary_oim_admin_ipv6": "",
         "ipv6_router": "",
+        "additional_subnets": [],
     }
     network_spec_path = os.path.realpath(
         os.path.join(input_project_dir, "network_spec.yml")
@@ -940,8 +941,44 @@ def _load_admin_ipv6_config(
                 )
             except (ValueError, TypeError):
                 pass
+        result["additional_subnets"] = _load_additional_subnets(admin_config)
         break
     return result
+
+
+def _load_additional_subnets(admin_config: dict) -> list[dict]:
+    """Return label, IPv4 network, IPv6 prefix and router of each additional subnet."""
+    entries = admin_config.get("additional_subnets", [])
+    subnets = []
+    for index, entry in enumerate(entries if isinstance(entries, list) else []):
+        network = network_from_config(entry) if isinstance(entry, dict) else None
+        if network is None:
+            continue
+        prefix = None
+        subnet = str(entry.get("ipv6_subnet", "") or "").strip()
+        bits = str(entry.get("ipv6_netmask_bits", "") or "").strip()
+        if subnet and bits:
+            try:
+                prefix = ipaddress.IPv6Network(f"{subnet}/{bits}", strict=False)
+            except (ValueError, TypeError):
+                pass
+        subnets.append({
+            "label": f"admin_network.additional_subnets[{index}]",
+            "network": network,
+            "ipv6_prefix": prefix,
+            "ipv6_router": str(entry.get("ipv6_router", "") or "").strip(),
+        })
+    return subnets
+
+
+def _additional_subnet_of(
+    admin_ipv4: str, subnets: list[dict]
+) -> dict | None:
+    """Return the additional subnet that contains ``admin_ipv4``, if any."""
+    if not is_valid_ipv4(admin_ipv4):
+        return None
+    address = ipaddress.ip_address(admin_ipv4)
+    return next((s for s in subnets if address in s["network"]), None)
 
 
 def _canonical_ipv6(value: str) -> str:
@@ -1033,7 +1070,9 @@ def _validate_admin_ipv6(
     ipv6_prefix = cfg["ipv6_prefix"]
     oim_ipv6_str = cfg["primary_oim_admin_ipv6"]
     router_str = cfg["ipv6_router"]
+    additional_subnets = cfg["additional_subnets"]
     missing_admin_ipv6: list[tuple[int, str]] = []
+    missing_subnet_prefix: list[tuple[int, str, str, str]] = []
 
     # Canonicalize OIM IPv6 for collision comparison.
     oim_ipv6 = None
@@ -1056,7 +1095,22 @@ def _validate_admin_ipv6(
             )
             continue
 
-        if admin_ipv6:
+        # The subnet of ADMIN_IPV4 decides the prefix and router (FR-11.1).
+        admin_ipv4 = row.get("ADMIN_IPV4", "").strip()
+        subnet = _additional_subnet_of(admin_ipv4, additional_subnets)
+        row_prefix, row_router = ipv6_prefix, router_str
+        router_source = "admin_network.ipv6_router"
+        no_subnet_prefix = False
+        if subnet:
+            row_prefix, row_router = subnet["ipv6_prefix"], subnet["ipv6_router"]
+            router_source = f"{subnet['label']}.ipv6_router"
+            no_subnet_prefix = admin_addr_mode == "dual-stack" and row_prefix is None
+            if no_subnet_prefix:
+                missing_subnet_prefix.append(
+                    (row_number, hostname, admin_ipv4, subnet["label"])
+                )
+
+        if admin_ipv6 and not no_subnet_prefix:
             try:
                 addr = ipaddress.IPv6Address(admin_ipv6)
             except ValueError:
@@ -1072,20 +1126,23 @@ def _validate_admin_ipv6(
                 )
 
             # Prefix containment.
-            if ipv6_prefix and addr not in ipv6_prefix:
+            if row_prefix and addr not in row_prefix:
                 record_error(
                     errors, logger,
-                    msg.pxe_mapping_admin_ipv6_outside_prefix_msg(
-                        admin_ipv6, row_number, str(ipv6_prefix)
+                    msg.pxe_mapping_additional_ipv6_outside_prefix_msg(
+                        admin_ipv6, row_number, hostname, admin_ipv4,
+                        subnet["label"], str(row_prefix),
+                    ) if subnet else msg.pxe_mapping_admin_ipv6_outside_prefix_msg(
+                        admin_ipv6, row_number, str(row_prefix)
                     ),
                 )
 
             # Router collision.
-            if _same_ipv6(addr, router_str):
+            if _same_ipv6(addr, row_router):
                 record_error(
                     errors, logger,
                     msg.pxe_mapping_admin_ipv6_equals_router_msg(
-                        admin_ipv6, row_number
+                        admin_ipv6, row_number, router_source
                     ),
                 )
 
@@ -1099,7 +1156,7 @@ def _validate_admin_ipv6(
                 )
 
         # Strict dual-stack: every row declares its admin IPv6 (FR-1.2).
-        if not admin_ipv6 and admin_addr_mode == "dual-stack":
+        if not admin_ipv6 and admin_addr_mode == "dual-stack" and not no_subnet_prefix:
             missing_admin_ipv6.append((row_number, hostname))
 
         if bmc_ipv6:
@@ -1107,6 +1164,11 @@ def _validate_admin_ipv6(
                 row_number, row, (oim_ipv6_str, router_str), errors, warnings, logger
             )
 
+    if missing_subnet_prefix:
+        record_error(
+            errors, logger,
+            msg.pxe_mapping_additional_ipv6_prefix_missing_msg(missing_subnet_prefix),
+        )
     if missing_admin_ipv6:
         record_error(
             errors, logger,
