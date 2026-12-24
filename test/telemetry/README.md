@@ -367,11 +367,12 @@ The SFM cases run in this order:
    prove network reachability.
 4. Import the CA, configure and read back Remote Write, and prove target-scoped
    forwarding health before accepting the change.
-5. Verify the default SFM metrics (`ifcounters_in_octets`,
-   `ifcounters_out_octets`, `cpu_cpu_state_idle_avg`) on one switch series and
-   show their earliest and latest original timestamps in the query window.
-   Every SFM build collects these, so this case shows the SFM to
-   VictoriaMetrics path is live.
+5. Verify the SFM housekeeping metrics (`up`, `scrape_samples_scraped` and
+   `go_goroutines` of the SFM telegraf feed, job `telegraf_feed`) on one series
+   and show their earliest and latest original timestamps in the query window.
+   They arrive whenever SFM is connected to VictoriaMetrics, with or without a
+   reachable switch, so this case shows the SFM to VictoriaMetrics path is
+   live. The switch metrics are checked by the transceiver case below.
 6. Verify three SFM transceiver (DOM) metrics on one switch/interface series
    and show their earliest and latest original timestamps. SFM is asked first:
    the test opens the SFM SSH shell and queries SFM's own Prometheus for recent

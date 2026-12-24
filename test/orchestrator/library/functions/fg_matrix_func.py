@@ -41,6 +41,7 @@ from ._pxeboot_helpers import (
     runtime_result,
 )
 from ._workload_helpers import optional_skip as _skip
+from .fg_release_gate_func import RELEASE_GATE_ENV, _release_gate_enforced
 from .fg_validation_func import (
     _check_node_packages,
     _check_node_services_and_ci_stages,
@@ -510,6 +511,11 @@ def check_fg_integration_matrix(host) -> Dict[str, Any]:
         When no deployed nodes are found in the runtime context (empty rows), the
         evaluation returns failure with 'not evidenced'. An unevidenced run
         does not count as an active pass and cannot be waived per AC-011.
+
+    Note on a missing candidate build ID:
+        Without a build ID the matrix cannot be evidenced. A release-gate run
+        (OMNIA_RELEASE_GATE=true) fails as 'not evidenced'; any other run skips
+        with the reason, so a pipeline without a candidate build is not red.
     """
     summary = "Flexible group integration matrix evaluation"
     try:
@@ -530,6 +536,15 @@ def check_fg_integration_matrix(host) -> Dict[str, Any]:
             or os.getenv("OMNIA_CANDIDATE_BUILD_ID", "").strip()
         )
         if not build_id:
+            if not _release_gate_enforced():
+                # A pipeline run that has no candidate build cannot evidence the matrix;
+                # only a release-gate run has to (V732 and V733 skip the same way).
+                return _skip(
+                    summary,
+                    "No candidate build ID (build_status.yml has no build_id and "
+                    "OMNIA_BUILD_ID is not set) and this is not a release-gate run "
+                    f"({RELEASE_GATE_ENV} is not true)",
+                )
             return runtime_result(
                 False,
                 summary,

@@ -120,6 +120,24 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_049 | `test_transient_failure_stops_after_configured_attempts` | A persistent transient error cannot retry indefinitely. |
 | RM_UT_050 | `test_warning_reports_next_attempt_numbers` | Retry logs expose bounded progress without raw command data. |
 
+### Docker Hub login retry (`test_docker_hub_login_retry.py`) -- 11 tests
+
+#### DockerHubLoginRetryTests
+
+| TC ID | Test | Description |
+|-------|------|-------------|
+| RM_UT_432 | `test_anonymous_access_does_not_contact_docker_hub` | No username means no login and no retry. |
+| RM_UT_433 | `test_invalid_credentials_are_not_retried` | A wrong password or a malformed request fails at once. |
+| RM_UT_434 | `test_persistent_failure_stops_after_configured_attempts` | A persistent transient error cannot retry indefinitely. |
+| RM_UT_435 | `test_rate_limit_and_server_error_are_retried` | HTTP 429 and 5xx logins are retried with the configured delays. |
+| RM_UT_436 | `test_success_logs_in_once_without_sleep` | A successful login returns immediately. |
+| RM_UT_437 | `test_timeout_is_retried_then_succeeds` | A slow Docker Hub login is retried instead of failing the image task. |
+| RM_UT_438 | `test_persistent_rate_limit_and_server_error_keep_their_messages` | After the last attempt a 429 and a 5xx fail with their original messages. |
+| RM_UT_439 | `test_tls_and_url_errors_are_not_retried` | An SSL or invalid-URL error fails at once, with no wait. |
+| RM_UT_440 | `test_jitter_is_added_to_every_delay` | Each wait is the delay plus a random share of up to half of it, so throttled tasks do not retry together. |
+| RM_UT_441 | `test_retry_after_longer_than_the_delay_is_honored_up_to_the_cap` | A 429 asking for a longer wait is obeyed, capped at 30 s. |
+| RM_UT_442 | `test_unusable_retry_after_falls_back_to_the_delay` | A missing, date-form, negative or shorter Retry-After keeps the fixed delay. |
+
 ### Framework contract (`test_framework_contract.py`) -- 31 tests
 
 #### FrameworkContractTests
@@ -552,7 +570,7 @@ explicitly excluded from aggregate FVT execution.
 |-------|------|-------------|
 | RM_UT_376 | `test_resolver_forwards_digest_to_pulp_tasks` | The catalog resolver keeps `digest` next to the image `tag`. |
 | RM_UT_377 | `test_global_index_records_image_digest` | Package index entries record the digest and keep the tag as the version. |
-| RM_UT_378 | `test_conflicting_digests_for_one_tag_are_rejected` | One `name:tag` pinned to two digests fails before any Pulp work. |
+| RM_UT_378 | `test_two_digests_for_one_tag_are_both_mirrored` | One `name:tag` pinned to two digests keeps both entries; the first keeps its existing key. |
 | RM_UT_379 | `test_image_dedup_keeps_tag_and_digest_identity` | Task dedup collapses exact `name:tag@digest` duplicates only. |
 
 ### Image digest mirror state (`test_mirror_state.py`) -- 4 tests
@@ -573,10 +591,10 @@ explicitly excluded from aggregate FVT execution.
 | TC ID | Test | Description |
 |-------|------|-------------|
 | RM_UT_384 | `test_pinned_public_image_ready_check_requires_tag_and_digest` | A pinned image is ready only when its tag points to the pinned digest for the target architecture. |
-| RM_UT_385 | `test_pinned_public_image_sync_verifies_digest` | A pinned public image syncs by tag and verifies its digest for the target architecture. |
-| RM_UT_386 | `test_pinned_configured_image_sync_verifies_digest` | A pinned configured-registry image syncs by tag and verifies its digest. |
-| RM_UT_387 | `test_sync_fails_when_pinned_digest_is_absent` | A digest mismatch rolls back the sync, fails the image and is not distributed. |
-| RM_UT_388 | `test_sync_distributes_when_pinned_digest_is_present` | The tag must point to its pinned digest before publication. |
+| RM_UT_385 | `test_pinned_public_image_syncs_by_digest` | A pinned public image syncs its digest (not its tag), skips upstream tag validation and drops the tag from the remote. |
+| RM_UT_386 | `test_pinned_configured_image_syncs_by_digest` | A pinned configured-registry image syncs its digest and drops the tag from the remote. |
+| RM_UT_387 | `test_sync_rolls_back_digest_without_target_architecture` | A synced digest without the target architecture is rolled back, fails the image and is not distributed. |
+| RM_UT_388 | `test_sync_tags_pinned_digest_before_distribution` | The catalog tag is set on the synced digest and verified before publication. |
 | RM_UT_389 | `test_sync_reports_mismatch_when_rollback_fails` | A failed automatic removal still fails the image as a digest mismatch. |
 | RM_UT_390 | `test_sync_unknown_digest_state_changes_nothing` | Unreadable digest state fails the image without changing Pulp. |
 | RM_UT_391 | `test_rollback_keeps_earlier_tags_of_existing_image` | Only the failed repository version is destroyed; earlier tags stay. |
@@ -597,7 +615,7 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_406 | `test_unreadable_tagged_manifest_is_unknown` | An unreadable tagged manifest is unknown state and never proves the pin. |
 | RM_UT_407 | `test_pinned_tag_without_manifest_reference_is_unknown` | A pinned tag without a manifest reference is unknown state, even without an architecture. |
 | RM_UT_408 | `test_moved_tag_is_not_reported_ready` | A rerun does not skip a pinned image whose tag points to another manifest. |
-| RM_UT_409 | `test_resync_of_moved_tag_is_rolled_back_not_distributed` | A re-sync of a moved tag is rolled back and not distributed while the old pinned manifest remains. |
+| RM_UT_409 | `test_moved_upstream_tag_does_not_block_pinned_digest` | After an upstream tag move, the pinned digest is synced, tagged and published. |
 | RM_UT_410 | `test_rollback_reports_failure_when_remote_update_fails` | A failed removal of the failed tag from the remote makes the rollback report failure. |
 | RM_UT_411 | `test_rollback_removes_failed_tag_even_with_earlier_copy` | A failed tag is removed from the remote even when Pulp holds an earlier copy of it. |
 | RM_UT_412 | `test_malformed_digest_status_carries_error_message` | A malformed digest is recorded as Failed with a specific error message. |
@@ -605,6 +623,20 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_414 | `test_rollback_without_new_version_keeps_only_tag` | With no new version, the only remote tag is kept and the cleanup is reported incomplete. |
 | RM_UT_415 | `test_rollback_without_new_version_reports_update_failure` | With no new version, a failed remote update is reported as incomplete cleanup. |
 | RM_UT_416 | `test_rollback_without_new_version_with_absent_tag_is_clean` | With no new version, a failed tag already absent from the remote needs no change. |
+| RM_UT_583 | `test_pinned_and_unpinned_entries_for_one_tag_are_rejected` | A tag pinned in one catalog and unpinned in another fails before any Pulp work. |
+| RM_UT_572 | `test_pinned_remote_replaces_tag_with_digest` | An existing public remote syncs the pinned digest instead of the tag. |
+| RM_UT_573 | `test_pinned_remote_with_digest_present_is_not_updated` | A remote that already syncs the digest and not the tag is unchanged. |
+| RM_UT_574 | `test_configured_remote_replaces_pinned_tag_with_digest` | A configured-registry remote swaps the pinned tag for its digest. |
+| RM_UT_575 | `test_remote_includes_accept_tag_or_digest_only` | Remote includes are a tag or a digest; a combined `tag@digest` is rejected. |
+| RM_UT_576 | `test_failed_local_tag_blocks_distribution` | A pinned digest is not published when its catalog tag cannot be set. |
+| RM_UT_577 | `test_pinned_sync_failure_names_digest_and_registry` | A pinned image that is not published fails with digest and registry named, without blaming the registry. |
+| RM_UT_584 | `test_authenticated_remote_accepts_pinned_digest_include` | An authenticated remote sends a pinned digest as a remote include. |
+| RM_UT_578 | `test_unpinned_sync_verifies_tag_without_tagging` | An image without a digest checks its tag after sync and is never retagged in Pulp. |
+| RM_UT_579 | `test_unpinned_public_image_syncs_by_tag` | A public image without a digest validates its upstream tag and adds the tag, not a digest, to the remote. |
+| RM_UT_580 | `test_unpinned_configured_image_syncs_by_tag` | A configured-registry image without a digest validates its tag and adds the tag to the remote. |
+| RM_UT_581 | `test_unpinned_include_keeps_existing_remote_includes` | Adding a tag without a digest keeps every existing remote include. |
+| RM_UT_582 | `test_failed_sync_command_hints_missing_pinned_digest` | Only a failed Pulp sync of a pinned image suggests the registry no longer serves the digest. |
+| RM_UT_585 | `test_empty_pinned_sync_names_pulp_container_minimum` | An empty sync of a pinned digest names the pulp_container 2.28.0 minimum; an unpinned image does not. |
 ## Registry summary
 
 | Suite | Count | Coverage |
@@ -614,16 +646,17 @@ explicitly excluded from aggregate FVT execution.
 | `test_catalog_compatibility_warnings.py` | 5 | Image tag and repository identifier compatibility warnings |
 | `test_catalog_component_diff.py` | 10 | Component diff sequences, edits, duplicates and legacy replacement |
 | `test_catalog_diff_cli.py` | 8 | Diff schema requirements and output collision detection |
-| `test_catalog_digest_pinning.py` | 15 | Image digest schema, validation, merge, parser and resolver |
+| `test_catalog_digest_pinning.py` | 16 | Image digest schema, validation, merge, parser and resolver |
 | `test_catalog_schema_prerequisites.py` | 7 | Schema prerequisites, missing library and unreadable schema handling |
 | `test_catalog_write_boundary.py` | 12 | Path collision detection, write boundary enforcement and atomic writes |
 | `test_cleanup_contract.py` | 27 | Cases 1-6 scope, exact identities, fail-closed state, idempotency and ordering |
 | `test_common_vars.py` | 3 | Environment-derived path resolution and fallback |
-| `test_container_reconciliation.py` | 40 | Ready/incomplete/unknown state, platform validation, reuse, tag union, digest verification and mismatch rollback |
+| `test_container_reconciliation.py` | 52 | Ready/incomplete/unknown state, platform validation, reuse, tag union, digest sync, local tag and mismatch rollback |
 | `test_context_resolution.py` | 5 | Cases 1-6 context discovery, ordering and compatibility |
 | `test_dataset_generator.py` | 6 | Contained output, explicit inputs, and secret-free overrides |
 | `test_dataset_contract.py` | 17 | Consumer, generator, publication, and sync contracts |
 | `test_dnf_retry.py` | 7 | Transient-only bounded retries and integrity failures |
+| `test_docker_hub_login_retry.py` | 11 | Transient-only bounded Docker Hub login retries |
 | `test_error_message_redaction.py` | 9 | Schema/vault/CSV error messages do not echo sensitive content |
 | `test_exact_mirror_reconciliation.py` | 13 | Exact mirror sync, safety checks, repomd validation |
 | `test_framework_contract.py` | 31 | Commands, public tags, suites, entrypoint imports, filtering and dispatch |
@@ -632,7 +665,7 @@ explicitly excluded from aggregate FVT execution.
 | `test_mirror_state.py` | 20 | Rerun/resync selection, checkpoints, ambiguity, corruption, atomic replacement and image digests |
 | `test_no_log_counters.py` | 4 | no_log does not mask the package counters of a sync result; secrets stay masked |
 | `test_pulp_command_contract.py` | 13 | Central structured argv and allowlisted grammar |
-| `test_pulp_container_remote_api.py` | 6 | Authenticated container remote API compatibility |
+| `test_pulp_container_remote_api.py` | 7 | Authenticated container remote API compatibility |
 | `test_pulp_href_validation.py` | 3 | Pulp href allowlist validation: unchanged output and rejection of unsafe values |
 | `test_pulp_object_state.py` | 9 | Tri-state Pulp queries, digest reuse and distribution bindings |
 | `test_pulp_repo_name_migration_contract.py` | 3 | Pulp repo name migration config and HTTP method contracts |
@@ -642,4 +675,4 @@ explicitly excluded from aggregate FVT execution.
 | `test_status_contract.py` | 11 | Multi-version aggregation, version-first endpoints and fail-closed publication |
 | `test_vault_in_memory_read.py` | 16 | In-memory vault decryption, error redaction and subprocess safety |
 | `test_wget_argument_contract.py` | 5 | wget end-of-options marker and option-like URL rejection (CWE-88) |
-| **Total** | **380** | |
+| **Total** | **394** | |
