@@ -82,7 +82,7 @@ def fixture_ssh(monkeypatch):
 
 
 def test_vip_address_wins_without_probing(ssh):
-    """TEL_UT_234: A set kube_vip_group address is used as-is."""
+    """TEL_UT_265: A set kube_vip_group address is used as-is."""
     vip, _ = tv._resolve_kube_vip(
         _inventory("10.0.0.10", primary=["10.0.1.1"]), LOGGER
     )
@@ -92,7 +92,7 @@ def test_vip_address_wins_without_probing(ssh):
 
 @pytest.mark.parametrize("kube_vip", ["", None], ids=["blank-address", "no-group"])
 def test_primary_control_plane_used(ssh, kube_vip):
-    """TEL_UT_235: Blank or missing VIP selects the primary control plane."""
+    """TEL_UT_266: Blank or missing VIP selects the primary control plane."""
     ssh.up = {"10.0.1.1", "10.0.2.1"}
     vip, _ = tv._resolve_kube_vip(
         _inventory(kube_vip, primary=["10.0.1.1"], secondary=["10.0.2.1"]), LOGGER
@@ -102,7 +102,7 @@ def test_primary_control_plane_used(ssh, kube_vip):
 
 
 def test_chain_skips_unreachable_primary(ssh):
-    """TEL_UT_236: A down primary falls through to the next control plane."""
+    """TEL_UT_267: A down primary falls through to the next control plane."""
     ssh.up = {"10.0.3.1"}
     vip, _ = tv._resolve_kube_vip(
         _inventory("", primary=["10.0.1.1"], secondary=["10.0.2.1", "10.0.3.1"]),
@@ -113,7 +113,7 @@ def test_chain_skips_unreachable_primary(ssh):
 
 
 def test_primary_group_ordered_first(ssh):
-    """TEL_UT_237: The primary group is tried before others regardless of key order."""
+    """TEL_UT_268: The primary group is tried before others regardless of key order."""
     inventory = {"all": {"children": {
         "kube_vip_group": {"hosts": {"kube-vip": {"ansible_host": ""}}},
         SECONDARY: {"hosts": {"s0": {"ansible_host": "10.0.2.1"}}},
@@ -135,7 +135,7 @@ def test_primary_group_ordered_first(ssh):
 
 
 def test_none_reachable_returns_first_candidate(ssh):
-    """TEL_UT_238: With no reachable control plane, the first is reported."""
+    """TEL_UT_269: With no reachable control plane, the first is reported."""
     vip, _ = tv._resolve_kube_vip(
         _inventory("", primary=["10.0.1.1"], secondary=["10.0.2.1"]), LOGGER
     )
@@ -144,14 +144,14 @@ def test_none_reachable_returns_first_candidate(ssh):
 
 
 def test_no_control_planes_stays_blank(ssh):
-    """TEL_UT_239: No control-plane groups leaves kube_vip blank."""
+    """TEL_UT_270: No control-plane groups leaves kube_vip blank."""
     vip, _ = tv._resolve_kube_vip(_inventory(""), LOGGER)
     assert vip == ""
     assert not ssh.probed
 
 
 def test_probe_errors_are_tolerated(monkeypatch):
-    """TEL_UT_240: A probe exception moves on to the next candidate."""
+    """TEL_UT_271: A probe exception moves on to the next candidate."""
     def _probe(host):
         if host == "10.0.1.1":
             raise subprocess.TimeoutExpired(cmd="ssh", timeout=15)
@@ -165,7 +165,7 @@ def test_probe_errors_are_tolerated(monkeypatch):
 
 
 def test_invalid_addresses_not_probed(ssh):
-    """TEL_UT_241: Non-IPv4 candidates are skipped, never passed to SSH."""
+    """TEL_UT_272: Non-IPv4 candidates are skipped, never passed to SSH."""
     ssh.up = {"10.0.2.1"}
     vip, _ = tv._resolve_kube_vip(
         _inventory("", primary=["-oProxyCommand=x"], secondary=["10.0.2.1"]), LOGGER

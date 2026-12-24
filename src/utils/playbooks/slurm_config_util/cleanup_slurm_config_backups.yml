@@ -67,6 +67,75 @@
       ansible.builtin.set_fact:
         slurm_backup_is_nfs_export: "{{ slurm_backup_path_resolved is match('^[^/]+:/.+') }}"
 
+    - name: Confine local backup path to prevent path traversal
+      when: not slurm_backup_is_nfs_export
+      block:
+        - name: Fail if local backup path is not absolute
+          ansible.builtin.fail:
+            msg: >-
+              Security violation: slurm_backup_path '{{ slurm_backup_path_resolved }}'
+              is not an absolute path. Only absolute paths are accepted.
+          when: not slurm_backup_path_resolved.startswith('/')
+
+        - name: Resolve canonical path of local backup destination
+          ansible.builtin.command:
+            argv:
+              - realpath
+              - -m
+              - "{{ slurm_backup_path_resolved }}"
+          register: _backup_realpath
+          changed_when: false
+
+        - name: Set canonical backup path
+          ansible.builtin.set_fact:
+            slurm_backup_path_canonical: "{{ _backup_realpath.stdout | trim }}"
+
+        - name: Fail if canonical path is a system-critical directory
+          ansible.builtin.fail:
+            msg: >-
+              Security violation: resolved backup path '{{ slurm_backup_path_canonical }}'
+              is a system-critical directory. Cleanup refuses to operate on
+              system roots to prevent accidental data loss.
+          vars:
+            _system_roots:
+              - "/"
+              - "/bin"
+              - "/boot"
+              - "/dev"
+              - "/etc"
+              - "/home"
+              - "/lib"
+              - "/lib64"
+              - "/opt"
+              - "/proc"
+              - "/root"
+              - "/run"
+              - "/sbin"
+              - "/srv"
+              - "/sys"
+              - "/tmp"
+              - "/usr"
+              - "/var"
+          when: slurm_backup_path_canonical in _system_roots
+
+        - name: Check local backup workspace for symlink attacks
+          ansible.builtin.stat:
+            path: "{{ slurm_backup_path_resolved }}"
+          register: _local_workspace_stat
+
+        - name: Fail if local backup workspace is a symlink
+          ansible.builtin.fail:
+            msg: >-
+              Security violation: '{{ slurm_backup_path_resolved }}' is a symlink.
+              This may indicate a symlink attack (CWE-59). Use the real path instead.
+          when:
+            - _local_workspace_stat.stat.exists
+            - _local_workspace_stat.stat.islnk
+
+        - name: Override resolved path with canonical path
+          ansible.builtin.set_fact:
+            slurm_backup_path_resolved: "{{ slurm_backup_path_canonical }}"
+
     - name: Mount NFS export before cleanup
       when: slurm_backup_is_nfs_export
       block:
@@ -144,16 +213,29 @@
       register: _cleanup_run_dirs
       when: _cleanup_workspace_stat.stat.exists
 
+    - name: Filter to legitimate backup run directories only
+      ansible.builtin.set_fact:
+        _cleanup_legitimate_dirs: >-
+          {{
+            _cleanup_run_dirs.files | default([])
+            | selectattr('path', 'defined')
+            | selectattr('islnk', 'equalto', false)
+            | list
+          }}
+      when:
+        - _cleanup_workspace_stat.stat.exists
+        - _cleanup_run_dirs.files is defined
+
     - name: Remove backup run directories
       ansible.builtin.file:
         path: "{{ item.path }}"
         state: absent
-      loop: "{{ _cleanup_run_dirs.files | default([]) }}"
+      loop: "{{ _cleanup_legitimate_dirs | default([]) }}"
       loop_control:
         label: "{{ item.path }}"
       when:
         - _cleanup_workspace_stat.stat.exists
-        - _cleanup_run_dirs.files is defined
+        - _cleanup_legitimate_dirs is defined
 
     - name: Display Slurm config backup cleanup summary
       ansible.builtin.debug:

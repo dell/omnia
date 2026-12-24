@@ -6,9 +6,10 @@ metadata:
   namespace: telemetry
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: Role
 metadata:
   name: pod-cleaner-role
+  namespace: telemetry
 rules:
 - apiGroups: [""]
   resources: ["pods"]
@@ -18,12 +19,13 @@ rules:
   verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
+kind: RoleBinding
 metadata:
   name: pod-cleaner-binding
+  namespace: telemetry
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
+  kind: Role
   name: pod-cleaner-role
 subjects:
 - kind: ServiceAccount
