@@ -296,8 +296,8 @@ class TestLiveProbeContracts:
         parity_key = [k for k in field_dict if "Overall parity" in k][0]
         assert "verified" in field_dict[parity_key]
 
-    def test_check_gitlab_hosted_external_parity_missing_artifacts(self):
-        """check_gitlab_hosted_external_parity fails honestly when artifacts missing."""
+    def test_check_gitlab_hosted_external_parity_hosted_only_skips(self):
+        """A hosted-only deployment has no external run to compare, so parity is skipped."""
         host = object()
         mode_data = {"success": True, "mode": "hosted", "config": {}}
 
@@ -310,7 +310,28 @@ class TestLiveProbeContracts:
         ):
             res = check_gitlab_hosted_external_parity(host)
 
+        assert res.get("skip_reason")
+        assert "hosted GitLab only" in res["skip_reason"]
+
+    def test_check_gitlab_hosted_external_parity_missing_hosted_fails(self):
+        """With external data but no hosted data, parity fails and names the missing side."""
+        host = object()
+        mode_data = {"success": True, "mode": "hosted", "config": {}}
+
+        def fake_collect(_host, mode):
+            return {"console_summary": {}} if mode == "external" else None
+
+        with patch(
+            "library.functions.gitlab_parity_func.resolve_gitlab_mode",
+            return_value=mode_data,
+        ), patch(
+            "library.functions.gitlab_parity_func.collect_live_validate_run_data",
+            side_effect=fake_collect,
+        ):
+            res = check_gitlab_hosted_external_parity(host)
+
         assert res["success"] is False
+        assert not res.get("skip_reason")
         field_dict = dict(res["fields"])
         artifact_key = [k for k in field_dict if "Hosted validate run artifacts" in k][0]
         assert "missing" in field_dict[artifact_key]

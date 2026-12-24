@@ -6,6 +6,15 @@ Manages PXE boot operations with BuildStream integration for compute node provis
 
 This role orchestrates PXE boot processes integrated with BuildStream Manager (BSM) for large-scale compute node provisioning. It handles effective inventory computation, node-registration verification, GitLab integration, and restart state management.
 
+### PXE mapping file (ER-BSM-006 FR-8.1)
+
+`generate_effective_csv.yml` reads `pxe_mapping_file.csv` with the `bsm_pxe_mapping_reader`
+module, which locates columns by name. The canonical header (`ADMIN_IPV4`, `BMC_IPV4`, plus
+`ADMIN_IPV6` and `BMC_IPV6`) and the deprecated `ADMIN_IP`/`BMC_IP` give the same results. The
+effective CSV, the node results and the restart state are keyed on `BMC_IPV4`. The run stops
+before any node is registered when the header mixes an old and a new name, or when a row has no
+usable `BMC_IPV4` address (it is named by service tag). The effective CSV keeps the input header.
+
 ## Requirements
 
 - PXE-enabled network infrastructure

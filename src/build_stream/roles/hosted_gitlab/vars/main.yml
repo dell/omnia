@@ -140,6 +140,10 @@ gitlab_runner_container_name: "gitlab-runner"
 gitlab_runner_network_name: "gitlab_runner_net"
 gitlab_runner_network_quadlet: "gitlab_runner.network"
 gitlab_runner_network_quadlet_path: "{{ quadlet_dir }}/{{ gitlab_runner_network_quadlet }}"
+# A hosts file entry in a container must name an address that the container can
+# reach, so a loopback or a link-local address resolved on the OIM is dropped
+# from the entries pinned into the runner and its job containers.
+gitlab_unpinnable_address_pattern: '^(127\.|::1$|fe80:)'
 gitlab_restart_policy: "always"
 gitlab_runner_description: "Omnia Hosted Runner"
 gitlab_runner_tags: "omnia"
