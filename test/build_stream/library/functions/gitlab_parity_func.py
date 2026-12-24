@@ -565,7 +565,12 @@ def check_gitlab_hosted_external_parity(
         ("External validate run artifacts", e_found, bool(external_data)),
         ("Parity verification", "BLOCKED: missing multi-mode validate run data", False),
     ]
-    return summarize_probes("gitlab_hosted_external_parity", probes)
+    result = summarize_probes("gitlab_hosted_external_parity", probes)
+    result["blocked_reason"] = (
+        "needs validate run artifacts of both hosted and external GitLab; "
+        f"hosted: {h_found}, external: {e_found}"
+    )
+    return result
 
 
 def check_gitlab_token_expiry_resilience(
@@ -605,7 +610,9 @@ def check_gitlab_token_expiry_resilience(
             ("GitLab mode", f"{active_mode} (external mode required for expiry check)", False),
             ("Token expiry resilience", "BLOCKED (requires external GitLab mode)", False),
         ]
-        return summarize_probes("gitlab_token_expiry_resilience", probes)
+        result = summarize_probes("gitlab_token_expiry_resilience", probes)
+        result["blocked_reason"] = f"needs external GitLab mode, active mode is {active_mode}"
+        return result
 
     if initial_result is None:
         initial_result = collect_live_token_revocation_data(host, "initial")

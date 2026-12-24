@@ -1056,6 +1056,26 @@ fi
 """
 
 
+BUILD_STREAM_API_UID = 10001
+
+
+def _hash_build_stream_auth(file_path: str, key_path: str) -> str:
+    """Remote script: store the Argon2 hash of build_stream_auth_password next to it.
+
+    The BuildStream API refuses registration (503 "Registration service is not available") without
+    build_stream_auth_password_hash, and OpenBao only holds the password. It is the step of the FVT
+    setup_env.sh (``hash-auth``). The helper rewrites the file as root, so the API user gets it back.
+    """
+    return f"""{_activate(_NO_VENV)}
+set -e
+f={shlex.quote(file_path)}; k={shlex.quote(key_path)}
+python3 {shlex.quote(install_path())}/test/build_stream/library/domain_credentials.py hash-auth \\
+  --creds-path "$f" --key-path "$k"
+echo 'BuildStream auth password hash stored'
+chown {BUILD_STREAM_API_UID}:{BUILD_STREAM_API_UID} "$f"; chmod 600 "$f"
+"""
+
+
 def credentials(domain: str) -> int:
     """Fetch the domain credentials from OpenBao into <data>/<domain>/input/<project>/ (encrypted)."""
     apply_cluster()
@@ -1077,8 +1097,11 @@ def credentials(domain: str) -> int:
     if _put(f"{folder}/{name}", text.encode()):
         return 1
     _say(f"{domain} credentials written ({len(text.splitlines())} fields), encrypting")
-    return _run(_encrypt(f"{folder}/{name}", f"{folder}/.{name.replace('.yml', '')}_key", True),
-                f"encrypt {name}")
+    key = f"{folder}/.{name.replace('.yml', '')}_key"
+    rc = _run(_encrypt(f"{folder}/{name}", key, True), f"encrypt {name}")
+    if rc or domain != "build_stream":
+        return rc
+    return _run(_hash_build_stream_auth(f"{folder}/{name}", key), "hash the BuildStream auth password")
 
 
 SAFE_EXTRA = re.compile(r"^(--marker [a-z_]{1,32})?$")
