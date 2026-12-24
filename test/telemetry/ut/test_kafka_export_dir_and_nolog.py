@@ -170,3 +170,80 @@ class TestCredentialTasksHaveNoLog:
             f"Tasks in {task_file.name} pass credentials without no_log: true: "
             + ", ".join(violations)
         )
+
+
+class TestNoLogFailureReasons:
+    """no_log combined with ignore_errors must not hide why a task failed.
+
+    Ansible censors the result of a no_log task, so a task that also sets
+    ignore_errors leaves the operator with no reason at all. The credential
+    modules declare their username/password with no_log in argument_spec, so
+    Ansible has already masked secrets in msg and it is safe to report.
+    """
+
+    CLUSTER_TASKS = (
+        TELEMETRY_ROLES / "deploy_idrac_telemetry" / "tasks"
+        / "initiate_telemetry_service_cluster.yml"
+    )
+
+    @staticmethod
+    def _when_text(task: dict) -> str:
+        """Flatten a task's when clause into a single searchable string."""
+        when = task.get("when")
+        if isinstance(when, str):
+            return when
+        if isinstance(when, list):
+            return " ".join(str(cond) for cond in when)
+        return ""
+
+    @classmethod
+    def _reporters_for(cls, tasks: list, register: str) -> list:
+        """Return tasks that report <register>.msg guarded on <register>.failed."""
+        reporters = []
+        for task in tasks:
+            if f"{register}.failed" not in cls._when_text(task):
+                continue
+            if f"{register}.msg" in yaml.safe_dump(task):
+                reporters.append(task)
+        return reporters
+
+    @pytest.mark.parametrize(
+        "register",
+        ["bmc_result", "filter_idrac_output", "enable_telemetry_output"],
+    )
+    def test_failure_reason_is_surfaced(self, register):
+        """Each suppressed task has a reporter that prints its failure reason."""
+        tasks = _flatten_tasks(_load_yaml_tasks(self.CLUSTER_TASKS))
+        reporters = self._reporters_for(tasks, register)
+        assert reporters, (
+            f"Nothing reports {register}.msg when {register} fails, so no_log "
+            "hides the reason entirely"
+        )
+        for reporter in reporters:
+            assert not reporter.get("no_log"), (
+                f"The reporter for {register} sets no_log, re-hiding the reason"
+            )
+
+    def test_every_suppressed_task_reports_its_reason(self):
+        """Any no_log + ignore_errors task in this file must have a reporter."""
+        tasks = _flatten_tasks(_load_yaml_tasks(self.CLUSTER_TASKS))
+        missing = []
+        for task in tasks:
+            if not (task.get("no_log") and task.get("ignore_errors")):
+                continue
+            register = task.get("register")
+            if register and not self._reporters_for(tasks, register):
+                missing.append(task.get("name", "<unnamed>"))
+        assert not missing, (
+            "no_log + ignore_errors tasks with no failure reporter: "
+            + ", ".join(missing)
+        )
+
+    def test_bmc_validation_failure_stops_the_play(self):
+        """bmc_result has no usable fallback, so its reporter must fail the play."""
+        tasks = _flatten_tasks(_load_yaml_tasks(self.CLUSTER_TASKS))
+        reporters = self._reporters_for(tasks, "bmc_result")
+        assert any("ansible.builtin.fail" in r for r in reporters), (
+            "Later tasks read bmc_result.verified_bmc, which is absent after a "
+            "failure, so the reporter must stop the play with the real reason"
+        )
