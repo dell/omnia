@@ -479,7 +479,7 @@ _MANAGED_BY = "omnia"
 def _resolve_expected_bgp_id(entry) -> str:
     """Return the expected bgp_id for a speaker entry.
 
-    Only the ``{node, bgp_id}`` map form is accepted. Uses the product's own
+    Only the ``{node, bgp_id}`` map form is accepted; empty means the node's admin IP is used. Uses the product's own
     ``normalize_speaker_entry`` so the test and the code cannot drift.
     """
     try:
@@ -489,7 +489,7 @@ def _resolve_expected_bgp_id(entry) -> str:
     except ImportError:
         # Fallback if module path is not on sys.path (live FVT)
         if isinstance(entry, dict):
-            return str(entry["bgp_id"])
+            return str(entry.get("bgp_id") or "").strip()
         raise ValueError(f"speakers entry must be a {{node, bgp_id}} map, got {entry!r}")
 
 
@@ -539,8 +539,13 @@ def check_metallb_bgp_one_peer_per_speaker(host) -> dict[str, Any]:
         )
 
     # --- 2. routerID list must equal sorted bgp_id values; all distinct ---
+    admin_ip_of = {}
+    for row in rows:
+        admin_ip_of[row.get("ADMIN_IP", "")] = row.get("ADMIN_IP", "")
+        admin_ip_of[row.get("HOSTNAME", "")] = row.get("ADMIN_IP", "")
     expected_bgp_ids = sorted(
-        _resolve_expected_bgp_id(s) for s in declared_speakers
+        _resolve_expected_bgp_id(s) or admin_ip_of.get(str(s.get("node", "")).strip(), "")
+        for s in declared_speakers
     )
     actual_router_ids = sorted(
         str(p.get("spec", {}).get("routerID", "")) for p in peer_items

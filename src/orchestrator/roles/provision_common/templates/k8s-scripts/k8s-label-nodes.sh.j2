@@ -25,7 +25,7 @@ while true; do
   done < "$PLAN"
   [ "$pending" -eq 0 ] && { echo "All nodes labelled."; break; }
   if [ "$(date +%s)" -ge "$DEADLINE" ]; then
-    echo "WARNING: ${pending} node(s) not registered yet; omnia-metallb-bgp-sync.timer labels them after they join."
+    echo "WARNING: ${pending} node(s) not registered yet; re-run /usr/local/bin/k8s-label-nodes.sh after they join."
     break
   fi
   sleep 15

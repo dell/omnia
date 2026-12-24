@@ -92,12 +92,12 @@ def test_failed_metallb_install_fails_the_deployment_and_logs_to_the_share():
     """ORCH_UT_503 (HLD M-5): a failed manifest or BGP apply stops init; the log survives a reboot."""
     out = _render_first_cp(FIRST_CP, **MULTI_SUBNET)
     install = out[out.index('METALLB_LOG="/mnt/k8s/metallb/logs/install.log"'):]
-    install = install[: install.index("systemctl enable --now omnia-metallb-bgp-sync.timer")]
+    install = install[: install.index("Cluster already initialized")]
     assert "ERROR: Failed to create the MetalLB FRR-K8s manifest." in install
     assert "ERROR: Failed to apply the BGP configuration within 5 minutes." in install
     assert ') 2>&1 | tee -a "$METALLB_LOG"' in install
     assert "if [ ! -f /tmp/metallb-install.ok ]; then" in install and "exit 1" in install
-    assert "Failed to apply the BGP configuration; omnia-metallb-bgp-sync.timer retries it" not in out
+    assert "omnia-metallb-bgp-sync" not in out
     assert ">> /mnt/k8s/metallb/logs/label-nodes.log 2>&1 &" in out
     assert "/var/log/k8s-label-nodes.log" not in out
 

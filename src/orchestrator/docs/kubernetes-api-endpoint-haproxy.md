@@ -30,7 +30,7 @@ Control planes in one subnet keep kube-vip and layer 2 even when worker nodes si
 |---|---|---|
 | `k8s_bgp.my_asn` | `network_spec.yml` | ASN of the cluster, the same on every speaker (required). |
 | `k8s_bgp.peer_asn` | `network_spec.yml` | ASN shared by all ToR switches (required). Per-rack switch ASNs (`peers[]`) are not supported in this release. |
-| `k8s_bgp.speakers` | `network_spec.yml` | Speaker nodes (required). Each entry is a `{node, bgp_id}` map with both keys required. `node` is the admin IP or hostname; `bgp_id` is the BGP router ID (IPv4 dotted-decimal). At least one and at most two per subnet that holds Kubernetes worker nodes (more than two is rejected to stay within ToR switch BGP session limits). |
+| `k8s_bgp.speakers` | `network_spec.yml` | Speaker nodes (required). Each entry is a `{node, bgp_id}` map with both keys required. `node` is the admin IP or hostname; `bgp_id` is the BGP router ID (IPv4 dotted-decimal) or `""` to use the speaker's admin IP, and is all or none: an ID on every speaker, or `""` on every speaker (a mix is an input error, and so is leaving the key out). At least one and at most two per subnet that holds Kubernetes worker nodes (more than two is rejected to stay within ToR switch BGP session limits). |
 | `k8s_bgp.bfd` | `network_spec.yml` | Optional BFD block. When `bfd.enabled` is `true`, a `BFDProfile` is rendered and every `BGPPeer` references it. When `false` or omitted (default), no `BFDProfile` is rendered and peers use standard BGP hold timers (90 s). |
 | `pod_external_ip_ranges` | `omnia_config.yml` | Named pools outside every node subnet, for example `10.50.10.0/25`; each address is advertised as its own `/32`. |
 
@@ -45,6 +45,8 @@ before any node changes:
 | `peer_asn` is missing | Error |
 | `peers[]` is given (per-rack switch ASNs are not supported in this release) | Error |
 | `speakers` is empty, names a node that is not a Kubernetes node, or a subnet with worker nodes has no speaker | Error |
+| A speaker has no `bgp_id` key | Error (schema) — the key is required; use `""` to default to the admin IP |
+| `bgp_id` is an ID on some speakers and `""` on others | Error — an ID on every speaker or `""` on every speaker |
 | A subnet with only control-plane nodes has no speaker | Accepted; its `BGPPeer` opens no session |
 | A Kubernetes subnet has one speaker | Warning (supported but degraded); the run continues |
 | `peer_asn` equals `my_asn` (iBGP) | Warning |
@@ -94,20 +96,19 @@ Multi-subnet nodes open the following ports in the `trusted` firewall zone. Thes
 
 A failed MetalLB or FRR-K8s manifest install (`kubectl create`) stops the first-boot init and sets exit 1.
 The init-complete marker is written only at the end, so any failure causes a full reset on the next boot
-(`kubeadm reset --force`, etcd/kubelet/kubernetes state wiped, then retry). The sync timer is enabled after
-a successful install, not before. Install logs are written to `<k8s_mount>/metallb/logs/install.log` on the
+(`kubeadm reset --force`, etcd/kubelet/kubernetes state wiped, then retry). Install logs are written to `<k8s_mount>/metallb/logs/install.log` on the
 NFS share so they survive a reboot.
 
-### Sync timer
+### Node labelling
 
-The first control plane applies the manifest and resources, then labels the nodes with `k8s-label-nodes.sh` after a worker
-is Ready. `omnia-metallb-bgp-sync.timer` then re-applies `bgp-resources.yaml` and the labels every five minutes (and after
-every reboot), so nodes and racks added by a later orchestrator run get their labels and `BGPPeer` without a reboot.
-The sync timer only runs `kubectl apply`; it does not prune stale peers. A `BGPPeer` from a removed speaker or a subnet
-that no longer holds Kubernetes nodes must be deleted manually (`kubectl delete bgppeer <name>`). The FRR-K8s manifest
-must be in the catalog and the local repository; the run stops before any node change when it is missing. The switches
-need an explicit neighbor for every speaker IP; when BFD is enabled, BFD timers must match the configured intervals,
-and `allowas-in 2` is needed when all ToRs share an ASN.
+The first control plane applies the manifest and resources, then labels the nodes with `k8s-label-nodes.sh` as they join
+(it waits up to 30 minutes for the others to register). There is no periodic re-sync: nodes added after that window must
+be labelled by running `/usr/local/bin/k8s-label-nodes.sh` on the first control plane, and `bgp-resources.yaml` re-applied
+with `kubectl apply`. `kubectl apply` does not prune: a `BGPPeer` from a removed speaker or a subnet that no longer holds
+Kubernetes nodes must be deleted manually (`kubectl delete bgppeer <name>`). The FRR-K8s manifest must be in the catalog
+and the local repository; the run stops before any node change when it is missing. The switches need an explicit neighbor
+for every speaker IP; when BFD is enabled, BFD timers must match the configured intervals, and `allowas-in 2` is needed
+when all ToRs share an ASN.
 
 ### External address pools
 
