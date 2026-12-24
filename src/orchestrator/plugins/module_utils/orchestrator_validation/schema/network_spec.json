@@ -234,6 +234,26 @@
               }
             },
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["pod_external"],
+            "properties": {
+              "pod_external": {
+                "type": "object",
+                "description": "Optional address space for the MetalLB external pools when it is not the admin network. Not validated unless an address entry of pod_external_ip_ranges lies inside it.",
+                "properties": {
+                  "subnet": {
+                    "type": "string"
+                  },
+                  "netmask_bits": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
         ]
       }

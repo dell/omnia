@@ -125,7 +125,7 @@ def test_rendered_bgp_resources_contain_no_credentials():
     from library.functions.metallb_nft_func import credential_findings  # pylint: disable=import-outside-toplevel
 
     speakers_by_subnet, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
-    text = bgp.render_bgp_resources("10.50.10.0/25", bgp.resolve_peers(DECLARED, ACTIVE, BGP),
+    text = bgp.render_bgp_resources(bgp.normalize_pools([{"name": "first-pool", "addresses": ["10.50.10.0/25"]}]), bgp.resolve_peers(DECLARED, ACTIVE, BGP),
                                     speakers_by_subnet, bgp_id_map)
     assert credential_findings("bgp-resources.yaml", text) == []
     planted = yaml.safe_dump({"kind": "BGPPeer", "spec": {"password": "x"}}) + "---\nkind: Secret\n"

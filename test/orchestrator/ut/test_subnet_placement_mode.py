@@ -80,7 +80,7 @@ def _project(tmp_path, rows):
         if _subnet_speaker_count[octets] < 2:
             _speaker_ips.append(ip)
             _subnet_speaker_count[octets] += 1
-    speakers = "".join(f"    - {ip}\n" for ip in _speaker_ips)
+    speakers = "".join(f'    - {{node: "{ip}", bgp_id: "{ip}"}}\n' for ip in _speaker_ips)
     (tmp_path / "network_spec.yml").write_text(
         "Networks:\n  - admin_network:\n      subnet: 192.0.2.0\n      netmask_bits: '24'\n"
         "      router: 192.0.2.254\n"

@@ -12,29 +12,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""pod_external_ip_range FVT validation cases (ER-ORCH-012).
+"""pod_external_ip_ranges FVT validation cases (ER-ORCH-012).
 
 Story: ER-ORCH-012-external-ip-range-validation
 Parent issue: #6125
 ER test-plan cases:
   TC-FVT-004  Dedicated-subnet range passes network validation (BGP/multi-subnet mode)
   TC-FVT-005  Range overlapping DHCP or mapped node address fails
-  TC-FVT-006  List value is rejected naming the field
+  TC-FVT-006  A missing pod_external_ip_ranges list is rejected naming the field
   TC-FVT-025  Flat-mode range: inside node subnet passes, outside fails,
               overlapping pod/service CIDR fails
 
 Each case clones the active project input (credential files excluded) into a
-scratch project, injects one specific pod_external_ip_range scenario into the
+scratch project, injects one specific pod_external_ip_ranges scenario into the
 clone's omnia_config.yml, and runs the ``--tags validate`` playbook against
 the scratch project. The active project is never modified.
 
 A baseline run of the unmodified clone is performed first; any errors already
 present in the baseline are subtracted so pre-existing, unrelated input errors
 cannot satisfy a negative case.
-
-NOTE: These tests validate the validator as it stands today (single-CIDR string input).
-ER-ORCH-012 revision 13 changes pod_external_ip_range to a list of named pools (FR-3);
-these tests will be revised when the validator is updated to that model.
 """
 
 import base64
@@ -68,7 +64,13 @@ _REMOTE_WRITE_CHUNK = 65536
 
 _K8S_SERVICE_FIELD = "k8s_service_addresses"
 _K8S_POD_FIELD = "k8s_pod_network_cidr"
-_EXTERNAL_FIELD = "pod_external_ip_range"
+_EXTERNAL_FIELD = "pod_external_ip_ranges"
+
+
+def _pool_list(*addresses: str) -> list[dict[str, Any]]:
+    """Return a one-pool ``pod_external_ip_ranges`` value for a scenario."""
+    return [{"name": "fvt-pool", "addresses": list(addresses)}]
+
 
 # Remote shell command templates — values shell-quoted by testinfra via %s
 _COMMANDS: dict[str, str] = {
@@ -178,6 +180,12 @@ def _write_omnia_config(host, scratch_dir: str, config: dict[str, Any]) -> None:
     """Write a modified omnia_config.yml into the scratch project on the target."""
     text = yaml.safe_dump(config, default_flow_style=False, sort_keys=False, explicit_start=True)
     _write_remote(host, os.path.join(scratch_dir, _OMNIA_CONFIG_FILE), text)
+
+
+def _write_network_spec(host, scratch_dir: str, network_spec: dict[str, Any]) -> None:
+    """Write a modified network_spec.yml into the scratch project on the target."""
+    text = yaml.safe_dump(network_spec, default_flow_style=False, sort_keys=False, explicit_start=True)
+    _write_remote(host, os.path.join(scratch_dir, _NETWORK_SPEC_FILE), text)
 
 
 def _run_validate(host, scratch_name: str) -> dict[str, Any]:
@@ -314,11 +322,11 @@ def _is_multi_subnet(config: dict[str, Any], network_spec: dict[str, Any]) -> bo
 
 
 def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
-    """TC-FVT-004: pod_external_ip_range in a dedicated subnet passes network validation.
+    """TC-FVT-004: a pool in a declared pod_external network passes network validation.
 
-    In multi-subnet (BGP) mode, an external IP pool placed in a subnet that is
-    declared in network_spec.yml but not assigned to any node must pass the
-    validator with no errors.
+    In multi-subnet (BGP) mode, an external IP pool placed in a pod_external
+    network declared in network_spec.yml, outside every node subnet, must pass
+    the validator with no errors.
 
     Verifies:
     - The active project has K8s and multi-subnet mode configured
@@ -327,7 +335,7 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
     - The validate playbook actually reached the validation step (rc 0 or 2,
       structured validation output present) before trusting a "no errors" result
     """
-    summary = "pod_external_ip_range in a dedicated subnet passes (TC-FVT-004)"
+    summary = "A pool in a declared pod_external network passes (TC-FVT-004)"
     name = _scratch_name()
     scratch_dir = ""
     fields: list[tuple[str, object]] = []
@@ -350,11 +358,12 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
         baseline = _baseline_errors(host, name)
         fields.append(("Baseline errors", len(baseline)))
 
-        # Inject a range that is in a dedicated /28 outside all known node subnets,
-        # DHCP ranges, and the two CIDRs. This uses a TEST-NET RFC5737 address
-        # block which cannot appear in any real mapping.
+        # Inject a range that is in a dedicated /28 inside a declared pod_external
+        # network, outside all known node subnets, DHCP ranges, and the two CIDRs.
+        # This uses a TEST-NET RFC5737 address block which cannot appear in any
+        # real mapping.
         cluster = copy.deepcopy(_get_k8s_cluster(config))
-        cluster[_EXTERNAL_FIELD] = "203.0.113.0/28"  # RFC5737 TEST-NET-3
+        cluster[_EXTERNAL_FIELD] = _pool_list("203.0.113.0/28")  # RFC5737 TEST-NET-3
 
         modified_config = copy.deepcopy(config)
         new_clusters = []
@@ -365,6 +374,11 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
                 new_clusters.append(c)
         modified_config["service_k8s_cluster"] = new_clusters
         _write_omnia_config(host, scratch_dir, modified_config)
+        modified_spec = copy.deepcopy(network_spec)
+        modified_spec["Networks"] = list(modified_spec.get("Networks") or []) + [
+            {"pod_external": {"subnet": "203.0.113.0", "netmask_bits": "24"}}
+        ]
+        _write_network_spec(host, scratch_dir, modified_spec)
 
         validate_result = _run_validate(host, name)
         _assert_validate_ran(validate_result, "TC-FVT-004 positive-case validate run")
@@ -394,7 +408,7 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
 
 
 def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
-    """TC-FVT-005: pod_external_ip_range overlapping DHCP range or mapped node is rejected.
+    """TC-FVT-005: pod_external_ip_ranges overlapping DHCP range or mapped node is rejected.
 
     Verifies two sub-cases:
     (a) External range overlapping the DHCP pool in network_spec.yml produces an error
@@ -402,7 +416,7 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
     (b) External range containing a mapped node's admin IP produces an error naming
         the conflicting address.
     """
-    summary = "pod_external_ip_range overlap with DHCP or mapped node is rejected (TC-FVT-005)"
+    summary = "pod_external_ip_ranges overlap with DHCP or mapped node is rejected (TC-FVT-005)"
     name = _scratch_name()
     scratch_dir = ""
     fields: list[tuple[str, object]] = []
@@ -440,13 +454,13 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
             modified = copy.deepcopy(config)
             for c in modified.get("service_k8s_cluster", []):
                 if isinstance(c, dict) and c.get("deployment") is True:
-                    c[_EXTERNAL_FIELD] = overlap_cidr
+                    c[_EXTERNAL_FIELD] = _pool_list(overlap_cidr)
             _write_omnia_config(host, scratch_dir, modified)
             new = _new_errors(host, name, baseline)
             fields.append(("DHCP overlap case — injected range", overlap_cidr))
             fields.append(("DHCP overlap case — new errors", len(new)))
             dhcp_overlap_error = any(
-                "pod_external_ip_range" in e or dhcp_range_str in e for e in new
+                "pod_external_ip_ranges" in e or dhcp_range_str in e for e in new
             )
             if not new:
                 failures.append(
@@ -454,7 +468,7 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
                 )
             elif not dhcp_overlap_error:
                 failures.append(
-                    f"DHCP overlap error message does not name 'pod_external_ip_range' "
+                    f"DHCP overlap error message does not name 'pod_external_ip_ranges' "
                     f"or the DHCP range {dhcp_range_str}: {sorted(new)[:3]}"
                 )
             else:
@@ -483,13 +497,13 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
                 modified2 = copy.deepcopy(config)
                 for c in modified2.get("service_k8s_cluster", []):
                     if isinstance(c, dict) and c.get("deployment") is True:
-                        c[_EXTERNAL_FIELD] = node_overlap_cidr
+                        c[_EXTERNAL_FIELD] = _pool_list(node_overlap_cidr)
                 _write_omnia_config(host, scratch_dir, modified2)
                 new2 = _new_errors(host, name, baseline)
                 fields.append(("Node IP overlap case — injected range", node_overlap_cidr))
                 fields.append(("Node IP overlap case — new errors", len(new2)))
                 node_error = any(
-                    node_admin_ip in e or "pod_external_ip_range" in e for e in new2
+                    node_admin_ip in e or "pod_external_ip_ranges" in e for e in new2
                 )
                 if not new2:
                     failures.append(
@@ -521,13 +535,13 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
 
 
 def check_external_ip_range_list_rejected(host) -> dict[str, Any]:
-    """TC-FVT-006: pod_external_ip_range as a list (AC-005a) is rejected naming the field.
+    """TC-FVT-006: a missing pod_external_ip_ranges list is rejected naming the field.
 
-    Verifies that supplying pod_external_ip_range as a YAML sequence (list of
-    strings) rather than a single string causes the validator to emit an error
-    that names the field 'pod_external_ip_range'.
+    Verifies that removing pod_external_ip_ranges from the deployed cluster
+    causes the validator to emit an error that names the field
+    'pod_external_ip_ranges'.
     """
-    summary = "pod_external_ip_range as a list is rejected (TC-FVT-006)"
+    summary = "A missing pod_external_ip_ranges list is rejected (TC-FVT-006)"
     name = _scratch_name()
     scratch_dir = ""
     fields: list[tuple[str, object]] = []
@@ -549,30 +563,30 @@ def check_external_ip_range_list_rejected(host) -> dict[str, Any]:
         baseline = _baseline_errors(host, name)
         fields.append(("Baseline errors", len(baseline)))
 
-        # Inject a list value
+        # Remove the pool list from the deployed cluster
         modified = copy.deepcopy(config)
         for c in modified.get("service_k8s_cluster", []):
             if isinstance(c, dict) and c.get("deployment") is True:
-                c[_EXTERNAL_FIELD] = ["192.168.10.200/29", "192.168.11.0/28"]
+                c.pop(_EXTERNAL_FIELD, None)
         _write_omnia_config(host, scratch_dir, modified)
 
         new = _new_errors(host, name, baseline)
-        fields.append(("Injected value type", "list"))
+        fields.append(("Removed field", _EXTERNAL_FIELD))
         fields.append(("New validation errors", len(new)))
 
         if not new:
             failures.append(
-                "List pod_external_ip_range did not produce a validation error"
+                "A missing pod_external_ip_ranges list did not produce a validation error"
             )
         else:
-            field_named = any("pod_external_ip_range" in e for e in new)
+            field_named = any(_EXTERNAL_FIELD in e for e in new)
             fields.append(("Field named in error", field_named))
             if not field_named:
                 failures.append(
-                    f"Error does not name 'pod_external_ip_range': {sorted(new)[:3]}"
+                    f"Error does not name '{_EXTERNAL_FIELD}': {sorted(new)[:3]}"
                 )
             else:
-                fields.append(("List rejection", "correctly rejected naming the field"))
+                fields.append(("Missing list", "correctly rejected naming the field"))
 
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         failures.append(str(exc))
@@ -589,14 +603,14 @@ def check_external_ip_range_list_rejected(host) -> dict[str, Any]:
 
 
 def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
-    """TC-FVT-025: flat-mode placement rules for pod_external_ip_range.
+    """TC-FVT-025: flat-mode placement rules for pod_external_ip_ranges.
 
     Verifies three sub-cases for flat (single-subnet, L2) mode:
     (a) Range inside the node subnet passes
     (b) Range outside the node subnet fails naming the range
     (c) Range overlapping pod or service CIDR fails naming both values
     """
-    summary = "pod_external_ip_range flat-mode placement validation (TC-FVT-025)"
+    summary = "pod_external_ip_ranges flat-mode placement validation (TC-FVT-025)"
     name = _scratch_name()
     scratch_dir = ""
     fields: list[tuple[str, object]] = []
@@ -708,7 +722,7 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
             modified_a = copy.deepcopy(config)
             for c in modified_a.get("service_k8s_cluster", []):
                 if isinstance(c, dict) and c.get("deployment") is True:
-                    c[_EXTERNAL_FIELD] = inside_range
+                    c[_EXTERNAL_FIELD] = _pool_list(inside_range)
             _write_omnia_config(host, scratch_dir, modified_a)
             validate_a = _run_validate(host, name)
             _assert_validate_ran(validate_a, "TC-FVT-025 sub-case (a) validate run")
@@ -738,7 +752,7 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
         modified_b = copy.deepcopy(config)
         for c in modified_b.get("service_k8s_cluster", []):
             if isinstance(c, dict) and c.get("deployment") is True:
-                c[_EXTERNAL_FIELD] = outside_range
+                c[_EXTERNAL_FIELD] = _pool_list(outside_range)
         _write_omnia_config(host, scratch_dir, modified_b)
         new_b = _new_errors(host, name, baseline)
         fields.append(("Sub-case (b) outside-subnet range", outside_range))
@@ -761,7 +775,7 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
         modified_c = copy.deepcopy(config)
         for c in modified_c.get("service_k8s_cluster", []):
             if isinstance(c, dict) and c.get("deployment") is True:
-                c[_EXTERNAL_FIELD] = pod_overlap_range
+                c[_EXTERNAL_FIELD] = _pool_list(pod_overlap_range)
         _write_omnia_config(host, scratch_dir, modified_c)
         new_c = _new_errors(host, name, baseline)
         fields.append(("Sub-case (c) pod-CIDR overlap range", pod_overlap_range))
@@ -772,7 +786,7 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
             )
         else:
             both_named = any(
-                ("pod_external_ip_range" in e or "k8s_pod_network_cidr" in e) for e in new_c
+                ("pod_external_ip_ranges" in e or "k8s_pod_network_cidr" in e) for e in new_c
             )
             if not both_named:
                 failures.append(

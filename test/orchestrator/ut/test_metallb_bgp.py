@@ -147,7 +147,7 @@ def _render_first_cp(template=FIRST_CP, source=None, **extra):
     context = {
         "k8s_client_mount_path": "/mnt/k8s",
         "kube_vip": "192.0.2.50",
-        "pod_external_ip_range": "192.0.2.60-192.0.2.99",
+        "pod_external_ip_ranges": [{"name": "pool", "addresses": ["192.0.2.60-192.0.2.99"]}],
         "metallb_package": "metallb-native-v0.16.2",
         **extra,
     }
@@ -330,7 +330,7 @@ def test_bgp_resources_match_the_er():
     speakers_by_subnet, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
     # BFD disabled (default): bfd_config=None
     docs = list(yaml.safe_load_all(
-        bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map)
+        bgp.render_bgp_resources(bgp.normalize_pools([{"name": "first-pool", "addresses": ["10.50.10.0/25"]}]), peers, speakers_by_subnet, bgp_id_map)
     ))
     kinds = [d["kind"] for d in docs]
     # No BFDProfile — 1 IPAddressPool + 1 BGPAdvertisement
@@ -344,7 +344,11 @@ def test_bgp_resources_match_the_er():
         "ValidatingAdmissionPolicyBinding",
     ]
     assert docs[0]["metadata"]["name"] == "first-pool"
-    assert docs[0]["spec"] == {"addresses": ["10.50.10.0/25"], "avoidBuggyIPs": True}
+    assert docs[0]["spec"] == {
+        "addresses": ["10.50.10.0/25"],
+        "autoAssign": True,
+        "avoidBuggyIPs": True,
+    }
     assert docs[1]["spec"]["aggregationLength"] == 32
     assert docs[1]["spec"]["ipAddressPools"] == ["first-pool"]
     # Peer docs[2] = rack-1 speaker 10.40.1.112
@@ -387,7 +391,7 @@ def test_bgp_resources_with_bfd_enabled():
     speakers_by_subnet, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
     bfd_config = {"receive_interval": 150, "transmit_interval": 150, "detect_multiplier": 5}
     docs = list(yaml.safe_load_all(
-        bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, bfd_config)
+        bgp.render_bgp_resources(bgp.normalize_pools([{"name": "first-pool", "addresses": ["10.50.10.0/25"]}]), peers, speakers_by_subnet, bgp_id_map, bfd_config)
     ))
     kinds = [d["kind"] for d in docs]
     # BFDProfile first, then pool + advertisement + 5 peers + policy
@@ -410,8 +414,8 @@ def test_bgp_resources_with_bfd_enabled():
         for p in bgp_peers
     )
     # Determinism: two runs produce identical output
-    out2 = bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, bfd_config)
-    assert bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, bfd_config) == out2
+    out2 = bgp.render_bgp_resources(bgp.normalize_pools([{"name": "first-pool", "addresses": ["10.50.10.0/25"]}]), peers, speakers_by_subnet, bgp_id_map, bfd_config)
+    assert bgp.render_bgp_resources(bgp.normalize_pools([{"name": "first-pool", "addresses": ["10.50.10.0/25"]}]), peers, speakers_by_subnet, bgp_id_map, bfd_config) == out2
 
 
 def test_bgp_peer_timers_match_bfd_state():
@@ -424,7 +428,7 @@ def test_bgp_peer_timers_match_bfd_state():
     speakers_by_subnet, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, SPEAKERS)
     # BFD off
     docs_off = list(yaml.safe_load_all(
-        bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, None)
+        bgp.render_bgp_resources(bgp.normalize_pools([{"name": "first-pool", "addresses": ["10.50.10.0/25"]}]), peers, speakers_by_subnet, bgp_id_map, None)
     ))
     peers_off = [d for d in docs_off if d["kind"] == "BGPPeer"]
     assert all(
@@ -434,7 +438,7 @@ def test_bgp_peer_timers_match_bfd_state():
     # BFD on
     bfd_config = {"receive_interval": 300, "transmit_interval": 300, "detect_multiplier": 3}
     docs_on = list(yaml.safe_load_all(
-        bgp.render_bgp_resources("10.50.10.0/25", peers, speakers_by_subnet, bgp_id_map, bfd_config)
+        bgp.render_bgp_resources(bgp.normalize_pools([{"name": "first-pool", "addresses": ["10.50.10.0/25"]}]), peers, speakers_by_subnet, bgp_id_map, bfd_config)
     ))
     peers_on = [d for d in docs_on if d["kind"] == "BGPPeer"]
     assert all(

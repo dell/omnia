@@ -752,24 +752,45 @@ def omnia_k8s_physical_network_overlap_msg(
 
 
 def omnia_external_pool_address_conflict_msg(
-    cluster: str, source: str, addresses: list[str]
+    cluster: str, source: str, addresses: list[str], entry: str = "pod_external_ip_ranges"
 ) -> str:
-    """Return a reserved-address conflict in the external pool."""
+    """Return a reserved-address conflict in an external pool entry."""
     return (
         f"omnia_config.yml: Kubernetes cluster '{cluster}' "
-        "pod_external_ip_range contains address(es) reserved by "
+        f"{entry} contains address(es) reserved by "
         f"{source}: {', '.join(addresses)}."
     )
 
 
 def omnia_external_pool_dhcp_overlap_msg(
-    cluster: str, ranges: list[str]
+    cluster: str, ranges: list[str], entry: str = "pod_external_ip_ranges"
 ) -> str:
     """Return an external-pool/DHCP overlap error message."""
     return (
         f"omnia_config.yml: Kubernetes cluster '{cluster}' "
-        "pod_external_ip_range overlaps DHCP pool(s): "
+        f"{entry} overlaps DHCP pool(s): "
         f"{', '.join(ranges)}."
+    )
+
+
+def omnia_pod_external_network_invalid_msg(subnet: str, bits: str, canonical: str) -> str:
+    """Return a used pod_external network error with host bits set."""
+    return (
+        f"network_spec.yml: pod_external {subnet}/{bits} is not a canonical IPv4 network; "
+        f"expected {canonical}."
+    )
+
+
+def omnia_external_pool_outside_networks_msg(
+    cluster: str, field: str, address: str, admin_networks: list[str], pod_external: str
+) -> str:
+    """Return an external address entry that is inside neither the admin nor the pod_external network."""
+    allowed = f"the admin network ({', '.join(admin_networks)})"
+    if pod_external:
+        allowed += f" or the pod_external network {pod_external}"
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' {field} entry {address} "
+        f"is not inside {allowed}."
     )
 
 
@@ -1027,11 +1048,13 @@ def ha_vip_dhcp_conflict_msg(vip: str, ranges: list[str]) -> str:
     )
 
 
-def ha_vip_external_pool_conflict_msg(vip: str, pool: str) -> str:
+def ha_vip_external_pool_conflict_msg(
+    vip: str, pool: str, entry: str = "pod_external_ip_ranges"
+) -> str:
     """Return an HA virtual-IP external-pool collision error message."""
     return (
         f"omnia_config.yml service_k8s_cluster: virtual_ip_address '{vip}' belongs "
-        f"to Kubernetes pod_external_ip_range '{pool}'."
+        f"to Kubernetes {entry} '{pool}'."
     )
 
 
@@ -1104,21 +1127,24 @@ def bgp_input_msg(detail: str) -> str:
     return f"network_spec.yml k8s_bgp: {detail}"
 
 
-def bgp_pool_node_subnet_msg(pool: str, networks: list[str]) -> str:
+def bgp_pool_node_subnet_msg(
+    pool: str, networks: list[str], entry: str = "pod_external_ip_ranges"
+) -> str:
     """Return the advisory for a BGP pool that overlaps a node subnet."""
     return (
-        "omnia_config.yml service_k8s_cluster: Kubernetes pod_external_ip_range "
+        f"omnia_config.yml service_k8s_cluster: Kubernetes {entry} "
         f"'{pool}' overlaps node subnet(s) {', '.join(networks)}. In multi-subnet "
-        "(BGP) mode the pool should sit outside every node subnet."
+        "(BGP) mode every service address is advertised as its own /32 route, so the "
+        "fabric must route it."
     )
 
 
 def ha_external_pool_control_plane_subnet_msg(
-    pool: str, network: str
+    pool: str, network: str, entry: str = "pod_external_ip_ranges"
 ) -> str:
     """Return a MetalLB pool/control-plane subnet error message."""
     return (
-        "omnia_config.yml service_k8s_cluster: Kubernetes pod_external_ip_range "
+        f"omnia_config.yml service_k8s_cluster: Kubernetes {entry} "
         f"'{pool}' must be fully contained in the control-plane subnet "
         f"{network} for MetalLB L2 operation."
     )

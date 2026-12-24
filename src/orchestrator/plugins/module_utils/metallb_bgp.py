@@ -33,7 +33,6 @@ SPEAKER_LABEL = "omnia.dell.com/bgp-speaker"
 # (e.g. "10-40-2-114").  Used to scope each BGPPeer to exactly one speaker node so that
 # each peer can carry a distinct routerID (AC-026, FR-7).
 SPEAKER_IP_LABEL = "omnia.dell.com/bgp-speaker-ip"
-POOL_NAME = "first-pool"
 BFD_PROFILE = "tor-bfd"
 ADVERTISEMENT_NAME = "bgp-advertisement"
 POLICY_NAME = "omnia-protect-bgp-labels"
@@ -586,14 +585,60 @@ def _protection_policy() -> list[dict[str, Any]]:
     ]
 
 
+def normalize_pools(ranges: Iterable[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    """Return the external pools as ``{name, addresses, auto_assign}``.
+
+    ``pod_external_ip_ranges`` is a list of named pools; ``auto_assign`` defaults to true for the
+    first pool and false for the others.
+    """
+    if not ranges:
+        raise ValueError("pod_external_ip_ranges is not set.")
+    pools: list[dict[str, Any]] = []
+    for index, entry in enumerate(ranges):
+        name = entry.get("name") if isinstance(entry, Mapping) else None
+        addresses = entry.get("addresses") if isinstance(entry, Mapping) else None
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"pod_external_ip_ranges entry {index + 1} has no name.")
+        if not isinstance(addresses, list) or not addresses or not all(
+                isinstance(address, str) and address.strip() for address in addresses):
+            raise ValueError(f"pod_external_ip_ranges pool '{name}' needs a non-empty list of addresses.")
+        if any(pool["name"] == name for pool in pools):
+            raise ValueError(f"pod_external_ip_ranges pool name '{name}' is used more than once.")
+        auto_assign = entry.get("auto_assign", index == 0)
+        if not isinstance(auto_assign, bool):
+            raise ValueError(f"pod_external_ip_ranges pool '{name}' has a non-boolean auto_assign.")
+        pools.append({"name": name, "addresses": [a.strip() for a in addresses], "auto_assign": auto_assign})
+    return pools
+
+
+def pool_document(pool: Mapping[str, Any], avoid_buggy_ips: bool | None = None) -> dict[str, Any]:
+    """Return the ``IPAddressPool`` object of one pool."""
+    spec: dict[str, Any] = {"addresses": list(pool["addresses"]), "autoAssign": pool["auto_assign"]}
+    if avoid_buggy_ips is not None:
+        spec["avoidBuggyIPs"] = avoid_buggy_ips
+    return {"apiVersion": "metallb.io/v1beta1", "kind": "IPAddressPool",
+            "metadata": {"name": pool["name"], "namespace": NAMESPACE}, "spec": spec}
+
+
+def render_session_plan(
+    peers: list[Mapping[str, Any]], speakers_by_subnet: Mapping[ipaddress.IPv4Network, list[str]]
+) -> str:
+    """Render ``speaker_ip rack_subnet tor_address`` lines for the cloud-init BGP session check."""
+    lines = [(ipaddress.ip_address(ip), f"{ip} {peer['subnet']} {peer['address']}\n")
+             for peer in peers for ip in speakers_by_subnet.get(peer["subnet"], [])]
+    return "".join(line for _, line in sorted(lines, key=lambda item: item[0]))
+
+
 def render_bgp_resources(
-    pool: str,
+    pools: list[Mapping[str, Any]],
     peers: list[Mapping[str, Any]],
     speakers_by_subnet: Mapping[ipaddress.IPv4Network, list[str]],
     bgp_id_map: Mapping[str, str],
     bfd_config: dict[str, Any] | None = None,
 ) -> str:
-    """Render one BGPPeer per speaker plus shared infrastructure resources.
+    """Render the pools, the advertisement, and one BGPPeer per speaker.
+
+    There is one ``IPAddressPool`` per pool and the ``BGPAdvertisement`` lists all of them.
 
     Each BGPPeer carries the speaker's ``bgp_id`` as ``routerID`` (AC-026) and
     selects exactly that speaker node via ``SUBNET_LABEL``, ``SPEAKER_LABEL``, and
@@ -620,10 +665,10 @@ def render_bgp_resources(
             },
         })
     documents += [
-        {"apiVersion": "metallb.io/v1beta1", "kind": "IPAddressPool", "metadata": meta(POOL_NAME),
-         "spec": {"addresses": [pool], "avoidBuggyIPs": True}},
+        pool_document(pool, avoid_buggy_ips=True) for pool in pools
+    ] + [
         {"apiVersion": "metallb.io/v1beta1", "kind": "BGPAdvertisement", "metadata": meta(ADVERTISEMENT_NAME),
-         "spec": {"ipAddressPools": [POOL_NAME], "aggregationLength": 32,
+         "spec": {"ipAddressPools": [pool["name"] for pool in pools], "aggregationLength": 32,
                   "nodeSelectors": [{"matchLabels": {SPEAKER_LABEL: "true"}}]}},
     ]
     for peer in peers:
