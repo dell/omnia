@@ -12,13 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""pod_external_ip_range FVT validation input cases (ER-ORCH-012).
+"""pod_external_ip_ranges FVT validation input cases (ER-ORCH-012).
 
 Story: ER-ORCH-012-external-ip-range-validation
 Validates:
   TC-FVT-004  Dedicated-subnet range passes network validation (BGP/multi-subnet mode)
   TC-FVT-005  Range overlapping DHCP range or mapped node address fails
-  TC-FVT-006  The removed pod_external_ip_range key is rejected naming the field
+  TC-FVT-006  A missing pod_external_ip_ranges list is rejected naming the field
   TC-FVT-025  Flat-mode placement: inside node subnet passes, outside fails,
               overlapping pod/service CIDR fails
 """
@@ -67,7 +67,7 @@ def test_external_ip_range_dedicated_subnet_passes(host):
 @pytest.mark.kubernetes
 @pytest.mark.order(10602)
 def test_external_ip_range_overlap_rejected(host):
-    """pod_external_ip_range overlapping DHCP or mapped node is rejected.
+    """pod_external_ip_ranges overlapping DHCP or mapped node is rejected.
 
     Covers ER-ORCH-012 TC-FVT-005:
     (a) range overlapping the DHCP pool in network_spec.yml produces an error
@@ -83,7 +83,7 @@ def test_external_ip_range_overlap_rejected(host):
 
 
 # ---------------------------------------------------------------------------
-# TC-FVT-006: Removed pod_external_ip_range key rejected
+# TC-FVT-006: Missing pod_external_ip_ranges list rejected
 # ---------------------------------------------------------------------------
 
 
@@ -91,11 +91,11 @@ def test_external_ip_range_overlap_rejected(host):
 @pytest.mark.kubernetes
 @pytest.mark.order(10603)
 def test_external_ip_range_list_rejected(host):
-    """The removed pod_external_ip_range key is rejected naming the field.
+    """A missing pod_external_ip_ranges list is rejected naming the field.
 
-    Covers ER-ORCH-012 TC-FVT-006: supplying the single-string
-    pod_external_ip_range instead of pod_external_ip_ranges causes the
-    validator to emit an error naming the field 'pod_external_ip_range'.
+    Covers ER-ORCH-012 TC-FVT-006: removing pod_external_ip_ranges from the
+    deployed cluster causes the validator to emit an error naming the field
+    'pod_external_ip_ranges'.
     """
     tc = TC["external_ip_range_list_rejected"]
     test_log = TestLogger(tc["title"], tc["id"])
@@ -113,7 +113,7 @@ def test_external_ip_range_list_rejected(host):
 @pytest.mark.kubernetes
 @pytest.mark.order(10604)
 def test_external_ip_range_flat_mode_placement(host):
-    """pod_external_ip_range flat-mode placement validation.
+    """pod_external_ip_ranges flat-mode placement validation.
 
     Covers ER-ORCH-012 TC-FVT-025:
     (a) range inside the node subnet passes

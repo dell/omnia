@@ -16,7 +16,7 @@
 """Input validation of the external pool list and the pod_external network (ER-ORCH-012).
 
 Story ER-ORCH-012-pool-rendering-and-bgp-session-check: ``pod_external_ip_ranges`` is validated
-entry by entry like the legacy range, and every entry must sit inside the ``pod_external``
+entry by entry with the same checks as a single range, and every entry must sit inside the ``pod_external``
 network of network_spec.yml when it is declared.
 """
 
@@ -225,7 +225,7 @@ def test_no_user_facing_message_names_the_removed_single_range_key(tmp_path):
 
 
 def test_schemas_accept_the_sample_inputs_and_reject_bad_pools():
-    """ORCH_UT_608: the sample inputs pass; a bad pool name, no address, no list or the legacy key fail."""
+    """ORCH_UT_608: the sample inputs pass; a bad pool name, no address, or no list fail."""
     omnia = json.loads((SCHEMAS / "omnia_config.json").read_text(encoding="utf-8"))
     network = json.loads((SCHEMAS / "network_spec.json").read_text(encoding="utf-8"))
     config = yaml.safe_load((INPUT / "omnia_config.yml").read_text(encoding="utf-8"))
@@ -242,10 +242,6 @@ def test_schemas_accept_the_sample_inputs_and_reject_bad_pools():
         broken = json.loads(json.dumps(config))
         change(broken["service_k8s_cluster"][0])
         assert list(jsonschema.Draft7Validator(omnia).iter_errors(broken))
-    legacy = json.loads(json.dumps(config))
-    legacy["service_k8s_cluster"][0].pop("pod_external_ip_ranges")
-    legacy["service_k8s_cluster"][0]["pod_external_ip_range"] = "10.0.0.1-10.0.0.9"
-    assert list(jsonschema.Draft7Validator(omnia).iter_errors(legacy))
     assert cluster["pod_external_ip_ranges"][0]["name"] == "pod-external"
     pod_external = next(n for n in spec["Networks"] if "pod_external" in n)
     for bad in (

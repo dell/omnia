@@ -773,15 +773,6 @@ def omnia_external_pool_dhcp_overlap_msg(
     )
 
 
-def omnia_pod_external_ip_range_removed_msg(cluster: str) -> str:
-    """Return the error for the removed single-string external range key."""
-    return (
-        f"omnia_config.yml: Kubernetes cluster '{cluster}' uses pod_external_ip_range, which is "
-        "no longer supported; declare the addresses as pod_external_ip_ranges, a list of named pools "
-        "(name, optional auto_assign, addresses)."
-    )
-
-
 def omnia_pod_external_network_invalid_msg(subnet: str, bits: str, canonical: str) -> str:
     """Return a used pod_external network error with host bits set."""
     return (

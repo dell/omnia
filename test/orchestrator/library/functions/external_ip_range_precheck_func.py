@@ -19,7 +19,7 @@ Parent issue: #6125
 ER test-plan cases:
   TC-FVT-004  Dedicated-subnet range passes network validation (BGP/multi-subnet mode)
   TC-FVT-005  Range overlapping DHCP or mapped node address fails
-  TC-FVT-006  The removed single-string pod_external_ip_range key is rejected naming the field
+  TC-FVT-006  A missing pod_external_ip_ranges list is rejected naming the field
   TC-FVT-025  Flat-mode range: inside node subnet passes, outside fails,
               overlapping pod/service CIDR fails
 
@@ -65,7 +65,6 @@ _REMOTE_WRITE_CHUNK = 65536
 _K8S_SERVICE_FIELD = "k8s_service_addresses"
 _K8S_POD_FIELD = "k8s_pod_network_cidr"
 _EXTERNAL_FIELD = "pod_external_ip_ranges"
-_LEGACY_FIELD = "pod_external_ip_range"
 
 
 def _pool_list(*addresses: str) -> list[dict[str, Any]]:
@@ -536,13 +535,13 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
 
 
 def check_external_ip_range_list_rejected(host) -> dict[str, Any]:
-    """TC-FVT-006: the removed pod_external_ip_range key is rejected naming the field.
+    """TC-FVT-006: a missing pod_external_ip_ranges list is rejected naming the field.
 
-    Verifies that supplying the single-string pod_external_ip_range instead of
-    pod_external_ip_ranges causes the validator to emit an error that names
-    the field 'pod_external_ip_range'.
+    Verifies that removing pod_external_ip_ranges from the deployed cluster
+    causes the validator to emit an error that names the field
+    'pod_external_ip_ranges'.
     """
-    summary = "The removed pod_external_ip_range key is rejected (TC-FVT-006)"
+    summary = "A missing pod_external_ip_ranges list is rejected (TC-FVT-006)"
     name = _scratch_name()
     scratch_dir = ""
     fields: list[tuple[str, object]] = []
@@ -564,31 +563,30 @@ def check_external_ip_range_list_rejected(host) -> dict[str, Any]:
         baseline = _baseline_errors(host, name)
         fields.append(("Baseline errors", len(baseline)))
 
-        # Inject the removed single-string key
+        # Remove the pool list from the deployed cluster
         modified = copy.deepcopy(config)
         for c in modified.get("service_k8s_cluster", []):
             if isinstance(c, dict) and c.get("deployment") is True:
                 c.pop(_EXTERNAL_FIELD, None)
-                c[_LEGACY_FIELD] = "192.168.10.200/29"
         _write_omnia_config(host, scratch_dir, modified)
 
         new = _new_errors(host, name, baseline)
-        fields.append(("Injected key", _LEGACY_FIELD))
+        fields.append(("Removed field", _EXTERNAL_FIELD))
         fields.append(("New validation errors", len(new)))
 
         if not new:
             failures.append(
-                "The removed pod_external_ip_range key did not produce a validation error"
+                "A missing pod_external_ip_ranges list did not produce a validation error"
             )
         else:
-            field_named = any("pod_external_ip_range" in e for e in new)
+            field_named = any(_EXTERNAL_FIELD in e for e in new)
             fields.append(("Field named in error", field_named))
             if not field_named:
                 failures.append(
-                    f"Error does not name 'pod_external_ip_range': {sorted(new)[:3]}"
+                    f"Error does not name '{_EXTERNAL_FIELD}': {sorted(new)[:3]}"
                 )
             else:
-                fields.append(("Key rejection", "correctly rejected naming the field"))
+                fields.append(("Missing list", "correctly rejected naming the field"))
 
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         failures.append(str(exc))

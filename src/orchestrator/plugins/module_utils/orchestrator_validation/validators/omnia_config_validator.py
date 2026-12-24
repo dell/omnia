@@ -371,10 +371,6 @@ def _validate_k8s_networks(
     pod_external_checked = False
     for cluster in clusters:
         cluster_name = str(cluster.get("cluster_name", ""))
-        if "pod_external_ip_range" in cluster:
-            record_error(
-                errors, logger, msg.omnia_pod_external_ip_range_removed_msg(cluster_name)
-            )
         service_network = _strict_ipv4_network(
             cluster.get("k8s_service_addresses")
         )

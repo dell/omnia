@@ -399,8 +399,7 @@ One `IPAddressPool` is rendered per pool and every pool is listed in the `L2Adve
 subnet or an additional subnet); with an optional `pod_external` network in `network_spec.yml` an address may lie
 inside that network instead. Addresses inside neither are rejected. Addresses must not overlap each other, a mapped
 node, a DHCP range, the virtual IP, the pod network or the service network, and in flat mode must lie inside the
-control-plane subnet. `pod_external_ip_ranges` is mandatory; the single string `pod_external_ip_range` is no longer
-supported and is rejected. A `pod_external` network that no address uses is ignored.
+control-plane subnet. `pod_external_ip_ranges` is mandatory. A `pod_external` network that no address uses is ignored.
 
 ### Kubernetes HA selection
 

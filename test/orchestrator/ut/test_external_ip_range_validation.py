@@ -27,8 +27,7 @@ NOT YET COVERED (validator does not implement these checks):
              against declared admin subnets themselves.
   TC-UT-013  gateway address conflict — no gateway-overlap check exists in the validator.
 
-NOTE: The single-string pod_external_ip_range is no longer supported. These tests give one pool
-with one address entry, the same checks as before, plus the rejection of the removed key.
+NOTE: These tests give one pool with one address entry and keep every check the single range had.
 """
 
 import sys
@@ -198,24 +197,6 @@ class TestPodExternalIpRangeFormat:
         errors = _run_validation(tmp_path, external_range="192.168.10.200/29")
         # No overlap-with-service or pod CIDR, range outside DHCP pool — expect no errors
         assert not errors, f"Expected no errors, got: {errors}"
-
-    def test_removed_single_string_key_rejected(self, tmp_path):
-        """TC-UT-008 (b): the single-string pod_external_ip_range is rejected naming the key."""
-        errors: list[str] = []
-        clusters = [
-            {
-                "cluster_name": "test_cluster",
-                "deployment": True,
-                "pod_external_ip_range": "192.168.10.200/29",
-                "k8s_service_addresses": "10.96.0.0/12",
-                "k8s_pod_network_cidr": "10.244.0.0/16",
-            }
-        ]
-        project_dir = _make_project(tmp_path)
-        _validate_k8s_networks(clusters, project_dir, [], errors, None)
-        combined = " ".join(errors)
-        assert "no longer supported" in combined and "pod_external_ip_range" in combined, errors
-        assert "pod_external_ip_ranges" in combined, "The list form must be named as the replacement"
 
     @pytest.mark.parametrize(
         "value", [None, [], ["192.168.10.200/29"], 12345, [{"name": "p"}], [{"name": "p", "addresses": []}]]

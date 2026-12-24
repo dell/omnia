@@ -228,7 +228,6 @@ slurm_cluster:
 # Flat (one subnet, kube-vip): the addresses must sit inside the control-plane subnet.
 # Multi-subnet (BGP): the addresses must sit outside every node subnet and be routable from every rack,
 # for example "10.50.10.0/25"; each service address is advertised as its own /32 route.
-# The single string pod_external_ip_range is no longer supported; declare the addresses in this list.
 
 
 service_k8s_cluster:

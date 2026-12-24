@@ -315,7 +315,7 @@ PRECHECK_TEST_CASES: dict[str, dict[str, str]] = {
     "external_ip_range_list_rejected": {
         "id": "ORCH_FVT_PRECHECK_V824",
         "title": (
-            "Verify the removed pod_external_ip_range key is rejected "
+            "Verify a missing pod_external_ip_ranges list is rejected "
             "naming the field (TC-FVT-006)"
         ),
         "component": "pod_external_ip_ranges validation",
