@@ -498,11 +498,29 @@ def tolerated_jobs() -> List[str]:
     return [w for w in re.split(r"[ ,]+", _env("TOLERATE_FAILURES")) if SAFE_NAME.match(w)]
 
 
+def _latest_attempts() -> Dict[str, str]:
+    """Return {job: status} of the newest attempt of every job of this pipeline.
+
+    It is read from the GitLab API, which lists only the newest attempt of a retried job. {}
+    when the API cannot be read (no job token, a dry run, a network error).
+    """
+    return {job["name"]: job["status"] for job in _api_job_details()}
+
+
 def failed_cleanups() -> List[str]:
-    """Return the cleanup jobs and cleanup verifications that failed (tolerated ones do not count)."""
-    return [name for name, status, _ in _statuses()
-            if status == "failed" and name.startswith(("cleanup_", "test_cleanup_"))
-            and name not in tolerated_jobs()]
+    """Return the cleanup jobs and cleanup verifications whose newest attempt failed.
+
+    Tolerated jobs do not count. A job you retried is judged by its newest attempt: the jobs
+    that ran after its failed attempt carry the old ``failed`` status file in their artifacts,
+    and the stale file must not hold a passed retry against the pipeline (nor a stale pass
+    hide a failed retry). The status files decide only when the API cannot be read.
+    """
+    latest = _latest_attempts()
+    status_of = {name: status for name, status, _ in _statuses()}
+    tolerated = tolerated_jobs()
+    names = sorted(name for name in {*status_of, *latest}
+                   if name.startswith(("cleanup_", "test_cleanup_")) and name not in tolerated)
+    return [name for name in names if (latest.get(name) or status_of.get(name)) == "failed"]
 
 
 def missing_cleanup_markers() -> List[str]:
