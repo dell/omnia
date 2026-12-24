@@ -95,7 +95,7 @@ def check_existing_cluster_mode_guard(host) -> Dict[str, Any]:  # pylint: disabl
         failures.append(
             f"The opposite mode flags {sorted(flagged)} but the initialized nodes are {initialized}"
         )
-    legacy = guard.find_conflicts({"0.0.0.0": ""}, guard.LEGACY_LAYOUT, guard.MODE_L2)
+    legacy = guard.find_conflicts({"legacy-node": ""}, guard.LEGACY_LAYOUT, guard.MODE_L2)
     fields.append(("Marker without a mode in flat mode", "proceeds" if not legacy else "stops"))
     if legacy:
         failures.append("A marker without a recorded mode must proceed as a legacy flat cluster")
