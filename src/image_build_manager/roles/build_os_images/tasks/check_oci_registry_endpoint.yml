@@ -24,7 +24,7 @@
 - name: Resolve external OCI registry addressing
   ansible.builtin.set_fact:
     _ext_oci_protocol: "{{ ext_oci_registry.registry_protocol }}"
-    _ext_oci_host: "{{ ext_oci_registry.registry_hostname }}"
+    _ext_oci_host: "{{ ext_oci_registry.registry_host }}"
     _ext_oci_port: >-
       {{ ext_oci_registry.registry_port
          | default(ext_oci_default_ports[ext_oci_registry.registry_protocol], true) | int }}
@@ -33,11 +33,20 @@
       {{ 'disabled' if ext_oci_registry.registry_protocol == 'http'
          else ('enabled' if (ext_oci_registry.tls_verify | default(true)) | bool else 'insecure') }}
 
+- name: Format external OCI registry host for URLs and references
+  ansible.builtin.set_fact:
+    _ext_oci_host_url: >-
+      {{ ('[' ~ _ext_oci_host ~ ']')
+         if (':' in _ext_oci_host and not _ext_oci_host.startswith('['))
+         else _ext_oci_host }}
+
 - name: Build external OCI registry endpoint and reference host
   ansible.builtin.set_fact:
-    _ext_oci_base_url: "{{ _ext_oci_protocol }}://{{ _ext_oci_host }}:{{ _ext_oci_port }}"
+    _ext_oci_base_url: >-
+      {{ _ext_oci_protocol }}://{{ _ext_oci_host_url }}:{{ _ext_oci_port }}
     _ext_oci_host_ref: >-
-      {{ _ext_oci_host }}{{ '' if (_ext_oci_port | int) == ext_oci_default_ports[_ext_oci_protocol]
+      {{ _ext_oci_host_url }}{{ ''
+         if (_ext_oci_port | int) == ext_oci_default_ports[_ext_oci_protocol]
          else ':' ~ _ext_oci_port }}
 
 - name: Check which external OCI registry credentials are set
