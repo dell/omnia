@@ -794,6 +794,23 @@ def omnia_external_pool_outside_networks_msg(
     )
 
 
+def omnia_external_pool_host_bits_msg(cluster: str, field: str, value: str, canonical: str) -> str:
+    """Return an external address CIDR that has host bits set."""
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' {field} entry {value} has host bits set; "
+        f"use the network address (expected {canonical})."
+    )
+
+
+def omnia_external_pool_multiple_auto_assign_msg(cluster: str, names: list[str]) -> str:
+    """Return a message for more than one pool that is assigned addresses automatically."""
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' pod_external_ip_ranges: only one pool may use "
+        f"auto_assign true, but {', '.join(names)} do (the first pool is true when auto_assign is omitted). "
+        "Set auto_assign false on the others."
+    )
+
+
 def omnia_storage_config_invalid_msg() -> str:
     """Return an invalid selected-workload storage structure message."""
     return (
@@ -1147,6 +1164,16 @@ def ha_external_pool_control_plane_subnet_msg(
         f"omnia_config.yml service_k8s_cluster: Kubernetes {entry} "
         f"'{pool}' must be fully contained in the control-plane subnet "
         f"{network} for MetalLB L2 operation."
+    )
+
+
+def ha_external_pool_gateway_msg(
+    pool: str, gateway: str, network: str, entry: str = "pod_external_ip_ranges"
+) -> str:
+    """Return a MetalLB pool that contains the control-plane subnet gateway."""
+    return (
+        f"omnia_config.yml service_k8s_cluster: Kubernetes {entry} '{pool}' contains the gateway "
+        f"address {gateway} of the control-plane subnet {network}; remove the gateway from the range."
     )
 
 

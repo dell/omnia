@@ -21,11 +21,11 @@ ER test-plan cases:
   TC-UT-012  Overlap checks: pod/service CIDR
   TC-UT-013  Boundary cases: adjacent, /32, host-bits, equal-to-subnet, supernet
 
-NOT YET COVERED (validator does not implement these checks):
+NOT YET COVERED (validator does not implement this check):
   TC-UT-012  overlap with declared BGP network (V823) — the validator only compares
              the external range against OIM, mapped-node and DHCP addresses, not
              against declared admin subnets themselves.
-  TC-UT-013  gateway address conflict — no gateway-overlap check exists in the validator.
+  TC-UT-013  gateway address conflict — covered in test_pod_external_pools_validation.py (ORCH_UT_627).
 
 NOTE: These tests give one pool with one address entry and keep every check the single range had.
 """
@@ -338,26 +338,12 @@ class TestPodExternalIpRangeOverlapChecks:
         )
         assert not errors, f"Expected no errors for disjoint ranges, got: {errors}"
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "FR-3 host-bits rejection not yet implemented in the validator. "
-            "The validator currently normalises 192.168.10.5/24 to 192.168.10.0/24 silently "
-            "instead of emitting a canonical-form error. This test documents the gap; "
-            "it must be promoted to a passing test when the product fix lands."
-        ),
-    )
     def test_cidr_with_host_bits_rejected(self, tmp_path):
         """TC-UT-012 (d): CIDR with host bits set is rejected; canonical form shown.
 
         192.168.10.5/24 has host bits set; the canonical network is 192.168.10.0/24.
         FR-3 requires the validator to reject this input and name the canonical
         network in the error ('expected 192.168.10.0/24').
-
-        KNOWN GAP: The current validator normalises the host-bits CIDR silently
-        instead of rejecting it.  This xfail documents the missing product behaviour;
-        see issue #6125.
         """
         from module_utils.orchestrator_validation.validators.omnia_config_validator import (  # pylint: disable=import-outside-toplevel
             _strict_ipv4_network,

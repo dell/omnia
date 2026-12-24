@@ -290,3 +290,58 @@ def test_flat_cluster_pools_outside_the_subnet_or_on_the_vip_are_rejected(tmp_pa
         str(tmp_path),
     )
     assert any("192.0.2.16/28" in error and "192.0.2.20" in error for error in on_vip)
+
+
+def test_more_than_one_pool_with_auto_assign_true_is_rejected(tmp_path):
+    """ORCH_UT_625 (AC-030): at most one pool is assigned automatically; an omitted value is true for the first."""
+    first = {"name": "main", "addresses": ["192.168.10.200/29"]}
+    second = {"name": "extra", "addresses": ["192.168.10.208/29"]}
+    for index, pools in enumerate(
+        (
+            [{**first, "auto_assign": True}, {**second, "auto_assign": True}],
+            [first, {**second, "auto_assign": True}],
+        )
+    ):
+        (tmp_path / str(index)).mkdir()
+        errors = _errors(tmp_path / str(index), pools)
+        assert any("only one pool may use auto_assign true" in error and "extra" in error for error in errors)
+    (tmp_path / "ok").mkdir()
+    assert not _errors(tmp_path / "ok", [first, {**second, "auto_assign": False}])
+    (tmp_path / "ok2").mkdir()
+    assert not _errors(tmp_path / "ok2", [{**first, "auto_assign": False}, {**second, "auto_assign": True}])
+
+
+def test_address_cidr_with_host_bits_is_rejected_with_the_canonical_form(tmp_path):
+    """ORCH_UT_626 (AC-030): a pool entry CIDR must be a network address; the message shows the form."""
+    errors = _errors(tmp_path, [{"name": "main", "addresses": ["192.168.10.205/29"]}])
+    assert any(
+        "pod_external_ip_ranges.main[0]" in error and "expected 192.168.10.200/29" in error
+        for error in errors
+    )
+    (tmp_path / "ok").mkdir()
+    assert not _errors(tmp_path / "ok", [{"name": "main", "addresses": ["192.168.10.200/29"]}])
+
+
+def test_flat_cluster_pool_must_not_contain_the_gateway(tmp_path):
+    """ORCH_UT_627 (AC-004b): a pool entry that contains the control-plane subnet gateway is rejected."""
+    _write_mapping(tmp_path / "pxe_mapping_file.csv", "service_kube_control_plane_rhel_10_0_x86_64")
+    (tmp_path / "orchestrator_config.yml").write_text("pxe_mapping_file_path: ''\n", encoding="utf-8")
+    (tmp_path / "network_spec.yml").write_text(
+        "Networks:\n  - admin_network:\n      subnet: 192.0.2.0\n      netmask_bits: '24'\n"
+        "      router: 192.0.2.254\n      primary_oim_admin_ip: 192.0.2.1\n      primary_oim_bmc_ip: ''\n"
+        "      dynamic_range: 192.0.2.100-192.0.2.150\n      additional_subnets: []\n",
+        encoding="utf-8",
+    )
+    cluster = {
+        "deployment": True,
+        "enable_k8s_ha": True,
+        "virtual_ip_address": "192.0.2.20",
+        "pod_external_ip_ranges": [{"name": "main", "addresses": ["192.0.2.200-192.0.2.253"]}],
+    }
+    assert not ha.validate_deployed_cluster_ha(cluster, str(tmp_path))
+    for address in ("192.0.2.250-192.0.2.254", "192.0.2.248/29"):
+        errors = ha.validate_deployed_cluster_ha(
+            {**cluster, "pod_external_ip_ranges": [{"name": "main", "addresses": [address]}]},
+            str(tmp_path),
+        )
+        assert any("192.0.2.254" in error and "gateway" in error for error in errors), address
