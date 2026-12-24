@@ -7,7 +7,7 @@ UT IDs use `TEL_UT_<SEQ>`: `TEL` is the stable Telemetry domain code, `UT` ident
 The cleanup sink tests were previously numbered `TEL_UT_CLEANUP_V019`–`TEL_UT_CLEANUP_V062`. They now use `TEL_UT_093`–`TEL_UT_136` (old sequence + 74, so `V041` and `V044`, which were never used, leave `TEL_UT_115` and `TEL_UT_118` unused). `LEGACY_ID_MAP` in `library/vars/test_case_vars.py` maps each old ID to its new one.
 
 Every registered unit-test function has a stable ID in the range `TEL_UT_001`
-through `TEL_UT_233`. `TEL_UT_001`–`TEL_UT_092` and `TEL_UT_140`–`TEL_UT_233` are mapped in
+through `TEL_UT_258`. `TEL_UT_001`–`TEL_UT_092`, `TEL_UT_140`–`TEL_UT_233` and `TEL_UT_250`–`TEL_UT_258` are mapped in
 `library/vars/ut_test_case_vars.py`, and the cleanup sink IDs `TEL_UT_093`–`TEL_UT_139`
 in `library/vars/test_case_vars.py`. `TEL_UT_137` is the multi-source VictoriaLogs
 dependency test, which previously reused the `TEL_UT_102` entry, and `TEL_UT_138`–`TEL_UT_139`
@@ -36,6 +36,7 @@ an ID is used in both. Descriptive pytest function names remain unchanged.
 | `TEL_UT_203`–`TEL_UT_209` | `test_image_digest_pinning.py` | `telemetry_packages.yml` images are digest-pinned; L2 validation rejects tag-only, `:latest` and malformed digests |
 | `TEL_UT_210`–`TEL_UT_227` | `test_ome_feed_prerequisites.py` | OME source check for the telemetry and alert tests: the transfer history decides, with no PowerService, no monitored devices, opt-in AddDevices, and unreadable OME or Kafka never skipping |
 | `TEL_UT_228`–`TEL_UT_233` | `test_sfm_feed_prerequisites.py` | SFM source check for the transceiver metrics (skip when SFM's Prometheus holds none, fail when SFM has them but VictoriaMetrics does not or the probe cannot run) and the default metrics identity |
+| `TEL_UT_250`–`TEL_UT_258` | `test_ldms_ipv6_addresses.py` | LDMS dual-stack addresses (ER-TELE-001 TC-UT-002, FR-6.1): IPv4-only inventories untouched, IPv6 first for the aggregator-to-sampler connection only when proved from the pods (unbracketed literal), IPv6-only and `bindv6only=1` nodes skipped with a reason, invalid admin IPv6 reported, host map literals, LDMS internal communication kept on IPv4, and the `bindv6only` precheck limited to nodes with an admin IPv6 address. `TEL_UT_234`–`TEL_UT_249` are reserved for the iDRAC dual-stack tests |
 `test_ufm_lifecycle.py` (UFM reconciliation contracts) and `test_vault_in_memory_read.py` (vault handling in the input-validation module) have no `TEL_UT` ID yet, so they are not in the registry. Run them directly (see Execution).
 
 ## Test Categories

@@ -294,6 +294,22 @@ UT_TEST_CASE_IDS = {
             233: "test_transceiver_metrics_pass_when_sfm_and_victoria_have_them",
         },
     ),
+    # TEL_UT_234-TEL_UT_249 are reserved for the iDRAC dual-stack tests
+    # (ER-TELE-001-telemetry-dual-stack-endpoints-idrac-source).
+    **_module_cases(
+        "test_ldms_ipv6_addresses.py",
+        {
+            250: "test_ipv4_only_inventory_is_untouched",
+            251: "test_dual_stack_node_uses_one_literal_address",
+            252: "test_ipv6_only_node_without_ipv6_path_is_skipped",
+            253: "test_bindv6only_node_is_skipped_unless_ipv6_is_selected",
+            254: "test_unusable_admin_ipv6_is_reported_and_ipv4_kept",
+            255: "test_invalid_ipv6_only_node_is_skipped_as_invalid_address",
+            256: "test_host_map_uses_the_selected_literal_and_keeps_ipv4_otherwise",
+            257: "test_ldms_internal_communication_stays_ipv4",
+            258: "test_bindv6only_precheck_only_runs_on_nodes_with_admin_ipv6",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
