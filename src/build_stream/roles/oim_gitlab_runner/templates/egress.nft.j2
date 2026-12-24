@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# ER-BSM-005 RTI-10: the OIM Runner account (UID {{ _ogr_uid }}) and its job
+# containers reach OIM-local addresses only on the BSM HTTPS port and DNS.
+# Egress to GitLab and the Alpine package repository is not restricted here.
+table inet {{ oim_runner_firewall_table }}
+delete table inet {{ oim_runner_firewall_table }}
+table inet {{ oim_runner_firewall_table }} {
+  chain output {
+    type filter hook output priority filter; policy accept;
+    meta skuid != {{ _ogr_uid }} accept
+    fib daddr type != local accept
+    tcp dport {{ oim_runner_bsm_port | int }} accept
+    meta l4proto { tcp, udp } th dport 53 accept
+    counter reject with icmpx admin-prohibited
+  }
+}

@@ -345,17 +345,18 @@ SFM_METRIC_IDENTITY_LABELS = (
     "type",
     "vendor",
 )
-# Default SFM switch metrics that every SFM build collects (interface counters
-# and CPU). They only carry the labels common to the whole telegraf feed.
-SFM_DEFAULT_METRICS = (
-    "ifcounters_in_octets",
-    "ifcounters_out_octets",
-    "cpu_cpu_state_idle_avg",
+# SFM housekeeping metrics: the SFM Prometheus scrapes its telegraf feed and
+# remote-writes them to VictoriaMetrics whenever SFM is connected, with or
+# without a reachable switch. They prove the SFM to VictoriaMetrics path; the
+# switch metrics have their own test case.
+SFM_HOUSEKEEPING_JOB = "telegraf_feed"
+SFM_HOUSEKEEPING_METRICS = tuple(
+    f'{name}{{job="{SFM_HOUSEKEEPING_JOB}"}}'
+    for name in ("up", "scrape_samples_scraped", "go_goroutines")
 )
-SFM_DEFAULT_METRIC_IDENTITY_LABELS = (
+SFM_HOUSEKEEPING_IDENTITY_LABELS = (
     "instance",
     "job",
-    "switch_id",
 )
 SFM_TELEGRAF_POD_PREFIX = "sfm-telegraf"
 SFM_TIMESTAMP_QUERY_TEMPLATE = "timestamp({selector})"

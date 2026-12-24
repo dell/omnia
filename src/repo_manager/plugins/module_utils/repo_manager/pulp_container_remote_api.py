@@ -24,8 +24,8 @@ from ansible.module_utils.repo_manager.rest_client import RestClient
 from ansible.module_utils.repo_manager.secure_path import read_secure_text_file
 from ansible.module_utils.repo_manager.security_utils import (
     validate_container_policy,
+    validate_container_include,
     validate_container_reference,
-    validate_container_tag,
     validate_repository_id,
     validate_repository_url,
 )
@@ -124,7 +124,7 @@ def reconcile_authenticated_container_remote(
         url = validate_repository_url(url)
         upstream_name = validate_container_reference(upstream_name)
         policy = validate_container_policy(policy)
-        tags = [validate_container_tag(tag) for tag in include_tags or ()]
+        tags = [validate_container_include(tag) for tag in include_tags or ()]
         if (
                 not isinstance(username, str)
                 or not username

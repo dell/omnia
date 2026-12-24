@@ -18,6 +18,10 @@
       - "External GitLab configured: {{ _egl_url }}"
       - "Project: {{ _egl_project_path }} (ID {{ _egl_project_id }}, {{ 'created' if _egl_project_created | bool else 'adopted' }})"
       - "Project URL: {{ _egl_project_web_url }}"
-      - "Runner: operator-provided (not managed by Omnia)"
+      - >-
+        Runner: {{ ('Omnia-managed on the OIM (rootless, protected, ID ' ~ _egl_oim_runner_id ~ ')')
+          if _egl_runner_mode == 'oim' else 'customer-provided (not managed by Omnia)' }};
+        routing: {{ _egl_policy.tag_count }} tag(s) {{ _egl_policy.tags | join(', ') }}
+        (policy {{ _egl_policy.fingerprint }}), {{ _egl_preflight.eligible_count }} eligible online Runner(s)
       - "CA trust: {{ _egl_ca if _egl_ca | length > 0 else 'system default' }}"
       - "Setup journal: {{ _egl_journal_path }}"

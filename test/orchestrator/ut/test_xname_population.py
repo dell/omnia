@@ -62,7 +62,7 @@ from orchestrator_validation.validators.pxe_mapping_validator import (  # noqa: 
     LEGACY_HEADERS,
     validate,
 )
-from csv_sanitizer import check_csv_injection  # noqa: E402
+from orchestrator_csv_sanitizer import check_csv_injection  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
