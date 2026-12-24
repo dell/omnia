@@ -68,7 +68,8 @@ def test_tls_default_rejects_untrusted_certificate(tmp_path):
     acct, secret = _lab_or_skip(tl)
 
     result = run_probe(tmp_path, "precheck", lab_registry(), acct, secret)
-    expected = f"TLS verification failed for https://{LAB_HOST}:{LAB_PORT}"
+    expected_host = f"[{LAB_HOST}]" if (":" in LAB_HOST and not LAB_HOST.startswith("[")) else LAB_HOST
+    expected = f"TLS verification failed for https://{expected_host}:{LAB_PORT}"
     ok = (not result["success"]) and expected in result["output"]
     _report(tl, ok, "untrusted certificate rejected with a TLS error", expected,
             "precheck passed" if result["success"] else "failure without the TLS message")
@@ -141,8 +142,9 @@ def test_rejected_secret_fails_without_leak(tmp_path):
     wrong = new_secret()
 
     result = run_probe(tmp_path, "precheck", lab_registry(ca_cert_path=LAB_CA_FILE), acct, wrong)
+    expected_host = f"[{LAB_HOST}]" if (":" in LAB_HOST and not LAB_HOST.startswith("[")) else LAB_HOST
     expected = (f"authentication failed (phase: precheck) for account {acct} "
-                f"at https://{LAB_HOST}:{LAB_PORT}")
+                f"at https://{expected_host}:{LAB_PORT}")
     ok = (not result["success"]) and expected in result["output"] and wrong not in result["output"]
     _report(tl, ok, "auth error class reported and no secret in output",
             expected + " without the secret",

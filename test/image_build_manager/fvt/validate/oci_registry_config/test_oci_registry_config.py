@@ -44,7 +44,7 @@ CA_PLACEHOLDER = "@CA_FILE@"
 BASE_REGISTRY = {
     "registry_type": "harbor",
     "registry_protocol": "https",
-    "registry_hostname": "harbor.example.test",
+    "registry_host": "harbor.example.test",
     "registry_port": 443,
     "namespace_name": "omnia",
     "auth_type": "basic",
@@ -76,6 +76,13 @@ VARIANT_CASES = [
     ("cleanup_flag_without_harbor_warns", None,
      {"delete_local_registry_images_after_build": True}, True, [],
      "the OCI image is not retained after this run"),
+    ("ipv6_host_valid", {"registry_host": "fd00::90"}, {}, True, [], None),
+    ("bracketed_ipv6_host_rejected", {"registry_host": "[fd00::90]"}, {}, False,
+     ["given without brackets"], None),
+    ("unsupported_ipv6_class_rejected", {"registry_host": "fe80::1"}, {}, False,
+     ["global unicast or unique-local IPv6 address"], None),
+    ("malformed_host_rejected", {"registry_host": "fd00:::90"}, {}, False,
+     ["not a valid host"], None),
 ]
 
 
