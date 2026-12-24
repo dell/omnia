@@ -489,7 +489,7 @@ orchestrator:
     service_k8s_cluster:
       - cluster_name: "service_cluster"
         pod_external_ip_ranges:
-          - name: "pod-external"
+          - name: "admin"
             auto_assign: true
             addresses:
               - "172.16.107.170-172.16.107.200"

@@ -382,7 +382,7 @@ service_k8s_cluster:
   - cluster_name: service_cluster
     deployment: true
     pod_external_ip_ranges:
-      - name: "pod-external"
+      - name: "admin"
         auto_assign: true
         addresses:
           - "10.50.10.1-10.50.10.34"

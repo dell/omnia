@@ -242,7 +242,7 @@ def test_schemas_accept_the_sample_inputs_and_reject_bad_pools():
         broken = json.loads(json.dumps(config))
         change(broken["service_k8s_cluster"][0])
         assert list(jsonschema.Draft7Validator(omnia).iter_errors(broken))
-    assert cluster["pod_external_ip_ranges"][0]["name"] == "pod-external"
+    assert cluster["pod_external_ip_ranges"][0]["name"] == "admin"
     pod_external = next(n for n in spec["Networks"] if "pod_external" in n)
     for bad in (
         {"subnet": "10.0.0.0", "unknown": "x"},
