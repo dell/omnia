@@ -190,7 +190,7 @@ def test_peers_follow_the_subnet_routers_with_a_shared_asn():
 
 
 def test_peer_asn_override_and_input_errors():
-    """ORCH_UT_437: a peers[] override wins; missing values name what to fix."""
+    """ORCH_UT_437 (TC-UT-003): a peers[] override wins; missing values name what to fix."""
     overridden = bgp.resolve_peers(
         DECLARED, ACTIVE, {**BGP, "peers": [{"subnet": "10.40.3.0", "peer_asn": 65003}]}
     )
@@ -234,7 +234,7 @@ def test_listed_speakers_are_accepted_by_ip_or_hostname():
 
 @pytest.mark.parametrize("requested", [None, []])
 def test_speakers_must_come_from_the_input(requested):
-    """ORCH_UT_439: no speaker list stops the run; Omnia does not pick speakers itself."""
+    """ORCH_UT_439 (TC-UT-003): no speaker list stops the run; Omnia does not pick speakers itself."""
     with pytest.raises(ValueError, match="requires k8s_bgp.speakers"):
         bgp.resolve_speakers(ROWS, DECLARED, requested)
 
@@ -594,7 +594,7 @@ def test_multi_subnet_without_k8s_bgp_fails_validation():
 
 
 def test_multi_subnet_with_empty_k8s_bgp_fails_validation():
-    """ORCH_UT_453 (TC-FVT-009): an empty k8s_bgp dict is treated as missing."""
+    """ORCH_UT_453 (TC-FVT-009, TC-UT-003): an empty k8s_bgp dict is treated as missing."""
     errors, _ = bgp.validate_bgp_input(ADMIN, ROWS, {})
     assert len(errors) == 1
     assert "k8s_bgp" in errors[0]
@@ -771,7 +771,7 @@ def test_structured_map_missing_node_key_is_rejected():
 
 
 def test_no_bgp_id_on_any_speaker_uses_the_admin_ip():
-    """ORCH_UT_477 (TC-UT-015): bgp_id "" on every speaker uses each speaker's admin IP."""
+    """ORCH_UT_620 (TC-UT-015): bgp_id "" on every speaker uses each speaker's admin IP."""
     _, bgp_id_map, _ = bgp.resolve_speakers(ROWS, DECLARED, [
         {"node": "r2-w1", "bgp_id": ""},  # hostname resolves to its ADMIN_IP
         {"node": "10.40.2.115", "bgp_id": ""},
@@ -785,7 +785,7 @@ def test_no_bgp_id_on_any_speaker_uses_the_admin_ip():
 
 
 def test_bgp_id_on_some_speakers_only_is_rejected():
-    """ORCH_UT_483 (TC-UT-015): bgp_id on only some speakers fails and names the speakers with an empty one."""
+    """ORCH_UT_621 (TC-UT-015): bgp_id on only some speakers fails and names the speakers with an empty one."""
     with pytest.raises(ValueError, match=r"every speaker or leave it.*speakers\[1\] '10.40.2.115'") as err:
         bgp.resolve_speakers(ROWS, DECLARED, [
             {"node": "10.40.2.114", "bgp_id": "10.255.2.114"},

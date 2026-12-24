@@ -397,12 +397,33 @@ def _validate_vip_conflicts(
             )
 
 
+def _subnet_gateways(input_project_dir: str) -> dict[ipaddress.IPv4Network, ipaddress.IPv4Address]:
+    """Return the router address of every admin subnet declared in network_spec.yml."""
+    data = load_project_yaml(input_project_dir, "network_spec.yml")
+    gateways: dict[ipaddress.IPv4Network, ipaddress.IPv4Address] = {}
+    networks = data.get("Networks") if isinstance(data, dict) else None
+    for item in networks if isinstance(networks, list) else []:
+        admin = item.get("admin_network") if isinstance(item, dict) else None
+        if not isinstance(admin, dict):
+            continue
+        for entry in [admin, *(admin.get("additional_subnets") or [])]:
+            network = _network_from_entry(entry)
+            try:
+                router = ipaddress.ip_address(str(entry.get("router", "")).strip())
+            except (AttributeError, ValueError):
+                continue
+            if network and isinstance(router, ipaddress.IPv4Address):
+                gateways[network] = router
+    return gateways
+
+
 def _validate_subnet_compatibility(
     vip: ipaddress.IPv4Address,
     external_entries: list[tuple[str, Any]],
     control_plane_network: ipaddress.IPv4Network,
     errors: list[str],
     logger: Logger | None,
+    gateway: ipaddress.IPv4Address | None = None,
 ) -> None:
     """Validate kube-vip and MetalLB pool placement on the control-plane L2."""
     if (
@@ -428,6 +449,18 @@ def _validate_subnet_compatibility(
                 logger,
                 msg.ha_external_pool_control_plane_subnet_msg(
                     str(external_pool), str(control_plane_network), entry_field
+                ),
+            )
+        if (
+            gateway is not None
+            and parsed_external
+            and parsed_external[0] <= gateway <= parsed_external[1]
+        ):
+            record_error(
+                errors,
+                logger,
+                msg.ha_external_pool_gateway_msg(
+                    str(external_pool), str(gateway), str(control_plane_network), entry_field
                 ),
             )
 
@@ -648,6 +681,7 @@ def validate_deployed_cluster_ha(
             control_plane_network,
             errors,
             logger,
+            _subnet_gateways(input_project_dir).get(control_plane_network),
         )
     return errors
 

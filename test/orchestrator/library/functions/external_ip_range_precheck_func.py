@@ -85,6 +85,19 @@ _COMMANDS: dict[str, str] = {
 }
 
 
+def _free_flat_pool(admin_subnet: ipaddress.IPv4Network, avoid_ips: set[int]) -> str | None:
+    """Return the first aligned /29 inside ``admin_subnet`` that holds none of ``avoid_ips``."""
+    first = int(admin_subnet.network_address) + 8
+    for network_int in range(first - first % 8, int(admin_subnet.broadcast_address) - 8, 8):
+        candidate = ipaddress.ip_network((network_int, 29))
+        if not candidate.subnet_of(admin_subnet):
+            continue
+        members = range(int(candidate.network_address), int(candidate.broadcast_address) + 1)
+        if not avoid_ips.intersection(members):
+            return str(candidate)
+    return None
+
+
 def _skip(reason: str) -> dict:
     """Return a skip result compatible with verify_precheck_input / verify_pxeboot."""
     return runtime_result(True, reason, [("Reason", reason)], skipped=True)
@@ -450,7 +463,7 @@ def check_external_ip_range_overlap_rejected(host) -> dict[str, Any]:
 
         if dhcp_range_str and "-" in dhcp_range_str:
             dhcp_start = dhcp_range_str.split("-")[0].strip()
-            overlap_cidr = f"{dhcp_start}/30"
+            overlap_cidr = str(ipaddress.ip_network(f"{dhcp_start}/30", strict=False))
             modified = copy.deepcopy(config)
             for c in modified.get("service_k8s_cluster", []):
                 if isinstance(c, dict) and c.get("deployment") is True:
@@ -692,6 +705,14 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
                 avoid_ips.add(int(ipaddress.IPv4Address(oim_ip)))
             except (ValueError, TypeError):
                 pass
+        for net_item in network_spec.get("Networks", []):
+            admin = net_item.get("admin_network", {}) if isinstance(net_item, dict) else {}
+            if isinstance(admin, dict) and admin.get("router"):
+                try:
+                    avoid_ips.add(int(ipaddress.IPv4Address(str(admin["router"]).strip())))
+                except ValueError:
+                    pass
+                break
         if dhcp_start_ip and dhcp_end_ip:
             try:
                 ds = int(ipaddress.IPv4Address(dhcp_start_ip))
@@ -700,23 +721,7 @@ def check_external_ip_range_flat_mode_placement(host) -> dict[str, Any]:
             except (ValueError, TypeError):
                 pass
 
-        inside_range = None
-        for host_int in range(
-            int(admin_subnet.network_address) + 2,
-            int(admin_subnet.broadcast_address) - 8,
-            8,
-        ):
-            candidate = ipaddress.ip_network((host_int, 29))
-            if not candidate.subnet_of(admin_subnet):
-                continue
-            candidate_ips = set(range(
-                int(candidate.network_address),
-                int(candidate.broadcast_address) + 1,
-            ))
-            if candidate_ips & avoid_ips:
-                continue
-            inside_range = str(candidate)
-            break
+        inside_range = _free_flat_pool(admin_subnet, avoid_ips)
 
         if inside_range:
             modified_a = copy.deepcopy(config)

@@ -402,6 +402,7 @@ def _validate_k8s_networks(
                         str(pod_external) if pod_external else "",
                     ),
                 )
+        _check_pool_settings(cluster_name, cluster, external_range_entries(cluster), errors, logger)
         parsed_ranges: dict[str, AddressRange] = {}
         for field, parsed in (
             ("k8s_service_addresses", service_network),
@@ -463,6 +464,42 @@ def _validate_k8s_networks(
                     errors,
                     logger,
                 )
+
+
+def _check_pool_settings(
+    cluster_name: str,
+    cluster: dict[str, Any],
+    entries: list[tuple[str, Any]],
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Reject host bits in an address CIDR, duplicate pool names and more than one automatic pool."""
+    for field, text in entries:
+        if not (isinstance(text, str) and "/" in text and parse_ipv4_range_or_cidr(text)):
+            continue
+        if _strict_ipv4_network(text.strip()) is None:
+            canonical = ipaddress.ip_network(text.strip(), strict=False)
+            record_error(
+                errors,
+                logger,
+                msg.omnia_external_pool_host_bits_msg(cluster_name, field, text, str(canonical)),
+            )
+    pools = cluster.get("pod_external_ip_ranges")
+    if not isinstance(pools, list):
+        return
+    names = [pool["name"] for pool in pools if isinstance(pool, dict) and isinstance(pool.get("name"), str)]
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        record_error(errors, logger, msg.omnia_external_pool_duplicate_name_msg(cluster_name, duplicates))
+    automatic = [
+        str(pool.get("name", index + 1))
+        for index, pool in enumerate(pools)
+        if isinstance(pool, dict) and pool.get("auto_assign", index == 0) is True
+    ]
+    if len(automatic) > 1:
+        record_error(
+            errors, logger, msg.omnia_external_pool_multiple_auto_assign_msg(cluster_name, automatic)
+        )
 
 
 def _check_external_range(

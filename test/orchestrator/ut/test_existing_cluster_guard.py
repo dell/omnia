@@ -41,7 +41,7 @@ MULTI_MARKER = "layout: ipv4\nadvertisement_mode: bgp\n"
 
 
 def test_marker_parsing_and_legacy_default():
-    """ORCH_UT_411: An empty or unrecognised marker is the legacy flat cluster."""
+    """ORCH_UT_411 (TC-UT-009): An empty or unrecognised marker is the legacy flat cluster."""
     assert guard.parse_marker("") == ("ipv4", "l2")
     assert guard.parse_marker(None) == ("ipv4", "l2")
     assert guard.parse_marker("garbage\nlayout: unknown\nadvertisement_mode: x\n") == ("ipv4", "l2")
@@ -65,12 +65,12 @@ def test_endpoint_mode_maps_to_advertisement_mode():
     ],
 )
 def test_matching_or_new_clusters_are_not_blocked(markers, mode):
-    """ORCH_UT_413: New deployments, new nodes and matching clusters pass."""
+    """ORCH_UT_413 (TC-UT-009): New deployments, new nodes and matching clusters pass."""
     assert guard.find_conflicts(markers, "ipv4", mode) == []
 
 
 def test_flat_cluster_grown_into_a_second_subnet_is_blocked():
-    """ORCH_UT_414 (AC-020): A flat cluster, recorded or legacy, conflicts with multi-subnet."""
+    """ORCH_UT_414 (TC-UT-009, AC-020): A flat cluster, recorded or legacy, conflicts with multi-subnet."""
     markers = {"192.0.2.11": "", "192.0.2.12": FLAT_MARKER, "198.51.100.5": None}
     conflicts = guard.find_conflicts(markers, "ipv4", "bgp")
     assert len(conflicts) == 2
@@ -79,7 +79,7 @@ def test_flat_cluster_grown_into_a_second_subnet_is_blocked():
 
 
 def test_multi_subnet_cluster_run_as_flat_and_layout_mismatch_are_blocked():
-    """ORCH_UT_415 (AC-020): The reverse mode change and a node-name layout change conflict."""
+    """ORCH_UT_415 (TC-UT-009, AC-020): The reverse mode change and a node-name layout change conflict."""
     assert guard.find_conflicts({"192.0.2.11": MULTI_MARKER}, "ipv4", "l2")
     hostname_marker = "layout: hostname\nadvertisement_mode: bgp\n"
     conflicts = guard.find_conflicts({"192.0.2.11": hostname_marker}, "ipv4", "bgp")
@@ -132,7 +132,7 @@ def test_first_boot_records_the_mode_in_the_marker(template):
 
 
 def test_joined_node_without_a_marker_is_inconclusive_but_a_new_node_is_not():
-    """ORCH_UT_432 (NFR-6): cluster state with no marker stops the run; a node with neither passes."""
+    """ORCH_UT_432 (TC-UT-009, NFR-6): cluster state with no marker stops the run; a node with neither passes."""
     markers = {"192.0.2.11": None, "192.0.2.12": None, "192.0.2.13": FLAT_MARKER}
     conflicts = guard.find_conflicts(markers, "ipv4", "l2", joined={"192.0.2.11"})
     assert conflicts == ["192.0.2.11: already joined the cluster but has no marker, so its mode cannot be determined"]

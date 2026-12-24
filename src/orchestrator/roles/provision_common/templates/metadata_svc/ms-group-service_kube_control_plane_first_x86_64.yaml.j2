@@ -505,6 +505,11 @@
 {% for pool in metallb_pools %}
               - {{ pool.name }}
 {% endfor %}
+{% if k8s_workers_outside_control_plane | default(false) | bool %}
+              nodeSelectors:
+              - matchLabels:
+                  node-role.kubernetes.io/control-plane: ""
+{% endif %}
 {% endif %}
 
 {% for pv_entry in metadata_svc_groups_dict[functional_group_name].powervault_scripts | default([], true) %}

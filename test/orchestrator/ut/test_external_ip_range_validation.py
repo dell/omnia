@@ -17,15 +17,15 @@
 Story: ER-ORCH-012-external-ip-range-validation
 Parent issue: #6125
 ER test-plan cases:
-  TC-UT-008  pod_external_ip_range: disjoint, list-value, overlap-DHCP, overlap-mapped-node
+  TC-UT-008  pod_external_ip_ranges: disjoint, list-value, overlap-DHCP, overlap-mapped-node
   TC-UT-012  Overlap checks: pod/service CIDR
   TC-UT-013  Boundary cases: adjacent, /32, host-bits, equal-to-subnet, supernet
 
-NOT YET COVERED (validator does not implement these checks):
+NOT YET COVERED (validator does not implement this check):
   TC-UT-012  overlap with declared BGP network (V823) — the validator only compares
              the external range against OIM, mapped-node and DHCP addresses, not
              against declared admin subnets themselves.
-  TC-UT-013  gateway address conflict — no gateway-overlap check exists in the validator.
+  TC-UT-013  gateway address conflict — covered in test_pod_external_pools_validation.py (ORCH_UT_627).
 
 NOTE: These tests give one pool with one address entry and keep every check the single range had.
 """
@@ -237,8 +237,8 @@ class TestPodExternalIpRangeFormat:
         assert "192.168.10.100-192.168.10.150" in combined, (
             f"Error must name the DHCP range '192.168.10.100-192.168.10.150': {errors}"
         )
-        assert "pod_external_ip_range" in combined, (
-            f"Error must name the field 'pod_external_ip_range': {errors}"
+        assert "pod_external_ip_ranges" in combined, (
+            f"Error must name the field 'pod_external_ip_ranges': {errors}"
         )
 
     def test_range_containing_mapped_node_ip_rejected(self, tmp_path):
@@ -256,8 +256,8 @@ class TestPodExternalIpRangeFormat:
         assert "192.168.10.10" in combined, (
             f"Error must name the conflicting node address '192.168.10.10': {errors}"
         )
-        assert "pod_external_ip_range" in combined, (
-            f"Error must name the field 'pod_external_ip_range': {errors}"
+        assert "pod_external_ip_ranges" in combined, (
+            f"Error must name the field 'pod_external_ip_ranges': {errors}"
         )
 
     def test_range_containing_oim_ip_rejected(self, tmp_path):
@@ -277,8 +277,8 @@ class TestPodExternalIpRangeFormat:
         assert "192.168.10.1" in combined, (
             f"Error must name the conflicting OIM address '192.168.10.1': {errors}"
         )
-        assert "pod_external_ip_range" in combined, (
-            f"Error must name the field 'pod_external_ip_range': {errors}"
+        assert "pod_external_ip_ranges" in combined, (
+            f"Error must name the field 'pod_external_ip_ranges': {errors}"
         )
 
 
@@ -304,8 +304,8 @@ class TestPodExternalIpRangeOverlapChecks:
         assert "k8s_pod_network_cidr" in combined, (
             f"Error must name the conflicting field 'k8s_pod_network_cidr': {errors}"
         )
-        assert "pod_external_ip_range" in combined, (
-            f"Error must name the field 'pod_external_ip_range': {errors}"
+        assert "pod_external_ip_ranges" in combined, (
+            f"Error must name the field 'pod_external_ip_ranges': {errors}"
         )
 
     def test_overlapping_service_cidr_rejected(self, tmp_path):
@@ -322,8 +322,8 @@ class TestPodExternalIpRangeOverlapChecks:
         assert "k8s_service_addresses" in combined, (
             f"Error must name the conflicting field 'k8s_service_addresses': {errors}"
         )
-        assert "pod_external_ip_range" in combined, (
-            f"Error must name the field 'pod_external_ip_range': {errors}"
+        assert "pod_external_ip_ranges" in combined, (
+            f"Error must name the field 'pod_external_ip_ranges': {errors}"
         )
 
     def test_disjoint_from_pod_and_service_cidr_passes(self, tmp_path):
@@ -338,26 +338,12 @@ class TestPodExternalIpRangeOverlapChecks:
         )
         assert not errors, f"Expected no errors for disjoint ranges, got: {errors}"
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "FR-3 host-bits rejection not yet implemented in the validator. "
-            "The validator currently normalises 192.168.10.5/24 to 192.168.10.0/24 silently "
-            "instead of emitting a canonical-form error. This test documents the gap; "
-            "it must be promoted to a passing test when the product fix lands."
-        ),
-    )
     def test_cidr_with_host_bits_rejected(self, tmp_path):
         """TC-UT-012 (d): CIDR with host bits set is rejected; canonical form shown.
 
         192.168.10.5/24 has host bits set; the canonical network is 192.168.10.0/24.
         FR-3 requires the validator to reject this input and name the canonical
         network in the error ('expected 192.168.10.0/24').
-
-        KNOWN GAP: The current validator normalises the host-bits CIDR silently
-        instead of rejecting it.  This xfail documents the missing product behaviour;
-        see issue #6125.
         """
         from module_utils.orchestrator_validation.validators.omnia_config_validator import (  # pylint: disable=import-outside-toplevel
             _strict_ipv4_network,
@@ -379,8 +365,8 @@ class TestPodExternalIpRangeOverlapChecks:
         assert "192.168.10.0/24" in combined, (
             f"Error must show the canonical network '192.168.10.0/24': {errors}"
         )
-        assert "pod_external_ip_range" in combined, (
-            f"Error must name the field 'pod_external_ip_range': {errors}"
+        assert "pod_external_ip_ranges" in combined, (
+            f"Error must name the field 'pod_external_ip_ranges': {errors}"
         )
 
     def test_pod_and_service_cidr_overlap_both_reported(self, tmp_path):
@@ -406,7 +392,7 @@ class TestPodExternalIpRangeOverlapChecks:
 
 
 class TestPodExternalIpRangeBoundaryCases:
-    """ORCH_UT_535: boundary inputs for pod_external_ip_range."""
+    """ORCH_UT_535: boundary inputs for pod_external_ip_ranges."""
 
     def test_pool_equal_to_declared_node_subnet_rejected(self, tmp_path):
         """TC-UT-013 (a): pool matching a declared node subnet overlaps mapped IPs."""
@@ -492,8 +478,8 @@ class TestPodExternalIpRangeBoundaryCases:
         assert "192.168.10.10" in combined, (
             f"Error must name the conflicting node address '192.168.10.10': {errors}"
         )
-        assert "pod_external_ip_range" in combined, (
-            f"Error must name the field 'pod_external_ip_range': {errors}"
+        assert "pod_external_ip_ranges" in combined, (
+            f"Error must name the field 'pod_external_ip_ranges': {errors}"
         )
 
     def test_pool_supernet_of_declared_subnet_produces_errors(self, tmp_path):
@@ -533,8 +519,8 @@ class TestPodExternalIpRangeBoundaryCases:
         assert "k8s_service_addresses" in combined, (
             f"Error must name the conflicting field 'k8s_service_addresses': {errors}"
         )
-        assert "pod_external_ip_range" in combined, (
-            f"Error must name the field 'pod_external_ip_range': {errors}"
+        assert "pod_external_ip_ranges" in combined, (
+            f"Error must name the field 'pod_external_ip_ranges': {errors}"
         )
 
     def test_parse_ipv4_range_or_cidr_valid_cidr(self):
@@ -587,4 +573,4 @@ class TestPodExternalIpRangeBoundaryCases:
         )
         combined = " ".join(errors)
         assert "k8s_service_addresses" in combined, "Error must reference service CIDR field"
-        assert "pod_external_ip_range" in combined, "Error must name the external pool field"
+        assert "pod_external_ip_ranges" in combined, "Error must name the external pool field"

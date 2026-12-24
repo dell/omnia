@@ -20,6 +20,7 @@ the pool list required, and the speaker-side BGP session check.
 """
 
 import importlib.util
+import ipaddress
 import os
 import re
 import stat
@@ -45,6 +46,7 @@ from .test_metallb_bgp import (
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PLUGINS = REPO_ROOT / "src" / "orchestrator" / "plugins"
+ORCHESTRATOR_ROLES = REPO_ROOT / "src" / "orchestrator" / "roles"
 sys.path.insert(0, str(PLUGINS))
 
 from module_utils import metallb_bgp as bgp  # noqa: E402  # pylint: disable=C0413,C0411
@@ -435,3 +437,180 @@ def test_session_check_rejects_an_invalid_plan_line_for_the_node(tmp_path, line)
     """ORCH_UT_612: a malformed rack or ToR value for this node stops the check instead of reaching FRR."""
     result, _ = _run_script(tmp_path, "10.40.2.114", ["10.40.2.1"], line + "\n")
     assert result.returncode == 1 and "invalid line" in result.stderr
+
+
+SELECTOR = [{"matchLabels": {"node-role.kubernetes.io/control-plane": ""}}]
+
+
+@pytest.mark.parametrize("flag", ["True", True])
+def test_flat_l2_advertisement_is_limited_to_control_planes_when_workers_are_outside(flag):
+    """ORCH_UT_613 (AC-024): workers outside the control-plane subnet leave only masters to announce."""
+    rendered = _render_first_cp(
+        FIRST_CP, metallb_pools=POOLS, k8s_workers_outside_control_plane=flag
+    )
+    advertisement = yaml.safe_load(_section(rendered, "/tmp/l2advertisement.yaml"))
+    assert advertisement["spec"]["nodeSelectors"] == SELECTOR
+    assert advertisement["spec"]["ipAddressPools"] == ["main", "reserved"]
+
+
+@pytest.mark.parametrize("extra", [{}, {"k8s_workers_outside_control_plane": "False"}])
+def test_flat_l2_advertisement_is_unchanged_when_all_nodes_share_the_subnet(extra):
+    """ORCH_UT_614 (AC-006): without workers outside the subnet the L2Advertisement has no selector."""
+    pools = [
+        {"name": "pod-external", "addresses": ["10.40.2.201-10.40.2.220"], "auto_assign": True}
+    ]
+    rendered = _render_first_cp(FIRST_CP, metallb_pools=pools, **extra)
+    assert _section(rendered, "/tmp/l2advertisement.yaml") == SINGLE_L2_TEXT
+
+
+def test_multi_subnet_mode_writes_no_l2_advertisement():
+    """ORCH_UT_615: BGP mode has no L2Advertisement, whatever the worker layout."""
+    rendered = _render_first_cp(
+        FIRST_CP,
+        metallb_pools=POOLS,
+        k8s_api_endpoint_mode="haproxy",
+        k8s_workers_outside_control_plane="True",
+    )
+    assert "l2advertisement.yaml" not in rendered and "L2Advertisement" not in rendered
+
+
+def _outside_flag(rows, control_plane_cidr):
+    """Evaluate the k8s_workers_outside_control_plane fact expression of the k8s_config role."""
+    tasks = yaml.safe_load(
+        (ORCHESTRATOR_ROLES / "k8s_config" / "tasks" / "create_k8s_config_nfs.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    task = next(
+        t
+        for t in tasks
+        if t.get("name") == "Check whether Kubernetes workers sit outside the control-plane subnet"
+    )
+    expression = task["ansible.builtin.set_fact"]["k8s_workers_outside_control_plane"]
+    environment = Environment(
+        autoescape=False, trim_blocks=True
+    )  # nosec CWE-116 — renders a fact expression
+    environment.tests["match"] = lambda value, pattern: re.match(pattern, str(value)) is not None
+    environment.filters["ansible.utils.ipaddr"] = lambda value, network: (
+        str(value) if ipaddress.ip_address(value) in ipaddress.ip_network(network) else False
+    )
+    rendered = environment.from_string(expression).render(
+        pxe_data_for_cidr={"list": rows}, k8s_control_plane_cidr=control_plane_cidr
+    )
+    return rendered.strip()
+
+
+def test_outside_flag_follows_the_worker_addresses():
+    """ORCH_UT_616 (AC-024): the fact is True only when a worker lies outside the control-plane subnet."""
+    cp = "service_kube_control_plane_first_rhel_10_2_x86_64"
+    worker = "service_kube_node_rhel_10_2_x86_64"
+    same = [
+        {"FUNCTIONAL_GROUP_NAME": cp, "ADMIN_IP": "10.40.2.113"},
+        {"FUNCTIONAL_GROUP_NAME": worker, "ADMIN_IP": "10.40.2.114"},
+    ]
+    elsewhere = same + [{"FUNCTIONAL_GROUP_NAME": worker, "ADMIN_IP": "10.40.3.122"}]
+    assert _outside_flag(same, "10.40.2.0/24") == "False"
+    assert _outside_flag(elsewhere, "10.40.2.0/24") == "True"
+    assert _outside_flag([same[0]], "10.40.2.0/24") == "False"
+
+
+SPEC = {
+    "Networks": [
+        {
+            "admin_network": {
+                "subnet": "10.40.1.0",
+                "netmask_bits": "24",
+                "additional_subnets": [
+                    {"subnet": "10.40.2.0", "netmask_bits": "24"},
+                    {"subnet": "10.40.3.0", "netmask_bits": "24"},
+                ],
+            }
+        }
+    ]
+}
+CP_GROUP = "service_kube_control_plane_first_rhel_10_2_x86_64"
+WK_GROUP = "service_kube_node_rhel_10_2_x86_64"
+
+
+def _lab_rows(*worker_ips):
+    rows = [{"EXPECTED_FUNCTIONAL_GROUP": CP_GROUP, "ADMIN_IP": "10.40.2.113", "HOSTNAME": "cp"}]
+    return rows + [
+        {"EXPECTED_FUNCTIONAL_GROUP": WK_GROUP, "ADMIN_IP": ip, "HOSTNAME": f"w{n}"}
+        for n, ip in enumerate(worker_ips)
+    ]
+
+
+def test_fvt_workers_outside_the_control_plane_subnet():
+    """ORCH_UT_617: the lab check decides from the mapping and network_spec whether the selector applies."""
+    fvt = _fvt()
+    assert fvt.workers_outside_control_plane(_lab_rows("10.40.2.114"), SPEC) is False
+    assert fvt.workers_outside_control_plane(_lab_rows("10.40.2.114", "10.40.3.122"), SPEC) is True
+
+
+def _announcer_cluster(monkeypatch, selectors, announced):
+    fvt = _fvt()
+    rows = _lab_rows("10.40.2.114", "10.40.3.122")
+    monkeypatch.setattr(fvt, "_context", lambda host: ({"network_spec": SPEC}, rows, {}, {}))
+    nodes = [
+        {"metadata": {"name": "10.40.2.113", "labels": {fvt.CONTROL_PLANE_LABEL: ""}}},
+        {"metadata": {"name": "10.40.2.114", "labels": {}}},
+    ]
+    service = {
+        "metadata": {"namespace": "ns", "name": "svc"},
+        "spec": {"type": "LoadBalancer"},
+    }
+    events = {
+        "items": [
+            {
+                "involvedObject": {"namespace": "ns", "name": "svc"},
+                "message": f'announcing from node "{announced}" with protocol "layer2"',
+                "lastTimestamp": "2026-12-24T10:00:00Z",
+            }
+        ]
+    }
+    answers = {
+        "metallb_l2_advertisements": {
+            "items": [{"metadata": {"name": "default"}, "spec": {"nodeSelectors": selectors}}]
+        },
+        "kubernetes_nodes": {"items": nodes},
+        "metallb_svc_lb": {"items": [service]},
+        "metallb_node_assigned_events": events,
+    }
+    monkeypatch.setattr(
+        fvt,
+        "remote_json",
+        lambda host, control, command: answers[
+            next(key for key, value in fvt.PXEBOOT_COMMANDS.items() if value == command)
+        ],
+    )
+    return fvt
+
+
+def test_fvt_l2_announcer_check_passes_for_a_selector_and_a_master_announcer(monkeypatch):
+    """ORCH_UT_618 (TC-FVT-024): selector present and the service announced from a master passes."""
+    fvt = _announcer_cluster(monkeypatch, SELECTOR, "10.40.2.113")
+    assert fvt.check_metallb_l2_announcers(None)["success"] is True
+
+
+def test_fvt_l2_announcer_check_names_a_missing_selector_and_a_worker_announcer(monkeypatch):
+    """ORCH_UT_619 (TC-FVT-024): no selector, or a worker as announcer, fails and names the cause."""
+    fvt = _announcer_cluster(monkeypatch, None, "10.40.2.114")
+    error = fvt.check_metallb_l2_announcers(None)["error"]
+    assert "not limited to control-plane nodes" in error and "10.40.2.114" in error
+
+
+def test_fvt_declared_speaker_count_reads_the_node_of_each_speaker_map():
+    """ORCH_UT_624: the lab helper counts mapped nodes from the {node, bgp_id} speaker maps, by IP or hostname."""
+    helpers = importlib.import_module("library.functions._kubernetes_helpers")
+    rows = [
+        {"ADMIN_IP": "10.40.2.114", "HOSTNAME": "w1"},
+        {"ADMIN_IP": "10.40.3.122", "HOSTNAME": "w2"},
+        {"ADMIN_IP": "10.40.3.123", "HOSTNAME": "w3"},
+    ]
+    spec = {
+        "k8s_bgp": {
+            "speakers": [{"node": "10.40.2.114", "bgp_id": ""}, {"node": "w2", "bgp_id": ""}]
+        }
+    }
+    assert helpers.declared_speaker_count(rows, spec) == 2
+    assert helpers.declared_speaker_count(rows, {}) == 0
