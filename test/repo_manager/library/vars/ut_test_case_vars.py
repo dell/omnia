@@ -1112,6 +1112,17 @@ UT_TEST_CASE_IDS = {
             570: "test_all_plays_use_localhost_or_local_connection",
         },
     ),
+    # ── Catalog context halt ────────────────────────────────────────────────
+    **_class_cases(
+        "test_catalog_context_halt.py",
+        "CatalogContextHaltTests",
+        {
+            586: "test_later_context_does_not_run_after_a_failed_context",
+            587: "test_every_context_after_the_failed_one_is_skipped",
+            588: "test_summary_is_failed_and_lists_the_skipped_context_as_remaining",
+            589: "test_all_contexts_run_when_none_fails",
+        },
+    ),
 }
 
 

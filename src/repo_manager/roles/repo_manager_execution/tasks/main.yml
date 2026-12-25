@@ -74,14 +74,15 @@
 
 # include_tasks loops are intentionally sequential. Do not replace this with an
 # asynchronous loop: every artifact for one OS version must finish before the
-# next version begins.
+# next version begins. Do not put a condition on the halt flag here: the loop is
+# expanded before any context runs, so execute_catalog_context.yml checks the
+# flag itself when each context starts.
 - name: Execute catalog contexts sequentially
   ansible.builtin.include_tasks: execute_catalog_context.yml
   loop: "{{ catalog_execution_contexts }}"
   loop_control:
     loop_var: execution_context
     label: "{{ execution_context.context_id }}"
-  when: not (catalog_execution_halted | bool)
 
 - name: Set aggregate Repo Manager status
   ansible.builtin.set_fact:
