@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- PowerScale boot store over verified HTTPS. Before Boot Service configurations are
+  published, `verify_powerscale_boot_store.yml` requires `build_status.yml` to record the
+  PowerScale CA the images were built with (`ca_sha256`), requires the verified bundle on the
+  OIM to be that bundle, re-verifies PowerScale (chain, dates, SAN and the TLS 1.2 / cipher /
+  key / signature profile of iPXE) and makes sure the served iPXE embeds it.
+- `custom_ipxe` embeds every certificate of the PowerScale CA bundle as an additional trust
+  anchor (`IPXE_TRUST_CA`, one file per certificate), includes it in the release fingerprint and
+  verifies it in every served binary (`verify_ipxe_root.py --extra-fp`).
+
 ### Changed
 - Provisioned RHEL-family nodes boot with SELinux enabled in Permissive mode
   (`selinux=1 enforcing=0`) instead of `selinux=0 apparmor=0`. The defaults

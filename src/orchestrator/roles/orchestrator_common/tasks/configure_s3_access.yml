@@ -18,6 +18,9 @@
 # The build_status.yml provides:
 #   - s3_configurations.endpoint_url  (S3 endpoint used by image_build_manager)
 #   - s3_configurations.bucket        (S3 bucket containing boot images)
+#   - s3_configurations.provider      (minio | powerscale)
+#   - s3_configurations.ca_sha256 / ca_fingerprints (PowerScale: the boot store
+#     CA the images were built with; see verify_powerscale_boot_store.yml)
 #
 # This task bridges build_status.yml into facts used by:
 #   1. s3_configurations  (dict with endpoint_url + bucket)
@@ -116,8 +119,11 @@
 - name: Set s3_configurations from build_status
   ansible.builtin.set_fact:
     s3_configurations:
-      endpoint_url: "{{ _build_status.s3_configurations.endpoint_url }}"
+      provider: "{{ _build_status.s3_configurations.provider | default('') }}"
+      endpoint_url: "{{ _build_status.s3_configurations.endpoint_url | regex_replace('/+$', '') }}"
       bucket: "{{ _build_status.s3_configurations.bucket | default('boot-images') }}"
+      ca_sha256: "{{ _build_status.s3_configurations.ca_sha256 | default('') }}"
+      ca_fingerprints: "{{ _build_status.s3_configurations.ca_fingerprints | default([]) }}"
     build_status: "{{ _build_status }}"
   when: _build_status_stat.stat.exists
 
