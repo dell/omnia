@@ -28,7 +28,18 @@
 
 {% else %}
 
+      [sssd]
+      services = nss, pam, autofs
+      domains = default
+      enable_files_domain = false
+
+      [nss]
+      homedir_substring = /home
+
+      [pam]
+
       [domain/default]
+      enumerate = true
       id_provider = ldap
       autofs_provider = ldap
       auth_provider = ldap
