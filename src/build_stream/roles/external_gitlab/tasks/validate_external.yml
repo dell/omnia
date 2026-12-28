@@ -31,6 +31,18 @@
       {{ ((gitlab_external_url | default('')) ~ (gitlab_project_namespace | default('')) ~ (gitlab_project_name | default('')))
          is search('\\{\\{|\\{%|\\{#') }}
 
+- name: Resolve the Runner mode and the canonical routing policy (ER-BSM-005 FR-1)
+  runner_routing_policy:
+    gitlab_mode: "{{ gitlab_mode | default('') }}"
+    runner_mode: "{{ gitlab_runner_mode | default('', true) | string }}"
+    tags: "{{ gitlab_runner_tags | default([], true) }}"
+  register: _egl_policy_result
+
+- name: Remember the routing policy shared by registration, preflight and rendering
+  ansible.builtin.set_fact:
+    _egl_policy: "{{ _egl_policy_result.policy }}"
+    _egl_runner_mode: "{{ _egl_policy_result.policy.runner_mode }}"
+
 - name: Validate external mode prerequisites
   ansible.builtin.assert:
     that:
@@ -82,8 +94,14 @@
     token: "{{ gitlab_api_token }}"
     namespace: "{{ gitlab_project_namespace }}"
     ca_cert_path: "{{ _egl_ca }}"
+    runner_mode: "{{ _egl_runner_mode }}"
   register: _egl_validation
   no_log: true
+
+- name: Warn about additional personal access token scopes
+  ansible.builtin.debug:
+    msg: "{{ item }}"
+  loop: "{{ _egl_validation.warnings_list | default([]) }}"
 
 - name: Remember validated namespace and token expiry
   ansible.builtin.set_fact:
@@ -96,3 +114,25 @@
   when:
     - _egl_pat_expires_at | length > 0
     - (_egl_pat_expires_at | to_datetime('%Y-%m-%d') - now()).days < 30
+
+- name: Report the selected Runner placement and routing policy
+  ansible.builtin.debug:
+    msg: >-
+      GitLab mode external, Runner mode {{ _egl_runner_mode }}, {{ _egl_policy.tag_count }} routing tag(s),
+      untagged jobs {{ 'accepted' if _egl_policy.run_untagged else 'rejected' }}, policy {{ _egl_policy.fingerprint }}.
+
+- name: Create a private directory for the rendered CI documents
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: omnia_ci_routing_
+  register: _egl_ci_render_dir
+
+# Rendering and coverage validation of the complete CI set happen before any
+# GitLab or OIM mutation, so an invalid policy never activates (ER-BSM-005 FR-4, FR-5).
+- name: Render the routing tags into the managed CI documents and validate coverage
+  render_ci_routing:
+    src_dir: "{{ external_gitlab_ci_source_dir }}"
+    files: "{{ external_gitlab_ci_files }}"
+    dest_dir: "{{ _egl_ci_render_dir.path }}"
+    tags: "{{ _egl_policy.tags }}"
+  register: _egl_ci_render

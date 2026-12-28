@@ -1,0 +1,103 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-SECRETS-001.5, CG-SECRETS-001.7, CG-CERT-001.1,
+# CG-CICD-001.2, CG-LOGGING-001.2
+# ****
+---
+# FR-2: one locked, protected, project-scoped Runner with exactly the canonical
+# tags and run_untagged false for a non-empty policy (HLD D6, D7, D13). The
+# journal is the ownership authority; the token never leaves memory except into
+# the 0600 Runner configuration.
+- name: Check the local Runner configuration
+  ansible.builtin.stat:
+    path: "{{ oim_runner_config_file }}"
+  register: _ogr_config_stat
+
+- name: Read the authentication token of the existing local configuration
+  ansible.builtin.slurp:
+    src: "{{ oim_runner_config_file }}"
+  register: _ogr_config_raw
+  when: _ogr_config_stat.stat.exists
+  no_log: true
+
+- name: Keep the existing token in memory only
+  ansible.builtin.set_fact:
+    _ogr_local_token: >-
+      {{ (_ogr_config_raw.content | b64decode | regex_search('token = "(glrt-[A-Za-z0-9_.-]+)"', '\1')
+          | default([''], true) | first) if _ogr_config_stat.stat.exists else '' }}
+  no_log: true
+
+- name: Create or reconcile the owned project Runner record
+  oim_runner_record:
+    url: "{{ _egl_url }}"
+    token: "{{ gitlab_api_token }}"
+    ca_cert_path: "{{ _egl_ca }}"
+    project_id: "{{ _egl_project_id }}"
+    description: "{{ oim_runner_description }}"
+    tags: "{{ _egl_policy.tags }}"
+    access_level: "{{ oim_runner_access_level }}"
+    owned_ids: "{{ _ogr_owned_runner_ids }}"
+    local_token: "{{ _ogr_local_token }}"
+  register: _ogr_record
+  failed_when: false
+  no_log: true
+
+- name: Fail closed on an unowned Runner collision
+  ansible.builtin.fail:
+    msg: "{{ oim_runner_unowned_collision_msg }}"
+  when: _ogr_record.failure_class | default('') == 'unowned_collision'
+
+- name: Fail with the sanitized Runner record error
+  ansible.builtin.fail:
+    msg: "{{ _ogr_record.msg | default('OIM Runner record reconciliation failed.') }}"
+  when: _ogr_record.runner_id is not defined
+
+- name: Keep the Runner identity and token for the runtime configuration
+  ansible.builtin.set_fact:
+    _egl_oim_runner_id: "{{ _ogr_record.runner_id | string }}"
+    _ogr_runner_created: "{{ _ogr_record.action == 'created' }}"
+    _ogr_runner_previous: "{{ _ogr_record.previous }}"
+    _ogr_runner_token: "{{ _ogr_record.token if _ogr_record.action == 'created' else _ogr_local_token }}"
+  no_log: true
+
+- name: Record the owned Runner and its policy fingerprint
+  ansible.builtin.include_role:
+    name: external_gitlab
+    tasks_from: record.yml
+  vars:
+    _egl_res:
+      type: oim_runner
+      id: "{{ _egl_oim_runner_id }}"
+      action: "{{ 'created' if _ogr_runner_created | bool else 'reconciled' }}"
+      state: applied
+      fingerprint: "{{ _egl_policy.fingerprint }}"
+
+- name: Drop owned Runner IDs that no longer exist in GitLab
+  ansible.builtin.include_role:
+    name: external_gitlab
+    tasks_from: forget.yml
+  vars:
+    _egl_res: {type: oim_runner, id: "{{ item }}"}
+  loop: "{{ (_ogr_record.deleted_ids + _ogr_record.stale_ids) | map('string') | list }}"
+
+- name: Report the Runner record
+  ansible.builtin.debug:
+    msg: >-
+      OIM Runner {{ _egl_oim_runner_id }} {{ _ogr_record.action }}
+      ({{ _ogr_record.drift | join(', ') if _ogr_record.drift else 'no drift' }};
+      policy {{ _egl_policy.fingerprint }}, {{ _egl_policy.tag_count }} tag(s), access level
+      {{ oim_runner_access_level }}, locked).

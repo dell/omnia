@@ -1,0 +1,65 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-DOCKER-001.6, CG-DEPS-001.1, CG-INPUT-001.3
+# ****
+---
+# Supply chain (NFR-3): the Runner, helper and default job images are pulled by
+# version and digest into the account's rootless storage from their public
+# registries (connected OIM hosts only, UC-9 is post-MVP). Jobs then use
+# pull_policy "never", which can never replace a pinned digest (RTI-5).
+- name: Gather the OIM architecture
+  ansible.builtin.setup:
+    gather_subset: ["!all", "min"]
+
+- name: Resolve the pinned helper image for the OIM architecture
+  ansible.builtin.set_fact:
+    _ogr_helper_image: >-
+      {{ oim_runner_helper_registry }}:{{ _ogr_arch }}-{{ oim_runner_helper_version }}@{{ oim_runner_helper_digests[_ogr_arch] }}
+  vars:
+    _ogr_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'x86_64' }}"
+
+- name: List the pinned images
+  ansible.builtin.set_fact:
+    _ogr_images: ["{{ oim_runner_image }}", "{{ oim_runner_job_image }}", "{{ _ogr_helper_image }}"]
+
+- name: Check which pinned images are present for the Runner account
+  ansible.builtin.command:
+    argv: [runuser, -u, "{{ oim_runner_account }}", --, podman, image, exists, "{{ item }}"]
+    chdir: "{{ oim_runner_home }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ _ogr_runtime_dir }}"
+    HOME: "{{ oim_runner_home }}"
+  loop: "{{ _ogr_images }}"
+  register: _ogr_image_exists
+  changed_when: false
+  failed_when: _ogr_image_exists.rc not in [0, 1]
+
+- name: Pull missing pinned images as the Runner account
+  ansible.builtin.command:
+    argv: [runuser, -u, "{{ oim_runner_account }}", --, podman, pull, --quiet, "{{ item.item }}"]
+    chdir: "{{ oim_runner_home }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ _ogr_runtime_dir }}"
+    HOME: "{{ oim_runner_home }}"
+  loop: "{{ _ogr_image_exists.results | selectattr('rc', 'equalto', 1) | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  register: _ogr_pull
+  until: _ogr_pull.rc == 0
+  retries: "{{ oim_runner_image_pull_retries }}"
+  delay: "{{ oim_runner_image_pull_delay }}"
+  changed_when: true

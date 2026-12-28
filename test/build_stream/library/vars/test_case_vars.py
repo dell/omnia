@@ -21,6 +21,8 @@ Keys match test function names without the ``test_`` prefix.
 
 from typing import Dict
 
+from library.vars.runner_routing_cases import RUNNER_ROUTING_TEST_CASES
+
 TEST_CASES: Dict[str, Dict[str, str]] = {
     # =================================================================
     # Execute: GitLab server, runner and project
@@ -955,5 +957,7 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "TC-FVT-006: Migration 012 adds a nullable oci_image_name, keeps rows, "
                  "and downgrades cleanly",
     },
-
 }
+
+# ER-BSM-005 Runner routing and OIM Runner cases (kept in their own registry module).
+TEST_CASES.update(RUNNER_ROUTING_TEST_CASES)

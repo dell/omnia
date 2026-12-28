@@ -213,7 +213,7 @@
           project_id: "{{ gitlab_project_id }}"
           description: "{{ gitlab_runner_description }}"
           tag_list:
-            - "{{ gitlab_runner_tags }}"
+            - "{{ gitlab_hosted_runner_tag }}"
           run_untagged: true
         validate_certs: true
         follow_redirects: none

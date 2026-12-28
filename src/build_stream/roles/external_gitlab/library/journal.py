@@ -97,7 +97,9 @@ plan:
 '''
 
 SCHEMA_VERSION = 1
-ALLOWED_RESOURCE_FIELDS = ("type", "id", "name", "key", "token_id", "action", "state", "run_id")
+ALLOWED_RESOURCE_FIELDS = (
+    "type", "id", "name", "key", "token_id", "action", "state", "run_id", "fingerprint"
+)
 SECRET_FIELD_HINTS = ("token_value", "password", "secret", "value")
 IDENT_FIELDS = ("id", "name", "key")
 

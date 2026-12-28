@@ -80,9 +80,11 @@ def test_existing_config_is_reconciled_for_every_managed_field():
 
 def test_runner_restarts_when_quadlet_or_config_changes():
     """A reconciled config or a changed Quadlet restarts the runner service."""
+    condition = _task("Set runner restart condition")["ansible.builtin.set_fact"]["_runner_should_restart"]
     state = _task("Enable and start GitLab runner service via quadlet")["ansible.builtin.systemd_service"]["state"]
-    assert "gitlab_runner_config_reconciled.changed" in state
-    assert "runner_quadlet_deployed.changed" in state
+    assert "gitlab_runner_config_reconciled.changed" in condition
+    assert "runner_quadlet_deployed.changed" in condition
+    assert "_runner_should_restart" in state
 
 
 def test_cleanup_removes_helper_image_for_every_architecture():

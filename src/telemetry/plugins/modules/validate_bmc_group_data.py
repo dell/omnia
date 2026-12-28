@@ -101,7 +101,7 @@ msg:
   returned: always
 '''
 
-import re
+import ipaddress
 from ansible.module_utils.basic import AnsibleModule
 
 def is_valid_ip(ip) -> bool:
@@ -112,7 +112,17 @@ def is_valid_ip(ip) -> bool:
     Returns:
         bool: True if IP address is valid, False otherwise.
     """
-    return bool(re.match(r'^\d{1,3}(\.\d{1,3}){3}$', ip))
+    try:
+        addr = ipaddress.ip_address(str(ip))
+        if addr.version != 4:
+            return False
+        if addr.is_unspecified or addr.is_loopback or addr.is_multicast:
+            return False
+        if addr == ipaddress.IPv4Address("255.255.255.255"):
+            return False
+        return True
+    except (TypeError, ValueError):
+        return False
 
 def validate_bmc_group_data(bmc_group_data, bmc_group_data_headers, bmc_group_data_file, nodes_bmc_ips) -> dict:
     """

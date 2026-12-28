@@ -69,6 +69,11 @@ CLEANUP_FLAGS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     # domain-init.sh --cleanup first.
     "main": ("", ("cleanup_all",)),
 }
+# Orchestrator flags that empty an NFS share. A theme without nfs_shares deploys no share, so
+# they are written as false for it: the orchestrator cleanup FVT would otherwise mount the share
+# of the previous installation's storage_config.yml, which is the template one when that
+# installation did not configure the orchestrator inputs.
+NFS_CLEANUP_FLAGS = ("cleanup_slurm", "cleanup_k8s")
 CLEANUP_ENABLED_KEY = "enabled"
 MAIN_CLEANUP_ALL_KEY = "cleanup_all"
 

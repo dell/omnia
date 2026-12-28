@@ -633,10 +633,27 @@ CMDS = {
         "if [ -n \"$OMNIA_VENV_PATH\" ]; then . \"$OMNIA_VENV_PATH/bin/activate\"; fi && "
         "cd {workdir} && ansible-playbook {playbook} {arguments}"
     ),
+    # --- ER-BSM-005: OIM Runner (read-only probes; values shell-quoted) ---
+    "getent_passwd": "getent passwd {name}",
+    "user_unit_active": "systemctl --user -M {account}@ is-active {unit}",
+    "nft_list_table": "nft list table inet {table}",
+    "account_can_write": "runuser -u {account} -- test -w {path}",
+    "ps_args": "ps -eo user=,args=",
+    "local_addresses": "hostname -I",
+    "account_podman": (
+        "cd {home} && XDG_RUNTIME_DIR=/run/user/{uid} runuser -u {account} -- "
+        "podman {verb} {arguments}"
+    ),
+    "account_tcp_probe": (
+        "cd {home} && XDG_RUNTIME_DIR=/run/user/{uid} runuser -u {account} -- "
+        "podman run --rm --pull=never --cap-drop=all --security-opt=no-new-privileges "
+        "--network {network} {image} nc -z -w 3 {address} {port}"
+    ),
+    "write_b64": "printf %s {data} | base64 -d > {path}",
 }
 
 # Templates whose {arguments} value is a pre-quoted argument string.
-RAW_ARGUMENT_CMDS = ("omnia_sh", "ansible_playbook")
+RAW_ARGUMENT_CMDS = ("omnia_sh", "ansible_playbook", "account_podman")
 
 # =============================================================================
 # SQL — values are validated before formatting (UUIDs, image group IDs).
@@ -729,4 +746,52 @@ SQL = {
         "FROM audit_events WHERE timestamp >= to_timestamp({epoch}) AND event_type IN "
         "('JOB_CLEANUP_SUBMITTED','JOB_CLEANED','JOB_CLEANUP_FAILED','RETENTION_DELETED');"
     ),
+}
+
+
+# =============================================================================
+# ER-BSM-005 — Runner routing and the OIM Runner (values match the product role)
+# =============================================================================
+RUNNER_MODE_KEY = "gitlab_runner_mode"
+RUNNER_TAGS_KEY = "gitlab_runner_tags"
+RUNNER_MODE_DEFAULTS = {"hosted": "gitlab_host", "external": "external"}
+OIM_RUNNER_ACCOUNT = "omnia-gl-runner"
+OIM_RUNNER_HOME = "/var/lib/omnia-gitlab-runner"
+OIM_RUNNER_CONFIG = f"{OIM_RUNNER_HOME}/config/config.toml"
+OIM_RUNNER_DESCRIPTION = "Omnia OIM Runner"
+OIM_RUNNER_SERVICE = "omnia-oim-runner.service"
+OIM_RUNNER_CONTAINER = "omnia-oim-runner"
+OIM_RUNNER_NETWORK = "omnia_oim_runner_net"
+OIM_RUNNER_QUADLET_ROOT = "/etc/containers/systemd/users"
+OIM_RUNNER_FIREWALL_TABLE = "omnia_oim_runner"
+OIM_RUNNER_ACCESS_LEVEL = "ref_protected"
+OIM_RUNNER_SERVER_MAJOR = 19
+OIM_RUNNER_JOURNAL_TYPES = ("oim_runner", "oim_runtime")
+ROOTFUL_PODMAN_SOCKET = "/run/podman/podman.sock"
+RUNNER_PREFLIGHT_BUDGET_SECONDS = 60
+RUNNER_MAX_TAGS = 10
+ROUTED_CI_FILES = (
+    ".gitlab-ci-build.yml", ".gitlab-ci-cadence.yml", ".gitlab-ci-deploy.yml",
+    ".gitlab-ci-deploy-child-template.yml", ".gitlab-ci-cleanup.yml",
+    ".gitlab-ci-cleanup-child-template.yml",
+)
+PARENT_CI_FILE = ".gitlab-ci.yml"
+CI_GLOBAL_KEYWORDS = (
+    "default", "include", "stages", "variables", "workflow", "spec", "image",
+    "services", "cache", "before_script", "after_script",
+)
+# Token shapes that must never appear in evidence (PAT, Runner, trigger, deploy).
+SECRET_TOKEN_PATTERN = r"\b(glpat|glrt|glptt|gldt)-[A-Za-z0-9_-]{10,}"
+RUNNER_PREFLIGHT_MISMATCH = "No online project Runner carries every configured tag"
+RUNNER_PREFLIGHT_FAILED_CLOSED = "Runner preflight failed closed"
+RUNNER_MODE_SWITCH_REFUSED = "Run the Build Stream GitLab cleanup to remove the OIM Runner first"
+RUNNER_ROUTING_INVALID = "No GitLab or OIM resource was changed"
+# Defaults for the runner_routing section of test_config.yml.
+RUNNER_ROUTING_DEFAULTS = {
+    "allow_mutation": False,
+    "denied_oim_ports": [5432, 8200],
+    "absent_tag": "omnia-fvt-absent-tag",
+    "untrusted_ca_path": "",
+    "http_url": "",
+    "job_image": "",
 }

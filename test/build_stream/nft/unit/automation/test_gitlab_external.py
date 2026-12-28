@@ -180,6 +180,14 @@ class TestProjectAndRunner:
         assert not _run(ext.check_external_runner, {PROJECT: {"id": 7}, RUNNERS: [{"id": 1}]},
                         journal=journal)["success"]
 
+    def test_oim_runner_mode_accepts_owned_runner_entry(self):
+        """GIVEN OIM mode and its owned Runner journal entry THEN the check passes."""
+        journal = {"path": "j", "text": "", "rc": 0,
+                   "data": {"resources": [{"type": "oim_runner", "action": "created"}]}}
+        connection = _connection(config={**CONFIG, "gitlab_runner_mode": "oim"})
+        assert _run(ext.check_external_runner, {PROJECT: {"id": 7}, RUNNERS: [{"id": 1}]},
+                    journal=journal, connection=connection)["success"]
+
     def test_ci_token_check(self):
         """GIVEN one valid omnia-ci token recorded in the journal THEN the check passes."""
         token = {"id": 3, "name": "omnia-ci", "scopes": ["api"], "access_level": 40,
@@ -326,6 +334,18 @@ class TestJournal:
         data = {**self.DATA, "resources": self.DATA["resources"][:3]}
         journal = {"path": "j", "text": "{}", "rc": 0, "data": data}
         assert not _run(ext.check_external_journal, journal=journal)["success"]
+
+    def test_oim_runner_journal_requires_owned_runtime_types(self):
+        """GIVEN OIM mode and its complete journal types THEN the check passes."""
+        resources = [
+            {"type": name} for name in (
+                "project", "oim_runner", "oim_runtime", "access_token", "trigger", "variable"
+            )
+        ]
+        journal = {"path": "j", "text": "{}", "rc": 0,
+                   "data": {**self.DATA, "resources": resources}}
+        connection = _connection(config={**CONFIG, "gitlab_runner_mode": "oim"})
+        assert _run(ext.check_external_journal, journal=journal, connection=connection)["success"]
 
     def test_connection_failure_is_a_failed_result(self):
         """GIVEN no connection THEN the check fails with the reason."""
