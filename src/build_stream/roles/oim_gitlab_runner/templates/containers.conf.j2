@@ -1,0 +1,17 @@
+# {{ ansible_managed }}
+# ER-BSM-005 RTI-9: PID limit for every container of the OIM Runner account.
+[containers]
+pids_limit = {{ oim_runner_job_pids | int }}
+
+# The rootless network namespace of the account copies the OIM's own addresses by
+# default, which makes the BSM address local to the namespace: nothing listens there,
+# so every container of the account is refused when it connects to BSM. A private
+# namespace address keeps the OIM addresses remote, and the connection is made by the
+# host-side process, which the egress rule (RTI-10) allows on the BSM port only.
+[network]
+pasta_options = [
+  "-a", {{ oim_runner_netns_address | to_json }},
+  "-n", {{ oim_runner_netns_prefix | string | to_json }},
+  "-g", {{ oim_runner_netns_gateway | to_json }},
+  "--no-map-gw",
+]

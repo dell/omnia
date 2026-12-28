@@ -17,6 +17,7 @@ This directory contains comprehensive documentation for the Build Stream module 
 - **[Local Repository](./local_repo.md)** - Local package repository creation
 - **[Image Building](./build_image.md)** - Container image build workflows
 - **[Validation](./validation.md)** - Input and output validation
+- **[External GitLab](./external_gitlab.md)** - Runner placement, prerequisites, security, operations, and troubleshooting
 
 ## Quick Navigation
 

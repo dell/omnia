@@ -56,6 +56,10 @@ _SAFE_CONTAINER_DIGEST_PATTERN = re.compile(
     r"^[A-Za-z][A-Za-z0-9]*(?:[+._-][A-Za-z][A-Za-z0-9]*)*:"
     r"[A-Za-z0-9=_-]{32,}$"
 )
+OS_TYPE_REGEX = r"[a-z][a-z0-9]*"
+OS_VERSION_REGEX = r"[0-9]+(?:\.[0-9]+)*"
+_SAFE_OS_TYPE_PATTERN = re.compile(rf"^{OS_TYPE_REGEX}$")
+_SAFE_OS_VERSION_PATTERN = re.compile(rf"^{OS_VERSION_REGEX}$")
 _CONTROL_OR_WHITESPACE_PATTERN = re.compile(r"[\x00-\x20\x7f]")
 _CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _MALFORMED_PERCENT_ESCAPE_PATTERN = re.compile(r"%(?![0-9A-Fa-f]{2})")
@@ -156,6 +160,43 @@ def validate_positional_argument(value, field_name="value"):
     validate_cli_argument(value, field_name)
     if value.startswith("-"):
         raise ValueError(f"{field_name} cannot start with '-'")
+    return value
+
+
+def validate_os_type(value):
+    """Return a validated OS type safe for use as a single path segment.
+
+    Accepts lowercase alphanumeric identifiers matching ``[a-z][a-z0-9]*``
+    such as ``rhel`` or ``ubuntu2404``.
+    Rejects path separators, ``..``, glob characters and whitespace so the
+    value can be interpolated into file paths and glob patterns without risk
+    of traversal or unintended expansion.
+
+    Raises:
+        ValueError: When the value is not a safe OS type identifier.
+    """
+    if not isinstance(value, str) or not _SAFE_OS_TYPE_PATTERN.fullmatch(value):
+        raise ValueError(
+            f"OS type contains unsupported characters: {value!r}"
+        )
+    return value
+
+
+def validate_os_version(value):
+    """Return a validated OS version safe for use as a single path segment.
+
+    Accepts dotted-numeric identifiers such as ``10.0`` or ``9``.  Rejects
+    path separators, ``..``, glob characters and whitespace so the value can
+    be interpolated into file paths and glob patterns without risk of
+    traversal or unintended expansion.
+
+    Raises:
+        ValueError: When the value is not a safe OS version identifier.
+    """
+    if not isinstance(value, str) or not _SAFE_OS_VERSION_PATTERN.fullmatch(value):
+        raise ValueError(
+            f"OS version contains unsupported characters: {value!r}"
+        )
     return value
 
 
@@ -607,6 +648,13 @@ def validate_container_digest(digest):
     ):
         raise ValueError("Container image digest contains unsupported characters")
     return digest
+
+
+def validate_container_include(value):
+    """Return one Pulp container remote include: a tag or a manifest digest."""
+    if isinstance(value, str) and value.startswith("sha256:"):
+        return validate_container_digest(value)
+    return validate_container_tag(value)
 
 
 def validate_pulp_policy(policy):

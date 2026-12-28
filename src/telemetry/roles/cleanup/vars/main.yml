@@ -100,6 +100,16 @@ cleanup_custom_resource_delay: 5
 telemetry_deployments_dir: "{{ k8s_cluster_mount | default('/opt/omnia/k8s_mount') }}/telemetry/deployments"
 
 # =============================================================================
+# Legacy cleaner RBAC resources (cluster-scoped, removed in v2.3.0.0)
+# =============================================================================
+# Omnia <= v2.3.0.0-rc3 deployed telemetry-cleaner with a ClusterRole and
+# ClusterRoleBinding. These are removed during cleanup and during deploy-time
+# migration (common/tasks/migrate_cleaner_rbac.yml).
+legacy_cleaner_cluster_resources:
+  - { type: "clusterrole", name: "pod-cleaner-role" }
+  - { type: "clusterrolebinding", name: "pod-cleaner-binding" }
+
+# =============================================================================
 # Kafka cleanup resources
 # =============================================================================
 cleanup_kafka_wait_timeout: "300s"

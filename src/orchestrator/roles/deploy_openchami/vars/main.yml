@@ -181,10 +181,6 @@ wait_time: 30
 max_delay: 10
 max_retries: 10
 
-# regctl
-regctl_url: https://github.com/regclient/regclient/releases/latest/download/regctl-linux-amd64
-regctl_dest: /usr/local/bin/regctl
-
 # DNS forwarders for CoreDNS
 dns_forwarders:
   - 8.8.8.8

@@ -154,9 +154,7 @@ spec:
             limits:
               cpu: {{ idrac_telemetry_resources.activemq.limits.cpu }}
               memory: {{ idrac_telemetry_resources.activemq.limits.memory }}
-          ports:
-            - containerPort: {{ activemq_http_port_1 }}
-            - containerPort: {{ activemq_http_port_2 }}
+          # ActiveMQ binds to 127.0.0.1 for in-pod clients only; no external containerPorts exposed (CG-232/233)
 
         - name: idrac-telemetry-receiver
           image: {{ idrac_telemetry_receiver_image }}

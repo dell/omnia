@@ -12,40 +12,32 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 ---
-# External mode: Omnia does not deploy or register a runner. Any online runner
-# (project, group or instance scoped, no tag required) satisfies the check.
-- name: Verify an online runner is available for the project
-  block:
-    - name: List online runners available to the project
-      ansible.builtin.uri:
-        url: "{{ _egl_url }}/api/v4/projects/{{ _egl_project_id }}/runners?status=online&per_page=100"
-        method: GET
-        headers: "{{ _egl_headers }}"
-        ca_path: "{{ _egl_ca | default(omit, true) }}"
-        validate_certs: true
-        follow_redirects: none
-        status_code: [200]
-        timeout: 30
-      register: _egl_runners
-      no_log: true
-  rescue:
-    - name: Fail with a diagnostic when the runner API call fails
-      ansible.builtin.fail:
-        msg: >-
-          Runner verification failed: the GitLab runners API call returned an error
-          (HTTP {{ _egl_runners.status | default('no response') }}) for project {{ _egl_project_id }}.
-          Verify connectivity and that the token user is a Maintainer of the project.
+# Strict all-tags preflight before any CI file is synchronized, in both external
+# Runner modes (ER-BSM-005 FR-3). With an empty policy any online project Runner
+# qualifies (ER-BSM-003 behavior). Redirect, authorization, malformed-response and
+# TLS failures fail closed; only transient failures are retried within 60 seconds.
+- name: Verify an online Runner carries every configured tag
+  verify_gitlab_runners:
+    url: "{{ _egl_url }}"
+    token: "{{ gitlab_api_token }}"
+    project_id: "{{ _egl_project_id }}"
+    tags: "{{ _egl_policy.tags }}"
+    ca_cert_path: "{{ _egl_ca }}"
+    deadline: "{{ external_gitlab_preflight_deadline }}"
+  register: _egl_preflight
 
-- name: Fail when no online runner is available
-  ansible.builtin.fail:
-    msg: "{{ external_gitlab_no_runner_msg }}"
-  when: (_egl_runners.json | default([]) | length) == 0
-
-- name: Record the operator-provided runner as user_provided
+- name: Record the customer-provided Runner as user_provided
   ansible.builtin.include_tasks: record.yml
   vars:
     _egl_res: {type: runner, action: user_provided, state: verified}
+  when: _egl_runner_mode == 'external'
 
-- name: Report the runner check
+- name: Report the Runner preflight
   ansible.builtin.debug:
-    msg: "Verified {{ _egl_runners.json | length }} online runner(s) available for project {{ _egl_project_id }}; Omnia does not manage them."
+    msg: >-
+      Runner preflight passed for project {{ _egl_project_id }}: {{ _egl_preflight.eligible_count }}
+      eligible online Runner(s) for {{ _egl_policy.tag_count }} required tag(s)
+      ({{ _egl_preflight.requests }} API request(s)).
+      {{ 'Omnia does not manage these Runners.' if _egl_runner_mode == 'external'
+         else 'The Omnia OIM Runner is ' ~ ('eligible.' if (_egl_oim_runner_id | default('') | int)
+              in _egl_preflight.eligible_ids else 'NOT among them.') }}

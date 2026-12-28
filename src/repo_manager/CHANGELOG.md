@@ -19,35 +19,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   digests; the schema allows `digest` on image packages only.
 - `catalog_add` drops an image's old digest when its tag changes without a new
   digest.
-- Pulp mirroring verifies pinned image digests: images are still synced by
-  tag, reused only when the pinned digest is served for the target
-  architecture, and reported as failed when the tag no longer serves the
-  pinned digest. The distribution is not published on a mismatch.
+- A pinned image is synced into Pulp by its catalog `digest` instead of its
+  `tag`, so the catalog keeps working after the upstream registry moves the
+  tag, for as long as the registry still serves the digest. The image remote
+  lists the digest; a remote that still lists the pinned tag is changed to the
+  digest the next time the image is processed. Images without a digest are
+  still synced by tag.
+- After the sync, Repo Manager checks that the digest serves the target
+  architecture, sets the catalog tag on it in Pulp
+  (`pulp container repository tag`) and then publishes the distribution, so
+  pulls by tag receive the pinned image. An image is reused only when its tag
+  in Pulp points to the pinned digest for the target architecture. The
+  distribution is not published if the digest check or the tag step fails.
+- Pinned images skip the upstream tag check. A digest the registry no longer
+  serves fails the image, and the worker log names the digest and the
+  registry.
 - `pulp_mirror_index.json` records the digest of pinned images; a changed
   digest for the same tag re-mirrors that image.
-- Catalog resolution rejects one image `name:tag` pinned to different digests.
-- A pinned image whose sync does not contain its catalog digest is removed
-  from Pulp in the same run: the repository version of that sync is destroyed
-  (earlier tags of the image are kept), a failed new tag is removed from the
-  image remote, and an image whose first sync failed is deleted. The image is
-  reported `Failed`, orphan cleanup runs after the group
-  finishes, and the failed images are listed at the end of the run.
+- One image `name:tag` listed twice in the catalog with different digests
+  mirrors both digests; both are pullable by digest. The tag in Pulp can point
+  to only one of them, so each run re-tags it and a pull by plain tag gets the
+  digest tagged last (known limitation). A `name:tag` pinned in one entry and
+  unpinned in another is still rejected.
+- A pinned image whose synced digest does not serve the target architecture
+  is removed from Pulp in the same run: the repository version of that sync is
+  destroyed (earlier tags of the image are kept), the failed digest is removed
+  from the image remote, and an image whose first sync failed is deleted. The
+  image is reported `Failed`, orphan cleanup runs after the group finishes,
+  and the failed images are listed at the end of the run.
 - A malformed image digest fails the image before any download.
-- A pinned image is ready only when its tag in Pulp points to the pinned
-  digest; a tag that moved upstream while the old manifest is still stored
-  is now reported as a digest mismatch.
-- A failed pinned tag is always removed from the image remote, so syncing
-  another tag of the same image cannot publish it unverified.
+- A pinned image is synced by digest only, so an upstream tag that has moved
+  cannot enter Pulp when another tag of the same image is synced.
 
 ### Upgrade notes
+- Syncing pinned images by digest requires pulp_container 2.28.0 or later
+  (digest entries in a remote's `includes`). The default Pulp image provides
+  pulpcore 3.123.1 and pulp_container 2.30.1; a custom Pulp image must meet
+  this minimum.
 - Image entries mirrored before digests were recorded have no digest in
   `pulp_mirror_index.json`, so each pinned image is mirrored once more on the
   first run after upgrading.
 
 ### Removed
-- Digest-only image mirroring. Pulp remotes filter by tag only, so a
-  digest-only remote mirrored every upstream tag; image entries without a
-  `tag` are now reported as failed before any Pulp object is created.
+- Image entries without a `tag` are reported as failed before any Pulp object
+  is created; a pinned image is published in Pulp under its catalog tag.
 
 ## [2.3.0] - 2026-09-05
 

@@ -342,6 +342,26 @@ nft_allow_watcher_restart: false
 # job_stages rows on it, exhaust the log query rate budget once, and reset the
 # job at the end.
 nft_allow_security_mutation: false
+# ER-BSM-005 Runner routing (fvt/execute/gitlab_runner_routing, nft/test_runner_routing.py,
+# fvt/cleanup/gitlab_oim_runner). The read-only checks always run in external mode.
+runner_routing:
+  # allow_mutation: true | false (default: false). true lets the scenarios rerun
+  #   the execute tag with a changed build_stream_config.yml (tag mismatch, untrusted
+  #   CA, compensation, policy change, mode switch, reruns, 11 tags, http URL). Each
+  #   scenario restores the original input file and, where it changed state, reruns
+  #   the execute tag. Use only on a disposable test project.
+  allow_mutation: false
+  # OIM service ports a confined job must NOT reach (RTI-10), e.g. PostgreSQL, Vault.
+  denied_oim_ports: [5432, 8200]
+  # A tag that no customer Runner carries (external Runner mode mismatch scenario).
+  absent_tag: "omnia-fvt-absent-tag"
+  # PEM CA on the OIM that did NOT sign the GitLab certificate ("" skips the case).
+  untrusted_ca_path: ""
+  # Plain-HTTP form of the GitLab URL for the transport case ("" skips the case).
+  http_url: ""
+  # The pinned default job image of the OIM Runner (runner_routing isolation probes).
+  # Example: "docker.io/library/alpine:3.24.2@sha256:294b683c..."
+  job_image: ""
 # Maximum seconds to wait for a service restart, GitLab cancellation, queue
 # transition or other recovery condition (integer >= 10).
 nft_recovery_timeout_seconds: 120

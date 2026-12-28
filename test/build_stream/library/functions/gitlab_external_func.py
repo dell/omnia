@@ -269,7 +269,7 @@ def check_external_project(host: Any) -> Dict[str, Any]:
 
 
 def check_external_runner(host: Any) -> Dict[str, Any]:
-    """Verify an operator-provided runner is online and Omnia recorded it as user_provided."""
+    """Verify an online runner and the mode-appropriate ownership journal entry."""
     connection, failure = _connection(host, "external_runner")
     if failure:
         return failure
@@ -281,12 +281,16 @@ def check_external_runner(host: Any) -> Dict[str, Any]:
     names = ", ".join(str(item.get("description") or item.get("id")) for item in online)
     probes: List[Probe] = [("Online runners", f"{len(online)} ({names})" if online
                             else runners["error"] or "NONE ONLINE", bool(online))]
+    oim_mode = str(connection["config"].get("gitlab_runner_mode") or "").strip() == "oim"
+    entry_type, expected_actions = ("oim_runner", {"created"}) if oim_mode else (
+        "runner", {"user_provided"}
+    )
     journal = _journal(host)
     entries = [item for item in journal["data"].get("resources", [])
-               if isinstance(item, dict) and item.get("type") == "runner"]
+               if isinstance(item, dict) and item.get("type") == entry_type]
     actions = {str(item.get("action")) for item in entries}
     probes.append(("Journal runner entry", ", ".join(sorted(actions)) or "NONE",
-                   actions == {"user_provided"}))
+                   actions == expected_actions))
     return summarize_probes("external_runner", probes)
 
 
@@ -415,7 +419,11 @@ def check_external_journal(host: Any) -> Dict[str, Any]:
     stat = _stat(host, journal["path"])
     types = {str(item.get("type")) for item in data.get("resources", [])
              if isinstance(item, dict)}
-    missing = [name for name in EXTERNAL_JOURNAL_RESOURCE_TYPES if name not in types]
+    required_types = set(EXTERNAL_JOURNAL_RESOURCE_TYPES)
+    if str(connection["config"].get("gitlab_runner_mode") or "").strip() == "oim":
+        required_types.remove("runner")
+        required_types.update(("oim_runner", "oim_runtime"))
+    missing = [name for name in sorted(required_types) if name not in types]
     probes: List[Probe] = [
         (f"File {journal['path']}", f"owner {stat.get('owner', 'unknown')} mode "
          f"{stat.get('mode', 'unknown')}",

@@ -87,6 +87,28 @@ class AuthenticatedContainerRemoteTests(unittest.TestCase):
         self.logger.error.assert_called()
 
     @patch.object(pulp_container_remote_api, "_pulp_rest_client")
+    def test_authenticated_remote_accepts_pinned_digest_include(
+            self, client_factory):
+        """A pinned image's digest is sent as a remote include."""
+        digest = "sha256:" + "a" * 64
+        self.client.request_json.return_value = {}
+        client_factory.return_value = self.client
+        result = pulp_container_remote_api.reconcile_authenticated_container_remote(
+            "create",
+            name="remote_docker.io_library_busybox",
+            url="https://registry-1.docker.io",
+            upstream_name="library/busybox",
+            policy="immediate",
+            include_tags=["1.37", digest],
+            username="user",
+            password="secret",
+            logger=self.logger,
+        )
+        self.assertTrue(result)
+        payload = self.client.request_json.call_args.args[2]
+        self.assertEqual(payload["include_tags"], ["1.37", digest])
+
+    @patch.object(pulp_container_remote_api, "_pulp_rest_client")
     def test_invalid_async_task_href_is_rejected(self, client_factory):
         """The task poller cannot be redirected outside the Pulp task API."""
         self.client.request_json.return_value = {

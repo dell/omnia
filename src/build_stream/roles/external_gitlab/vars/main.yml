@@ -26,8 +26,7 @@ external_gitlab_ci_token_access_level: 40
 external_gitlab_ci_token_expiry_days: 360
 external_gitlab_trigger_description: "Omnia Software Catalog Webhook"
 
-external_gitlab_runner_retries: 6
-external_gitlab_runner_delay: 10
+external_gitlab_preflight_deadline: 60
 
 external_gitlab_status_codes:
   ok: [200]
@@ -89,7 +88,17 @@ external_gitlab_collision_msg: >-
   marker is missing from its description). No resources were modified. Choose a different
   gitlab_project_name or namespace, or add the marker to the project description if Omnia
   should adopt it.
-external_gitlab_no_runner_msg: >-
-  No online runner found for the project. Register a GitLab Runner available for the project
-  (project, group or instance scoped) and ensure it is online.
+external_gitlab_redirect_unresolved_msg: >-
+  The path of project '{{ gitlab_project_name }}' in namespace '{{ gitlab_project_namespace }}'
+  redirects to a location that is not a project of '{{ _egl_url }}'. The redirect was not
+  followed and no resources were modified.
+external_gitlab_redirect_active_msg: >-
+  The path of project '{{ gitlab_project_name }}' in namespace '{{ gitlab_project_namespace }}'
+  redirects to project {{ _egl_redirect_project_id }}, which is not pending deletion (it was
+  moved or renamed). No resources were modified. Choose a different gitlab_project_name or
+  namespace, or remove the redirect in GitLab.
+external_gitlab_mode_switch_msg: >-
+  gitlab_runner_mode is 'external', but the setup journal proves an Omnia-owned OIM Runner for this
+  project. Run the Build Stream GitLab cleanup to remove the OIM Runner first, then rerun setup.
+  No GitLab or OIM resource was changed.
 external_gitlab_api_failure_msg: "External GitLab API call failed: {{ _egl_api_error | default('unknown error') }}"

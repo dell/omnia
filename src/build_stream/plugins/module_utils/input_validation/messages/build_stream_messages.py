@@ -117,6 +117,25 @@ def external_params_ignored_warning_msg() -> str:
     )
 
 
+def invalid_runner_routing_msg(detail) -> str:
+    """Returns message for an invalid gitlab_runner_mode or gitlab_runner_tags (ER-BSM-005)."""
+    return f"{detail}. No GitLab or OIM resource was changed."
+
+
+def runner_tags_ignored_warning_msg() -> str:
+    """Returns warning when gitlab_runner_tags is set in hosted mode."""
+    return "WARNING: gitlab_runner_tags is ignored when gitlab_mode is 'hosted'."
+
+
+def untagged_external_warning_msg() -> str:
+    """Returns warning when external GitLab runs without a routing policy."""
+    return (
+        "WARNING: gitlab_runner_tags is empty, so BSM-connected jobs are untagged and any "
+        "online Runner of the project may run them. Configure site-unique tags when the "
+        "project can use Runners that cannot reach the BSM API."
+    )
+
+
 def ca_cert_error_msg(detail) -> str:
     """Returns message for a custom CA certificate problem."""
     return str(detail)
@@ -127,6 +146,23 @@ def unsupported_gitlab_version_msg(version) -> str:
     return (
         f"GitLab version {version} is not supported. "
         "Supported versions: 17.x, 18.x, 19.x."
+    )
+
+
+def unsupported_oim_runner_version_msg(version) -> str:
+    """Returns message when gitlab_runner_mode: oim targets a server other than 19.x."""
+    return (
+        f"GitLab version {version} is not supported with gitlab_runner_mode: oim, which "
+        "requires GitLab CE/EE 19.x. Upgrade GitLab or use gitlab_runner_mode: external. "
+        "No Runner was registered."
+    )
+
+
+def extra_pat_scopes_warning_msg(extra) -> str:
+    """Returns warning when the personal access token carries scopes beyond the required ones."""
+    return (
+        f"WARNING: gitlab_api_token also carries scope(s) {', '.join(extra)}. Only 'api' and "
+        "'write_repository' are required; create a token with exactly these two scopes."
     )
 
 

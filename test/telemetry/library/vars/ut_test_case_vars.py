@@ -287,11 +287,64 @@ UT_TEST_CASE_IDS = {
         "test_sfm_feed_prerequisites.py",
         {
             228: "test_parse_prometheus_series_count",
-            229: "test_default_metrics_need_only_the_common_labels",
+            229: "test_housekeeping_metrics_need_only_the_feed_labels",
             230: "test_transceiver_metrics_skip_when_sfm_produces_none",
             231: "test_transceiver_metrics_fail_when_sfm_has_them_but_victoria_does_not",
             232: "test_transceiver_metrics_fail_not_skip_when_the_probe_cannot_run",
             233: "test_transceiver_metrics_pass_when_sfm_and_victoria_have_them",
+        },
+    ),
+    **_module_cases(
+        "test_telemetry_cleaner_rbac.py",
+        {
+            234: "test_telemetry_cleaner_rbac_is_namespaced_role",
+            235: "test_telemetry_cleaner_rbac_no_cluster_roles",
+            236: "test_telemetry_cleaner_rbac_permissions",
+        },
+    ),
+    **_module_cases(
+        "test_activemq_loopback_hardening.py",
+        {
+            239: "test_activemq_config_binds_to_loopback",
+            240: "test_activemq_config_has_no_openwire_connector",
+            241: "test_activemq_config_has_no_wildcard_binds",
+            242: "test_statefulset_clients_use_loopback_stomp",
+            243: "test_statefulset_activemq_container_has_no_external_ports",
+        },
+    ),
+    **_module_cases(
+        "test_validate_bmc_ip_octet_range.py",
+        {
+            244: "test_valid_ipv4_accepted",
+            245: "test_out_of_range_octets_rejected",
+            246: "test_malformed_input_rejected",
+            247: "test_none_input_rejected",
+            248: "test_integer_input_rejected",
+            249: "test_valid_entries_accepted",
+            250: "test_out_of_range_ip_raises_valueerror",
+            251: "test_256_octet_raises_valueerror",
+            252: "test_mixed_valid_and_invalid_reports_all_invalid",
+            253: "test_empty_bmc_data_raises_valueerror",
+            254: "test_no_entries_after_header_raises_valueerror",
+        },
+    ),
+    # A key must equal the pytest node id below "ut/" with any parametrize
+    # bracket stripped, because that is what conftest._ut_test_node_key builds.
+    # Class-based tests therefore carry their class name, and one parametrized
+    # test resolves to one ID however many cases it expands to.
+    # TEL_UT_259-261 are retired: they were written as separate bracketed keys
+    # for the parametrized credential case, matched no node, and never reached
+    # a report. That case is TEL_UT_258. Do not reuse 259-261.
+    **_module_cases(
+        "test_kafka_export_dir_and_nolog.py",
+        {
+            255: "TestKafkaExportDirectoryMode::test_export_directory_mode_is_0700",
+            256: "TestKafkaExportDirectoryMode::test_tls_cert_files_mode_is_0600",
+            257: "TestKafkaExportDirectoryMode::test_connection_details_file_mode_is_0600",
+            258: "TestCredentialTasksHaveNoLog::test_credential_tasks_have_no_log",
+            262: "TestNoLogFailureReasons::test_failure_reason_is_surfaced",
+            263: "TestNoLogFailureReasons::test_every_suppressed_task_reports_its_reason",
+            264: "TestNoLogFailureReasons::test_bmc_validation_failure_stops_the_play",
         },
     ),
 }

@@ -17,7 +17,7 @@
 SFM produces the transceiver (DOM) metrics only on some builds and switches.
 The test asks SFM's own Prometheus first: it skips when SFM holds none and fails
 when SFM has them but VictoriaMetrics does not. A probe that cannot run never
-skips. The default metrics are verified by their own test case.
+skips. The housekeeping metrics are verified by their own test case.
 """
 
 import json
@@ -26,7 +26,8 @@ import pytest
 
 from library.functions import sfm_func, sfm_metrics_func
 from library.vars.sfm_vars import (
-    SFM_DEFAULT_METRIC_IDENTITY_LABELS,
+    SFM_HOUSEKEEPING_IDENTITY_LABELS,
+    SFM_HOUSEKEEPING_METRICS,
     SFM_METRIC_IDENTITY_LABELS,
 )
 
@@ -54,14 +55,15 @@ def test_parse_prometheus_series_count(output, expected):
     assert sfm_func.parse_prometheus_series_count(output) == expected
 
 
-def test_default_metrics_need_only_the_common_labels():
-    """Default SFM metrics have no interface label, transceiver ones do."""
-    labels = {"instance": "sfm:9191", "job": "telegraf_feed", "switch_id": "AI-1"}
+def test_housekeeping_metrics_need_only_the_feed_labels():
+    """Housekeeping metrics carry the feed labels only, with no switch or interface."""
+    labels = {"instance": "sfm:9191", "job": "telegraf_feed"}
 
     assert sfm_metrics_func._identity(
-        labels, SFM_DEFAULT_METRIC_IDENTITY_LABELS,
+        labels, SFM_HOUSEKEEPING_IDENTITY_LABELS,
     ) is not None
     assert sfm_metrics_func._identity(labels, SFM_METRIC_IDENTITY_LABELS) is None
+    assert all('{job="telegraf_feed"}' in metric for metric in SFM_HOUSEKEEPING_METRICS)
 
 
 def _missing_in_victoria(*_args, **_kwargs):

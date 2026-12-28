@@ -1,0 +1,79 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-API-001.2, CG-CERT-001.1, CG-SECRETS-001.5, CG-LOGGING-001.2
+# ****
+---
+# ER-BSM-005 FR-5: remove the journal-owned OIM Runner. The local runtime goes
+# first, then the owned GitLab Runner record; the journal stays until both are
+# gone, so an interrupted cleanup resumes on rerun. Customer-provided Runners
+# (journal action user_provided) and unowned Runners are never touched.
+- name: Select the journal-owned OIM Runner resources
+  ansible.builtin.set_fact:
+    _ecl_oim_runtime: >-
+      {{ (_ecl_resources | selectattr('type', 'equalto', 'oim_runtime') | list) if _ecl_journal_reliable else [] }}
+    _ecl_oim_runner_ids: >-
+      {{ (_ecl_resources | selectattr('type', 'equalto', 'oim_runner') | map(attribute='id') | list)
+         if _ecl_journal_reliable else [] }}
+    _ecl_oim_failures: 0
+    _ecl_oim_results: []
+    _ogr_local_removed: true
+
+- name: Remove the OIM Runner runtime from the OIM (local first)
+  ansible.builtin.include_role:
+    name: oim_gitlab_runner
+    tasks_from: remove.yml
+  when: _ecl_oim_runtime | length > 0
+
+- name: Remove the owned Runner record from the external GitLab
+  ansible.builtin.uri:
+    url: "{{ _ecl_url }}/api/v4/runners/{{ item }}"
+    method: DELETE
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_api_token }}"
+    ca_path: "{{ _ecl_ca | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    status_code: [200, 204, 404]
+  loop: "{{ _ecl_oim_runner_ids }}"
+  register: _ecl_oim_runner_delete
+  failed_when: false
+  no_log: true
+  when:
+    - _ogr_local_removed | bool
+    - _ecl_url | length > 0
+    - gitlab_api_token | default('') | length > 0
+
+- name: Record the OIM Runner cleanup result
+  ansible.builtin.set_fact:
+    _ecl_oim_failures: >-
+      {{ (0 if _ogr_local_removed | bool else 1)
+         + (_ecl_oim_runner_delete.results | default([]) | rejectattr('status', 'defined') | list | length)
+         + (_ecl_oim_runner_delete.results | default([]) | selectattr('status', 'defined')
+            | rejectattr('status', 'in', [200, 204, 404]) | list | length) }}
+    _ecl_oim_results: >-
+      {{ ['OIM Runner runtime removed: ' ~ ('yes' if _ogr_local_removed | bool else 'NO')
+         if _ecl_oim_runtime | length > 0 else 'OIM Runner runtime: none owned']
+         + ['OIM Runner records removed: ' ~ (_ecl_oim_runner_delete.results | default([])
+            | selectattr('status', 'defined') | selectattr('status', 'in', [200, 204, 404]) | list | length)] }}
+  when: _ecl_oim_runtime | length > 0 or _ecl_oim_runner_ids | length > 0
+
+- name: Warn that the OIM Runner cleanup is incomplete
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: the Omnia OIM Runner was not fully removed ({{ _ecl_oim_failures }} step(s) failed). The setup
+      journal is kept as ownership evidence; fix the cause and run cleanup again.
+  when: _ecl_oim_failures | int > 0

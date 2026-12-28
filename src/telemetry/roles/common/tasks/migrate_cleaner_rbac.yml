@@ -1,0 +1,53 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+# =============================================================================
+# Migration: remove legacy cluster-scoped cleaner RBAC objects
+# =============================================================================
+# Omnia <= v2.3.0.0-rc3 deployed telemetry-cleaner with a ClusterRole and
+# ClusterRoleBinding named pod-cleaner-role / pod-cleaner-binding.  These
+# granted cluster-wide pod create/patch/delete (CVSS 8.4).  The current
+# template renders namespaced Role/RoleBinding instead, but re-applying the
+# new manifest does NOT delete the old cluster-scoped objects.  This task
+# removes them so upgraded clusters are no longer overprivileged.
+
+- name: Remove legacy cluster-scoped ClusterRoleBinding pod-cleaner-binding
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - delete
+      - clusterrolebinding
+      - pod-cleaner-binding
+      - --ignore-not-found=true
+  register: _legacy_crb_result
+  changed_when: "'deleted' in _legacy_crb_result.stdout"
+
+- name: Remove legacy cluster-scoped ClusterRole pod-cleaner-role
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - delete
+      - clusterrole
+      - pod-cleaner-role
+      - --ignore-not-found=true
+  register: _legacy_cr_result
+  changed_when: "'deleted' in _legacy_cr_result.stdout"
+
+- name: Log legacy cleaner RBAC migration result
+  ansible.builtin.debug:
+    msg: >-
+      Legacy cleaner RBAC migration:
+      ClusterRoleBinding={{ _legacy_crb_result.stdout | default('not found') }},
+      ClusterRole={{ _legacy_cr_result.stdout | default('not found') }}
