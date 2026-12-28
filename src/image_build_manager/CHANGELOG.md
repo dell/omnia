@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- PowerScale S3 over verified HTTPS: `s3_configurations.ca_cert_path` (CA certificates only)
+  is required for `provider: powerscale` and `endpoint_url` must be `https://`. The new
+  `powerscale_trust` role verifies the endpoint (chain, dates, SAN, and the TLS 1.2 / cipher /
+  key / signature profile iPXE supports) before credentials are used, installs the CA in the
+  OIM trust store and `pki/external/powerscale/ca.crt`, and removes it when the provider is
+  MinIO or on cleanup. `s3cmd` now verifies PowerScale; the reachability check no longer uses
+  `validate_certs: false`.
+- The PowerScale CA is baked into every image trust store and initramfs next to the cluster
+  root (the build fails when it is missing from an initramfs), and `build_status.yml` records
+  `provider`, `ca_cert_file`, `ca_sha256` and `ca_fingerprints` for the orchestrator.
+- Base and compute image cache keys include the cluster root, the PowerScale CA and the
+  builder identity, so a CA rotation or builder change rebuilds the images (one rebuild after
+  upgrading).
+- Image Thrillhouse is built from the pinned upstream commit `66724afbcddf` (includes
+  OpenCHAMI/image-thrillhouse#194, S3 multipart uploader honours
+  `AWS_REQUEST_CHECKSUM_CALCULATION`) until a release contains it.
 - Optional `external_oci_registry` (Harbor) in `image_build_config.yml`: after the build, the OCI image of every functional group is annotated with provenance, tagged (OS version, release, catalog digest) and pushed with `regctl`, with remote digest verification
 - Registry precheck before any build work (credentials, Registry V2 authentication, Harbor project access)
 - `oci_registry_username` / `oci_registry_password` in the Vault-encrypted `image_build_credentials.yml`, collected only when `external_oci_registry` is set
@@ -46,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   being ignored while MinIO is running.
 
 ### Fixed
+- Restored the compute label-storage variables lost in the TLS change, which made every
+  compute image build fail with undefined variables.
+- aarch64 builds mount the cluster root from the node trust anchor; the node never receives
+  `pki/ca/`, so the previous mount path did not exist there.
 - SEC-05: the compute image S3 backup (`build_compute_image_aarch64.yml`, `build_compute_image_x86_64.yml`) passes its arguments as an `argv` list instead of a templated command string
 
 ## [2.3.0] - 2026-09-01

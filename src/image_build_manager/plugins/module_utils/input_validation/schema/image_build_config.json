@@ -15,7 +15,13 @@
                 },
                 "endpoint_url": {
                     "type": "string",
-                    "description": "S3 endpoint URL. Must be empty for 'minio' and a valid HTTP(S) URL for 'powerscale'."
+                    "description": "S3 endpoint URL. Must be empty for 'minio' and an https:// URL (https://<host>[:<port>]) for 'powerscale'."
+                },
+                "ca_cert_path": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "pattern": "^(|/\\S*)$",
+                    "description": "Absolute path on the OIM of a PEM file with the CA certificate(s) that issued the PowerScale HTTPS certificate. Required for 'powerscale', empty for 'minio'. CA certificates only (basicConstraints CA:TRUE): iPXE on booting nodes trusts it to download kernel, initramfs and rootfs."
                 }
             },
             "required": ["provider", "endpoint_url"],
@@ -204,7 +210,10 @@
             "then": {
                 "properties": {
                     "s3_configurations": {
-                        "properties": {"endpoint_url": {"const": ""}}
+                        "properties": {
+                            "endpoint_url": {"const": ""},
+                            "ca_cert_path": {"const": ""}
+                        }
                     }
                 }
             }
@@ -226,10 +235,16 @@
                             "endpoint_url": {
                                 "type": "string",
                                 "minLength": 1,
-                                "pattern": "^https?://\\S+$",
+                                "pattern": "^https://[^/\\s?#@]+/?$",
                                 "format": "uri"
+                            },
+                            "ca_cert_path": {
+                                "type": "string",
+                                "minLength": 2,
+                                "pattern": "^/\\S+$"
                             }
-                        }
+                        },
+                        "required": ["ca_cert_path"]
                     }
                 }
             }

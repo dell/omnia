@@ -244,6 +244,10 @@ def document_guidance(
             "VERIFY BEFORE USE: s3_configurations.endpoint_url must be the "
             "reachable PowerScale S3 URL."
         )
+        config_notes.append(
+            "VERIFY BEFORE USE: s3_configurations.ca_cert_path must be the PEM file "
+            "of the CA that issued the PowerScale HTTPS certificate on the target OIM."
+        )
     else:
         config_notes.append(
             "NO REPLACEMENT REQUIRED: MinIO endpoint_url stays empty and "
