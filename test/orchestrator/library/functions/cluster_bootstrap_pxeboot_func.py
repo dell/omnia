@@ -16,7 +16,8 @@
 
 ER test-plan cases:
   TC-FVT-002  Full cluster bootstrap: all control-plane nodes join; workers join;
-              node identity resolved by ADMIN_IP or HOSTNAME against ``kubectl get nodes``.
+              node name matches the derived identity mode (HOSTNAME in multi-subnet,
+              ADMIN_IP in flat) per FR-5 / AC-009.
   TC-FVT-032  Whole-rack failure: power off one rack, verify API and service IPs
               stay reachable from surviving racks, etcd keeps quorum.
 """
@@ -49,11 +50,9 @@ def check_cluster_bootstrap(host) -> dict[str, Any]:
     """TC-FVT-002: all control-plane and worker nodes join and are Ready.
 
     Verifies:
-    - Every mapped Kubernetes control-plane node appears in ``kubectl get nodes``
-      with status Ready.
-    - Every mapped Kubernetes worker node appears with status Ready.
-    - Nodes are resolved by ADMIN_IP (InternalIP) or HOSTNAME, so both
-      IP-based and hostname-based kubelet registrations are supported.
+    - Every mapped Kubernetes node appears in ``kubectl get nodes`` with Ready.
+    - The resolved Kubernetes node name matches the derived identity mode:
+      HOSTNAME in multi-subnet (HAProxy), ADMIN_IP in flat (VIP) — per FR-5/AC-009.
     - All expected nodes are accounted for with no extra unknown nodes.
     """
     summary = "Full cluster bootstrap: all nodes joined and Ready (TC-FVT-002)"
@@ -64,11 +63,14 @@ def check_cluster_bootstrap(host) -> dict[str, Any]:
             return runtime_result(True, reason, [("Reason", reason)], skipped=True)
         nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
         node_items = nodes_payload.get("items", [])
+        net_spec = context.get("network_spec") or {}
+        multi_subnet = is_haproxy_endpoint_mode(rows, net_spec, strict=False)
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
 
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
+    fields.append(("Identity mode", "hostname" if multi_subnet else "admin_ip"))
 
     # Build lists of expected rows by role
     cp_rows: list[dict] = []
@@ -92,13 +94,29 @@ def check_cluster_bootstrap(host) -> dict[str, Any]:
             admin_ip = row.get("ADMIN_IP", "")
             hostname = row.get("HOSTNAME", "")
             label = admin_ip or hostname
-            cluster_name, item = resolve_kubernetes_node(
-                node_items, hostname, admin_ip,
-            )
+            if not label:
+                stag = row.get("SERVICE_TAG", "?")
+                failures.append(f"{role_label} row SERVICE_TAG={stag} has no ADMIN_IP or HOSTNAME")
+                continue
+            try:
+                cluster_name, item = resolve_kubernetes_node(
+                    node_items, hostname, admin_ip,
+                )
+            except ValueError as exc:
+                failures.append(f"{role_label} node '{label}': {exc}")
+                continue
             if item is None:
                 failures.append(f"{role_label} node '{label}' not found in cluster")
                 continue
             matched_names.add(cluster_name)
+            # FR-5 / AC-009: assert node name matches the identity mode
+            expected_name = hostname if multi_subnet else admin_ip
+            if expected_name and cluster_name != expected_name:
+                failures.append(
+                    f"{role_label} node '{label}': Kubernetes name is '{cluster_name}' "
+                    f"but {'hostname' if multi_subnet else 'ADMIN_IP'} mode expects "
+                    f"'{expected_name}'"
+                )
             conditions = item.get("status", {}).get("conditions", [])
             ready = any(
                 c.get("type") == "Ready" and c.get("status") == "True"
@@ -137,6 +155,11 @@ def check_cluster_bootstrap(host) -> dict[str, Any]:
 
     if total_expected == 0:
         failures.append("No Kubernetes nodes found in the PXE mapping")
+    elif len(matched_names) != total_expected:
+        failures.append(
+            f"{total_expected} mapped nodes resolved to only "
+            f"{len(matched_names)} cluster node(s)"
+        )
 
     return runtime_result(not failures, summary, fields, "; ".join(failures))
 
@@ -286,7 +309,10 @@ def check_whole_rack_failure_resilience(host) -> dict[str, Any]:
         for row in rows:
             row_ip = row.get("ADMIN_IP", "")
             row_hostname = row.get("HOSTNAME", "")
-            _name, item = resolve_kubernetes_node(node_items, row_hostname, row_ip)
+            try:
+                _name, item = resolve_kubernetes_node(node_items, row_hostname, row_ip)
+            except ValueError:
+                continue
             if item is None:
                 continue
             subnet = str(
@@ -313,9 +339,12 @@ def check_whole_rack_failure_resilience(host) -> dict[str, Any]:
     # Build a lookup from K8s node name to PXE row (by IP or hostname)
     name_to_row: dict[str, dict] = {}
     for row in rows:
-        _rname, _ritem = resolve_kubernetes_node(
-            node_items, row.get("HOSTNAME", ""), row.get("ADMIN_IP", ""),
-        )
+        try:
+            _rname, _ritem = resolve_kubernetes_node(
+                node_items, row.get("HOSTNAME", ""), row.get("ADMIN_IP", ""),
+            )
+        except ValueError:
+            continue
         if _rname:
             name_to_row[_rname] = row
     api_port = 6443

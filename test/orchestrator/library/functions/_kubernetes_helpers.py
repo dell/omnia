@@ -162,10 +162,8 @@ def declared_speaker_count(
     for entry in entries:
         if isinstance(entry, Mapping):
             declared.add(str(entry.get("node", "")))
-        elif isinstance(entry, (list, tuple)):
-            declared.add(str(entry[0]))
-        else:
-            declared.add(str(entry))
+        # Only the {node, bgp_id} map format reaches a deployed cluster;
+        # the product validator rejects other shapes (ORCH_UT_559/560).
     declared.discard("")
     return sum(row["ADMIN_IP"] in declared or row.get("HOSTNAME") in declared for row in rows)
 
