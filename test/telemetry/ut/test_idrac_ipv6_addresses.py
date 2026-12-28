@@ -282,3 +282,76 @@ def test_report_lists_family_and_history_statement():
     assert "  - 10.0.0.2 (BMC_IPV6 2001:db8::2: ipv6_unreachable_from_pods)" in report
     assert "  - 10.0.0.1 -> 2001:db8::1 (ipv6)" in report
     assert "are not carried over" in report
+
+
+# bmc_group_data.csv of a dual-stack deployment (BMC_IPV6 column, no PARENT values).
+REAL_CSV = (
+    "BMC_IP,GROUP_NAME,PARENT,BMC_IPV6\n"
+    "100.10.1.104,grp1,,fd00:10:43:1::12\n"
+    "100.10.0.209,grp0,,fd00:10:43:1::13\n"
+    "100.10.1.99,grp2,,fd00:10:43:1::14\n"
+)
+REAL_IPV6 = ["fd00:10:43:1::12", "fd00:10:43:1::13", "fd00:10:43:1::14"]
+REAL_IPV4 = ["100.10.1.104", "100.10.0.209", "100.10.1.99"]
+INVENTORY_ROLE = REPO_ROOT / "src/orchestrator/roles/generate_inventories"
+
+
+def test_real_file_selects_ipv6_for_every_bmc_when_proved():
+    """Unique-local BMC IPv6 addresses are accepted; each BMC gets exactly one address in pod 0."""
+    selection, invalid = _select(REAL_CSV, evaluate_ipv6=True, cluster_ipv6_capable=True, ipv6_reachable=REAL_IPV6)
+    assert invalid == []
+    assert selection["bmc_ips_dict"] == {"MGMT_node": REAL_IPV6}
+    assert [s["family"] for s in selection["selection"]] == ["ipv6"] * 3
+    assert bmc.parent_tags_from_text(REAL_CSV) == []
+
+
+def test_real_file_falls_back_to_ipv4_per_bmc():
+    """One unreachable or failed IPv6 BMC uses its IPv4; the others stay on IPv6; never two per BMC."""
+    selection, _ = _select(REAL_CSV, evaluate_ipv6=True, cluster_ipv6_capable=True,
+                           ipv6_reachable=REAL_IPV6[:2], ipv6_validation_failed=[REAL_IPV6[1]])
+    assert selection["bmc_ips_dict"] == {"MGMT_node": [REAL_IPV6[0], REAL_IPV4[1], REAL_IPV4[2]]}
+    assert [s["reason"] for s in selection["selection"]] == [
+        "", bmc.REASON_IPV6_VALIDATION_FAILED, bmc.REASON_IPV6_UNREACHABLE]
+    flat = [ip for ips in selection["bmc_ips_dict"].values() for ip in ips]
+    assert len(flat) == len(set(flat)) == 3
+
+
+def test_real_file_on_ipv4_only_cluster_uses_ipv4():
+    selection, _ = _select(REAL_CSV, evaluate_ipv6=True, cluster_ipv6_capable=False)
+    assert selection["bmc_ips_dict"] == {"MGMT_node": REAL_IPV4}
+    assert {s["reason"] for s in selection["selection"]} == {bmc.REASON_CLUSTER_NOT_IPV6}
+
+
+def _rendered_orchestrator_csv(rows, oim_bmc_ipv4="100.10.0.1"):
+    """Render the orchestrator's bmc_group_data.csv template as Ansible does (trim_blocks)."""
+    env = jinja2.Environment(trim_blocks=True)
+    template = (INVENTORY_ROLE / "templates/nodes/bmc_group_data.csv.j2").read_text(encoding="utf-8")
+    nodes = [{"key": f"x{i}", "value": {"XNAME": f"x{i}", "GROUP_NAME": group, "BMC_IPV4": v4, "BMC_IPV6": v6}}
+             for i, (group, v4, v6) in enumerate(rows)]
+    return env.from_string(template).render(
+        mapping_nodes_var=nodes, group_data={g: {} for g, _, _ in rows},
+        hostvars={"localhost": {"Networks": [{"admin_network": {"primary_oim_bmc_ipv4": oim_bmc_ipv4}}]}})
+
+
+def test_orchestrator_output_is_read_by_the_telemetry_parser():
+    """Contract: what generate_inventories writes (OIM row first, BMC_IPV6 last) parses into one address per BMC."""
+    text = _rendered_orchestrator_csv([("grp1", "100.10.1.104", "fd00:10:43:1::12"),
+                                       ("grp0", "100.10.0.209", "fd00:10:43:1::13"),
+                                       ("grp2", "100.10.1.99", "")])
+    assert text.splitlines()[0] == "BMC_IP,GROUP_NAME,PARENT,BMC_IPV6"
+    header, entries, invalid = bmc.parse_bmc_entries(text)
+    assert invalid == [] and header == ["BMC_IP", "GROUP_NAME", "PARENT", "BMC_IPV6"]
+    assert [(e["ipv4"], e["ipv6"]) for e in entries] == [
+        ("100.10.0.1", ""), ("100.10.1.104", "fd00:10:43:1::12"),
+        ("100.10.0.209", "fd00:10:43:1::13"), ("100.10.1.99", "")]
+    selection = bmc.select_bmc_addresses(entries, evaluate_ipv6=True, cluster_ipv6_capable=True,
+                                         ipv6_reachable=["fd00:10:43:1::12", "fd00:10:43:1::13"])
+    assert selection["bmc_ips_dict"] == {"MGMT_node": [
+        "100.10.0.1", "fd00:10:43:1::12", "fd00:10:43:1::13", "100.10.1.99"]}
+
+
+def test_orchestrator_ipv4_only_output_keeps_three_columns():
+    text = _rendered_orchestrator_csv([("grp1", "100.10.1.104", ""), ("grp0", "100.10.0.209", "")])
+    assert text.splitlines()[0] == "BMC_IP,GROUP_NAME,PARENT"
+    _, entries, invalid = bmc.parse_bmc_entries(text)
+    assert invalid == [] and [e["ipv6"] for e in entries] == ["", "", ""]
