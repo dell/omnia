@@ -21,7 +21,7 @@ blocks: `build_stream` and `report`. The cleanup is one block for every theme, a
 - Only the keys listed here are accepted; an unknown key, a wrong type or an invalid catalog
   stops `--configure` and names the key.
 - In the GitLab pipeline each cluster has its own copy,
-  `clusters/<name>/svt/build_stream_test_config.yml` in the project; the preflight job copies it
+  `clusters/<name>/<dataset>/build_stream_test_config.yml` in the project; the preflight job copies it
   into the OIM before every run (see [PIPELINE.md](PIPELINE.md)).
 
 ## `build_stream`

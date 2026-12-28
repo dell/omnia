@@ -208,7 +208,23 @@ clusters:
       # Theme stages to leave out, comma separated, e.g. "cadence,automatic_cleanup".
       # Can also be set for one run with the SVT_SKIP_STAGES pipeline variable.
       skip_stages: ""
-      # Inputs file of this cluster: a file of clusters/<cluster>/svt/ in the GitLab project, with
+      # Dataset of this cluster: the folder clusters/<cluster>/<dataset>/ of the GitLab project
+      # that holds its inputs (user_inputs.yml, the <theme>_test_config.yml files, the
+      # PowerScale CSI files and, optionally, the overlay src/<domain>/input/... and
+      # test/<suite>/... with the input files user_inputs.yml has no key for:
+      # functional_group_config.yml, security_config.yml, set_pxe_boot_config.yml,
+      # additional_cloud_init.yml, a discovery CSV ...). ./setup_env.sh --configure on the OIM
+      # writes the overlay over the checkout after the generator filled the inputs of
+      # user_inputs.yml, so the dataset wins.
+      # A cluster can keep several datasets side by side (dataset_1, dataset_2: one per
+      # configuration under test) and the CI/CD variable <CLUSTER>_SVT_DATASET picks the one a
+      # run uses; change it in GitLab (Settings > CI/CD > Variables, or per run in Run
+      # pipeline) without --update. --create and --update-inputs commit the inputs of
+      # test/system_test into the folder named here. Empty means "svt", the folder of a
+      # project created before datasets: keep it empty for such a project, or move the files
+      # in GitLab first.
+      dataset: "dataset_1"
+      # Inputs file of this cluster: a file of its dataset folder in the GitLab project, with
       # the syntax of user_inputs.yml. The checkout job copies it to the OIM as user_inputs.yml,
       # so a cluster can keep several (user_inputs_ib.yml, user_inputs_small.yml ...) and pick one.
       # It becomes the CI/CD variable <CLUSTER>_SVT_USER_INPUTS: change it in GitLab (Settings >
@@ -248,5 +264,6 @@ clusters:
   #   svt:
   #     clean_reinstall: ""
   #     skip_stages: ""
+  #     dataset: "dataset_1"
   #     user_inputs: "user_inputs.yml"
   #   secret_path: ""

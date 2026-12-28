@@ -18,7 +18,8 @@
 Every job of the SVT project's .gitlab-ci-svt-<theme>.yml is one call; the SVT itself
 runs on the OIM over SSH, through the same scripts a user runs by hand. With
 SVT_CLUSTER (multi-cluster projects) every variable <PREFIX>_<NAME> of that
-cluster is used as <NAME> and the inputs come from clusters/<name>/svt/::
+cluster is used as <NAME> and the inputs come from its dataset folder
+clusters/<name>/<dataset>/::
 
     svt_ci.py preflight          SSH to the OIM, OpenBao reachable, then the checkout below
     svt_ci.py checkout           clone / update / recreate / keep the Omnia checkout, copy the
@@ -48,8 +49,10 @@ SVT_TARGET_USER, SVT_TARGET_PASS (masked) or SVT_SSH_KEY (file variable),
 SVT_SSH_KNOWN_HOSTS (file variable; checks the OIM host key; required unless
 SVT_SSH_SKIP_HOST_KEY=true),
 SVT_OMNIA_REPO, SVT_OMNIA_BRANCH, SVT_OMNIA_INSTALL_PATH, SVT_CHECKOUT_MODE,
-SVT_THEME, SVT_USER_INPUTS (name of the cluster's inputs file in clusters/<name>/svt/,
-default user_inputs.yml), SVT_CLEAN_REINSTALL (empty: SVT_INIT_DEFAULT_CLEAN_REINSTALL_<THEME>, the
+SVT_THEME, SVT_DATASET (the cluster's dataset folder clusters/<name>/<dataset>, default
+svt), SVT_USER_INPUTS (name of the cluster's inputs file in that folder,
+default user_inputs.yml), SVT_THEME_PROFILES (theme=generator profile, rendered),
+SVT_CLEAN_REINSTALL (empty: SVT_INIT_DEFAULT_CLEAN_REINSTALL_<THEME>, the
 default of the first theme of the run, from the cluster pipeline), SVT_POLL_SECONDS, SVT_JOB_ORDER,
 SVT_CATALOG_PLAN (catalog themes), SVT_CREDENTIAL_DOMAINS, SVT_LABEL,
 BAO_SERVER_URL, BAO_AUTH_ROLE,
@@ -122,7 +125,19 @@ def apply_cluster() -> None:
 
 
 USER_INPUTS = "user_inputs.yml"
-# PowerScale CSI files of a cluster: clusters/<name>/svt/secret.yaml and values.yaml in the
+# The cluster's inputs are one folder of the project: clusters/<cluster>/<dataset>. It holds
+# user_inputs.yml, the <theme>_test_config.yml files, the PowerScale CSI files and, optionally,
+# the overlay src/<domain>/input/... and test/<suite>/... - the input files user_inputs.yml has
+# no key for (functional_group_config.yml, security_config.yml, a discovery CSV ...). A cluster
+# can keep several datasets side by side (dataset_1, dataset_2) and SVT_DATASET picks the one a
+# run uses; "svt" is the folder of a project created before datasets.
+DATASET_DIR = "svt"
+DATASET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+# The overlay inside the dataset, and the folder it is copied to in the checkout
+# (./setup_env.sh --configure copies it over the checkout after the generator ran).
+OVERLAY_TREES = ("src", "test")
+OVERLAY_DIR = "dataset"
+# PowerScale CSI files of a cluster: secret.yaml and values.yaml of its dataset folder in the
 # project, copied next to user_inputs.yml. ./setup_env.sh --stage-files then
 # moves them to the paths of omnia_config.yml, but only when enable_powerscale_csi is true.
 POWERSCALE_FILES = ("secret.yaml", "values.yaml")
@@ -142,10 +157,23 @@ def _inputs_name() -> str:
     return name
 
 
+def _dataset_name() -> str:
+    """Return the dataset folder of this cluster (SVT_DATASET, default svt).
+
+    It is one folder name, never a path, so it cannot leave clusters/<cluster>/.
+    """
+    name = _env("SVT_DATASET") or DATASET_DIR
+    if not DATASET_NAME.fullmatch(name) or ".." in name:
+        _fail(f"SVT_DATASET must be the name of a folder of this cluster (letters, digits, "
+              f"_ . -), no path, got {name!r}")
+    return name
+
+
 def _inputs_dir() -> str:
-    """Return the project folder of this cluster's SVT inputs."""
+    """Return the project folder of this cluster's SVT inputs (its dataset)."""
     cluster = _env("SVT_CLUSTER")
-    return os.path.join("clusters", cluster, "svt") if cluster else "svt"
+    dataset = _dataset_name()
+    return os.path.join("clusters", cluster, dataset) if cluster else dataset
 
 
 def _fail(message: str) -> None:
@@ -520,9 +548,13 @@ def checkout() -> int:
     """Update, recreate or keep the Omnia checkout; copy the svt/ inputs into it."""
     path, mode = _install_path(), _env("SVT_CHECKOUT_MODE", "update")
     chosen = _inputs_name()
-    if chosen != USER_INPUTS and not os.path.isfile(os.path.join(_inputs_dir(), chosen)):
-        _fail(f"{os.path.join(_inputs_dir(), chosen)} is not in the project: SVT_USER_INPUTS names "
-              f"it; add the file or clear the variable to use {USER_INPUTS}")
+    if not os.path.isfile(os.path.join(_inputs_dir(), chosen)):
+        _fail(f"{os.path.join(_inputs_dir(), chosen)} is not in the project. HOW TO FIX: "
+              + (f"SVT_USER_INPUTS names it; add the file to {_inputs_dir()} or clear the "
+                 f"variable to use {USER_INPUTS}" if chosen != USER_INPUTS else
+                 f"a dataset holds the values of its cluster, so add {USER_INPUTS} to "
+                 f"{_inputs_dir()} (SVT_DATASET names the folder; the file of the branch is "
+                 "never used, it holds no cluster of yours)"))
     repo, branch = _env("SVT_OMNIA_REPO"), _env("SVT_OMNIA_BRANCH")
     if mode not in CHECKOUT_MODES:
         _fail(f"SVT_CHECKOUT_MODE must be {', '.join(CHECKOUT_MODES)}, got {mode!r}")
@@ -563,6 +595,8 @@ def checkout() -> int:
             _fail(f"could not copy {local} to the OIM")
         _say(f"{local} -> {_svt_dir()}/{name}")
     _copy_powerscale_files()
+    _copy_overlay()
+    _check_dataset()
     return 0
 
 
@@ -586,6 +620,100 @@ def _copy_powerscale_files() -> None:
         if rc != 0:
             _fail(f"could not copy {local} to the OIM")
         _say(f"{local} -> {_svt_dir()}/{name}")
+
+
+def _overlay_files() -> List[str]:
+    """Return the overlay files of this dataset, relative to the dataset folder."""
+    base = _inputs_dir()
+    found = []
+    for tree in OVERLAY_TREES:
+        for folder, names, files in os.walk(os.path.join(base, tree)):
+            names[:] = sorted(names)
+            for name in sorted(files):
+                path = os.path.join(folder, name)
+                relative = os.path.relpath(path, base)
+                if os.path.islink(path):
+                    _fail(f"{path} is a symbolic link; a dataset holds plain files only")
+                if not all(DATASET_NAME.fullmatch(part) for part in relative.split(os.sep)):
+                    _fail(f"{path}: every folder and file of a dataset overlay is named with "
+                          "letters, digits, _ . - and does not start with a dot")
+                found.append(relative)
+    return found
+
+
+def _copy_overlay() -> None:
+    """Copy the dataset's overlay (src/..., test/...) into the checkout.
+
+    ./setup_env.sh --configure copies the folder over the checkout right after the dataset
+    generator wrote the inputs of user_inputs.yml, so a dataset can carry the input files
+    user_inputs.yml has no key for. The folder is made again on every run: a file taken out
+    of the dataset, or another dataset, leaves nothing of the run before on the OIM.
+    """
+    names = _overlay_files()
+    target = f"{_svt_dir()}/{OVERLAY_DIR}"
+    rc, _ = remote(f"rm -rf -- {shlex.quote(target)}")
+    if rc != 0:
+        _fail(f"could not clear {target} on the OIM (rc={rc})")
+    if not names:
+        _say(f"{_inputs_dir()}: no src/ or test/ overlay, only {USER_INPUTS} is used")
+        return
+    for name in names:
+        local = os.path.join(_inputs_dir(), name)
+        with open(local, "rb") as stream:
+            content = stream.read()
+        path = f"{target}/{name}"
+        rc, _ = remote(f"mkdir -p {shlex.quote(os.path.dirname(path))} && "
+                       f"cat > {shlex.quote(path)}", stdin=content)
+        if rc != 0:
+            _fail(f"could not copy {local} to the OIM")
+        _say(f"{local} -> {path}")
+    _say(f"{len(names)} dataset file(s) in {target}: ./setup_env.sh --configure copies them "
+         "over the checkout")
+
+
+def _theme_profiles() -> Dict[str, str]:
+    """Return theme -> dataset generator profile (SVT_THEME_PROFILES, rendered)."""
+    pairs = {}
+    for item in _env("SVT_THEME_PROFILES").split(","):
+        theme, _, profile = item.partition("=")
+        if SAFE_NAME.fullmatch(theme.strip()) and SAFE_NAME.fullmatch(profile.strip()):
+            pairs[theme.strip()] = profile.strip()
+    return pairs
+
+
+def _check_dataset() -> None:
+    """Run the dataset generator on the OIM without writing, for every theme of the run.
+
+    It reads the dataset's user_inputs.yml against the input files of the checkout, so a key
+    Omnia removed, a value of the wrong shape or a mandatory value left empty stops the
+    pipeline here - before the initialization deletes the installation the OIM still has.
+    The checkout's own virtual environment has the YAML library the generator needs; before
+    the first installation there is none, and ./setup_env.sh --configure reports the same
+    problem later.
+    """
+    profiles = _theme_profiles()
+    wanted = list(dict.fromkeys(profiles[theme] for theme in _themes() if theme in profiles))
+    if not wanted:
+        return
+    python = f"{_svt_dir()}/.venv/bin/python"
+    rc, _ = remote(f"test -x {shlex.quote(python)}", capture=True)
+    if rc != 0:
+        _say("the checkout has no virtual environment yet: the dataset is checked by "
+             "./setup_env.sh --configure")
+        return
+    for profile in wanted:
+        rc, out = remote(f"cd {shlex.quote(_svt_dir())}/dataset_generator && "
+                         f"{shlex.quote(python)} generate_dataset.py --profile {profile} "
+                         "--dry-run", capture=True, timeout=300)
+        if rc != 0:
+            text = out.decode(errors="replace").strip().split("\n")
+            _fail(f"{os.path.join(_inputs_dir(), _inputs_name())} does not fit the input files "
+                  f"of this branch (dataset generator, profile {profile}):\n"
+                  + "\n".join(text[-20:])
+                  + "\n\nHOW TO FIX: correct the file in the project as the lines above say "
+                    "(the shipped test/system_test/user_inputs.yml of the branch shows the "
+                    "keys it has now), then run the pipeline again")
+    _say(f"dataset {_inputs_dir()} fits the branch ({', '.join(wanted)})")
 
 
 def _when(text: str) -> Optional[datetime]:
@@ -801,6 +929,29 @@ def _initialize(first: str, themes: List[str]) -> int:
     return run_detached("initialization", f"./run_validation.sh svt_{first} initialization")
 
 
+def _check_initialization() -> None:
+    """Stop a later theme at once when the initialization of this cluster pipeline did not
+    install Omnia.
+
+    A theme runs whether the theme before it passed or failed, so a theme can start on an OIM
+    the initialization never finished; its own configure and install would run into the same
+    problem, hours later. reports/ci/<cluster pipeline>/install.rc on the OIM is the exit code
+    of the initialization's ./setup_env.sh --install.
+    """
+    pipeline = _env("SVT_CLUSTER_PIPELINE_ID")
+    if not pipeline or not re.fullmatch(r"[A-Za-z0-9_-]+", pipeline):
+        return
+    path = f"{_svt_dir()}/reports/ci/{pipeline}/install.rc"
+    rc, out = remote(f"cat {shlex.quote(path)}", capture=True)
+    code = out.decode(errors="replace").strip()
+    if rc == 0 and code == "0":
+        return
+    _fail(f"the initialization of this cluster pipeline did not install Omnia "
+          f"({'it ended with ' + code if code else 'it did not finish'}), so theme "
+          f"{_theme()} has nothing to run on. HOW TO FIX: open the initialization job of the "
+          "cluster pipeline, fix what it reports and run it again, then run this theme again")
+
+
 def _start_theme_run() -> int:
     """Make sure this theme's run exists before its first stage; return 0 or a failure code.
 
@@ -820,6 +971,7 @@ def _start_theme_run() -> int:
         job = "clean_install" if theme in _clean_install_themes() else "initialization"
         _fail(f"the SVT run of theme {theme} was not started by the {job} job. HOW "
               f"TO FIX: open the {job} job and run it again")
+    _check_initialization()
     _say(f"theme {theme}: its own run on the installation of the initialization (no cleanup)")
     rc = run_detached("configure", f"./setup_env.sh --theme {theme} --configure")
     _record_run()

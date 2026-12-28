@@ -32,6 +32,15 @@ INPUTS_FILE = os.path.join(MODULE_ROOT, "user_inputs.yml")
 THEME_CONFIG = os.path.join(MODULE_ROOT, "{theme}_test_config.yml")
 DEFAULT_THEME = "build_stream"
 GENERATOR = os.path.join(MODULE_ROOT, "dataset_generator", "generate_dataset.py")
+# Dataset overlay: the input files of one cluster that user_inputs.yml has no key for
+# (functional_group_config.yml, security_config.yml, set_pxe_boot_config.yml,
+# additional_cloud_init.yml, a suite's test_config.yml ...). ./setup_env.sh --configure
+# copies dataset/src/... and dataset/test/... over the file of the same path in the
+# checkout, right after the generator wrote the inputs of user_inputs.yml, so the dataset
+# wins. The pipeline fills the folder from the cluster's dataset in the project
+# (clusters/<cluster>/<dataset>/src/..., svt_ci.py); by hand, create it and copy files in.
+DATASET_OVERLAY_DIR = os.path.join(MODULE_ROOT, "dataset")
+DATASET_OVERLAY_TREES = ("src", "test")
 
 # ------------------------------------------------------------------- reports
 REPORT_ROOT = os.path.join(MODULE_ROOT, "reports")

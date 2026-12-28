@@ -40,11 +40,17 @@ they name and can be repeated.
 Files committed: .gitlab-ci.yml (one trigger job per cluster, each holding the
 cluster's resource group), .gitlab-ci-svt-<theme>.yml (the jobs: the theme's stages
 and the configured timeouts), svt_ci.py, the config (reference copy) and, per
-cluster, clusters/<name>/svt/user_inputs.yml and <theme>_test_config.yml (and the
-reference secret.yaml and values.yaml of the PowerScale CSI, which are never replaced: the user
-edits them for the array)
-(copied from test/system_test on --create, or with --update-inputs; edit
-them in GitLab). The pipeline never starts on a push: run it from CI/CD >
+cluster, the files of its dataset folder clusters/<name>/<dataset>/:
+user_inputs.yml and <theme>_test_config.yml (and the reference secret.yaml and
+values.yaml of the PowerScale CSI, which are never replaced: the user edits them
+for the array) (copied from test/system_test on --create, or with
+--update-inputs; edit them in GitLab). The dataset folder is
+clusters.<name>.svt.dataset, "svt" by default; a cluster can hold several
+(dataset_1, dataset_2) and the CI/CD variable <CLUSTER>_SVT_DATASET picks the one
+a run uses. Besides those files a dataset may carry an overlay, src/<domain>/input/...
+and test/<suite>/..., with the input files user_inputs.yml has no key for; the jobs
+copy it to the OIM and ./setup_env.sh --configure writes it over the checkout.
+The pipeline never starts on a push: run it from CI/CD >
 Pipelines, the API or a schedule.
 """
 
@@ -102,6 +108,12 @@ CLEAN_INSTALL = "clean_install"
 # A theme job without its own timeouts_hours entry takes the entry of this job.
 TIMEOUT_ALIASES = {THEME_RESULT: "summary", CLEAN_INSTALL: FIRST_STAGE}
 OIM_LOGIN_VAR = "SVT_TARGET_PASS"
+# The jobs of a theme that are not one of its stages.
+JOB_DESCRIPTIONS = {
+    THEME_RESULT: ("Result", "the theme's SVT summary and verdict, kept for the cluster summary"),
+    CLEAN_INSTALL: ("Clean install", "the shared cleanup, omnia.sh -s, the credentials and the "
+                                     "readiness checks again, from scratch"),
+}
 CLUSTER_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 # Global keys: config section.key -> CI/CD variable.
 GLOBAL_VARIABLES = {
@@ -133,6 +145,7 @@ CLUSTER_VARIABLES = {
     ("svt", "clean_reinstall"): "SVT_CLEAN_REINSTALL",
     ("svt", "skip_stages"): "SVT_SKIP_STAGES",
     ("svt", "user_inputs"): "SVT_USER_INPUTS",
+    ("svt", "dataset"): "SVT_DATASET",
     ("external_oim", "ip"): "SVT_EXTERNAL_OIM_IP",
     ("external_oim", "ssh_user"): "SVT_EXTERNAL_OIM_USER",
     ("external_oim", "ssh_port"): "SVT_EXTERNAL_OIM_SSH_PORT",
@@ -145,7 +158,26 @@ CLUSTER_VARIABLES = {
 }
 
 
+DEFAULT_DATASET = "svt"
+DATASET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
 # ------------------------------------------------------------------ config
+def dataset_of(config: Dict[str, Any], cluster: str) -> str:
+    """Return the dataset folder of a cluster (clusters.<name>.svt.dataset, default svt)."""
+    block = ((config.get("clusters") or {}).get(cluster) or {}).get("svt") or {}
+    name = str(block.get("dataset") or "").strip() or DEFAULT_DATASET
+    if not DATASET_NAME.match(name) or ".." in name:
+        raise SystemExit(f"clusters.{cluster}.svt.dataset: {name!r} is not the name of a "
+                         "folder (letters, digits, _ . -), for example dataset_1")
+    return name
+
+
+def dataset_dir(config: Dict[str, Any], cluster: str) -> str:
+    """Return the project folder that holds a cluster's inputs."""
+    return f"clusters/{cluster}/{dataset_of(config, cluster)}"
+
+
 def prefix(cluster: str) -> str:
     """Return the CI/CD variable prefix of a cluster (cluster-1 -> CLUSTER_1)."""
     return re.sub(r"[^A-Z0-9]", "_", cluster.upper())
@@ -288,6 +320,8 @@ def ci_variables(config: Dict[str, Any]) -> Dict[str, str]:
                 variables[f"{prefix(cluster)}_{name}"] = str(value)
             elif name != "BAO_DATA_PATH":
                 variables[f"{prefix(cluster)}_{name}"] = ""
+        # Always the folder the inputs were committed to, also when the config leaves it out.
+        variables[f"{prefix(cluster)}_SVT_DATASET"] = dataset_of(config, cluster)
     return variables
 
 
@@ -324,6 +358,29 @@ def theme_stages(theme: str, plan: Dict[str, Any]) -> Tuple[Tuple[str, ...], Tup
 def plan_variable(plan: Dict[str, Any]) -> str:
     """Return SVT_CATALOG_PLAN: <stage>=<catalog> of every catalog, comma separated."""
     return ",".join(f"{entry['stage']}={entry['catalog']}" for entry in plan.get("entries") or [])
+
+
+def always_run_stages(stages: Tuple[str, ...], soft: Tuple[str, ...]) -> Tuple[str, ...]:
+    """Return the stages that run whatever the stage before them did, and fail red.
+
+    A soft stage must not stop the stages after it, and GitLab has two ways to do that:
+
+    * ``allow_failure: true``: the job turns orange and the pipeline, the theme trigger job
+      and its stage stay green, so a failure is only in the SVT report;
+    * ``when: always``: the job is red when it fails and the stages after it run anyway.
+
+    The second one is only equivalent when every stage of the theme is soft - a catalog theme
+    with continue_on_failure (one stage per catalog; a catalog that fails must not hide the
+    ones after it, and a red stage is the point of the run). With a hard stage in the theme,
+    ``when: always`` would also run the stages after a hard failure, which must stop the
+    theme, so those keep allow_failure.
+    """
+    return tuple(stages) if stages and all(stage in soft for stage in stages) else ()
+
+
+def theme_profiles(themes: List[str]) -> str:
+    """Return SVT_THEME_PROFILES: <theme>=<dataset generator profile> of every theme."""
+    return ",".join(f"{theme}={THEMES[theme]['profile']}" for theme in themes)
 
 
 def jobs_of(theme: str, stages: Tuple[str, ...]) -> List[str]:
@@ -511,6 +568,10 @@ def render_cluster_ci(config: Dict[str, Any], cluster: str) -> Tuple[str, int]:
         f'  SVT_JOB_ORDER: "{",".join(jobs)}"',
         f'  SVT_CREDENTIAL_DOMAINS: "{",".join(credential_domains(themes))}"',
         f'  SVT_CLEAN_INSTALL_THEMES: "{",".join(t for t in themes if starts_clean(t))}"',
+        # The preflight job runs the dataset generator of each profile without writing, so a
+        # dataset that does not fit the branch stops the run before the initialization cleans
+        # the OIM.
+        f'  SVT_THEME_PROFILES: "{theme_profiles(themes)}"',
         # The initialization job runs once with the first theme of the run (the cluster's
         # <PREFIX>_SVT_THEMES can select a subset): that theme's defaults apply when the cluster's
         # <PREFIX>_SVT_CLEAN_REINSTALL and <PREFIX>_SVT_SKIP_STAGES are empty.
@@ -541,16 +602,19 @@ def render_cluster_ci(config: Dict[str, Any], cluster: str) -> Tuple[str, int]:
     ]
     blocks: Dict[str, List[str]] = {}
     for index, theme in enumerate(themes):
+        # A theme that fails fails its stage (the trigger job takes the result of its child
+        # pipeline, and a failed stage of a theme makes theme_result fail it). The themes
+        # after it still run: their rule is "when: always", not "on_success". The first theme
+        # keeps "on_success", so nothing runs when preflight or the initialization failed.
         blocks[theme] = [
             f"# Theme {theme}: {theme_title(theme)} (its jobs are in {ci_file(theme)})",
             f"theme_{theme}:", f"  stage: theme_{theme}",
-            "  # A failed theme does not stop the next one; the summary still fails the pipeline.",
-            "  allow_failure: true",
+            "  # A failed theme does not stop the next one, but its own stage is red.",
             "  rules:",
             f"    - if: '$SVT_SKIP_STAGES =~ /(^|,) *theme_{theme} *(,|$)/'",
             "      when: never",
             f"    - if: '${var} == null || ${var} == \"\" || ${var} =~ /(^|,) *{theme} *(,|$)/'",
-            "      when: on_success",
+            f"      when: {'on_success' if index == 0 else 'always'}",
             "  variables:",
             f'    SVT_THEME: "{theme}"',
             f'    SVT_THEME_INDEX: "{index}"',
@@ -587,6 +651,7 @@ def render_ci(config: Dict[str, Any], theme: str) -> Tuple[str, int]:
     """
     plan = catalog_plan(theme)
     stages, soft, info = theme_stages(theme, plan)
+    tail = always_run_stages(stages, soft)
     jobs = jobs_of(theme, stages)
     longest = max(_timeout(config, job)[1] for job in jobs)
     lines = [
@@ -615,18 +680,18 @@ def render_ci(config: Dict[str, Any], theme: str) -> Tuple[str, int]:
         "",
         *_default_block(),
     ]
-    descriptions = {THEME_RESULT: ("Result", "the theme's SVT summary and verdict, kept for "
-                                   "the cluster summary"),
-                    CLEAN_INSTALL: ("Clean install", "the shared cleanup, omnia.sh -s, the "
-                                    "credentials and the readiness checks again, from scratch")}
     for job in jobs:
         timeout = _timeout(config, job)[0]
-        title, description = descriptions.get(job) or info.get(job) or stage_info(theme, job)
+        title, description = JOB_DESCRIPTIONS.get(job) or info.get(job) or stage_info(theme, job)
         lines += [f"# {title}: {description}", f"{job}:", f"  stage: {job}",
                   f"  timeout: {timeout}"]
-        if job in soft:
+        if job in soft and job not in tail:
             lines += ["  # A failure here does not stop the stages after it; the verdict fails.",
                       "  allow_failure: true"]
+        elif job in tail:
+            lines += ["  # Every stage of this theme is soft: a failure here is red (the stage,",
+                      "  # the theme and the pipeline fail) and the stages after it still run",
+                      "  # (\"when: always\"), so one failed catalog does not hide the next."]
         if job in stages:
             off = job in disabled_stages(theme)
             lines += ["  rules:"]
@@ -640,7 +705,7 @@ def render_ci(config: Dict[str, Any], theme: str) -> Tuple[str, int]:
                 # Left out by default (empty SVT_SKIP_STAGES); "none" or another list runs it.
                 lines += ["    - if: '$SVT_SKIP_STAGES == null || $SVT_SKIP_STAGES == \"\"'",
                           "      when: never"]
-            lines += ["    - when: on_success",
+            lines += [f"    - when: {'always' if job in tail else 'on_success'}",
                       "  script:", f"    - python3 svt_ci.py stage {job}"]
         elif job == CLEAN_INSTALL:
             lines += ["  id_tokens:", "    VAULT_ID_TOKEN:", "      aud: $BAO_SERVER_URL",
@@ -688,7 +753,8 @@ def _input_files(config: Dict[str, Any]) -> List[Tuple[str, str]]:
     """Return (repo path, content) of every cluster's SVT inputs, from test/system_test."""
     names = ["user_inputs.yml", *[f"{theme}_test_config.yml" for theme in THEMES
                                   if (SVT_ROOT / f"{theme}_test_config.yml").is_file()]]
-    return [(f"clusters/{cluster}/svt/{name}", (SVT_ROOT / name).read_text(encoding="utf-8"))
+    return [(f"{dataset_dir(config, cluster)}/{name}",
+             (SVT_ROOT / name).read_text(encoding="utf-8"))
             for cluster in config["clusters"] for name in names]
 
 
@@ -697,7 +763,7 @@ def _placeholder_files(config: Dict[str, Any]) -> List[Tuple[str, str]]:
     cluster: the product's reference examples. The user edits them in the project for the
     array, so they are only ever added when missing, never replaced (not even by
     --update-inputs)."""
-    return [(f"clusters/{cluster}/svt/{name}", (POWERSCALE_EXAMPLES / name).read_text(
+    return [(f"{dataset_dir(config, cluster)}/{name}", (POWERSCALE_EXAMPLES / name).read_text(
         encoding="utf-8"))
             for cluster in config["clusters"] for name in PLACEHOLDER_INPUTS
             if (POWERSCALE_EXAMPLES / name).is_file()]
@@ -823,7 +889,7 @@ def apply(args: argparse.Namespace, config: Dict[str, Any], config_path: Path) -
     response = client._put(f"/projects/{project_id}", json={"build_timeout": longest})
     print(f"  project CI timeout: {longest // 3600}h{(longest % 3600) // 60:02d}m "
           f"(HTTP {response.status_code})")
-    print(f"\nProject: {project.get('web_url', '')}\nNext: edit clusters/<name>/svt/"
+    print(f"\nProject: {project.get('web_url', '')}\nNext: edit clusters/<name>/<dataset>/"
           f"user_inputs.yml and the <theme>_test_config.yml of each cluster in the project, "
           f"then CI/CD > Pipelines > Run pipeline (branch {branch}).")
     return 0
@@ -870,7 +936,7 @@ def main(argv: List[str]) -> int:
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
     parser.add_argument("--gitlab-url", help="GitLab URL (all commands but --render)")
     parser.add_argument("--update-inputs", action="store_true",
-                        help="replace every cluster's clusters/<name>/svt/ inputs with the "
+                        help="replace every cluster's clusters/<name>/<dataset>/ inputs with the "
                              "files of test/system_test")
     parser.add_argument("--set-password", action="store_true",
                         help="--update: set every cluster's <CLUSTER>_SVT_TARGET_PASS again")

@@ -301,11 +301,31 @@ image_build_manager:
   # | image_build_config.yml                                                   |
   # |   aarch64_inventory_host_ip  optional  IP of the aarch64 build host;     |
   # |                                        needed only for aarch64 images    |
-  # | The Repo Manager output path is derived automatically; nothing else to   |
-  # | give here.                                                               |
+  # |   s3_configurations  provider "" keeps the shipped "minio" (deployed by  |
+  # |     image_build_manager); "powerscale" is an external array and needs    |
+  # |     endpoint_url. An empty endpoint_url keeps the shipped value (minio   |
+  # |     detects it).                                                         |
+  # |   build_image  the build settings; an empty value keeps the shipped one  |
+  # |     (max_parallel 0 = one build per core, build_timeout 7200 s,          |
+  # |     force_rebuild false, backup_s3_images false, repo_ssl_verify true;   |
+  # |     set repo_ssl_verify false for a repository with a self-signed        |
+  # |     certificate).                                                        |
+  # |   functional_groups_source  "" keeps the shipped "catalog"; "config"     |
+  # |     builds the groups of package_groups.yml instead.                     |
+  # | The Repo Manager output path is derived automatically.                   |
   # +--------------------------------------------------------------------------+
   image_build_config:
     aarch64_inventory_host_ip: ""
+    s3_configurations:
+      provider: ""
+      endpoint_url: ""
+    build_image:
+      max_parallel: ""
+      build_timeout: ""
+      force_rebuild: ""
+      backup_s3_images: ""
+      repo_ssl_verify: ""
+    functional_groups_source: ""
 
 
 # ------------------------------------------------------------------------------
@@ -414,16 +434,29 @@ orchestrator:
   # |   default powervault<N>).                                                |
   # +--------------------------------------------------------------------------+
   storage_config:
+    # A mount without a source is commented out in storage_config.yml (no such share
+    # in this cluster). mnt_opts and mount_params are optional and only written when
+    # they are given here: mnt_opts are the mount options of this entry, mount_params
+    # names a profile of the mount_params block of storage_config.yml (nfs_default,
+    # vast_rdma, vast_tcp, powerscale_nfs). An empty value removes the key from the
+    # entry, so the shipped setting of the other one applies; giving both makes
+    # mnt_opts win. Uncomment the line to set one.
     mounts:
       - name: "nfs_slurm"
         source: "172.16.107.168:/mnt/share/omnia"
         mount_point: "/share_omnia"
+        # mnt_opts: "nosuid,rw,sync,hard,intr"
+        # mount_params: "nfs_default"
       - name: "nfs_k8s"
         source: "172.16.107.121:/mnt/share/omnia_k8s"
         mount_point: "/opt/omnia/k8s_mount"
+        # mnt_opts: "nosuid,rw,sync,hard,intr"
+        # mount_params: "powerscale_nfs"
       - name: "vast_storage"
         source: ""
         mount_point: "/mnt/vast"
+        # mnt_opts: ""
+        # mount_params: "vast_rdma"
     # +------------------------------------------------------------------------+
     # | local_storage - local data disks for Kafka (ER-ORCH-011)               |
     # |   purpose "kafka": the service_kube_node workers get an LVM volume     |
@@ -465,8 +498,8 @@ orchestrator:
   # |     k8s_bootstrap_token_ttl             join token lifetime, e.g. "2h"   |
   # |   PowerScale CSI (optional): enable_powerscale_csi true needs the two    |
   # |   files below. secret.yaml and values.yaml sit next to this file: in the |
-  # |   GitLab project clusters/<cluster>/svt/ they are seeded from the        |
-  # |   reference examples                                                     |
+  # |   GitLab project they sit in the cluster's dataset folder, seeded from   |
+  # |   the reference examples                                                 |
   # |   (src/orchestrator/examples/powerscale_reference_files/CSI_driver/);    |
   # |   edit them for your array (secret.yaml: clusterName, endpoint;          |
   # |   values.yaml: isiPath, driver settings). Run by hand, copy and edit     |
@@ -549,7 +582,18 @@ orchestrator:
 # | must have the console or iDRAC access its mechanism requires.            |
 # +--------------------------------------------------------------------------+
 discovery:
+  # +--------------------------------------------------------------------------+
+  # | discovery_config.yml                                                     |
+  # |   discovery_mechanism  "" keeps the shipped "ome"; ome | omrs | magellan |
+  # |                        Set the same value in the theme file              |
+  # |                        (cluster_lifecycle.discovery_mechanism), which    |
+  # |                        tells the FVT discovery suite which one to run.   |
+  # |   ome_ip               IP of the OME appliance (mechanism ome)           |
+  # |   omrs_ip              IP of the OMRS appliance (mechanism omrs)         |
+  # |                        magellan needs neither.                           |
+  # +--------------------------------------------------------------------------+
   discovery_config:
+    discovery_mechanism: ""
     ome_ip: ""
     omrs_ip: ""
 
@@ -563,11 +607,31 @@ build_stream:
   # | build_stream_config.yml                                                  |
   # |   build_stream_host_ip  MANDATORY  IP where the BuildStream API runs     |
   # |                                    (normally the OIM)                    |
-  # |   gitlab_host           MANDATORY  IP of the GitLab host                 |
+  # |   gitlab_mode           MANDATORY  hosted (Omnia installs GitLab CE on   |
+  # |                                    gitlab_host) | external (a            |
+  # |                                    customer-managed GitLab, ER-BSM-003)  |
+  # |   gitlab_host           hosted     IP of the GitLab host                 |
+  # |   External GitLab (gitlab_mode: external), ER-BSM-003/005:               |
+  # |     gitlab_external_url        https URL of the GitLab instance          |
+  # |     gitlab_project_namespace   group the catalog project is created in   |
+  # |     gitlab_ca_cert_path        PEM CA bundle on the OIM, "" = system      |
+  # |     gitlab_runner_mode         "" takes the default of gitlab_mode;      |
+  # |                                gitlab_host | external | oim              |
+  # |     gitlab_runner_tags         [] = untagged; up to 10 routing tags      |
+  # |   gitlab_host_key_fingerprint  hosted, optional: SHA256 fingerprint of   |
+  # |                                the GitLab host SSH key                   |
+  # |   The GitLab API token is a credential (OpenBao, never here).            |
   # +--------------------------------------------------------------------------+
   build_stream_config:
     build_stream_host_ip: ""
+    gitlab_mode: ""
     gitlab_host: ""
+    gitlab_external_url: ""
+    gitlab_project_namespace: ""
+    gitlab_ca_cert_path: ""
+    gitlab_runner_mode: ""
+    gitlab_runner_tags: []
+    gitlab_host_key_fingerprint: ""
 
 # ------------------------------------------------------------------------------
 # ------------------------------------------------------------------------------

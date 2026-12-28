@@ -23,7 +23,9 @@ merge serves every YAML file:
   (ntp_servers) or ``subnet`` (additional_subnets) or, for ``- admin_network:``
   style items, by their single key; a new item is appended;
 * scalar or list of scalars -> written when given, typed like the file value; an empty
-  value removes a key of REMOVE_WHEN_EMPTY (ib_addr_mode) instead of writing "".
+  value removes a key of REMOVE_WHEN_EMPTY (ib_addr_mode, a mount's mnt_opts) instead of
+  writing "", and keeps the shipped value of a key of KEEP_WHEN_EMPTY (discovery_mechanism
+  and the other choices the product rejects empty).
 
 An empty value ("" / []) clears the text or plain list in the file, so a value
 removed from user_inputs.yml is removed there too; it never changes a boolean,
@@ -69,10 +71,31 @@ IDENTITY_KEYS = ("name", "cluster_name", "address", "subnet")
 # schema rejects an empty value: an empty value in user_inputs.yml removes them from the file.
 # ib_addr_mode: with it the orchestrator runs the IPoIB pipeline for the rows that have an
 # IB_NIC_NAME; without it the pipeline is skipped (a cluster without InfiniBand).
-REMOVE_WHEN_EMPTY = ("ib_addr_mode", "powervault_config", "local_storage")
+REMOVE_WHEN_EMPTY = ("ib_addr_mode", "powervault_config", "local_storage",
+                     "mnt_opts", "mount_params")
 # Keys the shipped file only has as a comment: created (an empty list that the items are
 # merged into) when user_inputs.yml gives a value, removed again when it is emptied.
 CREATE_WHEN_GIVEN = ("powervault_config", "local_storage")
+# Single values a mount entry of storage_config.yml may have or not (the shipped nfs_k8s has
+# mount_params and no mnt_opts, nfs_slurm the other way round): written when user_inputs.yml
+# gives one, whether the entry has the key or not; an empty value removes it (REMOVE_WHEN_EMPTY),
+# so the mount_params profile applies again.
+CREATE_SCALAR_WHEN_GIVEN = ("mnt_opts", "mount_params")
+# Keys whose empty value means "keep what the shipped file has": a choice the product rejects
+# empty (discovery_mechanism: ome | omrs | magellan, s3 provider, functional_groups_source).
+# The user fills them only to change the shipped default.
+KEEP_WHEN_EMPTY = ("discovery_mechanism", "provider", "functional_groups_source",
+                   "gitlab_project_name", "gitlab_default_branch", "aarch64_ssh_user")
+# Keys that may be missing from the file when user_inputs.yml leaves them empty (nothing to do).
+OPTIONAL_WHEN_EMPTY = REMOVE_WHEN_EMPTY + CREATE_SCALAR_WHEN_GIVEN + KEEP_WHEN_EMPTY
+# Keys Omnia removed, with what replaces them: user_inputs.yml of an older cluster still has
+# them, and "not a key of this file" alone does not say what to do.
+REMOVED_KEYS = {
+    "etcd_on_local_disk": "replaced by a local_storage entry of storage_config.yml with "
+                          "purpose: etcd (ER-ORCH-011)",
+    "kafka_on_local_disk": "kept in telemetry_config.yml; under omnia_config.yml it was "
+                           "replaced by a local_storage entry with purpose: kafka",
+}
 # The user's values of a PowerVault. Without ip the item is ignored (no PowerVault); with an ip
 # the other two are required.
 POWERVAULT_REQUIRED = ("ip", "iscsi_initiator", "volume_id")
@@ -143,12 +166,17 @@ def merge_yaml(node: Any, wanted: Dict[str, Any], changes: List[Change], label: 
         if file_key is None and key in CREATE_WHEN_GIVEN and has_value(value):
             node[key] = CommentedSeq()
             file_key = key
-        elif file_key is None and key in REMOVE_WHEN_EMPTY and not has_value(value):
+        elif file_key is None and key in CREATE_SCALAR_WHEN_GIVEN and has_value(value):
+            set_value(node, key, value, changes, label, where)
+            continue
+        elif file_key is None and key in OPTIONAL_WHEN_EMPTY and not has_value(value):
             continue
         if file_key is None:
-            raise EditError(f"{label}: '{here}' is not a key of this file (check the spelling; if "
-                            "user_inputs.yml is older than the shipped one, the key may have been "
-                            "removed from Omnia: compare with the shipped file)")
+            raise EditError(f"{label}: '{here}' is not a key of this file"
+                            + (f": {REMOVED_KEYS[key]}" if key in REMOVED_KEYS else
+                               " (check the spelling; if user_inputs.yml is older than the "
+                               "shipped one, the key may have been removed from Omnia: compare "
+                               "with the shipped file)"))
         current = node[file_key]
         if isinstance(value, dict):
             if not isinstance(current, dict):
@@ -158,6 +186,8 @@ def merge_yaml(node: Any, wanted: Dict[str, Any], changes: List[Change], label: 
             if not isinstance(current, list):
                 raise EditError(f"{label}: '{here}' is not a list in this file")
             merge_list(current, value, changes, label, here)
+        elif key in KEEP_WHEN_EMPTY and not has_value(value):
+            continue
         elif key in REMOVE_WHEN_EMPTY and not has_value(value):
             del node[file_key]
             old = f"{len(current)} item(s)" if isinstance(current, list) else str(current)
