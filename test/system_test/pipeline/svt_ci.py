@@ -849,7 +849,10 @@ def theme_result() -> int:
     """Run the theme's SVT summary on the OIM and keep the theme's verdict for the cluster summary.
 
     The record (verdict, problems, job statuses, run, links) is written on the OIM in the
-    folder of the cluster pipeline; this job never fails, so the cluster summary decides.
+    folder of the cluster pipeline. The job fails when the theme failed, so the theme pipeline
+    (and its trigger job in the cluster pipeline, which is allowed to fail) shows the failure
+    instead of "passed" when the failed stages are allowed to fail; the cluster summary still
+    decides the verdict of the run.
     """
     theme = _theme()
     statuses = _job_statuses()
@@ -881,7 +884,7 @@ def theme_result() -> int:
                    stdin=json.dumps(record).encode())
     _say(f"theme {theme}: {record['verdict']}" + (f" ({'; '.join(problems)})" if problems else "")
          + ("" if rc == 0 else " - the result could not be written on the OIM"))
-    return 0
+    return 1 if problems else 0
 
 
 def stage(name: str) -> int:

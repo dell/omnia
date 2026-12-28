@@ -345,6 +345,20 @@ SFM_METRIC_IDENTITY_LABELS = (
     "type",
     "vendor",
 )
+# SFM housekeeping metrics: the SFM Prometheus scrapes its telegraf feed and
+# remote-writes them to VictoriaMetrics whenever SFM is connected, with or
+# without a reachable switch. They prove the SFM to VictoriaMetrics path; the
+# switch metrics have their own test case.
+SFM_HOUSEKEEPING_JOB = "telegraf_feed"
+SFM_HOUSEKEEPING_METRICS = tuple(
+    f'{name}{{job="{SFM_HOUSEKEEPING_JOB}"}}'
+    for name in ("up", "scrape_samples_scraped", "go_goroutines")
+)
+SFM_HOUSEKEEPING_IDENTITY_LABELS = (
+    "instance",
+    "job",
+)
+SFM_TELEGRAF_POD_PREFIX = "sfm-telegraf"
 SFM_TIMESTAMP_QUERY_TEMPLATE = "timestamp({selector})"
 SFM_MAX_METRIC_AGE_SECONDS = 300
 SFM_METRIC_RANGE_WINDOW_SECONDS = 900
@@ -362,6 +376,17 @@ SFM_CMD_TEMPLATES = {
     "shell_probe": "printf '%s\\n' 'omnia-sfm-shell-ready'",
     "read_file_base64": "base64 -w0 {path} 2>/dev/null",
     "get_pods_json": "kubectl get pods -n {namespace} -o json",
+    "get_telegraf_pod": (
+        "kubectl get pods -n {namespace} -o name | grep {pod_prefix} | head -1"
+    ),
+    "get_pod_image": (
+        "kubectl get {pod} -n {namespace} "
+        "-o jsonpath='{{.spec.containers[0].image}}'"
+    ),
+    "prometheus_series_count": (
+        "kubectl exec -n {namespace} {pod} -c {container} -- "
+        "wget -qO- 'http://localhost:9090/api/v1/query?query={query}'"
+    ),
     "read_pod_hosts": (
         "kubectl exec -n {namespace} {pod} -c {container} -- "
         "cat /etc/hosts"

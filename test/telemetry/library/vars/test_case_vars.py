@@ -530,9 +530,13 @@ TEST_CASES = {
         "id": "TEL_FVT_DEPLOY_V103",
         "title": "Configure and verify SFM observability Remote Write",
     },
+    "sfm_housekeeping_metrics_in_victoria": {
+        "id": "TEL_FVT_DEPLOY_V105",
+        "title": "Verify SFM housekeeping metrics and timestamps in VictoriaMetrics",
+    },
     "sfm_metrics_in_victoria": {
         "id": "TEL_FVT_DEPLOY_V104",
-        "title": "Verify three SFM metrics and timestamps in VictoriaMetrics",
+        "title": "Verify three SFM transceiver metrics and timestamps in VictoriaMetrics",
     },
     # -- Cleanup ------------------------------------------------------------
     "cleanup_pods_removed": {

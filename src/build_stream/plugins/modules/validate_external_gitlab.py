@@ -17,7 +17,8 @@
 """Ansible module: probe and validate an external GitLab (ER-BSM-003 FR-1, FR-2).
 
 Checks the custom CA bundle, connectivity (3 attempts, 5s/15s/45s backoff),
-the GitLab version (17.x-19.x), the personal access token scopes and the
+the GitLab version (17.x-19.x; 19.x for gitlab_runner_mode: oim, ER-BSM-005), the
+personal access token scopes (missing scopes fail, additional scopes warn) and the
 token user's role on the target namespace. The token is never logged or returned.
 """
 
@@ -25,6 +26,7 @@ from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.external_gitlab import ca_cert
 from ansible.module_utils.external_gitlab.gitlab_client import (
     MIN_NAMESPACE_ACCESS_LEVEL,
+    OIM_RUNNER_MAJOR_VERSION,
     REQUIRED_PAT_SCOPES,
     SUPPORTED_MAJOR_VERSIONS,
     GitLabApiError,
@@ -66,6 +68,11 @@ options:
     description: Validate only the CA bundle and skip all API calls.
     type: bool
     default: false
+  runner_mode:
+    description: Resolved gitlab_runner_mode; C(oim) requires a GitLab 19.x server.
+    type: str
+    default: external
+    choices: [external, oim]
 author:
   - Dell Omnia Team
 '''
@@ -87,6 +94,10 @@ info:
   description: Non-secret facts (version, scopes, user, namespace_id, access_level, token_expires_at, ca_cert_path).
   returned: always
   type: dict
+warnings_list:
+  description: Sanitized warnings, for example additional token scopes.
+  returned: always
+  type: list
 '''
 
 
@@ -98,14 +109,16 @@ def check_ca(path, check_permissions):
     return ca_cert.check_permissions(path) if check_permissions else []
 
 
-def check_version(client, info):
-    """Verify the GitLab version is supported."""
+def check_version(client, info, runner_mode="external"):
+    """Verify the GitLab version is supported (19.x only for the OIM Runner, HLD D16)."""
     _, data = client.get("/version")
     version = str((data or {}).get("version", ""))
     info["version"] = version
     parsed = parse_major_minor(version)
     if parsed is None or parsed[0] not in SUPPORTED_MAJOR_VERSIONS:
         return [msg.unsupported_gitlab_version_msg(version or "unknown")]
+    if runner_mode == "oim" and parsed[0] != OIM_RUNNER_MAJOR_VERSION:
+        return [msg.unsupported_oim_runner_version_msg(version)]
     return []
 
 
@@ -116,6 +129,8 @@ def check_token(client, info):
     scopes = sorted(data.get("scopes", []))
     info["scopes"] = scopes
     info["token_expires_at"] = data.get("expires_at") or ""
+    info["extra_scopes"] = [s for s in scopes if s not in REQUIRED_PAT_SCOPES
+                           and isinstance(s, str) and s.isidentifier()]
     missing = [s for s in REQUIRED_PAT_SCOPES if s not in scopes]
     return [msg.missing_pat_scopes_msg(missing)] if missing else []
 
@@ -142,11 +157,11 @@ def check_namespace(client, namespace, info):
     ]
 
 
-def validate(client, namespace):
+def validate(client, namespace, runner_mode="external"):
     """Run all API checks; returns (errors, info). Stops early on transport failure."""
     info, errors = {}, []
     try:
-        errors += check_version(client, info)
+        errors += check_version(client, info, runner_mode)
         errors += check_token(client, info)
         errors += check_namespace(client, namespace, info)
     except GitLabApiError as exc:
@@ -170,6 +185,7 @@ def run_module():
             ca_cert_path=dict(type="str", default=""),
             check_ca_permissions=dict(type="bool", default=True),
             ca_only=dict(type="bool", default=False),
+            runner_mode=dict(type="str", default="external", choices=["external", "oim"]),
         ),
         supports_check_mode=True,
     )
@@ -181,10 +197,13 @@ def run_module():
     info = {"ca_cert_path": ca_path or "system default"}
     if not errors and not params["ca_only"]:
         client = GitLabClient(params["url"], params["token"], ca_path)
-        api_errors, api_info = validate(client, params["namespace"])
+        api_errors, api_info = validate(client, params["namespace"], params["runner_mode"])
         errors += api_errors
         info.update(api_info)
+    warnings_list = [msg.extra_pat_scopes_warning_msg(info["extra_scopes"])] if info.get(
+        "extra_scopes") else []
     module.exit_json(changed=False, failed=bool(errors), errors=errors, info=info,
+                     warnings_list=warnings_list,
                      msg="; ".join(errors) if errors else "External GitLab validated")
 
 

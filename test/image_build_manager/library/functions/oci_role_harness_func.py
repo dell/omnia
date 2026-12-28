@@ -46,6 +46,27 @@ def regctl(*args: str, check: bool = True) -> str:
     return result.stdout.strip()
 
 
+def lab_skip_reason() -> str:
+    """Return why the registry lab tests cannot run, or an empty string.
+
+    They copy a source image inside the local registry with regctl, so regctl
+    must reach the registry and the source image must be in it.
+    """
+    try:
+        result = subprocess.run(
+            [REGCTL, "image", "digest", f"{LOCAL}/{SOURCE}:10.2"],
+            capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        result = None
+    if result is not None and result.returncode == 0:
+        return ""
+    return (
+        f"local registry {LOCAL} is not reachable through regctl, or source image "
+        f"{SOURCE}:10.2 is not in it"
+    )
+
+
 def new_run() -> Dict[str, str]:
     """Create the fixture image of one functional group and return its names."""
     host_name = f"zz-fvt-lab/{secrets.token_hex(4)}"

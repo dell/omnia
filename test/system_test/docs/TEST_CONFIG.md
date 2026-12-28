@@ -40,7 +40,9 @@ Written into `test/build_stream/test_config.yml`.
 The cleanup is set once, in the `cleanup` block at the bottom of `user_inputs.yml`, and every
 theme (`build_stream`, `catalog_build`, `cluster_lifecycle`) uses it. A theme file with its own
 `cleanup` block is refused. The `nfs` flags apply to the themes that deploy the Slurm and
-Kubernetes shares (the others ignore them).
+Kubernetes shares (the others ignore them). For those other themes (`catalog_build`) the
+orchestrator flags `cleanup_slurm` and `cleanup_k8s` are written as `false` whatever the block
+says, so the cleanup does not mount an NFS share the theme never used.
 
 `./setup_env.sh --cleanup` (and `--force`, which the pipeline's initialization job runs) removes
 the previous installation, in this order, each with that suite's own cleanup FVT:

@@ -266,6 +266,26 @@ class TestNidFormatHostnames:
             f"but got: {hostname_errors}"
         )
 
+    @pytest.mark.parametrize("hostname", ["nid007", "nid042"])
+    def test_nid_zero_padded_variants(self, tmp_path, hostname):
+        """ORCH_UT_HN_014: Zero-padded NIDs like nid007, nid042 accepted per AC-006."""
+        project_dir = _create_project_dir(
+            tmp_path,
+            csv_header=list(CANONICAL_HEADERS),
+            csv_rows=[_base_csv_row(hostname)],
+            dns_enabled=True,
+        )
+        config_data = {
+            "pxe_mapping_file_path": "",
+            "admin_network_subnet": "172.16.107.0",
+            "admin_network_netmask_bits": "24",
+        }
+        errors = validate(config_data, project_dir)
+        hostname_errors = [e for e in errors if "hostname" in e.lower()]
+        assert hostname_errors == [], (
+            f"NID hostname '{hostname}' should be accepted, but got: {hostname_errors}"
+        )
+
 
 # ===================================================================
 # TC-UT-HN-003: Edge cases - nid-prefixed custom names
@@ -470,8 +490,8 @@ class TestInvalidHostnames:
             "Hostname with underscore should be rejected"
         )
 
-    def test_nid0_accepted(self, tmp_path):
-        """ORCH_UT_HN_044: nid0 accepted (valid DNS hostname, no NID range restriction)."""
+    def test_nid0_rejected(self, tmp_path):
+        """ORCH_UT_HN_044: nid0 rejected (zero-number NID rejected when dns_enabled=True per AC-004)."""
         project_dir = _create_project_dir(
             tmp_path,
             csv_header=list(CANONICAL_HEADERS),
@@ -485,13 +505,13 @@ class TestInvalidHostnames:
         }
         errors = validate(config_data, project_dir)
         hostname_errors = [e for e in errors if "hostname" in e.lower()]
-        assert hostname_errors == [], (
-            f"nid0 should be accepted (valid DNS hostname, no NID range restriction), "
-            f"but got: {hostname_errors}"
+        assert len(hostname_errors) > 0, (
+            "nid0 should be rejected when dns_enabled=True per AC-004"
         )
+        assert any("nid format" in e.lower() for e in hostname_errors)
 
-    def test_nid00_accepted(self, tmp_path):
-        """ORCH_UT_HN_045: nid00 accepted (valid DNS hostname, no NID range restriction)."""
+    def test_nid00_rejected(self, tmp_path):
+        """ORCH_UT_HN_045: nid00 rejected (zero-number NID rejected when dns_enabled=True per AC-004)."""
         project_dir = _create_project_dir(
             tmp_path,
             csv_header=list(CANONICAL_HEADERS),
@@ -505,9 +525,106 @@ class TestInvalidHostnames:
         }
         errors = validate(config_data, project_dir)
         hostname_errors = [e for e in errors if "hostname" in e.lower()]
-        assert hostname_errors == [], (
-            f"nid00 should be accepted (valid DNS hostname, no NID range restriction), "
-            f"but got: {hostname_errors}"
+        assert len(hostname_errors) > 0, (
+            "nid00 should be rejected when dns_enabled=True per AC-004"
+        )
+        assert any("nid format" in e.lower() for e in hostname_errors)
+
+    def test_nid000_rejected(self, tmp_path):
+        """ORCH_UT_HN_046: nid000 rejected (zero-number NID rejected when dns_enabled=True per AC-004)."""
+        project_dir = _create_project_dir(
+            tmp_path,
+            csv_header=list(CANONICAL_HEADERS),
+            csv_rows=[_base_csv_row("nid000")],
+            dns_enabled=True,
+        )
+        config_data = {
+            "pxe_mapping_file_path": "",
+            "admin_network_subnet": "172.16.107.0",
+            "admin_network_netmask_bits": "24",
+        }
+        errors = validate(config_data, project_dir)
+        hostname_errors = [e for e in errors if "hostname" in e.lower()]
+        assert len(hostname_errors) > 0, (
+            "nid000 should be rejected when dns_enabled=True per AC-004"
+        )
+        assert any("nid format" in e.lower() for e in hostname_errors)
+
+    def test_nid0000_rejected(self, tmp_path):
+        """ORCH_UT_HN_046b: nid0000 rejected (4-digit zero-number NID rejected per AC-004)."""
+        project_dir = _create_project_dir(
+            tmp_path,
+            csv_header=list(CANONICAL_HEADERS),
+            csv_rows=[_base_csv_row("nid0000")],
+            dns_enabled=True,
+        )
+        config_data = {
+            "pxe_mapping_file_path": "",
+            "admin_network_subnet": "172.16.107.0",
+            "admin_network_netmask_bits": "24",
+        }
+        errors = validate(config_data, project_dir)
+        hostname_errors = [e for e in errors if "hostname" in e.lower()]
+        assert len(hostname_errors) > 0, (
+            "nid0000 should be rejected when dns_enabled=True per AC-004"
+        )
+        assert any("nid format" in e.lower() for e in hostname_errors)
+
+    def test_hostname_whitespace_rejected(self, tmp_path):
+        """ORCH_UT_HN_047: gpu worker rejected (contains whitespace per AC-002)."""
+        project_dir = _create_project_dir(
+            tmp_path,
+            csv_header=list(CANONICAL_HEADERS),
+            csv_rows=[_base_csv_row("gpu worker")],
+            dns_enabled=True,
+        )
+        config_data = {
+            "pxe_mapping_file_path": "",
+            "admin_network_subnet": "172.16.107.0",
+            "admin_network_netmask_bits": "24",
+        }
+        errors = validate(config_data, project_dir)
+        hostname_errors = [e for e in errors if "hostname" in e.lower()]
+        assert len(hostname_errors) > 0, (
+            "Hostname with whitespace should be rejected per AC-002"
+        )
+
+    def test_hostname_linebreak_rejected(self, tmp_path):
+        """ORCH_UT_HN_048: gpu\\nworker rejected (contains line break per AC-002)."""
+        project_dir = _create_project_dir(
+            tmp_path,
+            csv_header=list(CANONICAL_HEADERS),
+            csv_rows=[_base_csv_row("gpu\nworker")],
+            dns_enabled=True,
+        )
+        config_data = {
+            "pxe_mapping_file_path": "",
+            "admin_network_subnet": "172.16.107.0",
+            "admin_network_netmask_bits": "24",
+        }
+        errors = validate(config_data, project_dir)
+        hostname_errors = [e for e in errors if "hostname" in e.lower()]
+        assert len(hostname_errors) > 0, (
+            "Hostname with line break should be rejected per AC-002"
+        )
+
+    def test_hostname_over_63_chars_rejected(self, tmp_path):
+        """ORCH_UT_HN_049: Hostname > 63 chars rejected per AC-002."""
+        project_dir = _create_project_dir(
+            tmp_path,
+            csv_header=list(CANONICAL_HEADERS),
+            csv_rows=[_base_csv_row("a" * 64)],
+            dns_enabled=True,
+        )
+        config_data = {
+            "pxe_mapping_file_path": "",
+            "admin_network_subnet": "172.16.107.0",
+            "admin_network_netmask_bits": "24",
+        }
+        errors = validate(config_data, project_dir)
+        hostname_errors = [e for e in errors if "hostname" in e.lower()]
+        assert len(hostname_errors) > 0, (
+            "Hostname exceeding 63 characters should be rejected per AC-002"
         )
 
 
@@ -556,4 +673,23 @@ class TestDnsDisabled:
         assert hostname_errors == [], (
             f"NID hostname should be accepted with dns_enabled=False, "
             f"but got: {hostname_errors}"
+        )
+
+    def test_invalid_hostname_dns_disabled(self, tmp_path):
+        """ORCH_UT_HN_052: Invalid hostname rejected with dns_enabled=False (fail-closed per AC-002)."""
+        project_dir = _create_project_dir(
+            tmp_path,
+            csv_header=list(CANONICAL_HEADERS),
+            csv_rows=[_base_csv_row("GPU-Worker-01")],
+            dns_enabled=False,
+        )
+        config_data = {
+            "pxe_mapping_file_path": "",
+            "admin_network_subnet": "172.16.107.0",
+            "admin_network_netmask_bits": "24",
+        }
+        errors = validate(config_data, project_dir)
+        hostname_errors = [e for e in errors if "hostname" in e.lower()]
+        assert len(hostname_errors) > 0, (
+            "Invalid hostname should be rejected fail-closed even with dns_enabled=False"
         )

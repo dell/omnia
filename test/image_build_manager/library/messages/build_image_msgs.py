@@ -304,6 +304,7 @@ TEST_LOG_MSGS = {
     "oci_target_config_failed": "Target image_build_config.yml fails validate tag",
     "oci_variant_ok": "External registry variant '{case}' matched its expected result",
     "oci_variant_unexpected": "External registry variant '{case}' did not match its expected result",
+    "oci_registry_not_configured": "external registry is not configured on this OIM",
 
     # repo_ssl_verify
     "repo_ssl_verify_ok": (
@@ -431,6 +432,10 @@ TEST_LOG_MSGS = {
     "oci_input_failed": "Unsafe {field} was not rejected before commands ran",
     "oci_provenance_ok": "{detail}",
     "oci_provenance_failed": "Expected {expected}; observed {observed}",
+    "oci_provenance_skipped": (
+        "local registry {registry} is not reachable through regctl, or source image "
+        "{source}:10.2 is not in it"
+    ),
     "oci_boot_ready_rejected": "Image {kind} rejected, missing {path}",
     "oci_layers_ok": "{shared} base layer(s) preserved and stored once",
     "oci_layers_bad": "Layer preservation or sharing check failed",

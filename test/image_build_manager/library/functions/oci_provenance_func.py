@@ -84,6 +84,15 @@ def digest(ref: str) -> str:
     return _regctl("image", "digest", ref)
 
 
+def source_available() -> bool:
+    """Return True when regctl can read the source image from the local registry."""
+    try:
+        digest(f"{LOCAL_REGISTRY}/{SOURCE_REPO}:10.2")
+    except (OSError, RuntimeError):
+        return False
+    return True
+
+
 def manifest_annotations(ref: str) -> Dict[str, str]:
     """Return the manifest annotations for a reference."""
     return json.loads(_regctl("manifest", "get", ref, "--format", "{{json .Annotations}}") or "{}")

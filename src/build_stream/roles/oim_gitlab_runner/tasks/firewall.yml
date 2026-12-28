@@ -1,0 +1,81 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-K8S-001.7, CG-DOCKER-001.5, CG-INPUT-001.3
+# ****
+---
+# RTI-10: connections from the Runner account (its rootless network and every job
+# container) to OIM-local addresses are refused except the BSM HTTPS port and DNS.
+# The rule is loaded by a system unit that the account's user manager requires, so
+# the Runner never starts without it.
+- name: Ensure the Omnia configuration directory exists
+  ansible.builtin.file:
+    path: "{{ oim_runner_firewall_file | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the Runner account egress rule
+  ansible.builtin.template:
+    src: egress.nft.j2
+    dest: "{{ oim_runner_firewall_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: "/usr/sbin/nft -c -f %s"
+  register: _ogr_nft_file
+
+- name: Write the egress rule unit
+  ansible.builtin.template:
+    src: egress.service.j2
+    dest: "/etc/systemd/system/{{ oim_runner_firewall_service }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: _ogr_nft_unit
+
+- name: Reload systemd after Runner unit changes
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: _ogr_nft_unit.changed or _ogr_delegate.changed  # noqa: no-handler
+
+- name: Load and enable the egress rule
+  ansible.builtin.systemd_service:
+    name: "{{ oim_runner_firewall_service }}"
+    enabled: true
+    state: "{{ 'restarted' if (_ogr_nft_file.changed or _ogr_nft_unit.changed) else 'started' }}"
+
+- name: Verify the egress rule is active for the Runner UID
+  ansible.builtin.command:
+    argv: [nft, list, table, inet, "{{ oim_runner_firewall_table }}"]
+  register: _ogr_nft_list
+  changed_when: false
+  failed_when: >-
+    _ogr_nft_list.rc != 0
+    or ('skuid != ' ~ _ogr_uid ~ ' accept') not in _ogr_nft_list.stdout
+    or ('dport ' ~ oim_runner_bsm_port) not in _ogr_nft_list.stdout
+
+- name: Start the user manager of the Runner account
+  ansible.builtin.systemd_service:
+    name: "user@{{ _ogr_uid }}.service"
+    state: "{{ 'restarted' if _ogr_delegate.changed else 'started' }}"
+
+- name: Enable the rootless Podman socket of the Runner account
+  ansible.builtin.command:
+    argv: [systemctl, --user, -M, "{{ oim_runner_account }}@", enable, --now, podman.socket]
+  register: _ogr_socket
+  changed_when: "'Created symlink' in _ogr_socket.stderr"

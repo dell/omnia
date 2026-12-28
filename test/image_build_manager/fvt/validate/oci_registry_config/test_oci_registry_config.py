@@ -68,6 +68,13 @@ VARIANT_CASES = [
 ]
 
 
+def _target_has_registry() -> bool:
+    config = yaml.safe_load(
+        (TARGET_INPUT_DIR / "image_build_config.yml").read_text(encoding="utf-8")
+    )
+    return "external_oci_registry" in config
+
+
 def _write_variant(root: Path, registry: Optional[Dict[str, Any]], top: Dict[str, Any]) -> Path:
     input_dir = root / "input" / PROJECT_NAME
     input_dir.mkdir(parents=True)
@@ -119,6 +126,9 @@ def test_external_registry_variant(tmp_path, case_id, registry, top, expect_ok,
         pytest.skip("variant input directories are written on the local OIM")
     tc = TC["oci_registry_variants"]
     tl = TestLogger(f"{tc['title']} ({case_id})", tc["id"])
+    if registry and not _target_has_registry():
+        tl.skipped(LOG["oci_registry_not_configured"])
+        pytest.skip(LOG["oci_registry_not_configured"])
 
     ca_file = tmp_path / "registry-ca.pem"
     ca_file.write_text("-----BEGIN CERTIFICATE-----\n", encoding="utf-8")

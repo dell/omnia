@@ -77,3 +77,12 @@ def test_registry_deploy_reconciles_pin_changes_for_active_service():
     assert "registry_image_pull.changed" in service_state
     assert "restarted" in service_state
     assert all("registry_service_status" not in repr(task) for task in deploy_tasks)
+
+
+def test_domain_cleanup_removes_the_run_guard_directory():
+    """A full domain cleanup must remove the run guard directory that omnia.sh rejects."""
+    cleanup_vars = _load_yaml(CLEANUP_ROLE / "vars" / "main.yml")
+    build_vars = _load_yaml(ROLES_ROOT / "build_os_images" / "vars" / "main.yml")
+
+    assert build_vars["local_run_guard_dir"] == "{{ shared_path }}/runs"
+    assert build_vars["local_run_guard_dir"] in cleanup_vars["domain_data_cleanup_directories"]

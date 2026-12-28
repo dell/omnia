@@ -19,6 +19,7 @@ import ipaddress
 import json
 import re
 import time
+import urllib.parse
 from datetime import datetime, timezone
 from functools import partial
 
@@ -73,6 +74,7 @@ from ..vars.sfm_vars import (
     SFM_REMOTE_WRITE_URL,
     SFM_SECURE_SHELL_OPTION,
     SFM_SHELL_PROMPT_SUFFIXES,
+    SFM_TELEGRAF_POD_PREFIX,
     SFM_SHELL_PROBE_OUTPUT,
     SFM_SSH_AUTH_TIMEOUT_SECONDS,
     SFM_SSH_BANNER_TIMEOUT_SECONDS,
@@ -1224,6 +1226,94 @@ def _prepare_remote_write_health(context, export):
         raise SfmApiError(
             SFM_ERROR_MSGS["health_prerequisite_failed"].format(error=exc)
         ) from exc
+
+
+def parse_prometheus_series_count(output):
+    """Return the series count of a Prometheus instant ``count()`` answer.
+
+    Args:
+        output: Standard output of the ``prometheus_series_count`` command.
+
+    Returns:
+        The number of series (0 when the query matched none), or ``None`` when
+        the output is not a successful Prometheus answer.
+    """
+    start, end = output.find("{"), output.rfind("}")
+    if start < 0 or end < start:
+        return None
+    try:
+        payload = json.loads(output[start:end + 1])
+    except ValueError:
+        return None
+    if not isinstance(payload, dict) or payload.get("status") != "success":
+        return None
+    result = (payload.get("data") or {}).get("result")
+    if not isinstance(result, list):
+        return None
+    try:
+        return sum(int(float(item["value"][1])) for item in result)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def _telegraf_image(shell, namespace):
+    """Return the SFM telegraf image (the SFM build identity), or ``unknown``."""
+    pod_result = shell.run(SFM_CMD_TEMPLATES["get_telegraf_pod"].format(
+        namespace=namespace, pod_prefix=SFM_TELEGRAF_POD_PREFIX,
+    ))
+    pod = pod_result["stdout"].strip().splitlines()
+    pod = pod[-1].strip() if pod else ""
+    if pod_result["rc"] != 0 or not pod.startswith("pod/"):
+        return "unknown"
+    image_result = shell.run(SFM_CMD_TEMPLATES["get_pod_image"].format(
+        pod=pod, namespace=namespace,
+    ))
+    lines = image_result["stdout"].strip().splitlines()
+    return lines[-1].strip() if image_result["rc"] == 0 and lines else "unknown"
+
+
+def count_sfm_prometheus_series(context, metrics):
+    """Count the recent series SFM's own Prometheus holds for ``metrics``.
+
+    SFM's Prometheus is where the switch metrics exist before they are written
+    to VictoriaMetrics, so it tells whether SFM produces them at all. An
+    instant query only returns series with a sample in the last few minutes.
+
+    Args:
+        context: SFM context with SSH values (``load_sfm_context``).
+        metrics: Metric names to count together.
+
+    Returns:
+        dict with ``series`` (count, or ``None`` when it could not be read),
+        ``image`` (SFM telegraf image) and ``error``.
+    """
+    result = {"series": None, "image": "unknown", "error": ""}
+    query = urllib.parse.quote(
+        'count({__name__=~"' + "|".join(metrics) + '"})', safe="",
+    )
+    try:
+        with _SfmSecureShell(context) as shell:
+            pod = _ready_sfm_prometheus_pod(shell, context)
+            answer = shell.run(SFM_CMD_TEMPLATES["prometheus_series_count"].format(
+                namespace=pod["namespace"], pod=pod["pod"],
+                container=SFM_PROMETHEUS_CONTAINER, query=query,
+            ))
+            result["series"] = (
+                parse_prometheus_series_count(answer["stdout"])
+                if answer["rc"] == 0 else None
+            )
+            if result["series"] is None:
+                result["error"] = answer["stdout"][-200:] or "no Prometheus answer"
+            result["image"] = _telegraf_image(shell, pod["namespace"])
+    except (
+        OSError,
+        EOFError,
+        ValueError,
+        paramiko.SSHException,
+        _SfmAutomationError,
+    ) as exc:
+        result["error"] = str(exc)
+    return result
 
 
 def configure_sfm_switch(host):

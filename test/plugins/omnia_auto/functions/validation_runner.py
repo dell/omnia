@@ -676,6 +676,28 @@ class ValidationRunner:
                     if path.is_file() and not path.is_symlink()
                 )
                 exec_path = root_tests + [suite_path]
+        elif tag and not suite:
+            # Exclude suite_exec_owners from a bare tag exec: those suites
+            # own their lifecycle and must be selected with --suite explicitly.
+            suite_owners = set(self._suite_exec_owners.get(tag, []))
+            if suite_owners:
+                tag_dir = Path(self.fvt_dir, tag)
+                root_tests = sorted(
+                    str(path) for path in tag_dir.glob("test_*.py")
+                    if path.is_file() and not path.is_symlink()
+                )
+                non_owner_suites = sorted(
+                    str(tag_dir / d) for d in _list_subdirs(str(tag_dir))
+                    if d not in suite_owners
+                )
+                exec_path = root_tests + non_owner_suites
+                if not exec_path:
+                    _err(
+                        f"FVT tag '{tag}' has only suite-owned suites "
+                        f"({', '.join(sorted(suite_owners))}); "
+                        "select one with --suite"
+                    )
+                    return 2
         marker_args = "-m deploy"
         if marker:
             marker_args += f" --marker {marker}"

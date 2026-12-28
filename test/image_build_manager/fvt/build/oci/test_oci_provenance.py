@@ -41,6 +41,7 @@ from library.functions import TestLogger
 from library.functions.oci_provenance_func import (
     ANNOTATION_KEYS,
     LOCAL_REGISTRY,
+    SOURCE_REPO,
     annotate,
     config_created,
     copy_fixture,
@@ -55,6 +56,7 @@ from library.functions.oci_provenance_func import (
     remote_digest,
     remote_env,
     remove_fixture,
+    source_available,
     tag_digests,
     _remote_config,
 )
@@ -74,6 +76,13 @@ def _fixture(tags):
     return repo
 
 
+def _source_or_skip(tl: TestLogger) -> None:
+    if not source_available():
+        reason = LOG["oci_provenance_skipped"].format(registry=LOCAL_REGISTRY, source=SOURCE_REPO)
+        tl.skipped(reason)
+        pytest.skip(reason)
+
+
 @pytest.mark.x86_64
 @pytest.mark.sanity
 @pytest.mark.order(14)
@@ -81,6 +90,7 @@ def test_provenance_annotations_present_and_created_from_config():
     """Every image carries the nine provenance annotations, and created is the config time."""
     tc = TC["oci_provenance_annotations"]
     tl = TestLogger(tc["title"], tc["id"])
+    _source_or_skip(tl)
     repo = _fixture(["10.2"])
     ref = f"{LOCAL_REGISTRY}/{repo}:10.2"
     try:
@@ -109,6 +119,7 @@ def test_repeated_publication_keeps_digest_and_created():
     """Publishing the same image again with the same job ID keeps the digest and created."""
     tc = TC["oci_provenance_repeat"]
     tl = TestLogger(tc["title"], tc["id"])
+    _source_or_skip(tl)
     repo = _fixture(["10.2"])
     ref = f"{LOCAL_REGISTRY}/{repo}:10.2"
     try:
@@ -139,6 +150,7 @@ def test_tags_resolve_to_one_digest_and_a_mismatch_is_detected():
     """OS-version, catalog-digest, and release tags share one digest; a different one is caught."""
     tc = TC["oci_provenance_tags"]
     tl = TestLogger(tc["title"], tc["id"])
+    _source_or_skip(tl)
     repo = _fixture(TAGS)
     try:
         shared = len(set(tag_digests(repo, TAGS).values())) == 1
@@ -202,6 +214,7 @@ def test_external_push_keeps_digests_and_created():
     if not (HARBOR_HOST and HARBOR_NAMESPACE and HARBOR_CA_FILE and account and secret):
         tl.skipped(LOG["oci_probe_skipped"])
         pytest.skip(LOG["oci_probe_skipped"])
+    _source_or_skip(tl)
 
     repo = _fixture(TAGS)
     local_ref = f"{LOCAL_REGISTRY}/{repo}:10.2"

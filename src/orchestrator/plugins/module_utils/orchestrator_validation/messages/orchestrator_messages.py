@@ -44,6 +44,8 @@ HA_CONTROL_PLANE_REQUIRED_MSG = (
     "omnia_config.yml service_k8s_cluster: PXE mapping must contain at least one "
     "service_kube_control_plane functional group with a valid ADMIN_IP."
 )
+IB_IPV6_PEER_UNREACHABLE_MSG = "Peer unreachable"
+IB_IPV6_PRIVACY_NOT_DISABLED_MSG = "Privacy not disabled"
 
 
 def required_file_not_found_msg(path: str) -> str:
@@ -447,6 +449,49 @@ def pxe_mapping_unknown_catalog_group_msg(
     return (
         f"orchestrator_config: FUNCTIONAL_GROUP_NAME '{value}' at mapping "
         f"row {row} is not defined by active catalog '{path}'."
+    )
+
+
+def pxe_mapping_flexible_group_name_rule_msg(
+    value: str, row: int | None = None
+) -> str:
+    """Return error message for flexible group name violating the naming rule."""
+    row_part = f" at mapping row {row}" if row is not None else ""
+    return (
+        f"orchestrator_config: FUNCTIONAL_GROUP_NAME '{value}'{row_part} violates the "
+        "flexible group naming rule 'fg_<label>_<os>_<version>_<arch>'."
+    )
+
+
+def flexible_groups_limit_exceeded_msg(count: int, limit: int = 10) -> str:
+    """Return error message when flexible group count exceeds the limit."""
+    count_word = "eleven" if count == 11 else str(count)
+    return (
+        f"orchestrator_config: Total flexible groups count of {count} ({count_word}) "
+        f"exceeds the limit of ten ({limit})."
+    )
+
+
+def flexible_group_missing_config_msg(value: str) -> str:
+    """Return error when hybrid group has no entry in functional_group_config.yml."""
+    return (
+        f"orchestrator_config: Flexible group '{value}' has no entry in "
+        "functional_group_config.yml."
+    )
+
+
+def flexible_group_missing_image_msg(value: str) -> str:
+    """Return error when hybrid group has no matching image in build_status.yml."""
+    return (
+        f"orchestrator_config: Flexible group '{value}' has no matching "
+        "build_status.yml image entry."
+    )
+
+
+def flexible_group_missing_mapping_msg(value: str) -> str:
+    """Return error message when a flexible group has no entry in PXE mapping."""
+    return (
+        f"orchestrator_config: Flexible group '{value}' has no entry in the PXE mapping."
     )
 
 

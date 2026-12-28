@@ -22,6 +22,7 @@
       trigger: "/projects/{{ _egl_project_id }}/triggers/{{ _egl_item.id | default('') }}"
       access_token: "/projects/{{ _egl_project_id }}/access_tokens/{{ _egl_item.token_id | default('') }}"
       branch_protection: "/projects/{{ _egl_project_id }}/protected_branches/{{ _egl_item.name | default('') | urlencode }}"
+      oim_runner: "/runners/{{ _egl_item.id | default('') }}"
       project: "/projects/{{ _egl_item.id | default('') }}"
 
 - name: "Compensate {{ _egl_item.type }}"  # noqa name[template]
@@ -38,11 +39,98 @@
   no_log: true
   when: _egl_comp_path | length > 0
 
+# GitLab only schedules a deleted project for removal. It keeps a redirect on the
+# original path until the project is removed permanently, which would break the
+# next run. A project created in this run is therefore removed permanently, and the
+# rollback reports success only once GitLab no longer finds it.
+- name: Permanently remove a project created in this run
+  when:
+    - _egl_item.type == 'project'
+    - (_egl_comp_result.status | default(0)) in [200, 202, 204]
+  block:
+    - name: Look up the project after the deletion request
+      ansible.builtin.uri:
+        url: "{{ _egl_url }}/api/v4/projects/{{ _egl_item.id }}"
+        method: GET
+        headers: "{{ _egl_headers }}"
+        ca_path: "{{ _egl_ca | default(omit, true) }}"
+        validate_certs: true
+        follow_redirects: none
+        status_code: [200, 404]
+      register: _egl_comp_scheduled
+      failed_when: false
+      no_log: true
+
+    - name: Permanently delete the scheduled project
+      ansible.builtin.uri:
+        url: >-
+          {{ _egl_url }}/api/v4/projects/{{ _egl_item.id }}?permanently_remove=true&full_path={{
+          _egl_comp_scheduled.json.path_with_namespace | urlencode }}
+        method: DELETE
+        headers: "{{ _egl_headers }}"
+        ca_path: "{{ _egl_ca | default(omit, true) }}"
+        validate_certs: true
+        follow_redirects: none
+        status_code: [200, 202, 204, 404]
+      failed_when: false
+      no_log: true
+      when:
+        - (_egl_comp_scheduled.status | default(0)) == 200
+        - _egl_comp_scheduled.json.marked_for_deletion_on | default(
+            _egl_comp_scheduled.json.marked_for_deletion_at | default('', true), true) | string | length > 0
+        - _egl_comp_scheduled.json.path_with_namespace | default('') | length > 0
+
+    - name: Wait for the project to be permanently removed
+      ansible.builtin.uri:
+        url: "{{ _egl_url }}/api/v4/projects/{{ _egl_item.id }}"
+        method: GET
+        headers: "{{ _egl_headers }}"
+        ca_path: "{{ _egl_ca | default(omit, true) }}"
+        validate_certs: true
+        follow_redirects: none
+        status_code: [200, 404]
+      register: _egl_comp_absent
+      failed_when: false
+      until: (_egl_comp_absent.status | default(0)) == 404
+      retries: 10
+      delay: 2
+      no_log: true
+
+# ER-BSM-005 FR-2: a compensated project is gone by numeric identity and by configured
+# path. The path may answer 404, or a redirect to the already absent project itself;
+# a project there, or a redirect elsewhere, keeps the compensation open.
+- name: Look up the configured path of a compensated project
+  ansible.builtin.uri:
+    url: "{{ _egl_url }}/api/v4/projects/{{ _egl_project_path | urlencode | replace('/', '%2F') }}"
+    method: GET
+    headers: "{{ _egl_headers }}"
+    ca_path: "{{ _egl_ca | default(omit, true) }}"
+    validate_certs: true
+    follow_redirects: none
+    status_code: [200, 301, 404]
+  register: _egl_comp_path
+  failed_when: false
+  no_log: true
+  when:
+    - _egl_item.type == 'project'
+    - (_egl_comp_result.status | default(0)) in [200, 202, 204, 404]
+
+- name: Decide whether the compensation completed
+  ansible.builtin.set_fact:
+    _egl_comp_done: >-
+      {{ ((((_egl_comp_result.status | default(0)) in [200, 202, 204] and (_egl_comp_absent.status | default(0)) == 404)
+           or (_egl_comp_result.status | default(0)) == 404)
+          and ((_egl_comp_path.status | default(0)) == 404
+               or ((_egl_comp_path.status | default(0)) == 301
+                   and (_egl_comp_path.location | default('')) == (_egl_url ~ '/api/v4/projects/' ~ _egl_item.id))))
+         if _egl_item.type == 'project'
+         else ((_egl_comp_result.status | default(0)) in [200, 202, 204, 404]) }}
+
 - name: Record the compensation result
   ansible.builtin.set_fact:
     _egl_comp_log: >-
       {{ _egl_comp_log + [_egl_item.type ~ ' ' ~ (_egl_item.key | default(_egl_item.name | default(_egl_item.id | default('')))) ~ ': '
-         ~ ('ok' if (_egl_comp_result.status | default(0)) in [200, 202, 204, 404] else 'FAILED')] }}
+         ~ ('ok' if _egl_comp_done | bool else 'FAILED')] }}
 
 - name: Drop the compensated resource from the journal
   journal:
@@ -51,4 +139,4 @@
     run_id: "{{ _egl_run_id }}"
     resource: "{{ _egl_item | dict2items | rejectattr('key', 'in', ['run_id']) | items2dict }}"
   failed_when: false
-  when: (_egl_comp_result.status | default(0)) in [200, 202, 204, 404]
+  when: _egl_comp_done | bool

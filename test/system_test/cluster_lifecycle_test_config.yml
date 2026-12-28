@@ -29,6 +29,29 @@
 # =============================================================================
 
 # =============================================================================
+# DISCOVERY  (use_discovery_mapping: true runs Discovery before orchestrator)
+# =============================================================================
+# When true (shipped default), SVT_CLUSTER_LIFECYCLE_019 and _020 run
+# Discovery with the selected mechanism and SVT_CLUSTER_LIFECYCLE_014
+# copies the latest discovery bmc_pxe_mapping_file_<ts>.csv to the
+# orchestrator input. When false, Discovery is skipped and the static
+# pxe_mapping_file.csv from the generator is used.
+# Labs without Discovery inputs: set this to false, or set
+# discovery_mechanism and the matching ome_ip / omrs_ip below.
+use_discovery_mapping: true
+
+# =============================================================================
+# THEME SETTINGS  (written into the FVT suites' test_config.yml by --configure)
+# =============================================================================
+cluster_lifecycle:
+  # Discovery mechanism: "ome", "omrs", or "magellan".
+  # Written into test/discovery/test_config.yml by --configure.
+  # Only the selected mechanism's console/iDRAC access and credentials are
+  # required. Set to match the lab: "magellan" on clusters with no console,
+  # "omrs" where OMRS is available, "ome" (default) elsewhere.
+  discovery_mechanism: "ome"
+
+# =============================================================================
 # REPORT  (one folder and one SVT report per run)
 # =============================================================================
 report:

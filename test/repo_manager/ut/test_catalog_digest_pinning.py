@@ -30,6 +30,7 @@ from ansible.module_utils.catalog.validator import validate_catalog
 from ansible.module_utils.repo_manager.catalog_resolver import (
     CatalogResolutionError,
     build_global_package_index,
+    compute_composite_key_hash,
     load_catalog,
     resolve_catalog_context,
 )
@@ -201,13 +202,37 @@ class ResolverDigestBoundaryTests(unittest.TestCase):
             self.assertEqual(info["digest"], info["definition"]["digest"])
             self.assertEqual(info["version"], info["definition"]["tag"])
 
-    def test_conflicting_digests_for_one_tag_are_rejected(self):
-        """One name:tag pinned to two digests fails before any Pulp work."""
+    def _other_catalog(self, digest):
         other = copy.deepcopy(self.catalog)
-        other["identifier"] = "conflicting-catalog"
+        other["identifier"] = "other-catalog"
         image = next(p for p in other["packages"].values()
                      if p["packagetype"] == "image")
-        image["digest"] = DIGEST_A if image["digest"] != DIGEST_A else DIGEST_B
+        if digest is None:
+            image.pop("digest")
+        else:
+            image["digest"] = digest
+        return other, image
+
+    def test_two_digests_for_one_tag_are_both_mirrored(self):
+        """One name:tag pinned to two digests keeps both; the first key is unchanged."""
+        first = next(p for p in self.catalog["packages"].values()
+                     if p["packagetype"] == "image")
+        other, image = self._other_catalog(
+            DIGEST_A if first["digest"] != DIGEST_A else DIGEST_B)
+        index = build_global_package_index(
+            [self.catalog, other], self.logger, catalog_context=self.context)
+        entries = [e for e in index["x86_64"].values()
+                   if e["type"] == "image" and e["package_name"] == image["name"]
+                   and e["version"] == image["tag"]]
+        self.assertEqual(sorted(e["digest"] for e in entries),
+                         sorted([first["digest"], image["digest"]]))
+        self.assertEqual(
+            next(e for e in entries if e["digest"] == first["digest"])["hash"],
+            compute_composite_key_hash(image["name"], "image", image["tag"], "x86_64"))
+
+    def test_pinned_and_unpinned_entries_for_one_tag_are_rejected(self):
+        """A tag that is pinned in one catalog and unpinned in another fails early."""
+        other, _image_entry = self._other_catalog(None)
         with self.assertRaises(CatalogResolutionError):
             build_global_package_index(
                 [self.catalog, other], self.logger, catalog_context=self.context)

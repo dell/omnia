@@ -181,6 +181,47 @@ from library.functions.gitlab_external_func import (
     check_external_trigger_and_variables,
 )
 
+# --- Execute: Runner routing and the OIM Runner (ER-BSM-005) ---
+from library.functions.gitlab_runner_routing_func import (
+    branch_head,
+    check_ci_routing,
+    check_eligible_runner,
+    check_hosted_isolation,
+    check_isolation_probes,
+    check_oim_runner_record,
+    check_oim_runner_removed,
+    check_oim_runner_runtime,
+    check_prerequisite_evidence,
+    check_routed_jobs,
+    check_runner_data_root,
+    check_runner_mode_selection,
+    check_secret_free_evidence,
+    check_snapshot_unchanged,
+    override_input,
+    owned_oim,
+    routing_config,
+    snapshot,
+)
+
+# --- Execute: BuildStream validate stage GitLab setup (ER-MAIN-003) ---
+from library.functions.gitlab_runner_validate_func import (
+    check_gitlab_runner_token_redaction,
+    check_gitlab_runner_validate_setup,
+    redact_gitlab_credentials,
+    verify_custom_ca_trust,
+)
+
+# --- Execute: BuildStream GitLab parity and resilience (ER-MAIN-003) ---
+from library.functions.gitlab_parity_func import (
+    check_gitlab_hosted_external_parity,
+    check_gitlab_token_expiry_resilience,
+    compare_stage_and_imagegroup_status,
+    compare_validate_logs_response,
+    compare_validate_summaries,
+    evaluate_gitlab_parity,
+    evaluate_token_expiry_resilience,
+)
+
 # --- Prepare (build_stream.yml --tags prepare) ---
 from library.functions.prepare_func import (
     check_prepare_containers,
@@ -455,7 +496,38 @@ __all__ = [
     "check_external_project",
     "check_external_project_removed",
     "check_external_runner",
+    "branch_head",
+    "check_ci_routing",
+    "check_eligible_runner",
+    "check_hosted_isolation",
+    "check_isolation_probes",
+    "check_oim_runner_record",
+    "check_oim_runner_removed",
+    "check_oim_runner_runtime",
+    "check_prerequisite_evidence",
+    "check_routed_jobs",
+    "check_runner_data_root",
+    "check_runner_mode_selection",
+    "check_secret_free_evidence",
+    "check_snapshot_unchanged",
+    "override_input",
+    "owned_oim",
+    "routing_config",
+    "snapshot",
     "check_external_trigger_and_variables",
+    # Execute: BuildStream validate stage GitLab setup (ER-MAIN-003)
+    "check_gitlab_runner_validate_setup",
+    "check_gitlab_runner_token_redaction",
+    "redact_gitlab_credentials",
+    "verify_custom_ca_trust",
+    # Execute: BuildStream GitLab parity and resilience (ER-MAIN-003)
+    "check_gitlab_hosted_external_parity",
+    "check_gitlab_token_expiry_resilience",
+    "compare_stage_and_imagegroup_status",
+    "compare_validate_logs_response",
+    "compare_validate_summaries",
+    "evaluate_gitlab_parity",
+    "evaluate_token_expiry_resilience",
     # Execute: build/deploy (automatic + manual), cadence, image cleanup
     "failure_fields",
     "installation_settings",

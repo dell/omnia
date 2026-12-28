@@ -316,6 +316,13 @@ UT_TEST_CASE_IDS = {
             162: "test_default_build_exec_skips_catalog_reuse_suite",
             163: "test_explicit_catalog_reuse_suite_runs",
             164: "test_explicit_catalog_reuse_test_selector_runs",
+            226: "test_default_contract_suites_are_skipped_without_explicit_selection",
+            227: "test_explicit_contract_suite_runs",
+            228: "test_bare_validate_exec_excludes_suite_owned_contract_suites",
+            229: "test_bare_build_exec_excludes_catalog_reuse",
+            230: "test_explicit_suite_exec_still_selects_the_owner_suite",
+            231: "test_bare_exec_of_tag_without_suite_owners_is_unchanged",
+            232: "test_bare_exec_of_a_tag_with_only_owner_suites_fails_closed",
         },
     ),
     **_module_cases(
@@ -336,6 +343,7 @@ UT_TEST_CASE_IDS = {
         {
             150: "test_registry_image_pin_is_aligned_across_lifecycle",
             151: "test_registry_deploy_reconciles_pin_changes_for_active_service",
+            220: "test_domain_cleanup_removes_the_run_guard_directory",
         },
     ),
     **_module_cases(
@@ -429,6 +437,16 @@ UT_TEST_CASE_IDS = {
             178: "test_thrillhouse_local_image_needs_pinned_digest_and_tags_from_digest",
             179: "test_active_minio_with_tag_only_quadlet_is_pinned_and_restarted_once",
             180: "test_minio_restart_rule_matches_registry",
+        },
+    ),
+    **_module_cases(
+        "test_oci_lab_prerequisites.py",
+        {
+            221: "test_lab_skip_reason_is_empty_when_the_source_image_is_available",
+            222: "test_lab_skip_reason_names_the_registry_and_image_when_regctl_cannot_read_it",
+            223: "test_lab_fixture_skips_before_it_creates_anything",
+            224: "test_lab_fixture_runs_normally_when_the_prerequisite_is_there",
+            225: "test_test_case_id_is_resolved_for_run_playbook_tests",
         },
     ),
 }

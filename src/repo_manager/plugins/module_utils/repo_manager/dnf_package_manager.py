@@ -24,6 +24,8 @@ from ansible.module_utils.repo_manager.package_manager_cache import (
 from ansible.module_utils.repo_manager.security_utils import (
     validate_cli_argument,
     validate_cli_path,
+    validate_os_type,
+    validate_os_version,
     validate_positional_argument,
 )
 
@@ -62,6 +64,8 @@ def build_dnf_download_command(repo_store_path, os_type, os_version,
                                preferred_repo_option=None):
     """Return a context-isolated DNF download command."""
     arch_key = validate_dnf_architecture(architecture)
+    validate_os_type(os_type)
+    validate_os_version(os_version)
     command = [
         argument for argument in DNF_COMMANDS[arch_key]
         if not argument.startswith("--enablerepo=")
@@ -87,6 +91,8 @@ def build_dnf_info_command(repo_store_path, os_type, os_version,
                            architecture, repository_name, package_name):
     """Return a context-isolated DNF package-information command."""
     arch_key = validate_dnf_architecture(architecture)
+    validate_os_type(os_type)
+    validate_os_version(os_version)
     command = list(DNF_INFO_COMMANDS[arch_key])
     command.extend(prepare_dnf_cache_options(
         repo_store_path, os_type, os_version, arch_key

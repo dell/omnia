@@ -28,6 +28,7 @@ from sqlalchemy import engine_from_config, pool
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
 # Import must follow the sys.path update above.
+from infra.db.config import resolve_database_url  # noqa: E402  # pylint: disable=wrong-import-position
 from infra.db.models import Base  # noqa: E402  # pylint: disable=wrong-import-position
 
 config = context.config
@@ -35,7 +36,8 @@ config = context.config
 # Override sqlalchemy.url from environment variable if available
 database_url = os.getenv("DATABASE_URL")
 if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+    # '%' is doubled because Alembic treats it as an interpolation character.
+    config.set_main_option("sqlalchemy.url", resolve_database_url(database_url).replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

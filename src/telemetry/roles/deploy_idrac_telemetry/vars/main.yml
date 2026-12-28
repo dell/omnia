@@ -59,9 +59,7 @@ victoriapump_image: "{% if telemetry_registry.host %}{{ telemetry_registry.host 
 activemq_image: "{% if telemetry_registry.host %}{{ telemetry_registry.host }}/{{ (telemetry_registry.images.idrac.activemq | default('apache/activemq:6.3.2@sha256:fb98e5b8bc1ecc67ad19b0b982c00575fa12d54866f3cde9fa5b0ec1241631c2')) | regex_replace('^[^/]*\\.[^/]*/', '') }}{% else %}{{ telemetry_registry.images.idrac.activemq | default('docker.io/apache/activemq:6.3.2@sha256:fb98e5b8bc1ecc67ad19b0b982c00575fa12d54866f3cde9fa5b0ec1241631c2') }}{% endif %}"  # noqa: yaml[line-length]
 mysql_image: "{% if telemetry_registry.host %}{{ telemetry_registry.host }}/{{ (telemetry_registry.images.idrac.mysql | default('library/mysql:9.7.2@sha256:e2fa358a74ac81148e7e27d9433e4c0ab62133de8ea4428b4f39a51a4ba7d07f')) | regex_replace('^[^/]*\\.[^/]*/', '') }}{% else %}{{ telemetry_registry.images.idrac.mysql | default('docker.io/library/mysql:9.7.2@sha256:e2fa358a74ac81148e7e27d9433e4c0ab62133de8ea4428b4f39a51a4ba7d07f') }}{% endif %}"  # noqa: yaml[line-length]
 
-# ActiveMQ ports
-activemq_http_port_1: 8161
-activemq_http_port_2: 61616
+# ActiveMQ message bus port (loopback only)
 messagebus_http_port: 61613
 configui_http_port: 8082
 

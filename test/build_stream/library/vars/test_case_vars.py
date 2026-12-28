@@ -21,6 +21,8 @@ Keys match test function names without the ``test_`` prefix.
 
 from typing import Dict
 
+from library.vars.runner_routing_cases import RUNNER_ROUTING_TEST_CASES
+
 TEST_CASES: Dict[str, Dict[str, str]] = {
     # =================================================================
     # Execute: GitLab server, runner and project
@@ -905,6 +907,26 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "id": "BSM_FVT_FULL_PLAYBOOK_E001",
         "title": "Deploy build_stream (complete playbook, no tags)",
     },
+
+    # --- Execute: BuildStream validate stage GitLab setup (ER-MAIN-003 FR-10.2, AC-023) ---
+    "gitlab_runner_validate_setup": {
+        "id": "BSM_FVT_EXECUTE_V127",
+        "title": "Verify GitLab runner connectivity and CA trust for validate stage",
+    },
+    "gitlab_runner_token_redaction": {
+        "id": "BSM_NFT_014",
+        "title": "Verify zero GitLab credentials or CA material in logs, report or console",
+    },
+
+    # --- Execute: BuildStream GitLab parity and resilience (ER-MAIN-003 FR-10.2, AC-023) ---
+    "gitlab_hosted_external_parity": {
+        "id": "BSM_FVT_EXECUTE_V128",
+        "title": "Verify hosted and external GitLab validate stage parity",
+    },
+    "gitlab_token_expiry_resilience": {
+        "id": "BSM_FVT_EXECUTE_V129",
+        "title": "Verify validate stage result resilience on external GitLab token expiry",
+    },
     "nft_oci_redaction": {
         "id": "BSM_NFT_012",
         "title": "NFT-009: No regctl command line in the build logs carries an unredacted "
@@ -935,5 +957,7 @@ TEST_CASES: Dict[str, Dict[str, str]] = {
         "title": "TC-FVT-006: Migration 012 adds a nullable oci_image_name, keeps rows, "
                  "and downgrades cleanly",
     },
-
 }
+
+# ER-BSM-005 Runner routing and OIM Runner cases (kept in their own registry module).
+TEST_CASES.update(RUNNER_ROUTING_TEST_CASES)

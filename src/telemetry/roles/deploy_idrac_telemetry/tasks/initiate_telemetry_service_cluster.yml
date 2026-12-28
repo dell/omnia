@@ -69,6 +69,7 @@
         db_retries: "{{ db_retries }}"
         db_delay: "{{ db_delay }}"
       register: existing_mysqldb_idracips
+      no_log: true
   rescue:
     - name: Failed to connect to MySQL database
       ansible.builtin.fail:
@@ -193,6 +194,19 @@
         verify_bmc: true
       register: bmc_result
       ignore_errors: true
+      no_log: true
+
+    # no_log hides the failure reason on the task above, and the tasks that
+    # follow read bmc_result.verified_bmc, which does not exist on failure.
+    # Surface the module's own message instead: update_bmc_group_entry declares
+    # bmc_username/bmc_password with no_log in its argument_spec, so Ansible has
+    # already masked the credentials in msg.
+    - name: Fail with the reason when control plane BMC validation did not complete
+      when: bmc_result.failed | default(false) | bool
+      ansible.builtin.fail:
+        msg: >-
+          BMC reachability validation from the control plane failed:
+          {{ bmc_result.msg | default('the module returned no error message') }}
 
     - name: Show verified BMC entries
       when: bmc_result.verified_bmc | length > 0
@@ -221,10 +235,22 @@
         bmc_password: "{{ telemetry_credentials.bmc_password }}"
         min_firmware_version_reqd: "{{ min_firmware_version_reqd }}"
       register: filter_idrac_output
+      no_log: true
       when:
         - bmc_result.verified_bmc is defined
         - bmc_result.verified_bmc | length > 0
       ignore_errors: true
+
+    # Tolerated failure: the set_fact below defaults every field. Still report
+    # why it failed, which no_log would otherwise hide. idrac_telemetry_filter
+    # declares its credentials with no_log, so msg carries no secrets.
+    - name: Warn with the reason when the control plane iDRAC filter failed
+      when: filter_idrac_output.failed | default(false) | bool
+      ansible.builtin.debug:
+        msg: >-
+          Filtering iDRACs from the control plane failed; continuing with no
+          filtered iDRACs:
+          {{ filter_idrac_output.msg | default('the module returned no error message') }}
 
     - name: Update the telemetry variables with filtered iDRACs
       ansible.builtin.set_fact:
@@ -241,10 +267,21 @@
         username: "{{ telemetry_credentials.bmc_username }}"
         password: "{{ telemetry_credentials.bmc_password }}"
       register: enable_telemetry_output
+      no_log: true
       when:
         - telemetry_idrac is defined
         - telemetry_idrac | length > 0
       ignore_errors: true
+
+    # Tolerated failure, but no_log would hide the reason entirely.
+    # enable_telemetry_service declares username/password with no_log, so msg
+    # carries no secrets.
+    - name: Warn with the reason when enabling telemetry from control plane failed
+      when: enable_telemetry_output.failed | default(false) | bool
+      ansible.builtin.debug:
+        msg: >-
+          Enabling telemetry collection on iDRACs from the control plane failed:
+          {{ enable_telemetry_output.msg | default('the module returned no error message') }}
 
 # If there are unreachable BMCs and a second worker node is available,
 # retry those BMCs from the second worker node.
@@ -284,6 +321,7 @@
         db_retries: "{{ db_retries }}"
         db_delay: "{{ db_delay }}"
       register: add_idrac_to_db
+      no_log: true
   rescue:
     - name: Failed to insert iDRAC IPs into MySQL database
       ansible.builtin.fail:

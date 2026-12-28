@@ -218,7 +218,7 @@
   ansible.builtin.file:
     path: "{{ kafka_output_dir }}"
     state: directory
-    mode: "0755"
+    mode: "0700"
   delegate_to: localhost
   connection: local
   run_once: true
@@ -263,7 +263,7 @@
   ansible.builtin.copy:
     content: "{{ _kafka_connect_details | to_nice_yaml }}"
     dest: "{{ kafka_output_file }}"
-    mode: "0644"
+    mode: "0600"
   delegate_to: localhost
   connection: local
   run_once: true

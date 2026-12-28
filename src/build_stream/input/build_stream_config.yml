@@ -51,8 +51,8 @@ build_stream_port: 8010
 # Accepted values:
 #   hosted - Omnia deploys GitLab CE (Omnibus) and a runner on gitlab_host
 #   external    - Omnia connects to a customer-managed GitLab (CE/EE 17.x-19.x).
-#                 Omnia does NOT install GitLab or deploy a runner; you must
-#                 provide a pre-registered, online runner for the project.
+#                 Omnia does NOT install GitLab. The runner is selected by
+#                 gitlab_runner_mode below.
 # Upgrade note: existing deployments must add gitlab_mode: "hosted".
 gitlab_mode: ""
 
@@ -81,9 +81,32 @@ gitlab_project_namespace: ""
 
 # Optional: PEM CA bundle used for Omnia's own HTTPS calls to the external
 # GitLab (root-owned, mode 0644 or stricter). When unset, the system trust
-# store is used. Configure the same CA on your runner yourself.
+# store is used. With gitlab_runner_mode "external", configure the same CA on
+# your runner yourself; with "oim", Omnia installs it for the OIM runner.
 # Example: "/etc/pki/tls/certs/gitlab-ca.pem"
 gitlab_ca_cert_path: ""
+
+# Optional: where the BuildStream runner runs (ER-BSM-005)
+# Accepted values:
+#   gitlab_host - hosted GitLab only (default for gitlab_mode: hosted)
+#   external    - a customer-provided runner that can reach the BSM API; Omnia
+#                 deploys no runner and only verifies one is online
+#                 (default for gitlab_mode: external)
+#   oim         - Omnia deploys and manages one locked, protected, rootless
+#                 project runner on the OIM (requires GitLab CE/EE 19.x)
+# Default: "" (takes the default of gitlab_mode)
+gitlab_runner_mode: ""
+
+# Optional: strict runner routing tags (external GitLab only, ER-BSM-005)
+# Every BuildStream job requires ALL of these tags, so only a runner that
+# carries every tag (and can reach the BSM API) runs them. Use tags that no
+# cloud or shared runner carries. With gitlab_runner_mode "oim" the OIM runner
+# is registered with exactly these tags and rejects untagged jobs.
+# Accepted values: up to 10 unique strings, 1-64 characters each, starting
+#   with a letter or digit, using only letters, digits and . _ : + / -
+# Default: [] (untagged; any online project runner may run the jobs)
+# Example: ["on-prem", "hpc-cluster"]
+gitlab_runner_tags: []
 
 # Name of the GitLab project Omnia will create / manage
 # Default: "omnia-catalog"

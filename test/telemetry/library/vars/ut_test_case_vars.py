@@ -260,6 +260,96 @@ UT_TEST_CASE_IDS = {
             202: "test_module_fails_listing_every_failing_node",
         },
     ),
+    **_module_cases(
+        "test_ome_feed_prerequisites.py",
+        {
+            210: "test_ome_get_classifies_the_outcome",
+            211: "test_ome_power_monitoring_state",
+            212: "test_ome_power_monitoring_reports_missing_power_service",
+            213: "test_add_ome_monitored_devices_posts_every_device_id",
+            214: "test_add_ome_monitored_devices_reports_failures",
+            215: "test_ome_transfer_history_counts_per_category_and_status",
+            216: "test_ome_category_attempted_counts_done_and_failed_transfers",
+            217: "test_ome_newest_alert",
+            218: "test_feed_is_expected_when_ome_logged_a_transfer",
+            219: "test_feed_is_expected_when_kafka_holds_records_anyway",
+            220: "test_telemetry_is_not_expected_without_a_power_service",
+            221: "test_telemetry_is_not_expected_without_monitored_devices",
+            222: "test_telemetry_waits_for_the_next_transfer_when_monitored",
+            223: "test_auto_add_adds_the_devices_and_says_so",
+            224: "test_auto_add_failure_keeps_the_reason_and_the_error",
+            225: "test_alerts_are_not_expected_when_ome_sent_none",
+            226: "test_feed_is_expected_when_ome_or_kafka_cannot_be_read",
+            227: "test_other_topics_are_always_expected",
+            265: "test_topic_listing_is_repeated_for_a_feed_topic_created_late",
+            266: "test_kafka_topics_test_passes_when_the_feed_topic_appears_after_the_first_listing",
+            267: "test_kafka_topics_test_still_fails_when_the_feed_topic_never_appears",
+        },
+    ),
+    **_module_cases(
+        "test_sfm_feed_prerequisites.py",
+        {
+            228: "test_parse_prometheus_series_count",
+            229: "test_housekeeping_metrics_need_only_the_feed_labels",
+            230: "test_transceiver_metrics_skip_when_sfm_produces_none",
+            231: "test_transceiver_metrics_fail_when_sfm_has_them_but_victoria_does_not",
+            232: "test_transceiver_metrics_fail_not_skip_when_the_probe_cannot_run",
+            233: "test_transceiver_metrics_pass_when_sfm_and_victoria_have_them",
+        },
+    ),
+    **_module_cases(
+        "test_telemetry_cleaner_rbac.py",
+        {
+            234: "test_telemetry_cleaner_rbac_is_namespaced_role",
+            235: "test_telemetry_cleaner_rbac_no_cluster_roles",
+            236: "test_telemetry_cleaner_rbac_permissions",
+        },
+    ),
+    **_module_cases(
+        "test_activemq_loopback_hardening.py",
+        {
+            239: "test_activemq_config_binds_to_loopback",
+            240: "test_activemq_config_has_no_openwire_connector",
+            241: "test_activemq_config_has_no_wildcard_binds",
+            242: "test_statefulset_clients_use_loopback_stomp",
+            243: "test_statefulset_activemq_container_has_no_external_ports",
+        },
+    ),
+    **_module_cases(
+        "test_validate_bmc_ip_octet_range.py",
+        {
+            244: "test_valid_ipv4_accepted",
+            245: "test_out_of_range_octets_rejected",
+            246: "test_malformed_input_rejected",
+            247: "test_none_input_rejected",
+            248: "test_integer_input_rejected",
+            249: "test_valid_entries_accepted",
+            250: "test_out_of_range_ip_raises_valueerror",
+            251: "test_256_octet_raises_valueerror",
+            252: "test_mixed_valid_and_invalid_reports_all_invalid",
+            253: "test_empty_bmc_data_raises_valueerror",
+            254: "test_no_entries_after_header_raises_valueerror",
+        },
+    ),
+    # A key must equal the pytest node id below "ut/" with any parametrize
+    # bracket stripped, because that is what conftest._ut_test_node_key builds.
+    # Class-based tests therefore carry their class name, and one parametrized
+    # test resolves to one ID however many cases it expands to.
+    # TEL_UT_259-261 are retired: they were written as separate bracketed keys
+    # for the parametrized credential case, matched no node, and never reached
+    # a report. That case is TEL_UT_258. Do not reuse 259-261.
+    **_module_cases(
+        "test_kafka_export_dir_and_nolog.py",
+        {
+            255: "TestKafkaExportDirectoryMode::test_export_directory_mode_is_0700",
+            256: "TestKafkaExportDirectoryMode::test_tls_cert_files_mode_is_0600",
+            257: "TestKafkaExportDirectoryMode::test_connection_details_file_mode_is_0600",
+            258: "TestCredentialTasksHaveNoLog::test_credential_tasks_have_no_log",
+            262: "TestNoLogFailureReasons::test_failure_reason_is_surfaced",
+            263: "TestNoLogFailureReasons::test_every_suppressed_task_reports_its_reason",
+            264: "TestNoLogFailureReasons::test_bmc_validation_failure_stops_the_play",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):

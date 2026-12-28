@@ -51,6 +51,9 @@ from .contract_msgs import (
 from .contract_msgs import (
     TEST_LOG_MSGS as CONTRACT_TEST_LOG_MSGS,
 )
+from .validate_msgs import (
+    TEST_LOG_MSGS as VALIDATE_TEST_LOG_MSGS,
+)
 
 __all__ = [
     "NFS_MSGS",
@@ -66,4 +69,5 @@ __all__ = [
     "PXEBOOT_TEST_LOG_MSGS",
     "CONTRACT_TEST_ASSERT_MSGS",
     "CONTRACT_TEST_LOG_MSGS",
+    "VALIDATE_TEST_LOG_MSGS",
 ]

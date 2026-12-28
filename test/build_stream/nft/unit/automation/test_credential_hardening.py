@@ -155,7 +155,9 @@ class TestMigrationCommand:
         unit = _text(BS / "roles" / "deploy_bsm" / "templates" / "build_stream.j2")
         env_py = _text(BS / "app" / "infra" / "db" / "alembic" / "env.py")
         assert "Environment=DATABASE_URL=" in unit
+        assert "postgres_password" not in unit and "minio_s3_password" not in unit
         assert 'os.getenv("DATABASE_URL")' in env_py
+        assert "resolve_database_url" in env_py
 
 
 class TestGitLabHostKey:

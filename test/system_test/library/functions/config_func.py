@@ -60,6 +60,7 @@ from ..vars.theme_vars import (
     CLEANUP_ENABLED_KEY,
     CLEANUP_FLAGS,
     MAIN_CLEANUP_ALL_KEY,
+    NFS_CLEANUP_FLAGS,
     REPORT_KEYS,
     REPORT_SUITES,
     THEMES,
@@ -139,6 +140,7 @@ def load_svt_config(theme: str) -> Dict[str, Any]:
                           for key, value in block.items()}
         cleanup[suite].setdefault(CLEANUP_ENABLED_KEY, True)
     return {"theme": theme, "path": path, "cleanup": cleanup,
+            "use_discovery_mapping": bool(data.get("use_discovery_mapping", False)),
             "nfs": _load_nfs_block(theme, nfs_block, cleanup_path),
             "stages": _load_stages_block(theme, data.get("stages") or {}, path),
             "report": _load_report_block(data.get("report") or {}, path),
@@ -180,11 +182,19 @@ def _load_theme_settings(theme: str, block: Any, path: str) -> Dict[str, Any]:
 
 
 def _check_setting(kind: str, value: Any, where: str, path: str) -> Any:
-    """Return a checked theme setting: a bool, a host (IP or name, "" = not set), a port
-    (1-65535), or a catalog (number, absolute path or "")."""
+    """Return a checked theme setting: a bool, a text (free-form string),
+    a host (IP or name, "" = not set), a port (1-65535), or a catalog
+    (number, absolute path or "")."""
     if kind == "bool":
         return _require_bool(value, where, path)
     text = "" if value is None else str(value).strip()
+    if kind == "text" or kind.startswith("choice:"):
+        if kind.startswith("choice:"):
+            allowed = kind.split(":", 1)[1].split(",")
+            if text not in allowed:
+                raise ConfigError(CONFIG_MSGS["invalid_choice"].format(
+                    path=path, where=where, value=text, choices=", ".join(allowed)))
+        return text
     if kind == "host":
         if text and not HOST_RE.fullmatch(text):
             raise ConfigError(CONFIG_MSGS["invalid_host"].format(path=path, where=where,
@@ -387,6 +397,8 @@ def apply_cleanup_flags(config: Dict[str, Any], emit: Emit) -> List[Change]:
     changes: List[Change] = []
     for suite, flags in config["cleanup"].items():
         values = {key: value for key, value in flags.items() if key != CLEANUP_ENABLED_KEY}
+        if suite == "orchestrator" and not THEMES[config["theme"]].get("nfs_shares"):
+            values.update({flag: False for flag in NFS_CLEANUP_FLAGS if flag in values})
         if values and cleanup_enabled(config, suite):
             _write_suite_values(suite, CLEANUP_FLAGS[suite][0], values, changes)
     _report_changes(changes, emit, CONFIG_MSGS["flags_current"])

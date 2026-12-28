@@ -17,7 +17,8 @@ itself a requested deliverable:
   hasn't named specific output paths.
 - `catalog-generation/SKILL.md` needs a place for a draft catalog while it is
   still being validated/iterated on, before it is written to its final
-  location in Step 6.
+  location in Step 6. Flexible-group catalog drafts are confined to `$WORKDIR`
+  and are never written directly into shipped catalog directories (Req-SEC-A-2).
 
 This file defines one shared convention for all of them, so a scratch file
 from one skill invocation never gets mistaken for a real deliverable, never

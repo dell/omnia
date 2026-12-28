@@ -1,0 +1,81 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-DOCKER-001.3, CG-DOCKER-001.5, CG-SECRETS-001.5,
+# CG-CERT-001.1, CG-CICD-001.2, CG-K8S-001.7, CG-LOGGING-001.2
+# ****
+---
+# ER-BSM-005 FR-2: one locked, protected, project-scoped Runner hosted on the OIM
+# as a rootless Podman Quadlet service of a dedicated unprivileged account.
+# Runs on localhost (the OIM) from the external_gitlab role, inside its
+# block/rescue, so a failure compensates only what this run created.
+- name: Validate the OIM Runner role interface
+  ansible.builtin.assert:
+    that:
+      - _egl_url is match('^https://')
+      - _egl_project_id | string is match('^[0-9]+$')
+      - gitlab_api_token | default('') | length > 0
+      - _egl_journal_path | length > 0
+      - _egl_run_id | length > 0
+      - _egl_policy.runner_mode == 'oim'
+      - _egl_owned_oim is defined
+      - build_stream_host_ip | default('') | length > 0
+    fail_msg: "The OIM Runner role requires the external GitLab context and an oim routing policy."
+    quiet: true
+  no_log: true
+
+# HLD D12: a namespace range that overlaps an OIM network or the GitLab/BSM address would
+# make jobs reach the namespace instead of the destination; fail before any mutation.
+- name: Verify the rootless namespace address plan overlaps no OIM or destination network
+  oim_runner_netns_check:
+    address: "{{ oim_runner_netns_address }}"
+    prefix: "{{ oim_runner_netns_prefix }}"
+    gateway: "{{ oim_runner_netns_gateway }}"
+    destinations: ["{{ _egl_url | urlsplit('hostname') }}", "{{ build_stream_host_ip }}"]
+
+# _egl_owned_oim is read from the setup journal by the external_gitlab role
+# (check_runner_mode_switch.yml) before any mutation.
+- name: Resolve journal-owned OIM Runner state
+  ansible.builtin.set_fact:
+    _ogr_owned_runtime: >-
+      {{ _egl_owned_oim | selectattr('type', 'equalto', 'oim_runtime')
+         | selectattr('name', 'equalto', oim_runner_account) | list | length > 0 }}
+    _ogr_owned_runner_ids: >-
+      {{ _egl_owned_oim | selectattr('type', 'equalto', 'oim_runner')
+         | map(attribute='id') | map('int') | list }}
+
+- name: Prepare the rootless service account
+  ansible.builtin.include_tasks: account.yml
+
+- name: Install the Runner account egress rule
+  ansible.builtin.include_tasks: firewall.yml
+
+- name: Enable lingering so the rootless Runner survives logout and reboot
+  ansible.builtin.command:
+    argv: [loginctl, enable-linger, "{{ oim_runner_account }}"]
+    creates: "/var/lib/systemd/linger/{{ oim_runner_account }}"
+
+- name: Pull the pinned Runner, helper and job images
+  ansible.builtin.include_tasks: images.yml
+
+- name: Create or reconcile the project Runner record
+  ansible.builtin.include_tasks: register.yml
+
+- name: Deploy the rootless Runner Quadlet service
+  ansible.builtin.include_tasks: runtime.yml
+
+- name: Verify readiness before any CI file is synchronized
+  ansible.builtin.include_tasks: readiness.yml

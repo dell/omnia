@@ -1,0 +1,121 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "IPoIB Allocation Export",
+  "description": "Versioned export of IPoIB address allocations (ER-ORCH-005). Level 1 structure check; address, prefix, duplicate and lifecycle rules are checked by ib_ipv6_allocation_validator.validate_semantic.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "description": "Version of the export format; the supported value is checked by the semantic validation",
+      "type": "string",
+      "minLength": 1
+    },
+    "snapshot_id": {
+      "description": "Identifier of the exported snapshot",
+      "type": "string",
+      "minLength": 1
+    },
+    "generated_at": {
+      "description": "Time the snapshot was exported (RFC 3339)",
+      "type": "string",
+      "format": "date-time"
+    },
+    "allocations": {
+      "description": "One record per allocated address of an IPoIB interface",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/allocation"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "snapshot_id",
+    "allocations"
+  ],
+  "additionalProperties": false,
+  "definitions": {
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "allocation": {
+      "type": "object",
+      "properties": {
+        "allocation_id": {
+          "$ref": "#/definitions/nonEmptyString"
+        },
+        "node_id": {
+          "$ref": "#/definitions/nonEmptyString"
+        },
+        "hostname": {
+          "type": "string"
+        },
+        "interface_id": {
+          "$ref": "#/definitions/nonEmptyString"
+        },
+        "address": {
+          "$ref": "#/definitions/nonEmptyString"
+        },
+        "prefix_length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 128
+        },
+        "address_family": {
+          "type": "string",
+          "enum": [
+            "ipv4",
+            "ipv6"
+          ]
+        },
+        "fabric_id": {
+          "type": "string"
+        },
+        "rail_id": {
+          "type": "string"
+        },
+        "rack_id": {
+          "type": "string"
+        },
+        "lifecycle_state": {
+          "type": "string",
+          "enum": [
+            "active",
+            "reserved",
+            "retired"
+          ]
+        },
+        "ipoib_mode": {
+          "type": "string",
+          "enum": [
+            "datagram",
+            "connected"
+          ]
+        },
+        "mtu": {
+          "type": "integer",
+          "minimum": 68,
+          "maximum": 65520
+        },
+        "pkey": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{1,4}$"
+        },
+        "approved_prefix": {
+          "type": "string"
+        },
+        "authority": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allocation_id",
+        "node_id",
+        "interface_id",
+        "address",
+        "address_family",
+        "lifecycle_state"
+      ]
+    }
+  }
+}

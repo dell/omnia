@@ -1,0 +1,134 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ****
+# Secure code generated utilizing Code Guardian.
+# Applicable rules used: CG-DOCKER-001.3, CG-DOCKER-001.5, CG-DOCKER-001.6,
+# CG-DOCKER-001.7, CG-SECRETS-001.4, CG-CICD-001.2, CG-K8S-001.7
+# ****
+---
+# Every runtime security setting of the OIM Runner is declared here rather than
+# inherited from GitLab Runner or Podman defaults (ER-BSM-005 NFR-3, RTI-1 to RTI-11).
+
+# Dedicated, non-login, unprivileged service account without sudo (RTI-1).
+oim_runner_account: "omnia-gl-runner"
+oim_runner_shell: "/sbin/nologin"
+# Local OIM storage, never OMNIA_DATA_PATH (NFR-4.3, HLD D14). The Runner
+# configuration holding its authentication token is declared once, here.
+oim_runner_home: "/var/lib/omnia-gitlab-runner"
+oim_runner_config_dir: "{{ oim_runner_home }}/config"
+oim_runner_config_file: "{{ oim_runner_config_dir }}/config.toml"
+oim_runner_ca_file_name: "gitlab-ca.pem"
+
+# GitLab Runner record (HLD D6, D7, D13).
+oim_runner_description: "Omnia OIM Runner"
+oim_runner_access_level: "ref_protected"
+oim_runner_locked: true
+
+# Pinned images: the newest Runner 19.x patch at least 7 days old, by version and
+# digest (NFR-3 Supply Chain). Kept equal to the hosted Runner pins; a unit test
+# fails when they drift.
+oim_runner_image: >-
+  docker.io/gitlab/gitlab-runner:v19.6.2@sha256:0fa41ece7e48be5c2d3fc59339c172f85b0096dd7712d286045bf9cde116c2de
+oim_runner_job_image: >-
+  docker.io/library/alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+oim_runner_helper_registry: "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper"
+oim_runner_helper_version: "v19.6.2"
+oim_runner_helper_digests:
+  x86_64: "sha256:43fe0297f6289a77e2e7b5e941e4d67f0b8b993d90bc380750598d2889b1fec1"
+  arm64: "sha256:f08e9c7f2d236603e6e2059005661f4ad9f8f6dd2a490b4ace6265ffca5d16eb"
+oim_runner_image_pull_retries: 5
+oim_runner_image_pull_delay: 10
+
+# Rootless runtime: own Quadlet units, never the hosted template (RTI-2).
+oim_runner_container_name: "omnia-oim-runner"
+oim_runner_service: "omnia-oim-runner.service"
+oim_runner_network_name: "omnia_oim_runner_net"
+oim_runner_network_unit: "omnia-oim-runner.network"
+oim_runner_quadlet_root: "/etc/containers/systemd/users"
+oim_runner_delegate_dropin: "omnia-oim-runner.conf"
+
+# RTI-7 exception (recorded for the CP2 security review): a confined container_t
+# process cannot connect to the account's own rootless Podman socket, so label
+# separation is disabled for the Runner manager container only. Job and helper
+# containers keep SELinux confinement.
+oim_runner_manager_label_disable: true
+
+# Resource limits (RTI-9): manager container, job containers, concurrency.
+oim_runner_manager_cpus: "1"
+oim_runner_manager_memory: "512m"
+oim_runner_manager_pids: 256
+oim_runner_job_cpus: "2"
+oim_runner_job_memory: "4g"
+oim_runner_job_pids: 1024
+oim_runner_concurrent: 1
+oim_runner_restart_sec: 15
+oim_runner_start_limit_burst: 5
+oim_runner_start_limit_interval_sec: 900
+
+# Job container hardening (RTI-3 to RTI-5). A capability is added back only when
+# the pinned job image cannot run the managed templates without it; any entry
+# here must be recorded in the security review.
+oim_runner_job_cap_add: []
+
+# Private IPv4 addressing of the account's rootless network namespace. It only has to
+# differ from every OIM address and not overlap a network the jobs must reach.
+oim_runner_netns_address: "10.255.255.2"
+oim_runner_netns_prefix: 24
+oim_runner_netns_gateway: "10.255.255.1"
+
+# Host egress rule on the service account UID (RTI-10): to OIM-local addresses
+# only the BSM HTTPS port and DNS are reachable.
+oim_runner_firewall_table: "omnia_oim_runner"
+oim_runner_firewall_file: "/etc/omnia/oim_gitlab_runner_egress.nft"
+oim_runner_firewall_service: "omnia-oim-runner-egress.service"
+oim_runner_bsm_port: "{{ build_stream_port | default(8010) }}"
+oim_runner_bsm_cert_path: ""
+
+# Readiness (FR-2: online from OIM within 60 seconds).
+oim_runner_online_retries: 12
+oim_runner_online_delay: 5
+oim_runner_bsm_probe_timeout: 20
+
+oim_runner_status_codes:
+  ok: [200]
+  created: [201]
+  lookup: [200, 404]
+  delete: [200, 204, 404]
+
+# Messages
+oim_runner_unowned_account_msg: >-
+  The OIM already has a '{{ oim_runner_account }}' account that the setup journal does not prove
+  Omnia created. Omnia does not adopt it. Remove it or restore the journal, then rerun setup.
+oim_runner_unowned_collision_msg: >-
+  The project already has a Runner named '{{ oim_runner_description }}' that the setup journal does
+  not prove Omnia owns. Omnia does not change it. Remove it or rename it, then rerun setup.
+oim_runner_subids_msg: >-
+  The '{{ oim_runner_account }}' account has no subordinate user/group ID range in /etc/subuid and
+  /etc/subgid, so rootless Podman cannot run. Add a range (usermod --add-subuids/--add-subgids) and rerun.
+oim_runner_weak_protection_msg: >-
+  The default branch '{{ _egl_branch }}' is protected, but its push or merge rule allows a role below
+  Maintainer (or a specific user, group or deploy key). The OIM Runner runs only protected pipelines,
+  so Omnia requires Maintainer-only push and merge. Tighten the protection in GitLab; Omnia does not
+  change it. No CI file was synchronized.
+oim_runner_attributes_msg: >-
+  The OIM Runner record does not have the required attributes (project-scoped, locked, protected,
+  exact tags and untagged policy). Setup stopped before CI synchronization.
+oim_runner_not_online_msg: >-
+  The OIM Runner did not come online within {{ oim_runner_online_retries * oim_runner_online_delay }}
+  seconds. Check 'systemctl --user -M {{ oim_runner_account }}@ status {{ oim_runner_service }}' and
+  OIM-to-GitLab HTTPS reachability. No CI file was synchronized.
+oim_runner_bsm_unreachable_msg: >-
+  A container on the OIM Runner network could not reach the BSM API over verified HTTPS. Check the BSM
+  service, its certificate and the egress rule '{{ oim_runner_firewall_table }}'. No CI file was synchronized.

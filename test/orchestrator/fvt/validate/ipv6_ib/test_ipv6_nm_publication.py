@@ -23,6 +23,9 @@ import logging
 from typing import Any
 
 import pytest
+from library.functions import TestLogger
+from library.messages import VALIDATE_TEST_LOG_MSGS as VALIDATE_LOG
+from library.vars import TEST_CASES as TC
 
 from ut import source_loader  # noqa: F401
 from ansible.module_utils.orchestrator_validation.renderers import (
@@ -133,6 +136,8 @@ def _multi_rail_cluster() -> dict[str, Any]:
 class TestDualStackNMConfig:
     """TC-FVT-009: Dual-stack interface configured via nmcli."""
 
+    @pytest.mark.ipoib
+    @pytest.mark.order(70101)
     def test_dual_stack_nmcli_profile(self):
         """ORCH_FVT_IPV6_E030: Dual-stack NM profile correctly rendered.
 
@@ -142,6 +147,8 @@ class TestDualStackNMConfig:
           THEN one managed NM profile contains ipv4.method manual and
                ipv6.method manual and the approved addresses
         """
+        tc = TC["ipv6_ib_dual_stack_nmcli_profile"]
+        test_log = TestLogger(tc["title"], tc["id"])
         data = _dual_stack_cluster()
         valid, _ = validator.preflight_validate(data, LOGGER)
         node_result = nm_renderer.render_node_full(
@@ -155,7 +162,12 @@ class TestDualStackNMConfig:
         assert "ipv6.method manual" in create_cmd
         assert "10.0.100.1/24" in create_cmd
         assert "fd00:1b::1/64" in create_cmd
+        test_log.passed(
+            VALIDATE_LOG["check_passed"].format(component=tc["component"])
+        )
 
+    @pytest.mark.ipoib
+    @pytest.mark.order(70102)
     def test_no_ipoib_gateway(self):
         """ORCH_FVT_IPV6_E031: No IPoIB gateway or default route created.
 
@@ -164,6 +176,8 @@ class TestDualStackNMConfig:
           WHEN the configuration script completes
           THEN no IPoIB default route exists
         """
+        tc = TC["ipv6_ib_no_ipoib_gateway"]
+        test_log = TestLogger(tc["title"], tc["id"])
         data = _dual_stack_cluster()
         valid, _ = validator.preflight_validate(data, LOGGER)
         node_result = nm_renderer.render_node_full(
@@ -172,9 +186,16 @@ class TestDualStackNMConfig:
         create_cmd = node_result["nm_results"][0]["commands"][1]
         assert "ipv4.never-default yes" in create_cmd
         assert "ipv6.never-default yes" in create_cmd
+        test_log.passed(
+            VALIDATE_LOG["check_passed"].format(component=tc["component"])
+        )
 
+    @pytest.mark.ipoib
+    @pytest.mark.order(70103)
     def test_privacy_extensions_disabled(self):
         """ORCH_FVT_IPV6_E032: Privacy extensions disabled on IPoIB interface."""
+        tc = TC["ipv6_ib_privacy_extensions_disabled"]
+        test_log = TestLogger(tc["title"], tc["id"])
         data = _dual_stack_cluster()
         valid, _ = validator.preflight_validate(data, LOGGER)
         for node_id in valid:
@@ -186,6 +207,9 @@ class TestDualStackNMConfig:
                     create_cmd = nm["commands"][1]
                     assert "ipv6.ip6-privacy 0" in create_cmd, \
                         f"Privacy not disabled for {node_id}"
+        test_log.passed(
+            VALIDATE_LOG["check_passed"].format(component=tc["component"])
+        )
 
 
 # ===================================================================
@@ -195,6 +219,8 @@ class TestDualStackNMConfig:
 class TestRoutedInputRejected:
     """TC-FVT-010: Routed input rejected."""
 
+    @pytest.mark.ipoib
+    @pytest.mark.order(70104)
     def test_gateway_in_allocation_rejected(self):
         """ORCH_FVT_IPV6_E033: Routed input rejected with specific error.
 
@@ -203,6 +229,8 @@ class TestRoutedInputRejected:
           WHEN validation runs
           THEN validation rejects the unsupported routed topology
         """
+        tc = TC["ipv6_ib_gateway_in_allocation_rejected"]
+        test_log = TestLogger(tc["title"], tc["id"])
         data = _dual_stack_cluster()
         valid, _ = validator.preflight_validate(data, LOGGER)
         # Inject gateway into valid node's allocation
@@ -214,6 +242,9 @@ class TestRoutedInputRejected:
         )
         assert len(node_result["errors"]) >= 1
         assert any("routed" in e.lower() for e in node_result["errors"])
+        test_log.passed(
+            VALIDATE_LOG["check_passed"].format(component=tc["component"])
+        )
 
 
 # ===================================================================
@@ -223,6 +254,8 @@ class TestRoutedInputRejected:
 class TestSMDRegistration:
     """TC-FVT-011: SMD receives all approved addresses."""
 
+    @pytest.mark.ipoib
+    @pytest.mark.order(70105)
     def test_smd_receives_both_families(self):
         """ORCH_FVT_IPV6_E034: SMD includes all applicable approved addresses.
 
@@ -232,6 +265,8 @@ class TestSMDRegistration:
           THEN each logical IPoIB interface includes every applicable
                approved address in SMD
         """
+        tc = TC["ipv6_ib_smd_receives_both_families"]
+        test_log = TestLogger(tc["title"], tc["id"])
         data = _dual_stack_cluster()
         valid, _ = validator.preflight_validate(data, LOGGER)
         for node_id in valid:
@@ -241,15 +276,25 @@ class TestSMDRegistration:
             for smd_iface in result["smd_interfaces"]:
                 assert "IPAddresses" in smd_iface
                 assert len(smd_iface["IPAddresses"]) >= 2
+        test_log.passed(
+            VALIDATE_LOG["check_passed"].format(component=tc["component"])
+        )
 
+    @pytest.mark.ipoib
+    @pytest.mark.order(70106)
     def test_smd_multi_rail(self):
         """ORCH_FVT_IPV6_E035: Multi-rail node has two SMD interface entries."""
+        tc = TC["ipv6_ib_smd_multi_rail"]
+        test_log = TestLogger(tc["title"], tc["id"])
         data = _multi_rail_cluster()
         valid, _ = validator.preflight_validate(data, LOGGER)
         result = nm_renderer.render_node_full(
             "nid0001", valid["nid0001"], LOGGER
         )
         assert len(result["smd_interfaces"]) == 2
+        test_log.passed(
+            VALIDATE_LOG["check_passed"].format(component=tc["component"])
+        )
 
 
 # ===================================================================
@@ -263,6 +308,8 @@ class TestSMDRegistration:
 class TestIdempotentReapplication:
     """TC-FVT-013: Idempotent reapplication produces no duplicates."""
 
+    @pytest.mark.ipoib
+    @pytest.mark.order(70107)
     def test_reapplication_same_output(self):
         """ORCH_FVT_IPV6_E040: Reapplying unchanged snapshot is idempotent.
 
@@ -271,6 +318,8 @@ class TestIdempotentReapplication:
           WHEN provisioning is rerun
           THEN no duplicate profiles, addresses, SMD records, or host entries
         """
+        tc = TC["ipv6_ib_reapplication_same_output"]
+        test_log = TestLogger(tc["title"], tc["id"])
         data = _dual_stack_cluster()
         valid1, _ = validator.preflight_validate(data, LOGGER)
         valid2, _ = validator.preflight_validate(
@@ -284,9 +333,16 @@ class TestIdempotentReapplication:
             assert not nm_renderer.is_reapplication_needed(
                 r1["config_hash"], r2["config_hash"]
             )
+        test_log.passed(
+            VALIDATE_LOG["check_passed"].format(component=tc["component"])
+        )
 
+    @pytest.mark.ipoib
+    @pytest.mark.order(70108)
     def test_changed_snapshot_triggers_reapplication(self):
         """ORCH_FVT_IPV6_E041: Changed snapshot triggers reapplication."""
+        tc = TC["ipv6_ib_changed_snapshot_triggers_reapplication"]
+        test_log = TestLogger(tc["title"], tc["id"])
         data1 = _dual_stack_cluster()
         data2 = copy.deepcopy(data1)
         # Change an address in the second snapshot
@@ -300,6 +356,9 @@ class TestIdempotentReapplication:
         assert r1["config_hash"] != r2["config_hash"]
         assert nm_renderer.is_reapplication_needed(
             r2["config_hash"], r1["config_hash"]
+        )
+        test_log.passed(
+            VALIDATE_LOG["check_passed"].format(component=tc["component"])
         )
 
 

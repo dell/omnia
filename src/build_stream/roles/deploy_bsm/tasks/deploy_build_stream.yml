@@ -393,6 +393,9 @@
             command: >
               python -m alembic -c {{ build_stream_container_omnia_path }}/build_stream/infra/db/alembic.ini upgrade head
           register: alembic_result
+          retries: "{{ bs_container_wait_retries }}"
+          delay: "{{ bs_container_wait_delay }}"
+          until: alembic_result is succeeded
           changed_when: "'Running upgrade' in alembic_result.stdout"
           no_log: true
 

@@ -459,6 +459,10 @@ pulp_container_commands = {
     "untag_repository": _template(
         "container", "repository", "untag", "--name", "%s", "--tag", "%s",
     ),
+    "tag_repository": _template(
+        "container", "repository", "tag", "--name", "%s", "--tag", "%s",
+        "--digest", "%s",
+    ),
     "list_repositories": _template("container", "repository", "list", "--limit", "1000"),
     "delete_repository": _template("container", "repository", "destroy", "--name", "%s"),
     "list_distributions": _template("container", "distribution", "list", "--limit", "1000"),

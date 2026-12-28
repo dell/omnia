@@ -34,6 +34,20 @@ from enum import Enum
 from logging import Logger
 from typing import Any
 
+try:
+    from ..messages import orchestrator_messages
+except ImportError:
+    # Loaded as a plain file (for example by the FVT helpers), without its package.
+    import importlib.util as _importlib_util
+    from pathlib import Path as _Path
+
+    _MESSAGES_PATH = _Path(__file__).resolve().parents[1] / "messages" / "orchestrator_messages.py"
+    _MESSAGES_SPEC = _importlib_util.spec_from_file_location(
+        "orchestrator_messages", _MESSAGES_PATH
+    )
+    orchestrator_messages = _importlib_util.module_from_spec(_MESSAGES_SPEC)
+    _MESSAGES_SPEC.loader.exec_module(orchestrator_messages)
+
 
 # ---------------------------------------------------------------------------
 # Health status enum (FR-6, AC-003)
@@ -647,10 +661,14 @@ def determine_health_status(
         all_errors.extend(route_errors)
         failed_stage = failed_stage or VerificationStage.ROUTE_CHECK
     if peer_result and not peer_result.get("reachable", True):
-        all_errors.append("Peer unreachable")
+        all_errors.append(orchestrator_messages.IB_IPV6_PEER_UNREACHABLE_MSG)
         failed_stage = failed_stage or VerificationStage.PEER_REACHABILITY
     if privacy_result and not privacy_result.get("disabled", True):
-        all_errors.append(privacy_result.get("error", "Privacy not disabled"))
+        all_errors.append(
+            privacy_result.get(
+                "error", orchestrator_messages.IB_IPV6_PRIVACY_NOT_DISABLED_MSG
+            )
+        )
         failed_stage = failed_stage or VerificationStage.PRIVACY_CHECK
 
     if not all_errors:

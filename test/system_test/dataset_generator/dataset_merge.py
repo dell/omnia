@@ -146,7 +146,9 @@ def merge_yaml(node: Any, wanted: Dict[str, Any], changes: List[Change], label: 
         elif file_key is None and key in REMOVE_WHEN_EMPTY and not has_value(value):
             continue
         if file_key is None:
-            raise EditError(f"{label}: '{here}' is not a key of this file (check the spelling)")
+            raise EditError(f"{label}: '{here}' is not a key of this file (check the spelling; if "
+                            "user_inputs.yml is older than the shipped one, the key may have been "
+                            "removed from Omnia: compare with the shipped file)")
         current = node[file_key]
         if isinstance(value, dict):
             if not isinstance(current, dict):

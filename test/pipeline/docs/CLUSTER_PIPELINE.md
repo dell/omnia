@@ -92,6 +92,12 @@ failed nothing is installed or deployed.
 - `cleanup_omnia` (the destructive `omnia.sh --cleanup --all`) is run only when every cleanup and
   every cleanup test passed.
 - `summary` always runs and fails the pipeline when any job failed.
+- **Retrying a failed cleanup or cleanup test** in the same pipeline works: the gate judges every cleanup
+  job by its newest attempt, read from the GitLab API (the job token). The jobs that ran after the
+  failed attempt carry its old `failed` status file, which is ignored once the newest attempt passed;
+  a newest attempt that failed blocks even if an older copy says it passed. Retry the job, then
+  `cleanup_omnia` and the stages after it. Without API access (a dry run, or no job token) the status
+  files decide, as before, and the pipeline has to be run again.
 - The cleanup jobs also check the `pipeline_job_status/initialization.ok` marker, which the
   initialization job leaves only when every step passed (the clone, the checks, the NFS check).
 - A cleanup stage runs only the playbook; no test runs in it. Its test stage runs afterwards. A

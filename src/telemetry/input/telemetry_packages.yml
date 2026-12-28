@@ -158,7 +158,7 @@ images:
     cert_manager_webhook: "quay.io/jetstack/cert-manager-webhook:v1.10.0@sha256:2ab7b1370983e99550ae3d7ea5f1c357b5a5f6910a608ac5e441ae727ab3f4ea"
     nginx: "docker.io/nginxinc/nginx-unprivileged:1.30.4@sha256:a5866218f05961c7651a4a4a18d9bd0e5e5b4b26aafffb334df3423948db3560"
     # "3.12-slim" is a floating tag; this digest is python 3.12.16-slim-trixie.
-    python: "docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+    python: "docker.io/library/python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14"
 
   # -- Source: LDMS -----------------------------------------------------------
   # Source: https://hub.docker.com/r/dellhpcomniaaisolution/ubuntu-ldms
@@ -175,7 +175,7 @@ images:
   # busybox: init containers (stale lock cleanup) and pod-cleanup PVC helper pods
   # kubectl: pod-cleanup CronJob
   support:
-    busybox: "docker.io/library/busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"
+    busybox: "docker.io/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5"
     kubectl: "docker.io/alpine/kubectl:1.35.1@sha256:0829b6a99156e722033b3cadb441a3768ffb32a388f93695277740c81acd4a7c"
     curl: "docker.io/curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777"
 

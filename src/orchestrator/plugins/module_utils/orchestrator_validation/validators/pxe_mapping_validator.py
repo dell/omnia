@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """L2 validation for the Orchestrator PXE mapping contract."""
+# pylint: disable=too-many-lines
 
 from __future__ import annotations
 
@@ -34,6 +35,32 @@ from .network_spec_validator import (
     network_from_config,
     record_error,
 )
+
+try:
+    from ...hybrid_group_resolver import (
+        MAX_FLEXIBLE_GROUPS,
+        HybridGroupResolver,
+        is_flexible_group,
+        is_valid_flexible_group_name,
+        resolve_build_status_path,
+    )
+except ImportError:
+    try:
+        from hybrid_group_resolver import (
+            MAX_FLEXIBLE_GROUPS,
+            HybridGroupResolver,
+            is_flexible_group,
+            is_valid_flexible_group_name,
+            resolve_build_status_path,
+        )
+    except ImportError:
+        from ansible.module_utils.hybrid_group_resolver import (
+            MAX_FLEXIBLE_GROUPS,
+            HybridGroupResolver,
+            is_flexible_group,
+            is_valid_flexible_group_name,
+            resolve_build_status_path,
+        )
 
 CANONICAL_HEADERS = (
     "FUNCTIONAL_GROUP_NAME",
@@ -113,8 +140,11 @@ ARCHITECTURE_PATTERN = re.compile(r"_(x86_64|aarch64)$")
 OS_VERSION_SUFFIX_PATTERN = re.compile(
     r"_(?P<os>rhel|rocky|ubuntu|sles)(?P<version>(?:_[0-9]+)*)$"
 )
+NID_FORMAT_PATTERN = re.compile(
+    r"^nid\d+$"
+)
 DNS_HOSTNAME_PATTERN = re.compile(
-    r"^nid[1-9]\d*$"
+    r"^nid0*[1-9]\d*$"
 )
 CATALOG_MANAGED_PREFIXES = (
     "service_kube_",
@@ -316,10 +346,18 @@ def _validate_names(
             msg.pxe_mapping_invalid_hostname_msg(hostname, row_number),
         )
     elif dns_enabled and hostname:
-        # When DNS is enabled, allow both nid format and custom hostname format
-        # Custom hostnames are any valid hostname (already validated by HOSTNAME_PATTERN above)
-        # Since we already validated HOSTNAME_PATTERN above, all valid hostnames are allowed
-        pass
+        # The nid format (nid followed by digits) is reserved for nid naming.
+        # Custom hostnames must not use the nid format, and nid names with a zero
+        # number (e.g., nid0, nid000) are rejected (Req 2 / AC-004).
+        if (
+            NID_FORMAT_PATTERN.fullmatch(hostname)
+            and not DNS_HOSTNAME_PATTERN.fullmatch(hostname)
+        ):
+            record_error(
+                errors,
+                logger,
+                msg.pxe_mapping_dns_hostname_msg(hostname, row_number),
+            )
 
     group_name = row.get("GROUP_NAME", "")
     if group_name and not GROUP_PATTERN.fullmatch(group_name):
@@ -348,6 +386,15 @@ def _validate_names(
                 functional_group, row_number
             ),
         )
+    elif functional_group and is_flexible_group(functional_group):
+        if not is_valid_flexible_group_name(functional_group):
+            record_error(
+                errors,
+                logger,
+                msg.pxe_mapping_flexible_group_name_rule_msg(
+                    functional_group, row_number
+                ),
+            )
     elif functional_group and not ARCHITECTURE_PATTERN.search(functional_group):
         record_error(
             errors,
@@ -591,6 +638,15 @@ def _catalog_matches(
     return False
 
 
+CATALOG_MANAGED_NON_FG_PREFIXES = (
+    "service_kube_",
+    "slurm_",
+    "login_node_",
+    "login_compiler_node_",
+    "os_",
+)
+
+
 def _validate_catalog_functional_groups(
     rows: list[tuple[int, dict[str, str]]],
     config_data: dict[str, Any],
@@ -598,30 +654,100 @@ def _validate_catalog_functional_groups(
     errors: list[str],
     logger: Logger | None,
 ) -> None:
-    """Validate mapping groups against the active data-driven catalog."""
+    """Validate mapping groups against the active catalog and hybrid rules."""
     catalog_path = _resolve_catalog_path(config_data, input_project_dir)
     catalog_functional_groups, catalog_error = (
         _load_catalog_functional_groups(catalog_path)
     )
     if catalog_error:
-        return
-    if not catalog_functional_groups:
-        return
+        catalog_functional_groups = set()
+
+    # Predefined catalog-managed groups (service_kube_, slurm_, login_, os_)
+    if catalog_functional_groups:
+        for row_number, row in rows:
+            functional_group = row.get("FUNCTIONAL_GROUP_NAME", "")
+            if functional_group.lower().startswith(CATALOG_MANAGED_NON_FG_PREFIXES):
+                if not _catalog_matches(functional_group, catalog_functional_groups):
+                    record_error(
+                        errors,
+                        logger,
+                        msg.pxe_mapping_unknown_catalog_group_msg(
+                            functional_group, row_number, catalog_path
+                        ),
+                    )
+
+    # Flexible groups (fg_*)
+    mapped_fg_groups: set[str] = set()
+    mapped_fg_rows: dict[str, int] = {}
     for row_number, row in rows:
         functional_group = row.get("FUNCTIONAL_GROUP_NAME", "")
-        is_catalog_managed = functional_group.lower().startswith(
-            CATALOG_MANAGED_PREFIXES
+        if is_flexible_group(functional_group):
+            mapped_fg_groups.add(functional_group)
+            if functional_group not in mapped_fg_rows:
+                mapped_fg_rows[functional_group] = row_number
+
+    if not mapped_fg_groups:
+        return
+
+    # Load functional_group_config.yml if present
+    fg_config_path = os.path.join(input_project_dir, "functional_group_config.yml")
+    fg_config_data: dict[str, Any] = {}
+    if os.path.isfile(fg_config_path):
+        try:
+            with open(fg_config_path, "r", encoding="utf-8") as f:
+                loaded = yaml.safe_load(f)
+                if isinstance(loaded, dict):
+                    fg_config_data = loaded
+        except (OSError, UnicodeError, yaml.YAMLError):
+            pass
+
+    bs_path = resolve_build_status_path(config_data, input_project_dir)
+
+    resolver = HybridGroupResolver(
+        catalog_functional_groups=catalog_functional_groups,
+        mapping_groups=mapped_fg_groups,
+        functional_group_config=fg_config_data,
+        build_status=bs_path,
+    )
+
+    # 1. Check combined 10-group limit across catalog-defined and hybrid flexible groups
+    total_fg_count = resolver.total_flexible_group_count()
+    if total_fg_count > MAX_FLEXIBLE_GROUPS:
+        err = msg.flexible_groups_limit_exceeded_msg(
+            total_fg_count, MAX_FLEXIBLE_GROUPS
         )
-        if is_catalog_managed and not _catalog_matches(
-            functional_group, catalog_functional_groups
-        ):
-            record_error(
-                errors,
-                logger,
-                msg.pxe_mapping_unknown_catalog_group_msg(
-                    functional_group, row_number, catalog_path
-                ),
-            )
+        if err not in errors:
+            record_error(errors, logger, err)
+
+    # 2. Check each mapped flexible group
+    for fg_name in sorted(mapped_fg_groups):
+        row_num = mapped_fg_rows.get(fg_name)
+        resolution = resolver.resolve_group(fg_name, row_num)
+        if not resolution.is_catalog_defined:
+            # Hybrid flexible group
+            for err in resolution.errors:
+                if err not in errors:
+                    record_error(errors, logger, err)
+
+
+def _load_dns_enabled(
+    config_data: dict[str, Any], input_project_dir: str
+) -> bool:
+    """Resolve dns_enabled from config_data or orchestrator_config.yml (default: True)."""
+    if "dns_enabled" in config_data:
+        return config_data["dns_enabled"] is True
+    orchestrator_config_path = os.path.realpath(
+        os.path.join(input_project_dir, "orchestrator_config.yml")
+    )
+    if os.path.isfile(orchestrator_config_path):
+        try:
+            with open(orchestrator_config_path, "r", encoding="utf-8") as config_file:
+                data = yaml.safe_load(config_file)
+            if isinstance(data, dict) and "dns_enabled" in data:
+                return data["dns_enabled"] is True
+        except (OSError, UnicodeError, yaml.YAMLError):
+            pass
+    return True
 
 
 def _load_ib_addr_mode(input_project_dir: str) -> str:
@@ -860,6 +986,7 @@ def validate(
         return errors
 
     ib_addr_mode = _load_ib_addr_mode(input_project_dir)
+    dns_enabled = _load_dns_enabled(config_data, input_project_dir)
     rows = _mapping_rows(header, raw_rows, path, errors, logger)
     for row_number, row in rows:
         _validate_required_values(row_number, row, errors, logger)
@@ -868,7 +995,7 @@ def validate(
         _validate_names(
             row_number,
             row,
-            config_data.get("dns_enabled") is True,
+            dns_enabled,
             errors,
             logger,
         )

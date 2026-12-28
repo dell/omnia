@@ -27,6 +27,7 @@ from ansible.module_utils.urls import open_url
 
 RETRY_DELAYS = (5, 15, 45)
 SUPPORTED_MAJOR_VERSIONS = (17, 18, 19)
+OIM_RUNNER_MAJOR_VERSION = 19
 REQUIRED_PAT_SCOPES = ("api", "write_repository")
 MIN_NAMESPACE_ACCESS_LEVEL = 40
 DEFAULT_TIMEOUT = 30

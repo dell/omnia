@@ -30,6 +30,7 @@ import pytest
 from library.functions.oci_role_harness_func import (
     GROUP,
     LOCAL,
+    lab_skip_reason,
     new_run,
     regctl,
     remove_run,
@@ -45,6 +46,9 @@ pytestmark = [pytest.mark.x86_64, pytest.mark.sanity]
 @pytest.fixture(name="lab")
 def _lab():
     """Two disposable runs, one cleaned and one that must survive, and a work directory."""
+    reason = lab_skip_reason()
+    if reason:
+        pytest.skip(reason)
     mine, other, wd = new_run(), new_run(), workdir()
     yield mine, other, wd
     for run in (mine, other):

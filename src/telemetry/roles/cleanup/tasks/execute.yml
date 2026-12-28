@@ -35,6 +35,25 @@
         hostvars['localhost']['_cleanup_all'] | bool
         or (hostvars['localhost']['_cleanup_sinks'] | default(false) | bool)
 
+    # Legacy RBAC — remove cluster-scoped ClusterRole/ClusterRoleBinding left
+    # by Omnia <= v2.3.0.0-rc3.  Runs on kube_vip_group (this play) so
+    # kubectl has a valid kubeconfig.  Only during full cleanup.
+    - name: Remove legacy cluster-scoped cleaner RBAC objects
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - delete
+          - "{{ item.type }}"
+          - "{{ item.name }}"
+          - --ignore-not-found=true
+      loop: "{{ legacy_cleaner_cluster_resources }}"
+      loop_control:
+        label: "{{ item.type }}/{{ item.name }}"
+      register: _legacy_cleaner_cleanup
+      changed_when: "'deleted' in _legacy_cleaner_cleanup.stdout"
+      failed_when: _legacy_cleaner_cleanup.rc != 0 and 'NotFound' not in (_legacy_cleaner_cleanup.stderr | default(''))
+      when: hostvars['localhost']['_cleanup_all'] | default(false) | bool
+
   rescue:
     - name: Handle component cleanup failure
       ansible.builtin.include_tasks: record_failure.yml

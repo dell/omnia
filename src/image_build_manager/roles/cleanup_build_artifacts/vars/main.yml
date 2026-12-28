@@ -86,6 +86,8 @@ domain_data_cleanup_directories:
   - "{{ shared_path }}/registry"
   - "{{ shared_path }}/oci"
   - "{{ shared_path }}/workdir"
+  # Run guard owner files and lock written by build_os_images (local_run_guard_dir)
+  - "{{ shared_path }}/runs"
   - "{{ shared_path }}/openchami"
   # aarch64 staging on the OIM (regctl-linux-arm64 etc.) created by prepare_aarch64_node
   - "{{ shared_path }}/aarch64"

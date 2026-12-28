@@ -533,6 +533,28 @@ orchestrator:
 
 # ------------------------------------------------------------------------------
 # ------------------------------------------------------------------------------
+# DISCOVERY                           src/discovery/input/discovery_config.yml
+# ------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------
+# Discovery console addresses: only the address of the selected mechanism is
+# required.  The mechanism itself ("ome", "omrs" or "magellan") is set in
+# cluster_lifecycle_test_config.yml (cluster_lifecycle.discovery_mechanism);
+# the SVT writes it into test/discovery/test_config.yml via fvt_settings.
+#   ome:      needs ome_ip; ignores omrs_ip
+#   omrs:     needs omrs_ip; ignores ome_ip
+#   magellan: needs neither; uses admin inventory and bmc_redfish_config on the
+#             OIM (placed in src/discovery/input/ before the run)
+# +--------------------------------------------------------------------------+
+# | SHARED by every profile that includes the discovery target. Each lab     |
+# | must have the console or iDRAC access its mechanism requires.            |
+# +--------------------------------------------------------------------------+
+discovery:
+  discovery_config:
+    ome_ip: ""
+    omrs_ip: ""
+
+# ------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------
 # BUILD STREAM                    src/build_stream/input/build_stream_config.yml
 # ------------------------------------------------------------------------------
 # ------------------------------------------------------------------------------

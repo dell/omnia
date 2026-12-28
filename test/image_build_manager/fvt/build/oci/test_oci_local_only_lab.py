@@ -30,6 +30,7 @@ import pytest
 from library.functions.oci_role_harness_func import (
     GROUP,
     LOCAL,
+    lab_skip_reason,
     new_run,
     regctl,
     remove_run,
@@ -50,6 +51,9 @@ pytestmark = [pytest.mark.x86_64, pytest.mark.sanity]
 @pytest.fixture(name="lab")
 def _lab():
     """A disposable local fixture image and a private working directory."""
+    reason = lab_skip_reason()
+    if reason:
+        pytest.skip(reason)
     run, wd = new_run(), workdir()
     yield run, wd
     remove_run(run["repo"])

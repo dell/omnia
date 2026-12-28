@@ -27,6 +27,7 @@ from ..messages import orchestrator_messages as msg
 from ..validators import (
     additional_cloud_init_validator,
     functional_group_config_validator,
+    ib_ipv6_allocation_validator,
     network_spec_validator,
     omnia_config_validator,
     orchestrator_config_validator,
@@ -239,3 +240,38 @@ def logic_functional_group(
         input_project_dir,
         logger,
     )
+
+
+def schema_ib_ipv6_allocation(
+    data: dict[str, Any],
+    logger: Logger | None = None,
+) -> list[str]:
+    """Dispatch L1 (JSON Schema) validation of an IPoIB allocation export.
+
+    The export is not one of the project input files; this is the entry point
+    for tools that validate an export, such as the IPoIB benchmarks.
+
+    Args:
+        data: Parsed allocation export.
+        logger: Optional validation logger.
+
+    Returns:
+        L1 validation errors.
+    """
+    return ib_ipv6_allocation_validator.validate_schema(data, logger)
+
+
+def logic_ib_ipv6_allocation(
+    data: dict[str, Any],
+    logger: Logger | None = None,
+) -> list[str]:
+    """Dispatch L2 (semantic) validation of an IPoIB allocation export.
+
+    Args:
+        data: Parsed allocation export that passed L1.
+        logger: Optional validation logger.
+
+    Returns:
+        L2 validation errors.
+    """
+    return ib_ipv6_allocation_validator.validate_semantic(data, logger)
