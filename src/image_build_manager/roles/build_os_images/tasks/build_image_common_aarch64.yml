@@ -104,9 +104,48 @@
 - name: Set s3_endpoint
   ansible.builtin.set_fact:
     s3_endpoint: >-
-      {{ s3_configurations.endpoint_url
+      {{ (s3_configurations.endpoint_url | regex_replace('/+$', ''))
          if s3_configurations.provider == 'powerscale'
          else ('https://' + hostvars['localhost']['admin_nic_ip'] + ':9000') }}
+
+# PowerScale: images must carry the boot store CA. Never build without the CA
+# that powerscale_trust verified in this run.
+- name: Check the verified PowerScale CA bundle
+  ansible.builtin.stat:
+    path: "{{ powerscale_boot_ca | default('', true) or '/nonexistent' }}"
+    checksum_algorithm: sha256
+  register: _ps_boot_ca_stat
+  delegate_to: localhost
+  connection: local
+  when: s3_configurations.provider == 'powerscale'
+
+- name: Fail when the PowerScale CA was not verified
+  ansible.builtin.fail:
+    msg: "{{ powerscale_trust_missing_fail_msg }}"
+  when:
+    - s3_configurations.provider == 'powerscale'
+    - not (image_powerscale_ca | bool) or not _ps_boot_ca_stat.stat.exists
+
+# Identity of everything baked into images that is not a package: the cluster
+# root, the PowerScale CA and the builder. It is part of the base and compute
+# cache keys, so replacing a CA (or the builder) rebuilds the images instead of
+# reusing images whose trust store and initramfs hold the old CA.
+- name: Stat the cluster root CA for the image cache key
+  ansible.builtin.stat:
+    path: "{{ cluster_ca_cert }}"
+    checksum_algorithm: sha256
+  register: _cluster_ca_stat
+  delegate_to: localhost
+  connection: local
+
+- name: Compute the image trust and builder fingerprint
+  ansible.builtin.set_fact:
+    _image_trust_fingerprint: >-
+      {{ ('root:' ~ (_cluster_ca_stat.stat.checksum | default('none'))
+          ~ '|powerscale:' ~ (_ps_boot_ca_stat.stat.checksum
+                              if (image_powerscale_ca | bool and _ps_boot_ca_stat.stat is defined) else 'none')
+          ~ '|builder:' ~ (_thrillhouse_source_commit | default('', true) or _thrillhouse_digest))
+         | hash('sha256') }}
 
 - name: Set AWS checksum env vars for PowerScale S3 provider
   ansible.builtin.set_fact:

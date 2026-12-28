@@ -277,7 +277,7 @@ _SOURCE_KEYS = ("_thrillhouse_source_repo", "_thrillhouse_source_commit",
 
 
 def test_thrillhouse_source_pin_is_a_full_commit_and_equal_on_both_architectures():
-    """IMGBM_UT_181: The source-build pin is a full commit id, the same for x86_64 and aarch64."""
+    """IMGBM_UT_276: The source-build pin is a full commit id, the same for x86_64 and aarch64."""
     pins = [{key: _load(_ROLES / role / "vars" / "main.yml")[key] for key in _SOURCE_KEYS}
             for role in ("build_os_images", "prepare_aarch64_node")]
     assert pins[0] == pins[1]
@@ -295,7 +295,7 @@ def test_thrillhouse_source_pin_is_a_full_commit_and_equal_on_both_architectures
     ("prepare_aarch64_node", "main.yml"),
 ], ids=["x86_64", "aarch64"])
 def test_released_pull_and_source_build_are_mutually_exclusive(role, tasks_file):
-    """IMGBM_UT_182: The tag+digest pull runs only without a source pin; the source build only with one."""
+    """IMGBM_UT_277: The tag+digest pull runs only without a source pin; the source build only with one."""
     tasks = _load(_ROLES / role / "tasks" / tasks_file)
     pull = _find(tasks, "Pull the released Image Thrillhouse builder image")
     build = _find(tasks, "Build the Image Thrillhouse builder from the pinned upstream commit")
@@ -306,7 +306,7 @@ def test_released_pull_and_source_build_are_mutually_exclusive(role, tasks_file)
 
 
 def test_source_build_verifies_commit_and_revision_label():
-    """IMGBM_UT_183: The clone must be the pinned commit and the image must carry it as its revision."""
+    """IMGBM_UT_278: The clone must be the pinned commit and the image must carry it as its revision."""
     tasks = _load(_ROLES / "build_os_images" / "tasks" / "build_thrillhouse_from_source.yml")
     head = _find(tasks, "Verify the checked-out commit is the pinned one")
     assert head["failed_when"] == "(_th_src_head.stdout | trim) != _thrillhouse_source_commit"

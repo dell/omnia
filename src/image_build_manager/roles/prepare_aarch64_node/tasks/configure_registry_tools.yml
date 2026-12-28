@@ -78,9 +78,33 @@
   register: _aarch64_ca_anchor
   become: true
 
+# PowerScale boot store: the builder on this node uploads to PowerScale
+# (AWS_CA_BUNDLE = this node's extracted bundle) and bakes the PowerScale CA into
+# the image from this anchor. Only the verified copy from the OIM is installed
+# (powerscale_trust role); a CA from an earlier configuration is removed.
+- name: Install the verified PowerScale CA into the aarch64 node trust store
+  ansible.builtin.copy:
+    src: "{{ hostvars['localhost']['powerscale_boot_ca_file'] }}"
+    dest: /etc/pki/ca-trust/source/anchors/omnia-powerscale-ca.crt
+    mode: "0644"
+  register: _aarch64_ps_anchor
+  become: true
+  when: hostvars['localhost']['powerscale_boot_ca_file'] | default('', true) | length > 0
+
+- name: Remove a PowerScale CA left from an earlier configuration
+  ansible.builtin.file:
+    path: /etc/pki/ca-trust/source/anchors/omnia-powerscale-ca.crt
+    state: absent
+  register: _aarch64_ps_anchor_removed
+  become: true
+  when: hostvars['localhost']['powerscale_boot_ca_file'] | default('', true) | length == 0
+
 - name: Rebuild aarch64 node CA trust bundle
   ansible.builtin.command: update-ca-trust extract
-  when: _aarch64_ca_anchor is changed  # noqa: no-handler
+  when: >-
+    _aarch64_ca_anchor is changed
+    or _aarch64_ps_anchor is changed
+    or _aarch64_ps_anchor_removed is changed
   changed_when: true
   become: true
 
