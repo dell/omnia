@@ -240,7 +240,7 @@ the provision phase first.
 
 | File | Purpose |
 |---|---|
-| `orchestrator_inventory.yml` | Ansible inventory grouped by functional group, including administrative addresses and optional Kubernetes VIP data. |
+| `orchestrator_inventory.yml` | Ansible inventory grouped by functional group, including administrative addresses (`ansible_host` is the admin IPv4 address; `admin_ipv6` is written only for a node whose mapping row has `ADMIN_IPV6`) and optional Kubernetes VIP data. |
 | `bmc_group_data.csv` | BMC inventory exported with BMC address, group name, and parent-group data. |
 
 Telemetry may consume `orchestrator_inventory.yml` through its

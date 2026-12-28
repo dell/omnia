@@ -32,8 +32,9 @@ Kafka and the Vector-LDMS bridge and its API listener are unchanged.
   reporting when its admin IPv4 address is reachable from the pod network on the
   sampler port, `net.ipv6.bindv6only=0`, and LDMS is at least 4.5.4 on hosts or
   pods with IPv6 disabled.
-- **Admin-network IPv6**: add an optional `admin_ipv6` attribute to a node in the
-  cluster inventory (or use an IPv6 literal as `ansible_host`). IPv6 is used for
+- **Admin-network IPv6**: the orchestrator writes an optional `admin_ipv6`
+  attribute for each node whose PXE mapping row has `ADMIN_IPV6` (you can also add
+  it by hand to the cluster inventory, or use an IPv6 literal as `ansible_host`). IPv6 is used for
   that node only when a service cluster node has an IPv6 pod CIDR and a probe
   pod reaches `[admin_ipv6]:22` from the pod network; otherwise the admin IPv4
   address is used. The literal address, not a host name, is written to
