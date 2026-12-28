@@ -53,9 +53,9 @@ use_discovery_mapping: true
 # Set to true only when the required environment is available.
 #
 # enable_fg_aarch64:  TC-011 — requires ENV-SYS-ARM (physical aarch64 nodes)
-# enable_fg_scale:    TC-012 — requires ENV-SYS-SCALE (10 groups, 2,000 nodes)
-# enable_fg_cross_br: TC-013 — requires RHEL 10.2 repos and images (ER-ORCH-010)
-# enable_fg_airgap:   TC-014 — requires ENV-SYS-AIRGAP (no external network)
+# enable_fg_scale:    TC-012 — reserved, no SVT entry yet (ENV-SYS-SCALE)
+# enable_fg_cross_br: TC-013 — reserved, no SVT entry yet (ER-ORCH-010)
+# enable_fg_airgap:   TC-014 — reserved, no SVT entry yet (ENV-SYS-AIRGAP)
 enable_fg_aarch64: false
 enable_fg_scale: false
 enable_fg_cross_br: false

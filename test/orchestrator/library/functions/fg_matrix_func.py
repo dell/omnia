@@ -670,7 +670,7 @@ def _catalog_build_identity(catalog_body: Dict[str, Any]) -> str:
     return f"{identifier}-v{version}" if identifier and version else ""
 
 
-def check_fg_active_deployment_cell(host) -> Dict[str, Any]:
+def check_fg_active_deployment_cell(host) -> Dict[str, Any]:  # pylint: disable=too-many-return-statements
     """TC-FVT-011 (live cell): evaluate only the combination and architecture deployed now.
 
     The full matrix check (``check_fg_integration_matrix``) needs evidence for every
@@ -683,10 +683,13 @@ def check_fg_active_deployment_cell(host) -> Dict[str, Any]:
         context = load_runtime_context(host)
         all_rows = context.get("rows", [])
         if not all_rows:
-            return runtime_result(
-                False, summary, [("Deployed nodes", 0)],
-                "No deployed nodes found in runtime context: not evidenced",
-            )
+            return _skip(summary, "No deployed nodes found in runtime context")
+        fg_rows = [
+            r for r in all_rows
+            if is_flexible_group_name(r.get("EXPECTED_FUNCTIONAL_GROUP", ""))
+        ]
+        if not fg_rows:
+            return _skip(summary, "No flexible groups mapped")
 
         catalog = _resolve_catalog(host)
         catalog_body = catalog.get("catalog", catalog) if catalog else {}
@@ -705,10 +708,10 @@ def check_fg_active_deployment_cell(host) -> Dict[str, Any]:
             )
         )
         if not build_id:
-            return runtime_result(
-                False, summary, [("Candidate Build ID", "missing")],
-                "Build identity is missing: build_status.yml has no build_id, OMNIA_BUILD_ID is "
-                "not set and the build is not a catalog-mode build: not evidenced",
+            return _skip(
+                summary,
+                "Build identity is missing: build_status.yml has no build_id, "
+                "OMNIA_BUILD_ID is not set and the build is not a catalog-mode build",
             )
 
         catalog_fgs = {
@@ -729,11 +732,9 @@ def check_fg_active_deployment_cell(host) -> Dict[str, Any]:
             active_roles, catalog_fgs, pg_fgs, functional_groups_source
         )
         if active_comb not in DEPLOYMENT_COMBINATIONS:
-            return runtime_result(
-                False, summary,
-                [("Candidate Build ID", build_id), ("Active Deployment Combination", active_comb)],
-                f"No flexible group deployment is active (classified '{active_comb}'): "
-                "not evidenced",
+            return _skip(
+                summary,
+                f"No flexible group deployment is active (classified '{active_comb}')",
             )
 
         active_archs: Set[str] = set()

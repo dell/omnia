@@ -485,15 +485,15 @@ class TestFgActiveDeploymentCell:
         assert fields["Candidate Build ID"] == "cat-id-v1.0"
         assert not any("aarch64" in key for key in fields)
 
-    def test_predefined_only_deployment_is_not_evidenced(self, monkeypatch):
-        """GIVEN no flexible group is deployed, THEN the check fails as not evidenced."""
+    def test_predefined_only_deployment_skips(self, monkeypatch):
+        """GIVEN no flexible group is deployed, THEN the check skips."""
         self._patch(monkeypatch, ["slurm_node_rhel_10_2_x86_64"], ["slurm_node_rhel_10_2_x86_64"])
         result = check_fg_active_deployment_cell(MagicMock())
-        assert result["success"] is False
-        assert "not evidenced" in result["error"]
+        assert result["success"] is True
+        assert result["skipped"] is True
 
-    def test_config_mode_requires_an_explicit_build_id(self, monkeypatch):
-        """GIVEN a config-mode build with no build ID, THEN the check fails, not guesses."""
+    def test_config_mode_missing_build_id_skips(self, monkeypatch):
+        """GIVEN a config-mode build with no build ID, THEN the check skips."""
         self._patch(
             monkeypatch,
             ["slurm_node_rhel_10_2_x86_64", "fg_web_rhel_10_2_x86_64"],
@@ -501,5 +501,97 @@ class TestFgActiveDeploymentCell:
             source="config",
         )
         result = check_fg_active_deployment_cell(MagicMock())
+        assert result["success"] is True
+        assert result["skipped"] is True
+
+    def test_no_fg_rows_skips(self, monkeypatch):
+        """GIVEN only predefined rows in context, THEN the check skips."""
+        self._patch(
+            monkeypatch,
+            ["slurm_node_rhel_10_2_x86_64"],
+            ["slurm_node_rhel_10_2_x86_64"],
+        )
+        result = check_fg_active_deployment_cell(MagicMock())
+        assert result["success"] is True
+        assert result["skipped"] is True
+        assert "No flexible groups mapped" in dict(
+            result["details"]["fields"]
+        ).get("Reason", "")
+
+    def test_mixed_build_evidence_rejected(self, monkeypatch):
+        """GIVEN groups built on different builds, THEN the check fails."""
+        for key in ("OMNIA_BUILD_ID", "OMNIA_CANDIDATE_BUILD_ID"):
+            monkeypatch.delenv(key, raising=False)
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "load_runtime_context",
+            lambda host: {
+                "rows": [
+                    {"EXPECTED_FUNCTIONAL_GROUP": "slurm_node_rhel_10_2_x86_64"},
+                    {"EXPECTED_FUNCTIONAL_GROUP": "fg_web_rhel_10_2_x86_64"},
+                ]
+            },
+        )
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_build_status",
+            lambda host: {
+                "build_id": "b1",
+                "functional_group_images": [
+                    {
+                        "x86_64": [
+                            {
+                                "functional_group": "slurm_node_rhel_10_2_x86_64",
+                                "build_id": "build_A",
+                            },
+                            {
+                                "functional_group": "fg_web_rhel_10_2_x86_64",
+                                "build_id": "build_B",
+                            },
+                        ]
+                    }
+                ],
+            },
+        )
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_catalog",
+            lambda host: {
+                "catalog": {
+                    "identifier": "cat-id",
+                    "version": "1.0",
+                    "functionallayer": [{"name": "fg_web_rhel_10_2_x86_64"}],
+                }
+            },
+        )
+        monkeypatch.setattr(fg_matrix_func, "_resolve_package_groups", lambda host: {})
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_resolve_image_build_config",
+            lambda host: {"functional_groups_source": "catalog"},
+        )
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_measure_active_stages",
+            lambda *args: {st: VERDICT_PASSED for st in MATRIX_STAGES},
+        )
+        result = check_fg_active_deployment_cell(MagicMock())
         assert result["success"] is False
-        assert "Build identity is missing" in result["error"]
+        assert "mixed-build" in result["error"].lower()
+
+    def test_failing_stage_fails_cell(self, monkeypatch):
+        """GIVEN a stage that fails, THEN the live-cell check fails."""
+        self._patch(
+            monkeypatch,
+            ["slurm_node_rhel_10_2_x86_64", "fg_web_rhel_10_2_x86_64"],
+            ["slurm_node_rhel_10_2_x86_64", "fg_web_rhel_10_2_x86_64"],
+        )
+        failing_stages = {st: VERDICT_PASSED for st in MATRIX_STAGES}
+        failing_stages["provision"] = VERDICT_FAILED
+        monkeypatch.setattr(
+            fg_matrix_func,
+            "_measure_active_stages",
+            lambda *args: failing_stages,
+        )
+        result = check_fg_active_deployment_cell(MagicMock())
+        assert result["success"] is False

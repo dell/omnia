@@ -573,11 +573,11 @@ TEST_CASES = {
                  "routing, graceful unreachable handling (TC-005)",
         "step": ("utils", ("collect", "verify", "--marker", "fg_log_collection")),
     },
-    # ---- Verify: manage operations on existing groups (TC-008 to TC-010) ----
+    # ---- Verify: manage playbook contracts (TC-008 to TC-010) ----
     "cluster_lifecycle_fg_manage_verify": {
         "id": "SVT_CLUSTER_LIFECYCLE_034", "order": 3110, "stage": "fg_lifecycle",
-        "title": "Flexible group manage: configure, image override and remove "
-                 "on existing groups (TC-008, TC-009, TC-010)",
+        "title": "Flexible group manage playbook contract: configure, "
+                 "image override and remove (TC-008, TC-009, TC-010)",
         "step": (_ORCH, ("pxeboot", "verify", "--suite", "flexible_groups",
                          "--marker", "fg_manage")),
     },
