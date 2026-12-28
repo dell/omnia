@@ -17,14 +17,49 @@
 import os
 import re
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 import yaml
 
 from api.logging_utils import log_secure_info
-from core.build_image.exceptions import InventoryHostInvalidError
+from core.build_image.exceptions import InventoryHostConflictError, InventoryHostInvalidError
 from core.build_image.repositories import BuildStreamConfigRepository
 from core.build_image.value_objects import InventoryHost
+
+# ER-BSM-006 FR-8.1 (ER-IMG-001 FR-7.1): image_build_config.yml names the aarch64
+# build host aarch64_inventory_host; the old name is accepted for this release.
+AARCH64_HOST_FIELD = "aarch64_inventory_host"
+AARCH64_HOST_ALIAS = "aarch64_inventory_host_ip"
+IMAGE_BUILD_CONFIG_FILE = "image_build_config.yml"
+
+
+def resolve_aarch64_inventory_host(config: dict) -> Tuple[str, str]:
+    """Return (value, deprecation warning) of the aarch64 inventory host.
+
+    ``aarch64_inventory_host`` is read first; ``aarch64_inventory_host_ip`` is
+    accepted with a warning naming the new field. The value (hostname, IPv4 or
+    IPv6) is passed on without an IPv4-only check.
+
+    Raises:
+        InventoryHostConflictError: When both fields are set with different values.
+    """
+    new = str(config.get(AARCH64_HOST_FIELD) or "").strip()
+    old = str(config.get(AARCH64_HOST_ALIAS) or "").strip()
+    if new and old and new != old:
+        raise InventoryHostConflictError(
+            f"Conflicting values: {IMAGE_BUILD_CONFIG_FILE} sets both "
+            f"{AARCH64_HOST_FIELD} '{new}' and "
+            f"{AARCH64_HOST_ALIAS} '{old}' with different values. Keep only "
+            f"{AARCH64_HOST_FIELD}; {AARCH64_HOST_ALIAS} is its deprecated name."
+        )
+    if new:
+        return new, ""
+    if old:
+        return old, (
+            f"{AARCH64_HOST_ALIAS} is deprecated; {AARCH64_HOST_FIELD} replaces it. "
+            f"Rename the field in {IMAGE_BUILD_CONFIG_FILE}."
+        )
+    return "", ""
 
 
 def _get_omnia_data_path() -> str:
@@ -91,8 +126,9 @@ class NfsInputRepository(BuildStreamConfigRepository):
         """Initialize repository with consolidated paths.
 
         Args:
-            config_file_path: Full path to build_stream_config.yml.  If None,
-                             constructed from OMNIA_DATA_PATH / OMNIA_PROJECT_NAME.
+            config_file_path: Full path to image_build_config.yml, which names the
+                             aarch64 build host.  If None, constructed from
+                             OMNIA_DATA_PATH / OMNIA_PROJECT_NAME.
             playbook_input_dir: Destination path for image_build_manager domain input.
         """
         # Initialize configuration paths
@@ -100,7 +136,7 @@ class NfsInputRepository(BuildStreamConfigRepository):
             data_path = _get_omnia_data_path()
             project = _get_omnia_project_name()
             config_file_path = (
-                f"{data_path}/build_stream/input/{project}/build_stream_config.yml"
+                f"{data_path}/image_build_manager/input/{project}/{IMAGE_BUILD_CONFIG_FILE}"
             )
         self._config_file_path = Path(config_file_path)
 
@@ -110,81 +146,56 @@ class NfsInputRepository(BuildStreamConfigRepository):
     # === Configuration Methods ===
 
     def get_aarch64_inv_host(self, job_id: str) -> Optional[InventoryHost]:
-        """Retrieve aarch64 inventory host IP from build_stream_config.yml.
+        """Retrieve the aarch64 inventory host from image_build_config.yml.
+
+        Reads ``aarch64_inventory_host`` first and ``aarch64_inventory_host_ip``
+        as a deprecated alias (ER-BSM-006 FR-8.1).
 
         Args:
             job_id: Job identifier.
 
         Returns:
-            Inventory host IP address or None if not configured.
+            Inventory host (hostname, IPv4 or IPv6) or None if not configured.
 
         Raises:
-            ConfigurationError: If config file is invalid or inaccessible.
+            InventoryHostConflictError: If both field names are set with different values.
+            InventoryHostInvalidError: If the configured value is not a valid host.
         """
         config_path = self._config_file_path
 
         if not config_path.exists():
             log_secure_info(
-                'warning',
-                f"build_stream_config.yml not found at {config_path} (job {job_id})",
-            )
+                'warning', f"{config_path.name} not found at {config_path} (job {job_id})")
             return None
 
         try:
             with open(config_path, "r", encoding="utf-8") as f:
                 config = yaml.safe_load(f)
-
-            if not config:
-                log_secure_info('warning', f"Empty build_stream_config.yml for job {job_id}")
-                return None
-
-            new_host = config.get("aarch64_inventory_host")
-            old_host = config.get("aarch64_inventory_host_ip")
-
-            if new_host and old_host and str(new_host).strip() != str(old_host).strip():
-                log_secure_info(
-                    'error',
-                    f"Conflicting aarch64_inventory_host ('{new_host}') and "
-                    f"aarch64_inventory_host_ip ('{old_host}') for job {job_id}",
-                )
-                raise InventoryHostInvalidError(
-                    f"Conflicting aarch64_inventory_host ('{new_host}') and "
-                    f"aarch64_inventory_host_ip ('{old_host}')"
-                )
-
-            if new_host and str(new_host).strip():
-                log_secure_info(
-                    'info', f"Retrieved aarch64_inventory_host for job {job_id}: {new_host}"
-                )
-                return InventoryHost(str(new_host).strip())
-
-            if old_host and str(old_host).strip():
-                log_secure_info(
-                    'warning',
-                    f"aarch64_inventory_host_ip is deprecated and aarch64_inventory_host replaces it (job {job_id})",
-                )
-                return InventoryHost(str(old_host).strip())
-
-            log_secure_info(
-                'info', f"No aarch64_inventory_host configured for job {job_id}"
-            )
-            return None
-
-        except (InventoryHostInvalidError, ValueError) as exc:
-            if isinstance(exc, InventoryHostInvalidError):
-                raise
-            raise InventoryHostInvalidError(str(exc)) from exc
         except yaml.YAMLError:
-            log_secure_info(
-                'error', f"Failed to parse config file for job {job_id}"
-            )
+            log_secure_info('error', f"Failed to parse {config_path.name} for job {job_id}")
             return None
         except Exception:  # pylint: disable=broad-exception-caught
             log_secure_info(
-                'error',
-                f"Unexpected error reading config file for job {job_id}",
-            )
+                'error', f"Unexpected error reading {config_path.name} for job {job_id}")
             return None
+
+        if not isinstance(config, dict) or not config:
+            log_secure_info('warning', f"Empty {config_path.name} for job {job_id}")
+            return None
+
+        inventory_host, warning = resolve_aarch64_inventory_host(config)
+        if warning:
+            log_secure_info('warning', warning)
+        if not inventory_host:
+            log_secure_info('info', f"No {AARCH64_HOST_FIELD} configured for job {job_id}")
+            return None
+        try:
+            host = InventoryHost(inventory_host)
+        except ValueError as exc:
+            log_secure_info('error', f"Invalid {AARCH64_HOST_FIELD} for job {job_id}")
+            raise InventoryHostInvalidError(str(exc)) from exc
+        log_secure_info('info', f"Retrieved inventory_host for job {job_id}: {inventory_host}")
+        return host
 
     # === Input Directory Management Methods ===
 

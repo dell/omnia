@@ -30,14 +30,17 @@
     mode: "0755"
 
 # --- Step 1: Read current inventory from pxe_mapping_file.csv ---
+# ER-BSM-006 FR-8.1: columns are located by name; BMC_IP and ADMIN_IP are read
+# as BMC_IPV4 and ADMIN_IPV4. A mixed header or a row without a BMC_IPV4
+# address stops the run here, before any node is registered.
 - name: Read PXE mapping file
-  community.general.read_csv:
+  bsm_pxe_mapping_reader:
     path: "{{ input_dir }}/pxe_mapping_file.csv"
   register: bsm_pxe_csv_data
 
 - name: Set current inventory BMC IPs
   ansible.builtin.set_fact:
-    bsm_current_bmc_ips: "{{ bsm_pxe_csv_data.list | map(attribute='BMC_IP') | list }}"
+    bsm_current_bmc_ips: "{{ bsm_pxe_csv_data.list | map(attribute='BMC_IPV4') | list }}"
 
 - name: Log current CSV inventory
   ansible.builtin.debug:
@@ -156,7 +159,7 @@
 # --- Step 5: Generate filtered CSV ---
 - name: Build effective CSV rows
   ansible.builtin.set_fact:
-    bsm_effective_rows: "{{ bsm_pxe_csv_data.list | selectattr('BMC_IP', 'in', bsm_effective_bmc_ips) | list }}"
+    bsm_effective_rows: "{{ bsm_pxe_csv_data.list | selectattr('BMC_IPV4', 'in', bsm_effective_bmc_ips) | list }}"
 
 - name: Generate effective inventory CSV
   when: bsm_effective_rows | length > 0
@@ -165,9 +168,12 @@
       ansible.builtin.set_fact:
         bsm_effective_csv_path: "{{ restart_state_dir }}/{{ job_id }}/effective_inventory.csv"
 
+    # The effective CSV keeps the header of the input file; values are taken
+    # by canonical column name in the same order.
     - name: Build CSV content
       ansible.builtin.set_fact:
-        _csv_cols: "{{ bsm_pxe_csv_data.list[0].keys() | list }}"
+        _csv_header: "{{ bsm_pxe_csv_data.header }}"
+        _csv_cols: "{{ bsm_pxe_csv_data.columns }}"
         _csv_lines: []
 
     - name: Build CSV data lines
@@ -175,11 +181,11 @@
         _csv_lines: "{{ _csv_lines + [_csv_cols | map('extract', item) | join(',')] }}"
       loop: "{{ bsm_effective_rows }}"
       loop_control:
-        label: "{{ item.BMC_IP | default('unknown') }}"
+        label: "{{ item.BMC_IPV4 | default('unknown') }}"
 
     - name: Write effective inventory CSV
       ansible.builtin.copy:
-        content: "{{ (_csv_cols | join(',')) + '\n' + (_csv_lines | join('\n')) + '\n' }}"
+        content: "{{ (_csv_header | join(',')) + '\n' + (_csv_lines | join('\n')) + '\n' }}"
         dest: "{{ bsm_effective_csv_path }}"
         mode: "0644"
 
@@ -207,6 +213,6 @@
 
 - name: Store CSV node metadata for BSM post-processing
   ansible.builtin.set_fact:
-    pxe_csv_node_map: "{{ dict(bsm_pxe_csv_data.list | map(attribute='BMC_IP') | zip(bsm_pxe_csv_data.list)) }}"
+    pxe_csv_node_map: "{{ dict(bsm_pxe_csv_data.list | map(attribute='BMC_IPV4') | zip(bsm_pxe_csv_data.list)) }}"
     current_inventory: "{{ bsm_pxe_csv_data.list }}"
     cacheable: true

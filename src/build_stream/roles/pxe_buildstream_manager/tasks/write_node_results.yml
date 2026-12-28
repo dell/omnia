@@ -22,13 +22,15 @@
     bsm_job_id: "{{ job_id }}"
     node_results_dir: "{{ hostvars['localhost']['omnia_data_path'] }}/build_stream/build_stream_root/artifacts/{{ job_id }}"
 
-- name: Build reverse map of ADMIN_IP to BMC_IP for node-registration failure lookup
+# ER-BSM-006 FR-8.1: rows are keyed by canonical names (ADMIN_IPV4, BMC_IPV4);
+# only IPv4 admin addresses enter this IPv4-keyed map.
+- name: Build reverse map of ADMIN_IPV4 to BMC_IPV4 for node-registration failure lookup
   ansible.builtin.set_fact:
-    admin_to_bmc_map: "{{ admin_to_bmc_map | default({}) | combine({pxe_csv_node_map[item]['ADMIN_IP']: item}) }}"
+    admin_to_bmc_map: "{{ admin_to_bmc_map | default({}) | combine({pxe_csv_node_map[item]['ADMIN_IPV4']: item}) }}"
   loop: "{{ pxe_csv_node_map | default({}) | list }}"
   when:
     - pxe_csv_node_map is defined
-    - pxe_csv_node_map[item]['ADMIN_IP'] is defined
+    - (pxe_csv_node_map[item]['ADMIN_IPV4'] | default('')) is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
 
 - name: Build node-registration failed BMC IPs list
   ansible.builtin.set_fact:

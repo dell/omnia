@@ -70,12 +70,12 @@
                     "enum": ["http", "https"],
                     "description": "Registry protocol. 'http' is accepted only with tls_verify false."
                 },
-                "registry_hostname": {
+                "registry_host": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 253,
-                    "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$",
-                    "description": "Host name or IPv4 address of the registry."
+                    "pattern": "^[A-Za-z0-9.:\\[\\]-]+$",
+                    "description": "Host name, IPv4 address or IPv6 address of the registry."
                 },
                 "registry_port": {
                     "type": "integer",
@@ -131,7 +131,7 @@
             "required": [
                 "registry_type",
                 "registry_protocol",
-                "registry_hostname",
+                "registry_host",
                 "namespace_name",
                 "auth_type"
             ],

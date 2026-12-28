@@ -157,6 +157,14 @@ class TestPlan:
         assert plan["network_ipv6"] is False
         assert OIM_V6 not in plan["required_ips"]
 
+    def test_ipv6_value_also_binds_the_oim_ipv4(self, rule):
+        """GIVEN an IPv6 value on a dual-stack OIM THEN the API also binds the OIM IPv4."""
+        plan = self._plan(rule, OIM_V6)
+        assert plan["errors"] == []
+        assert plan["bind_addresses"] == [OIM_V6, OIM_V4]
+        assert plan["network_ipv6"] is True
+        assert plan["outside_admin_addresses"] == []
+
     def test_hostname_binds_every_address_it_resolves_to(self, rule):
         """GIVEN a hostname with A and AAAA records on the OIM THEN all of them are bound."""
         plan = self._plan(rule, "bsm.omnia.test")
