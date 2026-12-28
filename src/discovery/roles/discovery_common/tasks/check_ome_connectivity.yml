@@ -15,6 +15,7 @@
 
 # The console (OME or OMRS) is resolved from discovery_mechanism by the
 # discovery_setup role: discovery_console_ip holds ome_ip or omrs_ip.
+# Magellan (direct iDRAC Redfish) has no console IP and skips these checks.
 - name: Validate discovery console endpoint configuration
   ansible.builtin.assert:
     that:
@@ -24,6 +25,7 @@
         (discovery_console_ip | trim | length > 0)
     fail_msg: "{{ discovery_ome_ip_required_msg }}"
     quiet: true
+  when: discovery_mechanism != "magellan"
 
 # The full run, the precheck tag and the standalone execute playbook all reach
 # this task file, and the precheck and standalone paths skip the validation flow,
@@ -36,6 +38,7 @@
       - not (discovery_console_ip | trim is regex(discovery_console_loopback_pattern))
     fail_msg: "{{ discovery_console_ip_invalid_msg }}"
     quiet: true
+  when: discovery_mechanism != "magellan"
 
 - name: Probe discovery console HTTPS port
   ansible.builtin.wait_for:
@@ -47,6 +50,7 @@
   register: discovery_ome_connectivity_result
   changed_when: false
   failed_when: false
+  when: discovery_mechanism != "magellan"
 
 - name: Confirm discovery console HTTPS endpoint connectivity
   ansible.builtin.assert:
@@ -54,12 +58,15 @@
       - discovery_ome_connectivity_result.state | default('') == 'started'
     fail_msg: "{{ discovery_ome_connectivity_failure_msg }}"
     quiet: true
+  when: discovery_mechanism != "magellan"
 
 - name: Record reachable discovery console endpoint
   ansible.builtin.set_fact:
     discovery_ome_connectivity_status: >-
       {{ discovery_ome_connectivity_success_status }}
+  when: discovery_mechanism != "magellan"
 
 - name: Display discovery console endpoint connectivity result
   ansible.builtin.debug:
     msg: "{{ discovery_ome_connectivity_success_msg }}"
+  when: discovery_mechanism != "magellan"
