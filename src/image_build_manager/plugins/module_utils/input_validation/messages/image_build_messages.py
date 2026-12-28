@@ -106,11 +106,27 @@ EXTERNAL_OCI_TLS_DISABLED_WARN_MSG = (
 )
 
 
-def external_oci_hostname_invalid_msg(hostname):
-    """Returns message when the registry host name is not a valid host."""
+def external_oci_registry_host_invalid_msg(host):
+    """Returns message when the registry host is not a valid host."""
     return (
-        f"image_build_config: external_oci_registry.registry_hostname "
-        f"'{hostname}' is not a valid host name or IPv4 address."
+        f"image_build_config: external_oci_registry.registry_host "
+        f"'{host}' is not a valid host."
+    )
+
+
+def external_oci_registry_host_bracketed_msg(host):
+    """Returns message when the registry host is given with brackets."""
+    return (
+        f"image_build_config: external_oci_registry.registry_host "
+        f"'{host}' must be given without brackets, for example 'fd00::90'."
+    )
+
+
+def external_oci_registry_host_class_msg(host):
+    """Returns message when the registry IPv6 address is not global unicast or unique-local."""
+    return (
+        f"image_build_config: external_oci_registry.registry_host "
+        f"'{host}' must be a global unicast or unique-local IPv6 address."
     )
 
 

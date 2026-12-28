@@ -45,3 +45,6 @@ required_credential_files:
     domain: repo_manager
   - path: "{{ omnia_data_path }}/image_build_manager/input/{{ omnia_project_name }}/image_build_credentials.yml"
     domain: image_build_manager
+
+# playbook-watcher unit whose OIM identity is compared with omnia.env (ER-BSM-006 FR-4.2)
+watcher_unit_name: "playbook-watcher.service"

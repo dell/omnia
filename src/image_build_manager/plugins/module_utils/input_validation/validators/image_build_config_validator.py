@@ -145,12 +145,24 @@ def _validate_aarch64_config(config_data, errors, logger=None):
                 logger.error(err)
 
 
+def _is_disallowed_ipv6(addr: ipaddress.IPv6Address) -> bool:
+    """Return True if the IPv6 address is outside the accepted unicast classes."""
+    if addr.ipv4_mapped is not None or addr.is_unspecified or addr.is_loopback:
+        return True
+    if addr.is_link_local or addr.is_multicast or addr.is_site_local or addr.is_reserved:
+        return True
+    return not any(addr in net for net in _ACCEPTED_IPV6_NETWORKS)
+
+
 def _validate_external_oci_registry(config_data, errors, logger=None):
     """
     Validate the optional external OCI registry section.
 
     Rules:
-    - registry_hostname must not contain empty labels ("..").
+    - registry_host accepts a DNS hostname, IPv4 address or IPv6 address.
+    - registry_host must not be given with brackets (e.g. "[fd00::90]").
+    - IPv6 must be global unicast (2000::/3) or unique-local (fc00::/7).
+    - registry_host must not contain empty labels ("..").
     - registry_protocol 'http' is accepted only with tls_verify false.
     - https with tls_verify false is accepted with a warning.
     - ca_cert_path, when set, must be an existing readable file.
@@ -160,12 +172,48 @@ def _validate_external_oci_registry(config_data, errors, logger=None):
     if not registry:
         return
 
-    hostname = str(registry.get("registry_hostname", ""))
-    if ".." in hostname:
-        error = msg.external_oci_hostname_invalid_msg(hostname)
+    host = str(registry.get("registry_host", "")).strip()
+    if host.startswith("[") or host.endswith("]"):
+        error = msg.external_oci_registry_host_bracketed_msg(host)
         errors.append(error)
         if logger:
             logger.error(error)
+    elif ":" in host:
+        try:
+            addr = ipaddress.ip_address(host)
+            if addr.version != 6:
+                error = msg.external_oci_registry_host_invalid_msg(host)
+                errors.append(error)
+                if logger:
+                    logger.error(error)
+            elif _is_disallowed_ipv6(addr):
+                error = msg.external_oci_registry_host_class_msg(host)
+                errors.append(error)
+                if logger:
+                    logger.error(error)
+        except ValueError:
+            error = msg.external_oci_registry_host_invalid_msg(host)
+            errors.append(error)
+            if logger:
+                logger.error(error)
+    else:
+        try:
+            addr = ipaddress.ip_address(host)
+            if addr.version == 4:
+                pass
+        except ValueError:
+            if len(host) > 253 or ".." in host:
+                error = msg.external_oci_registry_host_invalid_msg(host)
+                errors.append(error)
+                if logger:
+                    logger.error(error)
+            else:
+                labels = host.split(".")
+                if not all(_LABEL_RE.fullmatch(label) for label in labels):
+                    error = msg.external_oci_registry_host_invalid_msg(host)
+                    errors.append(error)
+                    if logger:
+                        logger.error(error)
 
     tls_verify = registry.get("tls_verify", True)
     if registry.get("registry_protocol") == "http" and tls_verify:

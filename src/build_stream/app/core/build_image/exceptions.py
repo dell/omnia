@@ -48,3 +48,7 @@ class InventoryHostMissingError(BuildImageDomainError):
 
 class InventoryHostInvalidError(BuildImageDomainError):
     """Raised when inventory host is invalid or conflicting."""
+
+
+class InventoryHostConflictError(InventoryHostInvalidError):
+    """Raised when aarch64_inventory_host and its deprecated alias hold different values."""

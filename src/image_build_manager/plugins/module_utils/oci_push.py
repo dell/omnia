@@ -49,7 +49,7 @@ ERROR_PATTERNS = (
 )
 
 REMEDIATIONS = {
-    "dns": "Check registry_hostname and the DNS configuration of the OIM.",
+    "dns": "Check registry_host and the DNS configuration of the OIM.",
     "connect": "Check that the registry is reachable from the OIM on registry_port.",
     "tls": "Trust the registry CA on the OIM, or set external_oci_registry.tls_verify to false in a lab.",
     "auth": "Check oci_registry_username and oci_registry_password.",

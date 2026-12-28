@@ -253,9 +253,18 @@ def _safe_normalize(value: object) -> str:
         return ""
 
 
-def bind_addresses(host_addresses: Iterable[str], oim_ipv6: str = "") -> List[str]:
-    """Return the API bind set: every address the host names, plus the OIM IPv6."""
-    return _unique(list(host_addresses) + [_safe_normalize(oim_ipv6)])
+def bind_addresses(
+    host_addresses: Iterable[str], oim_ipv6: str = "", oim_ipv4: str = ""
+) -> List[str]:
+    """
+    Return the API bind set: every address the host names, plus the OIM IPv6.
+
+    The OIM IPv4 is added when the host names no IPv4 address, so an IPv6 value
+    still leaves the API reachable over IPv4.
+    """
+    named = list(host_addresses)
+    extra = [] if any(":" not in address for address in named) else [_safe_normalize(oim_ipv4)]
+    return _unique(named + extra + [_safe_normalize(oim_ipv6)])
 
 
 def admin_addresses(oim_ipv4: str, oim_ipv6: str) -> List[str]:
@@ -632,7 +641,7 @@ def plan_build_stream_host(  # pylint: disable=too-many-arguments,too-many-local
             "is not declared. IPv6-only operation is not supported; declare the OIM IPv4."
         ))
         return plan
-    bound = bind_addresses(addresses, oim_ipv6)
+    bound = bind_addresses(addresses, oim_ipv6, oim_ipv4)
     plan["bind_addresses"] = bound
     plan["network_ipv6"] = any(":" in address for address in bound)
     admin = admin_addresses(oim_ipv4, oim_ipv6)

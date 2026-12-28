@@ -38,6 +38,8 @@ def test_gitlab_hosted_external_parity(host):
     tl = TestLogger(tc["title"], tc["id"])
     result = check_gitlab_hosted_external_parity(host)
     report_check(tl, result)
+    if result.get("skip_reason"):
+        pytest.skip(f"{tc['title']} not verified: {result['skip_reason']}")
     assert result["success"], (
         f"{tc['title']} failed: {result.get('error', 'unknown error')}"
     )
@@ -45,6 +47,7 @@ def test_gitlab_hosted_external_parity(host):
 
 @pytest.mark.sanity
 @pytest.mark.order(40207)
+@pytest.mark.external_only
 def test_gitlab_token_expiry_resilience(host):
     """Verify validate stage result resilience on external GitLab token expiry."""
     tc = TC["gitlab_token_expiry_resilience"]

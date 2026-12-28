@@ -39,12 +39,12 @@ bsm_api_url: "https://omniacp.omnia.test:8010"  # Full BSM API base URL
 | Field | Type | Description | Consumer |
 |-------|------|-------------|----------|
 | `overall_status` | enum | `prepared` — infra is up; `running` — pipeline active; `failed` — setup error. | Any domain checking BuildStream readiness. |
-| `gitlab_host` | string (IP) | IP address of the deployed GitLab CE instance. | Operators, CI/CD runners, build_manager (if catalog push is via GitLab). |
+| `gitlab_host` | string (hostname or IPv4) | `gitlab_host` of the deployed GitLab CE instance (hosted mode refuses an IPv6 literal). | Operators, CI/CD runners, build_manager (if catalog push is via GitLab). |
 | `gitlab_https_port` | int | HTTPS port GitLab listens on. | Operators, GitLab API consumers. |
 | `gitlab_url` | string (URL) | Fully qualified HTTPS URL for GitLab. Ready to use in browser or API calls. | Operators, downstream automation. |
 | `build_stream_host` | string (hostname, IPv4 or IPv6) | The API hostname: the `build_stream_host` input when it is a hostname, else the OIM canonical name (ER-BSM-006 FR-4.1). An address given in the input is bound and certified but never written here. Consumers bracket an IPv6 literal in a URL. | Operators, playbook-watcher, CI/CD pipelines. |
 | `build_stream_port` | int | TCP port BSM listens on. | Operators, playbook-watcher, CI/CD pipelines. |
-| `bsm_api_url` | string (URL) | Full base URL for the BSM REST API. | CI/CD pipelines (`.gitlab-ci-build.yml`, `.gitlab-ci-deploy.yml`), monitoring. |
+| `bsm_api_url` | string (URL) | Full base URL for the BSM REST API: `https://<build_stream_host>:<port>` with the API hostname, never an address (ER-BSM-006 FR-4.1). Empty after `prepare`; written by `execute` only after the GitLab runner's `BSM_API_CERT` read-back matches the certificate the OIM serves. Show it only when it is set. | CI/CD pipelines (`.gitlab-ci-build.yml`, `.gitlab-ci-deploy.yml`), monitoring. |
 
 ---
 
@@ -98,7 +98,7 @@ with verification disabled.
 
 | Artifact | Path | Description | Consumer |
 |----------|------|-------------|----------|
-| BSM service certificate | `${OMNIA_DATA_PATH}/build_stream/ssl/bs_cert.pem` | Self-signed TLS server certificate (`CA:FALSE`, `serverAuth`; SANs: host name, `localhost`, OIM IP, `127.0.0.1`, Build Stream host IP). A certificate from an earlier release that is `CA:TRUE` or lacks `serverAuth`, or one that expires within 30 days, is regenerated on the next deployment. Its key `bs_key.pem` is mode 0600, owned by the API container user. | CI/CD jobs (`BSM_API_CERT`), container health check, deployment health check. |
+| BSM service certificate | `${OMNIA_DATA_PATH}/build_stream/ssl/bs_cert.pem` | Self-signed TLS server certificate (`CA:FALSE`, `serverAuth`; SANs: the OIM canonical name, `localhost`, `127.0.0.1`, the OIM admin IPv4 and declared IPv6, the `build_stream_host` hostname and every bound address). It is generated only when neither the certificate nor the key is installed; an installed certificate that lacks an identity, expires within 30 days, is `CA:TRUE` or lacks `serverAuth`, or does not match its key stops the run with a cleanup message and is never regenerated (ER-BSM-006 FR-1.2). Its key `bs_key.pem` is mode 0600, owned by the API container user. | CI/CD jobs (`BSM_API_CERT`), container health check, deployment health check. |
 | Hosted GitLab CA (OIM copy) | `${OMNIA_DATA_PATH}/build_stream/ssl/gitlab_ca.crt` | CA that signs the hosted GitLab server certificate (hosted mode only). Published by `setup_gitlab.yml` on every run. | Playbook watcher (cadence catalog fetch and push), `pxe_buildstream_manager` result upload. |
 | Hosted GitLab CA (GitLab host) | `/root/gitlab-certs/ca.crt` | `CA:TRUE, pathlen:0`, signing key usages only. Its private key stays on the GitLab host (mode 0600, directory 0700). A CA from an earlier release without these flags is re-created with the same key on the next run. | Hosted GitLab API calls made by `hosted_gitlab` and `sync_gitlab_files.yml`, GitLab Runner. |
 

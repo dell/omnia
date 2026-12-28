@@ -45,6 +45,37 @@
       {{ (_gitlab_probe_addresses | default([]) if (_gitlab_plan.kind | default('')) == 'hostname' else [])
          | map('regex_replace', '^', gitlab_host ~ ':') | list }}
 
+# ER-BSM-006 FR-4.1: BSM_API_URL names the API hostname, which Omnia keeps in
+# the hosts file of the OIM and which a site DNS server need not know. Job
+# containers resolve through the runner network DNS server, which never reads
+# that file, so every job that calls the API fails to resolve the name. The
+# name is therefore pinned to the addresses the OIM answers on, exactly as
+# gitlab_host is above. Only the names the OIM resolves are pinned, so an
+# IPv4 only OIM pins one IPv4 entry and a name already served by DNS is
+# pinned to the same addresses it already resolves to.
+- name: Resolve the BSM API hostname on the OIM
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    getent ahosts {{ _gitlab_bsm_api_name | quote }} | awk '{print $1}' | sort -u
+  args:
+    executable: /bin/bash
+  delegate_to: localhost
+  register: _gitlab_bsm_api_addresses
+  changed_when: false
+  failed_when: false
+  when:
+    - _gitlab_bsm_api_name | default('', true) | length > 0
+    - "':' not in (_gitlab_bsm_api_name | default('', true))"
+
+- name: Pin the BSM API hostname to the OIM addresses in the runner containers
+  ansible.builtin.set_fact:
+    _gitlab_runner_host_entries: >-
+      {{ _gitlab_runner_host_entries
+         + (_gitlab_bsm_api_addresses.stdout_lines | default([])
+            | reject('match', gitlab_unpinnable_address_pattern)
+            | map('regex_replace', '^', (_gitlab_bsm_api_name | default('', true)) ~ ':')
+            | list) }}
+
 # ER-BSM-006 FR-3.1: when the GitLab host has IPv6, the runner and its jobs
 # reach GitLab (for example https://[fd00::60]) and the API over IPv6, so the
 # runner network gets an IPv6 subnet. Without IPv6 the network is unchanged.
