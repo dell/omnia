@@ -554,3 +554,38 @@ def test_system_pod_check_fails_when_no_speaker_node_is_labelled(monkeypatch):
         lambda host: ({"network_spec": no_speakers}, MULTI_SUBNET_ROWS, MULTI_SUBNET_ROWS[0], config),
     )
     assert "declares no mapped Kubernetes node" in cluster.check_kubernetes_system_pods(None)["error"]
+
+
+@pytest.mark.parametrize(
+    "speakers",
+    [
+        # dict format (current production input)
+        [
+            {"node": "192.0.2.10", "bgp_id": ""},
+            {"node": "198.51.100.20", "bgp_id": "10.255.0.1"},
+            {"node": "worker-2", "bgp_id": ""},
+        ],
+        # legacy list format
+        [["192.0.2.10", "10.255.0.2"], ["198.51.100.20", "10.255.0.3"], ["worker-2", ""]],
+        # bare string format
+        ["192.0.2.10", "198.51.100.20", "worker-2"],
+    ],
+    ids=["dict", "list", "bare"],
+)
+def test_declared_speaker_count_parses_all_input_formats(speakers):
+    """ORCH_UT_561: declared_speaker_count resolves dict, list and bare-string speaker entries."""
+    spec = {**NETWORK_SPEC, "k8s_bgp": {"speakers": speakers}}
+    rows = MULTI_SUBNET_ROWS
+    # rows contain IPs 192.0.2.10, 198.51.100.20, 198.51.100.30, 203.0.113.30
+    # and hostnames cp-1, worker-1, cp-2, worker-2.
+    # Declared speakers reference 192.0.2.10, 198.51.100.20, and "worker-2" (hostname).
+    assert helpers.declared_speaker_count(rows, spec) == 3
+
+
+def test_declared_speaker_count_returns_zero_for_empty_speakers():
+    """ORCH_UT_561: empty or missing speakers list gives zero."""
+    assert helpers.declared_speaker_count(MULTI_SUBNET_ROWS, NETWORK_SPEC) == 0
+    assert helpers.declared_speaker_count(MULTI_SUBNET_ROWS, {}) == 0
+    assert helpers.declared_speaker_count(
+        MULTI_SUBNET_ROWS, {**NETWORK_SPEC, "k8s_bgp": {"speakers": []}}
+    ) == 0
