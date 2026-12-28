@@ -295,6 +295,63 @@ _deps_cache_dir() {
     echo "$cache_dir"
 }
 
+_collections_installed() {
+    local req_yml="$1"
+    local collections_dir="${HOME}/.ansible/collections/ansible_collections"
+    local missing=0 line name ns nm version installed_version manifest
+
+    while IFS= read -r line; do
+        if [[ "$line" =~ ^[[:space:]]*-[[:space:]]*name:[[:space:]]*([^[:space:]]+) ]]; then
+            if [[ -n "$name" ]]; then
+                ns="${name%%.*}"
+                nm="${name#*.}"
+                manifest="${collections_dir}/${ns}/${nm}/MANIFEST.json"
+                installed_version=""
+                if [[ -f "$manifest" ]]; then
+                    installed_version=$(python3 -c "import json; print(json.load(open('$manifest'))['collection_info']['version'])" 2>/dev/null || echo "")
+                fi
+                if [[ "$version" == "" ]] || [[ "$installed_version" == "$version" ]] || [[ "$version" == "*" ]]; then
+                    if [[ -d "${collections_dir}/${ns}/${nm}/plugins" ]] || [[ -d "${collections_dir}/${ns}/${nm}/roles" ]]; then
+                        : # ok
+                    else
+                        echo "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} is installed but missing plugins/roles${NC}" >&2
+                        missing=1
+                    fi
+                else
+                    echo "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} version mismatch (need ${version}, have ${installed_version})${NC}" >&2
+                    missing=1
+                fi
+            fi
+            name="${BASH_REMATCH[1]}"
+            version=""
+        elif [[ "$line" =~ version:[[:space:]]*"?"?([^[:space:]"]+) ]]; then
+            version="${BASH_REMATCH[1]}"
+        fi
+    done < "$req_yml"
+
+    if [[ -n "$name" ]]; then
+        ns="${name%%.*}"
+        nm="${name#*.}"
+        manifest="${collections_dir}/${ns}/${nm}/MANIFEST.json"
+        installed_version=""
+        if [[ -f "$manifest" ]]; then
+            installed_version=$(python3 -c "import json; print(json.load(open('$manifest'))['collection_info']['version'])" 2>/dev/null || echo "")
+        fi
+        if [[ "$version" == "" ]] || [[ "$installed_version" == "$version" ]] || [[ "$version" == "*" ]]; then
+            if [[ -d "${collections_dir}/${ns}/${nm}/plugins" ]] || [[ -d "${collections_dir}/${ns}/${nm}/roles" ]]; then
+                : # ok
+            else
+                echo "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} is installed but missing plugins/roles${NC}" >&2
+                missing=1
+            fi
+        else
+            echo "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} version mismatch (need ${version}, have ${installed_version})${NC}" >&2
+            missing=1
+        fi
+    fi
+    return $missing
+}
+
 install_dependencies() {
     local req_txt="$SCRIPT_DIR/requirements.txt"
     local req_yml="$SCRIPT_DIR/requirements.yml"
@@ -333,14 +390,28 @@ install_dependencies() {
 
             if [ "$FORCE_DEPS" = false ] && [ -f "$galaxy_cache_file" ] && [ "$(cat "$galaxy_cache_file")" = "$galaxy_hash" ]; then
                 echo -e "  ${GREEN}[${DOMAIN_NAME}] Galaxy deps unchanged (cached) — skipped${NC}"
+            elif _collections_installed "$req_yml"; then
+                echo -e "  ${GREEN}[${DOMAIN_NAME}] Galaxy deps already installed at pinned versions — skipping${NC}"
+                echo "$galaxy_hash" > "$galaxy_cache_file"
             else
                 echo -e "  ${GREEN}[${DOMAIN_NAME}] Installing Galaxy collections ...${NC}"
-                if ansible-galaxy collection install -r "$req_yml" --force 2>&1 | tail -1; then
-                    echo "$galaxy_hash" > "$galaxy_cache_file"
-                else
-                    echo -e "  ${RED}[${DOMAIN_NAME}] ERROR: Galaxy collection install failed${NC}" >&2
-                    return 1
-                fi
+                local attempts=0
+                local max_attempts=3
+                while [ $attempts -lt $max_attempts ]; do
+                    if ansible-galaxy collection install -r "$req_yml" --force 2>&1 | tail -1; then
+                        echo "$galaxy_hash" > "$galaxy_cache_file"
+                        break
+                    else
+                        attempts=$((attempts + 1))
+                        if [ $attempts -lt $max_attempts ]; then
+                            echo -e "  ${YELLOW}[${DOMAIN_NAME}] Galaxy install failed (attempt $attempts/$max_attempts), retrying in 10s...${NC}" >&2
+                            sleep 10
+                        else
+                            echo -e "  ${RED}[${DOMAIN_NAME}] ERROR: Galaxy collection install failed after $max_attempts attempts${NC}" >&2
+                            return 1
+                        fi
+                    fi
+                done
             fi
         else
             echo -e "  ${YELLOW}[${DOMAIN_NAME}] ansible-galaxy not found — skipping Galaxy install${NC}"
