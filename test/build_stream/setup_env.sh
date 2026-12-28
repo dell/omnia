@@ -24,7 +24,9 @@
 #   New venv (--venv)    — Creates .venv/ and installs there
 #
 # Credential stores (all Ansible Vault encrypted, 0600):
-#   1. test_creds.yml (this directory) — OIM SSH password for remote mode.
+#   1. test_creds.yml (this directory) — OIM SSH password for remote mode, and the
+#      external GitLab API token (external_gitlab_api_token) that the cleanup checks of
+#      gitlab_mode: external need, because the cleanup deletes the BuildStream store.
 #   2. Domain credential stores, at <DOMAIN>_DATA_PATH (or
 #      OMNIA_DATA_PATH/<domain>)/input/<OMNIA_PROJECT_NAME>/ from omnia.env,
 #      in the order the playbooks need them:
@@ -43,6 +45,10 @@
 #   ./setup_env.sh --set-creds             Prompt for the OIM SSH password
 #   ./setup_env.sh --update-creds          Update the existing SSH password
 #   approved-secret-provider | ./setup_env.sh --creds-stdin
+#   ./setup_env.sh --set-gitlab-token      Prompt for the external GitLab API token
+#                                          (--set-creds and --update-creds ask for it too
+#                                          when build_stream_config.yml has gitlab_mode: external)
+#   approved-secret-provider | ./setup_env.sh --gitlab-token-stdin
 #   ./setup_env.sh --set-domain-creds      Prompt every domain store in order
 #   ./setup_env.sh --set-domain-creds --domain build_stream
 #   ./setup_env.sh --update-domain-creds [--domain <name>]
@@ -156,6 +162,8 @@ CREDS_FROM_STDIN=false
 SET_DOMAIN_CREDS=false
 UPDATE_DOMAIN_CREDS=false
 DOMAIN_CREDS_FROM_STDIN=false
+SET_GITLAB_TOKEN=false
+GITLAB_TOKEN_FROM_STDIN=false
 SELECTED_DOMAIN=""
 
 while [[ $# -gt 0 ]]; do
@@ -169,6 +177,8 @@ while [[ $# -gt 0 ]]; do
         --set-domain-creds)    SET_DOMAIN_CREDS=true; shift ;;
         --update-domain-creds) UPDATE_DOMAIN_CREDS=true; shift ;;
         --domain-creds-stdin)  DOMAIN_CREDS_FROM_STDIN=true; shift ;;
+        --set-gitlab-token)    SET_GITLAB_TOKEN=true; shift ;;
+        --gitlab-token-stdin)  GITLAB_TOKEN_FROM_STDIN=true; shift ;;
         --domain)
             [ $# -ge 2 ] || fail "--domain requires one of: ${DOMAINS[*]}"
             SELECTED_DOMAIN="$2"; shift 2 ;;
@@ -179,6 +189,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --domain-creds|--domain-creds=*)
             fail "Secret-valued command-line flags are no longer supported. Pipe JSON to --domain-creds-stdin."
+            ;;
+        --gitlab-token|--gitlab-token=*)
+            fail "Secret-valued command-line flags are no longer supported. Pipe the token to --gitlab-token-stdin."
             ;;
         --help|-h)             usage; exit 0 ;;
         *)                     usage; fail "Unknown option: $1" ;;
@@ -196,9 +209,13 @@ for selected in \
 done
 [ "$ssh_action_count" -le 1 ] || fail "Use only one OIM SSH credential action per invocation."
 [ "$domain_action_count" -le 1 ] || fail "Use only one domain credential action per invocation."
-if [ "$CREDS_FROM_STDIN" = true ] && [ "$DOMAIN_CREDS_FROM_STDIN" = true ]; then
-    fail "Only one credential payload can be read from stdin per invocation."
-fi
+[ "$SET_GITLAB_TOKEN" = true ] && [ "$GITLAB_TOKEN_FROM_STDIN" = true ] \
+    && fail "Use only one external GitLab token action per invocation."
+stdin_payload_count=0
+for selected in "$CREDS_FROM_STDIN" "$DOMAIN_CREDS_FROM_STDIN" "$GITLAB_TOKEN_FROM_STDIN"; do
+    [ "$selected" = true ] && stdin_payload_count=$((stdin_payload_count + 1))
+done
+[ "$stdin_payload_count" -le 1 ] || fail "Only one credential payload can be read from stdin per invocation."
 
 SELECTED_DOMAINS=("${DOMAINS[@]}")
 if [ -n "$SELECTED_DOMAIN" ]; then
@@ -454,6 +471,26 @@ _ssh_credentials_are_set() {
     _credential_fields_are_set "$CREDS_FILE" "$CREDS_KEY" oim_password
 }
 
+GITLAB_TOKEN_FIELD="external_gitlab_api_token"
+
+_gitlab_token_is_set() {
+    _credential_fields_are_set "$CREDS_FILE" "$CREDS_KEY" "$GITLAB_TOKEN_FIELD"
+}
+
+# gitlab_mode of the BuildStream input on this OIM ("" when it cannot be read).
+_gitlab_mode() {
+    _domain_paths_known || return 0
+    local _file
+    _file="$(_domain_creds_dir build_stream)/build_stream_config.yml"
+    [ -f "$_file" ] || return 0
+    grep -E '^gitlab_mode:' "$_file" | head -1 \
+        | sed 's/^gitlab_mode:[[:space:]]*//; s/[[:space:]]#.*$//; s/["'\''[:space:]]//g' || true
+}
+
+_gitlab_is_external() {
+    [ "$(_gitlab_mode)" = external ]
+}
+
 _domain_credentials_are_set() {
     _domain_cli status "$1" </dev/null >/dev/null 2>&1
 }
@@ -488,6 +525,36 @@ _prompt_and_write_ssh_creds() {
         --field oim_password --value-stdin >/dev/null
     chmod 0600 "$CREDS_FILE" "$CREDS_KEY"
     ok "SSH credentials saved: test_creds.yml (encrypted)"
+}
+
+_prompt_and_write_gitlab_token() {
+    _credential_cli prompt-and-confirm --message "External GitLab API token" </dev/tty \
+        | _credential_cli write-field \
+        --creds-path "$CREDS_FILE" --key-path "$CREDS_KEY" \
+        --field "$GITLAB_TOKEN_FIELD" --value-stdin >/dev/null
+    chmod 0600 "$CREDS_FILE" "$CREDS_KEY"
+    ok "External GitLab API token saved: test_creds.yml (encrypted)"
+}
+
+_write_gitlab_token_stdin() {
+    _credential_cli write-field \
+        --creds-path "$CREDS_FILE" --key-path "$CREDS_KEY" \
+        --field "$GITLAB_TOKEN_FIELD" --value-stdin >/dev/null
+    chmod 0600 "$CREDS_FILE" "$CREDS_KEY"
+    ok "External GitLab API token saved: test_creds.yml (encrypted)"
+}
+
+# Mode is "set" (confirm before replacing an existing token) or "update".
+_handle_gitlab_token() {
+    echo ""
+    echo -e "  ${CYAN}External GitLab API token (a personal access token with the api scope).${NC}"
+    echo -e "  ${CYAN}The cleanup checks need it: the cleanup deletes the BuildStream credential store.${NC}"
+    if [ "$1" = set ] && _gitlab_token_is_set \
+        && ! _ask_yes_no "  The external GitLab API token is already set. Update it?"; then
+        ok "External GitLab API token update skipped."
+        return
+    fi
+    _prompt_and_write_gitlab_token
 }
 
 _write_ssh_creds_stdin() {
@@ -569,6 +636,20 @@ elif [ "$SET_CREDS" = true ]; then
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Step 5b: External GitLab token dispatch (test_creds.yml)
+# ─────────────────────────────────────────────────────────────────────────────
+if [ "$GITLAB_TOKEN_FROM_STDIN" = true ]; then
+    info "Reading the external GitLab API token from standard input"
+    _write_gitlab_token_stdin
+elif [ "$SET_GITLAB_TOKEN" = true ]; then
+    _handle_gitlab_token set
+elif [ "$SET_CREDS" = true ] && _gitlab_is_external; then
+    _handle_gitlab_token set
+elif [ "$UPDATE_CREDS" = true ] && _gitlab_is_external; then
+    _handle_gitlab_token update
+fi
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Step 6: Domain credential dispatch (four domain stores)
 # ─────────────────────────────────────────────────────────────────────────────
 if [ "$domain_action_count" -gt 0 ]; then
@@ -608,6 +689,14 @@ if _ssh_credentials_are_set; then
 else
     warn "No SSH credentials (test_creds.yml): only needed when oim_server_ip is set (remote mode)"
     warn "  Set with: ./setup_env.sh --set-creds"
+fi
+if _gitlab_is_external; then
+    if _gitlab_token_is_set; then
+        ok "External GitLab API token: test_creds.yml (encrypted)"
+    else
+        warn "No external GitLab API token (test_creds.yml): the external GitLab cleanup checks fail without it"
+        warn "  Set with: ./setup_env.sh --set-gitlab-token"
+    fi
 fi
 DOMAINS_TO_SHOW=()
 if _domain_paths_known; then
