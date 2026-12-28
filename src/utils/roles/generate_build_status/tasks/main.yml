@@ -44,8 +44,10 @@
       {{ (oci_ingest_s3_is_ipv6 | default(false) | bool)
          or ('://[' in (oci_ingest_s3_endpoint | default('')))
          or ('[' in (oci_ingest_s3_endpoint | default(''))) }}
+    _oci_imgbm_data_path: >-
+      {{ lookup('env', 'IMAGE_BUILD_MANAGER_DATA_PATH') | default(omnia_data_path ~ '/image_build_manager', true) }}
     _oci_imgbm_status_path: >-
-      {{ omnia_data_path }}/image_build_manager/output/{{ project_name }}/build_status.yml
+      {{ lookup('env', 'IMAGE_BUILD_MANAGER_DATA_PATH') | default(omnia_data_path ~ '/image_build_manager', true) }}/output/{{ project_name }}/build_status.yml
 
 - name: Check for Image Build Manager build_status.yml when S3 host is IPv6
   ansible.builtin.stat:
@@ -65,9 +67,11 @@
   ansible.builtin.set_fact:
     _oci_imgbm_parsed: >-
       {{ (_oci_imgbm_status_slurp.content | b64decode | from_yaml)
-         if (_oci_imgbm_status_stat.stat.exists | default(false))
+         if (_oci_imgbm_status_stat.stat.exists | default(false)
+             and (_oci_imgbm_status_slurp.content | b64decode | from_yaml is mapping))
          else {} }}
   when: _oci_s3_is_ipv6 | bool
+  failed_when: false
 
 - name: Determine boot_endpoint_url and reason for status document
   ansible.builtin.set_fact:
@@ -75,7 +79,8 @@
       {%- if not (_oci_s3_is_ipv6 | bool) -%}
       {%- elif not (_oci_imgbm_status_stat.stat.exists | default(false)) -%}
       {%- else -%}
-        {%- set raw_boot = _oci_imgbm_parsed.s3_configurations.boot_endpoint_url | default('') | trim -%}
+        {%- set s3_sec = _oci_imgbm_parsed.get('s3_configurations', {}) if _oci_imgbm_parsed is mapping else {} -%}
+        {%- set raw_boot = (s3_sec.get('boot_endpoint_url', '') if s3_sec is mapping else '') | default('', true) | trim -%}
         {%- if ('://[' in raw_boot)
                or (raw_boot is search('^https?://\\['))
                or (raw_boot is search('^https?://[0-9a-fA-F]*:[0-9a-fA-F]*:')) -%}
@@ -89,9 +94,10 @@
       {%- elif not (_oci_imgbm_status_stat.stat.exists | default(false)) -%}
         no Image Build Manager build_status.yml found for IPv6 S3 host; Orchestrator will reject PXE for this endpoint
       {%- else -%}
-        {%- set raw_boot = _oci_imgbm_parsed.s3_configurations.boot_endpoint_url | default('') | trim -%}
+        {%- set s3_sec = _oci_imgbm_parsed.get('s3_configurations', {}) if _oci_imgbm_parsed is mapping else {} -%}
+        {%- set raw_boot = (s3_sec.get('boot_endpoint_url', '') if s3_sec is mapping else '') | default('', true) | trim -%}
         {%- if raw_boot | length == 0 -%}
-          Image Build Manager build_status.yml has empty boot_endpoint_url; Orchestrator will reject PXE for this endpoint
+          Image Build Manager build_status.yml has empty or malformed boot_endpoint_url; Orchestrator will reject PXE for this endpoint
         {%- elif ('://[' in raw_boot)
                  or (raw_boot is search('^https?://\\['))
                  or (raw_boot is search('^https?://[0-9a-fA-F]*:[0-9a-fA-F]*:')) -%}

@@ -733,12 +733,26 @@ class TestRegistryHostEndpointsAndS3:
         assert not errors
         assert norm["registries"][0]["registry_host"] == "harbor.site.example"
 
+    def test_hostname_with_trailing_dot_is_accepted(self, val_mod, schema):
+        """FR-2.2 / AC-004: registry_host accepts FQDN with optional trailing dot."""
+        cfg = _registry(_valid_config(), registry_host="harbor.example.com.")
+        errors, norm = val_mod.run_validation(cfg, schema)
+        assert not errors
+        assert norm["registries"][0]["registry_host"] == "harbor.example.com."
+
     def test_bracketed_input_rejected(self, val_mod, schema):
         """FR-2.2 / AC-004: bracketed IPv6 is rejected stating host must be without brackets."""
         cfg = _registry(_valid_config(), registry_host="[fd00::90]")
         errors, _ = val_mod.run_validation(cfg, schema)
         assert len(errors) == 1
         assert "without brackets" in errors[0]
+
+    def test_malformed_ipv6_reports_invalid_host_not_port(self, val_mod, schema):
+        """FR-2.2 / AC-004: Malformed IPv6 literal reports invalid host, not port error."""
+        cfg = _registry(_valid_config(), registry_host="2001:db8::zz")
+        errors, _ = val_mod.run_validation(cfg, schema)
+        assert len(errors) == 1
+        assert "is not a valid host name or IP address" in errors[0]
 
     @pytest.mark.parametrize("bad_ip", ["fe80::1", "::1", "ff02::1", "::ffff:192.0.2.1"])
     def test_unsupported_ipv6_classes_rejected(self, val_mod, schema, bad_ip):
@@ -853,6 +867,14 @@ class TestRegistryHostEndpointsAndS3:
         assert res4["valid"] is True
         assert res4["is_ipv6"] is True
 
+        # Hostname with trailing dot
+        res5 = sec_mod.validate_s3_host_base("omniacp.omnia.test.:9000")
+        assert res5["valid"] is True
+
+        # Hostname without port
+        res6 = sec_mod.validate_s3_host_base("omniacp.omnia.test")
+        assert res6["valid"] is True
+
     def test_validate_s3_host_base_unbracketed_ipv6_rejected(self):
         """FR-2.4 / AC-004: Unbracketed IPv6 host_base is rejected stating it must be bracketed."""
         filt_path = SRC_DIR / "plugins" / "filter" / "security_filters.py"
@@ -884,6 +906,17 @@ class TestRegistryHostEndpointsAndS3:
         assert sec_mod.validate_s3_host_base("172.16.107.254:0")["valid"] is False
         assert sec_mod.validate_s3_host_base("172.16.107.254:70000")["valid"] is False
         assert sec_mod.validate_s3_host_base("172.16.107.254:abc")["valid"] is False
+        # Disallowed IPv6 classes and zone identifiers
+        assert sec_mod.validate_s3_host_base("[fe80::1]:9000")["valid"] is False
+        assert sec_mod.validate_s3_host_base("[::1]")["valid"] is False
+        assert sec_mod.validate_s3_host_base("[fe80::1%eth0]:9000")["valid"] is False
+        # Non-ASCII or invalid digits in port
+        assert sec_mod.validate_s3_host_base("host:9_000")["valid"] is False
+        assert sec_mod.validate_s3_host_base("host:+9000")["valid"] is False
+        assert sec_mod.validate_s3_host_base("host:٩٠٠٠")["valid"] is False
+        # Numeric-dotted invalid hostnames
+        assert sec_mod.validate_s3_host_base("999.1.1.1:9000")["valid"] is False
+        assert sec_mod.validate_s3_host_base("1.2.3:9000")["valid"] is False
 
     def test_boot_endpoint_url_resolution_in_generate_build_status(self):
         """FR-2.3 / AC-007: boot_endpoint_url rules in build_status.yml."""
@@ -930,6 +963,41 @@ class TestRegistryHostEndpointsAndS3:
         }
         assert env.from_string(boot_tmpl).render(ctx4).strip() == ""
         assert "IPv6 literal is never copied" in env.from_string(reason_tmpl).render(ctx4)
+
+        # Scenario 5: IPv6 S3 with malformed Image Build Manager status (empty parsed dict)
+        ctx5 = {
+            "_oci_s3_is_ipv6": True,
+            "_oci_imgbm_status_stat": {"stat": {"exists": True}},
+            "_oci_imgbm_parsed": {},
+        }
+        assert env.from_string(boot_tmpl).render(ctx5).strip() == ""
+        assert "Orchestrator will reject PXE" in env.from_string(reason_tmpl).render(ctx5)
+
+    def test_image_build_manager_data_path_resolution(self):
+        """FR-2.3: Image Build Manager data path respects IMAGE_BUILD_MANAGER_DATA_PATH override."""
+        import jinja2
+
+        tasks_file = ROLES_DIR / "generate_build_status" / "tasks" / "main.yml"
+        tasks = yaml.safe_load(tasks_file.read_text(encoding="utf-8"))
+        task = next(t for t in tasks if t.get("name") == "Determine if S3 endpoint host is an IPv6 literal")
+        path_tmpl = task["ansible.builtin.set_fact"]["_oci_imgbm_status_path"].strip()
+
+        env = jinja2.Environment()
+        # Default fallback when env var is unset
+        ctx1 = {
+            "lookup": lambda kind, var: "",
+            "omnia_data_path": "/opt/omnia",
+            "project_name": "project_default",
+        }
+        assert env.from_string(path_tmpl).render(ctx1).strip() == "/opt/omnia/image_build_manager/output/project_default/build_status.yml"
+
+        # Overridden path
+        ctx2 = {
+            "lookup": lambda kind, var: "/custom/ibm_data" if var == "IMAGE_BUILD_MANAGER_DATA_PATH" else "",
+            "omnia_data_path": "/opt/omnia",
+            "project_name": "project_default",
+        }
+        assert env.from_string(path_tmpl).render(ctx2).strip() == "/custom/ibm_data/output/project_default/build_status.yml"
 
     def test_empty_boot_endpoint_url_is_written_as_empty_string_under_native_rendering(self):
         """FR-2.3 / AC-007: Ansible renders with native types; an empty boot_endpoint_url must not become None or 'None'."""

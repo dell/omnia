@@ -117,6 +117,46 @@ def validate_nfs_input(value, input_type='server'):
     return result
 
 
+def _parse_port(port_str):
+    """Return int port if valid ASCII digits 1-65535, else None."""
+    if not (port_str and port_str.isascii() and port_str.isdigit()):
+        return None
+    port = int(port_str)
+    return port if 1 <= port <= 65535 else None
+
+
+def _is_allowed_s3_ipv6(host_part):
+    """Return True if host_part is a global-unicast or unique-local IPv6 address without zone ID."""
+    if "%" in host_part:
+        return False
+    try:
+        addr = ipaddress.IPv6Address(host_part)
+    except (ipaddress.AddressValueError, ValueError):
+        return False
+    if addr.ipv4_mapped is not None or addr.is_unspecified or addr.is_loopback:
+        return False
+    if addr.is_link_local or addr.is_multicast or addr.is_reserved:
+        return False
+    first_byte = addr.packed[0]
+    return (0x20 <= first_byte <= 0x3F) or (first_byte in (0xFC, 0xFD))
+
+
+def _is_valid_s3_host(host_part):
+    """Return True if host_part is a valid IPv4 address or RFC 1123 hostname."""
+    if re.fullmatch(r"[0-9.]+", host_part):
+        try:
+            ipaddress.IPv4Address(host_part)
+            return True
+        except (ipaddress.AddressValueError, ValueError):
+            return False
+    hp = host_part[:-1] if host_part.endswith(".") and len(host_part) > 1 else host_part
+    pattern = (
+        r'^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?'
+        r'(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*$'
+    )
+    return bool(re.match(pattern, hp) and '..' not in hp and len(hp) <= 253)
+
+
 def validate_s3_host_base(value):
     """
     Validate .s3cfg host_base form (FR-2.4, ER-UTIL-002).
@@ -129,7 +169,8 @@ def validate_s3_host_base(value):
     Rejects:
     - Empty or whitespace-only value
     - Unbracketed IPv6 literal (e.g. fd00::200:9021, fd00::200)
-    - Malformed values
+    - Disallowed IPv6 classes (link-local, loopback, multicast, etc.)
+    - Malformed values and non-ASCII ports
     """
     result = {
         'valid': False,
@@ -153,23 +194,13 @@ def validate_s3_host_base(value):
         closing_idx = v.index(']')
         host_part = v[1:closing_idx]
         rest = v[closing_idx + 1:]
-        try:
-            ipaddress.IPv6Address(host_part)
-        except (ipaddress.AddressValueError, ValueError):
-            result['message'] = f"key host_base '{v}' is malformed"
+
+        if not _is_allowed_s3_ipv6(host_part):
+            result['message'] = f"key host_base '{v}' has disallowed IPv6 class or is malformed"
             return result
 
         if rest:
-            if not rest.startswith(':'):
-                result['message'] = f"key host_base '{v}' is malformed"
-                return result
-            port_str = rest[1:]
-            try:
-                port = int(port_str)
-                if not 1 <= port <= 65535:
-                    result['message'] = f"key host_base '{v}' is malformed"
-                    return result
-            except ValueError:
+            if not rest.startswith(':') or _parse_port(rest[1:]) is None:
                 result['message'] = f"key host_base '{v}' is malformed"
                 return result
 
@@ -191,32 +222,13 @@ def validate_s3_host_base(value):
     # IPv4 or hostname with optional port
     if ':' in v:
         host_part, port_str = v.split(':', 1)
-        try:
-            port = int(port_str)
-            if not 1 <= port <= 65535:
-                result['message'] = f"key host_base '{v}' is malformed"
-                return result
-        except ValueError:
+        if _parse_port(port_str) is None:
             result['message'] = f"key host_base '{v}' is malformed"
             return result
     else:
         host_part = v
 
-    # Try IPv4
-    try:
-        ipaddress.IPv4Address(host_part)
-        result['valid'] = True
-        result['message'] = 'Valid'
-        return result
-    except (ipaddress.AddressValueError, ValueError):
-        pass
-
-    # Try hostname
-    hostname_pattern = (
-        r'^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?'
-        r'(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*$'
-    )
-    if re.match(hostname_pattern, host_part) and '..' not in host_part and len(host_part) <= 253:
+    if _is_valid_s3_host(host_part):
         result['valid'] = True
         result['message'] = 'Valid'
         return result

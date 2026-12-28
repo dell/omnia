@@ -43,9 +43,10 @@ def _is_valid_hostname(value):
     """Return True if value is a valid RFC 1123 hostname."""
     if not value or len(value) > 253:
         return False
-    if _NUMERIC_DOTTED_RE.fullmatch(value):
+    val = value[:-1] if value.endswith(".") and len(value) > 1 else value
+    if _NUMERIC_DOTTED_RE.fullmatch(val):
         return False
-    return bool(_HOSTNAME_RE.match(value))
+    return bool(_HOSTNAME_RE.match(val))
 
 
 def _is_allowed_ipv6(value):
@@ -183,15 +184,22 @@ def _validate_registry_host_alias(config_data, errors, logger=None):
 
         # IPv6 / port check
         if ":" in host:
-            try:
-                ipaddress.IPv6Address(host)
-                if not _is_allowed_ipv6(host):
+            if host.count(":") >= 2:
+                try:
+                    ipaddress.IPv6Address(host)
+                    if not _is_allowed_ipv6(host):
+                        _add(
+                            errors,
+                            msg.OCI_REGISTRY_HOST_CLASS_MSG.format(name=name, host=host),
+                            logger,
+                        )
+                except (ipaddress.AddressValueError, ValueError):
                     _add(
                         errors,
-                        msg.OCI_REGISTRY_HOST_CLASS_MSG.format(name=name, host=host),
+                        msg.OCI_REGISTRY_HOST_INVALID_MSG.format(name=name, host=host),
                         logger,
                     )
-            except (ipaddress.AddressValueError, ValueError):
+            else:
                 _add(errors, msg.OCI_HOSTNAME_PORT_MSG.format(name=name), logger)
             continue
 

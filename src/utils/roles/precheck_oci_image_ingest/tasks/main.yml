@@ -108,6 +108,31 @@
     - not _oci_s3_host_validation.is_empty
     - not _oci_s3_host_validation.is_unbracketed_ipv6
 
+- name: Resolve Image Build Manager output path
+  ansible.builtin.set_fact:
+    _oci_imgbm_data_path: >-
+      {{ lookup('env', 'IMAGE_BUILD_MANAGER_DATA_PATH') | default(omnia_data_path ~ '/image_build_manager', true) }}
+    _oci_imgbm_status_path: >-
+      {{ lookup('env', 'IMAGE_BUILD_MANAGER_DATA_PATH') | default(omnia_data_path ~ '/image_build_manager', true) }}/output/{{ project_name }}/build_status.yml
+
+- name: Check Image Build Manager build status contract
+  ansible.builtin.stat:
+    path: "{{ _oci_imgbm_status_path }}"
+  register: _oci_imgbm_precheck_stat
+
+- name: Read Image Build Manager build status contract when present
+  ansible.builtin.slurp:
+    path: "{{ _oci_imgbm_status_path }}"
+  register: _oci_imgbm_precheck_slurp
+  when: _oci_imgbm_precheck_stat.stat.exists | default(false)
+
+- name: Validate Image Build Manager build status format
+  ansible.builtin.set_fact:
+    _oci_imgbm_precheck_valid: >-
+      {{ (_oci_imgbm_precheck_slurp.content | b64decode | from_yaml is mapping)
+         if (_oci_imgbm_precheck_stat.stat.exists | default(false)) else true }}
+  failed_when: false
+
 - name: Set run facts
   ansible.builtin.set_fact:
     oci_ingest_run_id: "{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}-{{ 99999 | random }}"
