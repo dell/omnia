@@ -176,7 +176,10 @@ def get_report_definitions(
     Returns:
         (report names or None, error reason when report names are None)
     """
-    url = f"https://{format_url_host(ip_address)}/redfish/v1/TelemetryService/MetricReportDefinitions"
+    url = (
+        f"https://{format_url_host(ip_address)}"
+        "/redfish/v1/TelemetryService/MetricReportDefinitions"
+    )
     try:
         response = session.get(
             url,

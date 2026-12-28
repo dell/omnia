@@ -77,9 +77,20 @@ def _select(text, **kwargs):
     return bmc.select_bmc_addresses(entries, **kwargs), invalid
 
 
-@pytest.mark.parametrize("value", [
-    "fe80::1", "fe80::1%eth0", "::1", "ff02::1", "::", "::ffff:10.0.0.1", "10.0.0.1", "2001:db8::zz", "",
-])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "fe80::1",
+        "fe80::1%eth0",
+        "::1",
+        "ff02::1",
+        "::",
+        "::ffff:10.0.0.1",
+        "10.0.0.1",
+        "2001:db8::zz",
+        "",
+    ],
+)
 def test_ipv6_rejects_unusable_classes(value):
     """Link-local, zone ID, loopback, multicast, unspecified, IPv4-mapped and junk are rejected."""
     assert bmc.canonical_ipv6(value) is None
@@ -119,10 +130,12 @@ def test_missing_required_column_names_the_column():
 def test_invalid_address_is_reported_not_stored():
     """An invalid IPv6 value is reported and the BMC falls back to its valid IPv4 address."""
     text = "BMC_IP,GROUP_NAME,PARENT,BMC_IPV6\n10.0.0.1,grp0,,fe80::1\n"
-    selection, invalid = _select(text, evaluate_ipv6=True, cluster_ipv6_capable=True,
-                                 ipv6_reachable=["fe80::1"])
-    assert invalid == [{"line": 2, "column": "BMC_IPV6", "value": "fe80::1",
-                        "reason": bmc.REASON_INVALID_ADDRESS}]
+    selection, invalid = _select(
+        text, evaluate_ipv6=True, cluster_ipv6_capable=True, ipv6_reachable=["fe80::1"]
+    )
+    assert invalid == [
+        {"line": 2, "column": "BMC_IPV6", "value": "fe80::1", "reason": bmc.REASON_INVALID_ADDRESS}
+    ]
     assert selection["bmc_ips_dict"] == {"MGMT_node": ["10.0.0.1"]}
 
 
@@ -134,16 +147,41 @@ DUAL_CSV = (
 )
 
 
-@pytest.mark.parametrize("kwargs, expected, reason", [
-    ({"evaluate_ipv6": True, "cluster_ipv6_capable": True, "ipv6_reachable": ["2001:db8::1"]},
-     "2001:db8::1", ""),
-    ({"evaluate_ipv6": True, "cluster_ipv6_capable": False}, "10.0.0.1", bmc.REASON_CLUSTER_NOT_IPV6),
-    ({"evaluate_ipv6": True, "cluster_ipv6_capable": True, "ipv6_reachable": []},
-     "10.0.0.1", bmc.REASON_IPV6_UNREACHABLE),
-    ({"evaluate_ipv6": True, "cluster_ipv6_capable": True, "ipv6_reachable": ["2001:db8::1"],
-      "ipv6_validation_failed": ["2001:DB8::1"]}, "10.0.0.1", bmc.REASON_IPV6_VALIDATION_FAILED),
-    ({}, "10.0.0.1", bmc.REASON_IPV6_NOT_EVALUATED),
-])
+@pytest.mark.parametrize(
+    "kwargs, expected, reason",
+    [
+        (
+            {
+                "evaluate_ipv6": True,
+                "cluster_ipv6_capable": True,
+                "ipv6_reachable": ["2001:db8::1"],
+            },
+            "2001:db8::1",
+            "",
+        ),
+        (
+            {"evaluate_ipv6": True, "cluster_ipv6_capable": False},
+            "10.0.0.1",
+            bmc.REASON_CLUSTER_NOT_IPV6,
+        ),
+        (
+            {"evaluate_ipv6": True, "cluster_ipv6_capable": True, "ipv6_reachable": []},
+            "10.0.0.1",
+            bmc.REASON_IPV6_UNREACHABLE,
+        ),
+        (
+            {
+                "evaluate_ipv6": True,
+                "cluster_ipv6_capable": True,
+                "ipv6_reachable": ["2001:db8::1"],
+                "ipv6_validation_failed": ["2001:DB8::1"],
+            },
+            "10.0.0.1",
+            bmc.REASON_IPV6_VALIDATION_FAILED,
+        ),
+        ({}, "10.0.0.1", bmc.REASON_IPV6_NOT_EVALUATED),
+    ],
+)
 def test_dual_stack_bmc_uses_one_address(kwargs, expected, reason):
     """F-1 and F-4: IPv6 first, otherwise IPv4 with the reason; never both addresses."""
     selection, _ = _select(DUAL_CSV, **kwargs)
@@ -155,21 +193,24 @@ def test_dual_stack_bmc_uses_one_address(kwargs, expected, reason):
 
 def test_ipv6_only_bmc_and_ipv4_only_bmc():
     """F-2, F-3, F-5: IPv6-only is used when reachable, else reported unselected."""
-    reachable, _ = _select(DUAL_CSV, evaluate_ipv6=True, cluster_ipv6_capable=True,
-                           ipv6_reachable=["2001:db8::2"])
+    reachable, _ = _select(
+        DUAL_CSV, evaluate_ipv6=True, cluster_ipv6_capable=True, ipv6_reachable=["2001:db8::2"]
+    )
     assert reachable["bmc_ips_dict"]["SVC1"] == ["2001:db8::2", "10.0.0.3"]
     blocked, _ = _select(DUAL_CSV, evaluate_ipv6=True, cluster_ipv6_capable=False)
     assert blocked["bmc_ips_dict"]["SVC1"] == ["10.0.0.3"]
     assert [(u["ipv6"], u["reason"]) for u in blocked["unselected"]] == [
-        ("2001:db8::2", bmc.REASON_CLUSTER_NOT_IPV6)]
+        ("2001:db8::2", bmc.REASON_CLUSTER_NOT_IPV6)
+    ]
     assert bmc.parent_tags_from_text(DUAL_CSV) == ["SVC1"]
 
 
-class _FakeModule:
+class _FakeModule:  # pylint: disable=too-few-public-methods
     def __init__(self):
         self.warnings = []
 
     def warn(self, message):
+        """Record a warning the way AnsibleModule.warn does."""
         self.warnings.append(message)
 
 
@@ -181,21 +222,31 @@ def _verify(nodes, answers, monkeypatch):
         return answers[ip]
 
     monkeypatch.setattr(update_entry, "is_bmc_reachable_or_auth", fake_check)
-    result = {"invalid_creds": [], "unreachable_bmc": [], "redfish_disabled": [],
-              "verified_bmc": [], "address_fallback": []}
-    update_entry.verify_bmc_entries(nodes, {"username": "u", "password": "p"}, _FakeModule(), result)
+    result = {
+        "invalid_creds": [],
+        "unreachable_bmc": [],
+        "redfish_disabled": [],
+        "verified_bmc": [],
+        "address_fallback": [],
+    }
+    update_entry.verify_bmc_entries(
+        nodes, {"username": "u", "password": "p"}, _FakeModule(), result
+    )
     return result, calls
 
 
 def test_verify_falls_back_to_ipv4_when_ipv6_fails(monkeypatch):
     """The IPv4 address is verified only when the IPv6 address fails."""
-    nodes = [{"bmc_ip": "2001:db8::1", "fallback_bmc_ip": "10.0.0.1"},
-             {"bmc_ip": "2001:db8::2", "fallback_bmc_ip": "10.0.0.2"}]
+    nodes = [
+        {"bmc_ip": "2001:db8::1", "fallback_bmc_ip": "10.0.0.1"},
+        {"bmc_ip": "2001:db8::2", "fallback_bmc_ip": "10.0.0.2"},
+    ]
     answers = {"2001:db8::1": (False, 500), "10.0.0.1": (True, 200), "2001:db8::2": (True, 200)}
     result, calls = _verify(nodes, answers, monkeypatch)
     assert result["verified_bmc"] == ["10.0.0.1", "2001:db8::2"]
     assert result["address_fallback"] == [
-        {"bmc_ip": "2001:db8::1", "fallback_bmc_ip": "10.0.0.1", "code": 500}]
+        {"bmc_ip": "2001:db8::1", "fallback_bmc_ip": "10.0.0.1", "code": 500}
+    ]
     assert "10.0.0.2" not in calls and not result["unreachable_bmc"]
 
 
@@ -216,7 +267,9 @@ def _tasks(file_name):
 def _fact(file_name, task_name, fact, **variables):
     """Render one set_fact expression of a task file with plain Jinja2."""
     task = next(t for t in _tasks(file_name) if t.get("name") == task_name)
-    rendered = jinja2.Environment().from_string(task["ansible.builtin.set_fact"][fact]).render(**variables)
+    rendered = (
+        jinja2.Environment().from_string(task["ansible.builtin.set_fact"][fact]).render(**variables)
+    )
     return ast.literal_eval(rendered.strip())
 
 
@@ -226,24 +279,40 @@ SWITCH = [{"ipv4": "10.0.0.1", "ipv6": "2001:db8::1", "selected": "2001:db8::1",
 
 
 def _ips_to_remove(db_ips, bmc_ips, **variables):
-    kept = _fact("remove_deleted_nodes.yml", KEPT_TASK, "family_switch_kept_ips",
-                 db_idrac_ip_list=db_ips, idrac_address_selection=SWITCH, **variables)
+    kept = _fact(
+        "remove_deleted_nodes.yml",
+        KEPT_TASK,
+        "family_switch_kept_ips",
+        db_idrac_ip_list=db_ips,
+        idrac_address_selection=SWITCH,
+        **variables,
+    )
     return [ip for ip in db_ips if ip not in bmc_ips and ip not in kept]
 
 
 def test_family_switch_replaces_the_record_after_insert():
     """IPv4 -> IPv6: once the IPv6 row is inserted the IPv4 row is removed in the same run."""
-    assert _ips_to_remove(["10.0.0.1"], ["2001:db8::1"], idrac_inserted_ips=["2001:db8::1"]) == ["10.0.0.1"]
-    changes = _fact("remove_deleted_nodes.yml", CHANGE_TASK, "idrac_family_changes",
-                    db_idrac_ip_list=["10.0.0.1"], idrac_address_selection=SWITCH,
-                    deleted_idrac_ips=["10.0.0.1"])
+    assert _ips_to_remove(["10.0.0.1"], ["2001:db8::1"], idrac_inserted_ips=["2001:db8::1"]) == [
+        "10.0.0.1"
+    ]
+    changes = _fact(
+        "remove_deleted_nodes.yml",
+        CHANGE_TASK,
+        "idrac_family_changes",
+        db_idrac_ip_list=["10.0.0.1"],
+        idrac_address_selection=SWITCH,
+        deleted_idrac_ips=["10.0.0.1"],
+    )
     assert changes == [{"previous": "10.0.0.1", "current": "2001:db8::1", "family": "ipv6"}]
 
 
-@pytest.mark.parametrize("variables", [
-    {"idrac_inserted_ips": []},
-    {"idrac_inserted_ips": [], "telemetry_idrac": ["2001:db8::1"]},
-])
+@pytest.mark.parametrize(
+    "variables",
+    [
+        {"idrac_inserted_ips": []},
+        {"idrac_inserted_ips": [], "telemetry_idrac": ["2001:db8::1"]},
+    ],
+)
 def test_failed_switch_keeps_the_previous_record(variables):
     """A new address that was not inserted (validation or insert failure) keeps the old row."""
     assert not _ips_to_remove(["10.0.0.1"], ["2001:db8::1"], **variables)
@@ -252,15 +321,22 @@ def test_failed_switch_keeps_the_previous_record(variables):
 def test_restart_and_delete_order_in_service_cluster_sync():
     """Fallback before insert, delete after insert, and a restart after any delete."""
     names = [t.get("name") for t in _tasks("initiate_telemetry_service_cluster.yml")]
-    order = [names.index(n) for n in (
-        "Fall back to IPv4 for BMCs whose IPv6 address failed validation",
-        "Add iDRAC details to MySQL database",
-        "Record iDRAC addresses inserted into MySQL in this run",
-        "Remove deleted nodes from telemetry (nodes not in bmc_group_data.csv)",
-        "Trigger rolling restart of iDRAC telemetry StatefulSet")]
+    order = [
+        names.index(n)
+        for n in (
+            "Fall back to IPv4 for BMCs whose IPv6 address failed validation",
+            "Add iDRAC details to MySQL database",
+            "Record iDRAC addresses inserted into MySQL in this run",
+            "Remove deleted nodes from telemetry (nodes not in bmc_group_data.csv)",
+            "Trigger rolling restart of iDRAC telemetry StatefulSet",
+        )
+    ]
     assert order == sorted(order)
-    restart = next(t for t in _tasks("initiate_telemetry_service_cluster.yml")
-                   if t.get("name") == "Trigger rolling restart of iDRAC telemetry StatefulSet")
+    restart = next(
+        t
+        for t in _tasks("initiate_telemetry_service_cluster.yml")
+        if t.get("name") == "Trigger rolling restart of iDRAC telemetry StatefulSet"
+    )
     assert "deleted_idrac_count" in restart["when"]
 
 
@@ -269,15 +345,35 @@ def test_report_lists_family_and_history_statement():
     env = jinja2.Environment(trim_blocks=True)
     env.filters["difference"] = lambda left, right: [item for item in left if item not in right]
     selection = [
-        {"ipv4": "10.0.0.1", "ipv6": "2001:db8::1", "selected": "2001:db8::1", "family": "ipv6", "reason": ""},
-        {"ipv4": "10.0.0.2", "ipv6": "2001:db8::2", "selected": "10.0.0.2", "family": "ipv4",
-         "reason": bmc.REASON_IPV6_UNREACHABLE},
+        {
+            "ipv4": "10.0.0.1",
+            "ipv6": "2001:db8::1",
+            "selected": "2001:db8::1",
+            "family": "ipv6",
+            "reason": "",
+        },
+        {
+            "ipv4": "10.0.0.2",
+            "ipv6": "2001:db8::2",
+            "selected": "10.0.0.2",
+            "family": "ipv4",
+            "reason": bmc.REASON_IPV6_UNREACHABLE,
+        },
     ]
-    report = env.from_string((IDRAC_ROLE / "templates/telemetry_report.j2").read_text(encoding="utf-8")).render(
-        db_idrac_ip_list=["10.0.0.1"], telemetry_idrac=["2001:db8::1", "10.0.0.2"], failed_idrac_count=0,
-        invalid_idrac_count=0, failed_idrac=[], invalid_idrac_list=[], deleted_idrac_count=1,
-        deleted_idrac_ips=["10.0.0.1"], idrac_address_selection=selection,
-        idrac_family_changes=[{"previous": "10.0.0.1", "current": "2001:db8::1", "family": "ipv6"}])
+    report = env.from_string(
+        (IDRAC_ROLE / "templates/telemetry_report.j2").read_text(encoding="utf-8")
+    ).render(
+        db_idrac_ip_list=["10.0.0.1"],
+        telemetry_idrac=["2001:db8::1", "10.0.0.2"],
+        failed_idrac_count=0,
+        invalid_idrac_count=0,
+        failed_idrac=[],
+        invalid_idrac_list=[],
+        deleted_idrac_count=1,
+        deleted_idrac_ips=["10.0.0.1"],
+        idrac_address_selection=selection,
+        idrac_family_changes=[{"previous": "10.0.0.1", "current": "2001:db8::1", "family": "ipv6"}],
+    )
     assert "BMCs using IPv6 List:\n  - 2001:db8::1\n" in report
     assert "  - 10.0.0.2 (BMC_IPV6 2001:db8::2: ipv6_unreachable_from_pods)" in report
     assert "  - 10.0.0.1 -> 2001:db8::1 (ipv6)" in report
@@ -298,7 +394,9 @@ INVENTORY_ROLE = REPO_ROOT / "src/orchestrator/roles/generate_inventories"
 
 def test_real_file_selects_ipv6_for_every_bmc_when_proved():
     """Unique-local BMC IPv6 addresses are accepted; each BMC gets exactly one address in pod 0."""
-    selection, invalid = _select(REAL_CSV, evaluate_ipv6=True, cluster_ipv6_capable=True, ipv6_reachable=REAL_IPV6)
+    selection, invalid = _select(
+        REAL_CSV, evaluate_ipv6=True, cluster_ipv6_capable=True, ipv6_reachable=REAL_IPV6
+    )
     assert invalid == []
     assert selection["bmc_ips_dict"] == {"MGMT_node": REAL_IPV6}
     assert [s["family"] for s in selection["selection"]] == ["ipv6"] * 3
@@ -306,51 +404,85 @@ def test_real_file_selects_ipv6_for_every_bmc_when_proved():
 
 
 def test_real_file_falls_back_to_ipv4_per_bmc():
-    """One unreachable or failed IPv6 BMC uses its IPv4; the others stay on IPv6; never two per BMC."""
-    selection, _ = _select(REAL_CSV, evaluate_ipv6=True, cluster_ipv6_capable=True,
-                           ipv6_reachable=REAL_IPV6[:2], ipv6_validation_failed=[REAL_IPV6[1]])
+    """A failed IPv6 BMC uses its IPv4; the others stay on IPv6; never two addresses per BMC."""
+    selection, _ = _select(
+        REAL_CSV,
+        evaluate_ipv6=True,
+        cluster_ipv6_capable=True,
+        ipv6_reachable=REAL_IPV6[:2],
+        ipv6_validation_failed=[REAL_IPV6[1]],
+    )
     assert selection["bmc_ips_dict"] == {"MGMT_node": [REAL_IPV6[0], REAL_IPV4[1], REAL_IPV4[2]]}
     assert [s["reason"] for s in selection["selection"]] == [
-        "", bmc.REASON_IPV6_VALIDATION_FAILED, bmc.REASON_IPV6_UNREACHABLE]
+        "",
+        bmc.REASON_IPV6_VALIDATION_FAILED,
+        bmc.REASON_IPV6_UNREACHABLE,
+    ]
     flat = [ip for ips in selection["bmc_ips_dict"].values() for ip in ips]
     assert len(flat) == len(set(flat)) == 3
 
 
 def test_real_file_on_ipv4_only_cluster_uses_ipv4():
+    """A cluster without an IPv6 pod CIDR keeps every BMC on its IPv4 address."""
     selection, _ = _select(REAL_CSV, evaluate_ipv6=True, cluster_ipv6_capable=False)
     assert selection["bmc_ips_dict"] == {"MGMT_node": REAL_IPV4}
-    assert {s["reason"] for s in selection["selection"]} == {bmc.REASON_CLUSTER_NOT_IPV6}
+    reasons = {s["reason"] for s in selection["selection"]}
+    assert reasons == {bmc.REASON_CLUSTER_NOT_IPV6}
 
 
 def _rendered_orchestrator_csv(rows, oim_bmc_ipv4="192.0.2.1"):
     """Render the orchestrator's bmc_group_data.csv template as Ansible does (trim_blocks)."""
     env = jinja2.Environment(trim_blocks=True)
-    template = (INVENTORY_ROLE / "templates/nodes/bmc_group_data.csv.j2").read_text(encoding="utf-8")
-    nodes = [{"key": f"x{i}", "value": {"XNAME": f"x{i}", "GROUP_NAME": group, "BMC_IPV4": v4, "BMC_IPV6": v6}}
-             for i, (group, v4, v6) in enumerate(rows)]
+    template = (INVENTORY_ROLE / "templates/nodes/bmc_group_data.csv.j2").read_text(
+        encoding="utf-8"
+    )
+    nodes = [
+        {
+            "key": f"x{i}",
+            "value": {"XNAME": f"x{i}", "GROUP_NAME": group, "BMC_IPV4": v4, "BMC_IPV6": v6},
+        }
+        for i, (group, v4, v6) in enumerate(rows)
+    ]
     return env.from_string(template).render(
-        mapping_nodes_var=nodes, group_data={g: {} for g, _, _ in rows},
-        hostvars={"localhost": {"Networks": [{"admin_network": {"primary_oim_bmc_ipv4": oim_bmc_ipv4}}]}})
+        mapping_nodes_var=nodes,
+        group_data={g: {} for g, _, _ in rows},
+        hostvars={
+            "localhost": {"Networks": [{"admin_network": {"primary_oim_bmc_ipv4": oim_bmc_ipv4}}]}
+        },
+    )
 
 
 def test_orchestrator_output_is_read_by_the_telemetry_parser():
-    """Contract: what generate_inventories writes (OIM row first, BMC_IPV6 last) parses into one address per BMC."""
-    text = _rendered_orchestrator_csv([("grp1", "192.0.2.104", "fd00:10:43:1::12"),
-                                       ("grp0", "192.0.2.209", "fd00:10:43:1::13"),
-                                       ("grp2", "192.0.2.99", "")])
+    """Contract: generate_inventories output parses to one address per BMC."""
+    text = _rendered_orchestrator_csv(
+        [
+            ("grp1", "192.0.2.104", "fd00:10:43:1::12"),
+            ("grp0", "192.0.2.209", "fd00:10:43:1::13"),
+            ("grp2", "192.0.2.99", ""),
+        ]
+    )
     assert text.splitlines()[0] == "BMC_IP,GROUP_NAME,PARENT,BMC_IPV6"
     header, entries, invalid = bmc.parse_bmc_entries(text)
     assert invalid == [] and header == ["BMC_IP", "GROUP_NAME", "PARENT", "BMC_IPV6"]
     assert [(e["ipv4"], e["ipv6"]) for e in entries] == [
-        ("192.0.2.1", ""), ("192.0.2.104", "fd00:10:43:1::12"),
-        ("192.0.2.209", "fd00:10:43:1::13"), ("192.0.2.99", "")]
-    selection = bmc.select_bmc_addresses(entries, evaluate_ipv6=True, cluster_ipv6_capable=True,
-                                         ipv6_reachable=["fd00:10:43:1::12", "fd00:10:43:1::13"])
-    assert selection["bmc_ips_dict"] == {"MGMT_node": [
-        "192.0.2.1", "fd00:10:43:1::12", "fd00:10:43:1::13", "192.0.2.99"]}
+        ("192.0.2.1", ""),
+        ("192.0.2.104", "fd00:10:43:1::12"),
+        ("192.0.2.209", "fd00:10:43:1::13"),
+        ("192.0.2.99", ""),
+    ]
+    selection = bmc.select_bmc_addresses(
+        entries,
+        evaluate_ipv6=True,
+        cluster_ipv6_capable=True,
+        ipv6_reachable=["fd00:10:43:1::12", "fd00:10:43:1::13"],
+    )
+    assert selection["bmc_ips_dict"] == {
+        "MGMT_node": ["192.0.2.1", "fd00:10:43:1::12", "fd00:10:43:1::13", "192.0.2.99"]
+    }
 
 
 def test_orchestrator_ipv4_only_output_keeps_three_columns():
+    """Without any BMC_IPV6 value the generated file keeps the three legacy columns."""
     text = _rendered_orchestrator_csv([("grp1", "192.0.2.104", ""), ("grp0", "192.0.2.209", "")])
     assert text.splitlines()[0] == "BMC_IP,GROUP_NAME,PARENT"
     _, entries, invalid = bmc.parse_bmc_entries(text)

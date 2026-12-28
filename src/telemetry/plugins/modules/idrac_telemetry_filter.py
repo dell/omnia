@@ -117,7 +117,10 @@ def get_bmc_license_info(bmc_ip, username, password, module) -> bool:
 	- bool: True if the BMC has a valid Datacenter license, False otherwise.
 	"""
 
-    licenses_url = f"https://{format_url_host(bmc_ip)}/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLicenses"
+    licenses_url = (
+        f"https://{format_url_host(bmc_ip)}"
+        "/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLicenses"
+    )
 
     try:
         # Get the license details

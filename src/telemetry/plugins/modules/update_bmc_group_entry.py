@@ -222,7 +222,8 @@ def read_entries_csv(csv_path, module) -> tuple:
                 key = row.get(primary_column) or (row.get(ipv6_column) if ipv6_column else '')
                 if not key:
                     module.fail_json(
-                        msg=f"CSV file at {csv_path} contains an entry with an empty '{primary_column}'."
+                        msg=(f"CSV file at {csv_path} contains an entry with an empty "
+                             f"'{primary_column}'.")
                     )
                 entries[key] = {name: row.get(name, '') for name in header}
         except ValueError as e:
