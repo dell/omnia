@@ -299,6 +299,7 @@ _collections_installed() {
     local req_yml="$1"
     local collections_dir="${HOME}/.ansible/collections/ansible_collections"
     local missing=0 line name ns nm version installed_version manifest
+    local version_re='version:[[:space:]]*"?([^[:space:]"]+)'
 
     while IFS= read -r line; do
         if [[ "$line" =~ ^[[:space:]]*-[[:space:]]*name:[[:space:]]*([^[:space:]]+) ]]; then
@@ -324,7 +325,7 @@ _collections_installed() {
             fi
             name="${BASH_REMATCH[1]}"
             version=""
-        elif [[ "$line" =~ version:[[:space:]]*"?"?([^[:space:]"]+) ]]; then
+        elif [[ "$line" =~ $version_re ]]; then
             version="${BASH_REMATCH[1]}"
         fi
     done < "$req_yml"
