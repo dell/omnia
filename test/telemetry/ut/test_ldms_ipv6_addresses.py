@@ -144,12 +144,12 @@ def test_ldms_internal_communication_stays_ipv4():
 # normalising pxe_mapping_file.csv (ADMIN_IP -> ADMIN_IPV4, BMC_IP -> BMC_IPV4).
 ORCHESTRATOR_TEMPLATE = REPO_ROOT / "src/orchestrator/roles/generate_inventories/templates/nodes/orchestrator_inventory.yml.j2"
 MAPPING_ROWS = [
-    ("slurm_node_rhel_10_2_x86_64", "grp1", "1B4M8F3", "slurm-node1", "10.43.1.101", "100.10.1.104",
+    ("slurm_node_rhel_10_2_x86_64", "grp1", "1B4M8F3", "slurm-node1", "10.43.1.101", "192.0.2.104",
      "fd00:10:43:1::101", "x1"),
     ("slurm_control_node_rhel_10_2_x86_64", "grp0", "GZF6ZS3", "slurm-control-node1", "10.43.1.102",
-     "100.10.0.209", "fd00:10:43:1::102", "x2"),
+     "192.0.2.209", "fd00:10:43:1::102", "x2"),
     ("login_compiler_node_rhel_10_2_x86_64", "grp2", "H94M8F3", "slurm-node2", "10.43.1.103",
-     "100.10.1.99", "fd00:10:43:1::103", "x3"),
+     "192.0.2.99", "fd00:10:43:1::103", "x3"),
 ]
 
 
@@ -175,7 +175,7 @@ def test_orchestrator_inventory_carries_admin_ipv6_as_a_string():
     """A mapping row with ADMIN_IPV6 gives the host an admin_ipv6 string; ansible_host stays IPv4."""
     _, children = _render_inventory(_mapping_nodes())
     host = children["slurm_node_rhel_10_2_x86_64"]["hosts"]["slurm-node1"]
-    assert host == {"ansible_host": "10.43.1.101", "bmc_ip": "100.10.1.104", "service_tag": "1B4M8F3",
+    assert host == {"ansible_host": "10.43.1.101", "bmc_ip": "192.0.2.104", "service_tag": "1B4M8F3",
                     "group_name": "grp1", "admin_ipv6": "fd00:10:43:1::101"}
 
 
@@ -185,7 +185,7 @@ def test_orchestrator_inventory_is_unchanged_without_admin_ipv6(kwargs):
     rendered, children = _render_inventory(_mapping_nodes(**kwargs))
     assert "admin_ipv6" not in rendered
     assert children["slurm_node_rhel_10_2_x86_64"]["hosts"]["slurm-node1"] == {
-        "ansible_host": "10.43.1.101", "bmc_ip": "100.10.1.104", "service_tag": "1B4M8F3", "group_name": "grp1"}
+        "ansible_host": "10.43.1.101", "bmc_ip": "192.0.2.104", "service_tag": "1B4M8F3", "group_name": "grp1"}
 
 
 def _group_patterns():
