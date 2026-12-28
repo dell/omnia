@@ -44,6 +44,28 @@ _thrillhouse_container_image: "ghcr.io/openchami/image-thrillhouse:v0.0.26"
 repo_builder_image: "{{ _thrillhouse_container_image }}"
 _thrillhouse_digest: "sha256:731d00e4f8d0a6ad6ac373d737a9d0d69a03479ed56eb06302d1cf3b8ea9b67b"
 local_tag: "{{ build_arch }}-image-thrillhouse/ochami"
+# Image Thrillhouse built from a pinned upstream commit until a release holds
+# OpenCHAMI/image-thrillhouse#194 (S3 multipart uploader honours
+# AWS_REQUEST_CHECKSUM_CALCULATION; required for PowerScale over HTTPS). While
+# _thrillhouse_source_commit is set, the builder image is built from this commit
+# (tasks/build_thrillhouse_from_source.yml) and the tag+digest pull above is
+# skipped. When a release contains #194: set the commit to "", bump the tag and
+# digest above and in every bundled catalog. Keep these equal in
+# build_os_images and prepare_aarch64_node.
+_thrillhouse_source_repo: "https://github.com/OpenCHAMI/image-thrillhouse.git"
+_thrillhouse_source_commit: "66724afbcddf0c232669d5cd66f713c4ae6a2230"
+_thrillhouse_source_version: "v0.0.29-2-g66724af"
+thrillhouse_source_build_timeout: 3600
+thrillhouse_source_retries: 2
+thrillhouse_source_delay: 20
+thrillhouse_source_git_missing_msg: >-
+  git is required to build the Image Thrillhouse builder from
+  {{ _thrillhouse_source_repo }}@{{ _thrillhouse_source_commit }} on this host.
+  Install git (dnf install -y git) and re-run. For an air-gapped host, build the
+  image on a connected host from that commit with
+  "podman build --label org.opencontainers.image.revision={{ _thrillhouse_source_commit }} ...",
+  then podman save / podman load it here under the build's local tag.
+thrillhouse_source_dir: "{{ shared_path }}/thrillhouse-src"
 openchami_work_dir: "{{ shared_path }}/workdir/image-thrillhouse"
 
 # Cert destination inside the container — derived from repo_manager output filename.
