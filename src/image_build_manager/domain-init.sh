@@ -295,33 +295,53 @@ _deps_cache_dir() {
     echo "$cache_dir"
 }
 
+_collection_dir() {
+    local ns="$1" nm="$2" root="" path_list="${ANSIBLE_COLLECTIONS_PATH:-${HOME}/.ansible/collections}"
+    local -a roots=()
+
+    IFS=':' read -ra roots <<< "$path_list"
+    for root in "${roots[@]}"; do
+        if [[ -n "$root" && -d "${root}/ansible_collections/${ns}/${nm}" ]]; then
+            echo "${root}/ansible_collections/${ns}/${nm}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+_collection_installed() {
+    local name="$1" version="$2"
+    local ns="${name%%.*}" nm="${name#*.}"
+    local collection_dir="" manifest="" installed_version=""
+
+    if ! collection_dir="$(_collection_dir "$ns" "$nm")"; then
+        echo -e "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} is not installed${NC}" >&2
+        return 1
+    fi
+    manifest="${collection_dir}/MANIFEST.json"
+    if [[ -f "$manifest" ]]; then
+        installed_version=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['collection_info']['version'])" "$manifest" 2>/dev/null || echo "")
+    fi
+    if [[ -n "$version" && "$version" != "*" && "$installed_version" != "$version" ]]; then
+        echo -e "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} version mismatch (need ${version}, have ${installed_version})${NC}" >&2
+        return 1
+    fi
+    if [[ ! -d "${collection_dir}/plugins" && ! -d "${collection_dir}/roles" ]]; then
+        echo -e "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} is installed but missing plugins/roles${NC}" >&2
+        return 1
+    fi
+    return 0
+}
+
 _collections_installed() {
     local req_yml="$1"
-    local collections_dir="${HOME}/.ansible/collections/ansible_collections"
-    local missing=0 line name ns nm version installed_version manifest
+    local missing=0 line="" name="" version=""
     local version_re='version:[[:space:]]*"?([^[:space:]"]+)'
 
     while IFS= read -r line; do
         if [[ "$line" =~ ^[[:space:]]*-[[:space:]]*name:[[:space:]]*([^[:space:]]+) ]]; then
             if [[ -n "$name" ]]; then
-                ns="${name%%.*}"
-                nm="${name#*.}"
-                manifest="${collections_dir}/${ns}/${nm}/MANIFEST.json"
-                installed_version=""
-                if [[ -f "$manifest" ]]; then
-                    installed_version=$(python3 -c "import json; print(json.load(open('$manifest'))['collection_info']['version'])" 2>/dev/null || echo "")
-                fi
-                if [[ "$version" == "" ]] || [[ "$installed_version" == "$version" ]] || [[ "$version" == "*" ]]; then
-                    if [[ -d "${collections_dir}/${ns}/${nm}/plugins" ]] || [[ -d "${collections_dir}/${ns}/${nm}/roles" ]]; then
-                        : # ok
-                    else
-                        echo "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} is installed but missing plugins/roles${NC}" >&2
-                        missing=1
-                    fi
-                else
-                    echo "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} version mismatch (need ${version}, have ${installed_version})${NC}" >&2
-                    missing=1
-                fi
+                _collection_installed "$name" "$version" || missing=1
             fi
             name="${BASH_REMATCH[1]}"
             version=""
@@ -331,24 +351,7 @@ _collections_installed() {
     done < "$req_yml"
 
     if [[ -n "$name" ]]; then
-        ns="${name%%.*}"
-        nm="${name#*.}"
-        manifest="${collections_dir}/${ns}/${nm}/MANIFEST.json"
-        installed_version=""
-        if [[ -f "$manifest" ]]; then
-            installed_version=$(python3 -c "import json; print(json.load(open('$manifest'))['collection_info']['version'])" 2>/dev/null || echo "")
-        fi
-        if [[ "$version" == "" ]] || [[ "$installed_version" == "$version" ]] || [[ "$version" == "*" ]]; then
-            if [[ -d "${collections_dir}/${ns}/${nm}/plugins" ]] || [[ -d "${collections_dir}/${ns}/${nm}/roles" ]]; then
-                : # ok
-            else
-                echo "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} is installed but missing plugins/roles${NC}" >&2
-                missing=1
-            fi
-        else
-            echo "  ${YELLOW}[${DOMAIN_NAME}] collection ${name} version mismatch (need ${version}, have ${installed_version})${NC}" >&2
-            missing=1
-        fi
+        _collection_installed "$name" "$version" || missing=1
     fi
     return $missing
 }
@@ -391,7 +394,7 @@ install_dependencies() {
 
             if [ "$FORCE_DEPS" = false ] && [ -f "$galaxy_cache_file" ] && [ "$(cat "$galaxy_cache_file")" = "$galaxy_hash" ]; then
                 echo -e "  ${GREEN}[${DOMAIN_NAME}] Galaxy deps unchanged (cached) — skipped${NC}"
-            elif _collections_installed "$req_yml"; then
+            elif [ "$FORCE_DEPS" = false ] && _collections_installed "$req_yml"; then
                 echo -e "  ${GREEN}[${DOMAIN_NAME}] Galaxy deps already installed at pinned versions — skipping${NC}"
                 echo "$galaxy_hash" > "$galaxy_cache_file"
             else
