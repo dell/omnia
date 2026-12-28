@@ -25,7 +25,10 @@ connectivity_fail_msg: >-
   Registry connection failed (phase: connection): cannot reach {{ _oci_base_url }}
   within {{ oci_ingest_connect_timeout }} seconds. Check the hostname, port, protocol and network.
 tls_fail_msg: >-
-  Registry connection failed (phase: connection): TLS verification failed for {{ _oci_base_url }}.
+  Registry connection failed (phase: connection): TLS verification failed for {{ _oci_base_url }}
+  (configured host: '{{ _oci_raw_host | default(_oci_registry_host) }}').
+  Verify the certificate names '{{ _oci_raw_host | default(_oci_registry_host) }}'
+  or configure registry_host with the registry's DNS hostname.
   Trust the registry CA on the OIM, or set oci_ingest_registry_tls=insecure for a self-signed lab registry.
 auth_fail_msg: >-
   Registry authentication failed (phase: connection) for registry '{{ reg.registry_name }}'.
