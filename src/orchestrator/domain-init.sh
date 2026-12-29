@@ -310,9 +310,10 @@ create_runtime_directories() {
 
     # Logs and outputs may contain node identities; keep them owner/group only.
     chmod 0750 "$output_dir" "$runtime_log_dir" "$ansible_log_dir"
-    # Ansible appends to an existing log_path file and keeps its mode, so pre-create it 0640.
+    # Ansible playbook logs may contain sensitive task output (CWE-532). Ansible appends
+    # to an existing log_path file and keeps its mode, so pre-create it before the chmod.
     touch "${ansible_log_dir}/${DOMAIN_NAME}.log"
-    find "$ansible_log_dir" -maxdepth 1 -type f -exec chmod 0640 {} +
+    find "$ansible_log_dir" -maxdepth 1 -type f -name '*.log*' -exec chmod 0640 {} +
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
