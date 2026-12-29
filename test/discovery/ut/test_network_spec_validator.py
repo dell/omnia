@@ -533,6 +533,39 @@ def test_admin_network_names_and_aliases():
     assert _l1_error(_spec({**_NEW_ADMIN, "additional_subnets": [nameless]})) != ""
 
 
+def test_additional_subnet_ipv6_fields_accepted_and_ignored():
+    """Discovery accepts the IPv6 fields of an additional subnet and neither uses nor checks them.
+
+    The Orchestrator validates them (ER-ORCH-013 FR-11.1); Discovery accepts them so one
+    network_spec.yml is valid in both domains, in every admin_addr_mode.
+    """
+    entry = {
+        "ipv4_subnet": "172.17.0.0", "ipv4_netmask_bits": "24",
+        "ipv4_router": "172.17.0.1", "ipv4_dynamic_range": "172.17.0.10-172.17.0.20",
+        "ipv6_subnet": "fd00:41:14::", "ipv6_netmask_bits": "64", "ipv6_router": "fd00:41:14::1",
+    }
+    dual_stack = {
+        "admin_addr_mode": "dual-stack", "ipv6_subnet": "fd00:41:13::",
+        "ipv6_netmask_bits": "64", "primary_oim_admin_ipv6": "fd00:41:13::253",
+    }
+    overlapping = {**entry, "ipv6_subnet": "fd00:41:13::", "ipv6_router": "fd00:41:99::1"}
+    for admin in (
+        {**_NEW_ADMIN, "admin_addr_mode": "ipv4-only"},
+        {**_NEW_ADMIN, **dual_stack},
+        {**_NEW_ADMIN, **dual_stack, "additional_subnets": [overlapping]},
+    ):
+        admin = {**admin, "additional_subnets": admin.get("additional_subnets", [entry])}
+        spec = _spec(admin)
+        assert _l1_error(spec) == ""
+        assert _l2(spec) == ([], [])
+        kept = spec["Networks"][0]["admin_network"]["additional_subnets"]
+        assert kept == admin["additional_subnets"]
+
+    for bits in ("48", "121"):
+        bad = {**entry, "ipv6_netmask_bits": bits}
+        assert _l1_error(_spec({**_NEW_ADMIN, "additional_subnets": [bad]})) != ""
+
+
 # ─── addressing-mode values ──────────────────────────────────────────────────
 # The L1 schema check does not look inside Networks[], so the L2 validator is
 # what rejects a mistyped mode instead of silently treating it as ipv4-only.
