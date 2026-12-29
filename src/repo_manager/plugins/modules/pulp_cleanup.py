@@ -464,9 +464,12 @@ def rpm_repository_identity(repository_name: str) -> Tuple[Optional[str], str]:
 
 def detect_file_types(name: str, base_path: str) -> List[str]:
     """Return every exact local artifact type containing ``name``."""
+    real_base = os.path.realpath(base_path)
+    if real_base in ("", "/", "/opt", "/var", "/etc", "/usr", "/root", "/home", "/tmp"):  # nosec B108
+        return []
     detected = []
     for file_type in CLEANUP_FILE_TYPES:
-        pattern = os.path.join(base_path, "*", "*", "*", file_type, name)
+        pattern = os.path.join(real_base, "*", "*", "*", file_type, name)
         if glob.glob(pattern):
             detected.append(file_type)
     return detected
@@ -474,10 +477,13 @@ def detect_file_types(name: str, base_path: str) -> List[str]:
 
 def detect_status_file_types(name: str, base_path: str) -> List[str]:
     """Return exact file artifact types retained only in status files."""
+    real_base = os.path.realpath(base_path)
+    if real_base in ("", "/", "/opt", "/var", "/etc", "/usr", "/root", "/home", "/tmp"):  # nosec B108
+        return []
     detected = set()
     for arch in ARCH_SUFFIXES:
         for status_file in glob.glob(
-                f"{base_path}/*/*/{arch}/*/status.csv"):
+                f"{real_base}/*/*/{arch}/*/status.csv"):
             with open(status_file, "r", encoding="utf-8") as stream:
                 for row in csv.DictReader(stream):
                     if (

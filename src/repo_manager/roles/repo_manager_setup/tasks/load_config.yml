@@ -89,7 +89,7 @@
     that:
       - omnia_data_path is match('^/')
       - repo_manager_runtime_dir is match('^/')
-      - (repo_manager_runtime_dir | regex_replace('/+$', '')) not in ['', '/opt', '/var', '/etc', '/usr', '/root']
+      - (repo_manager_runtime_dir | regex_replace('/+$', '')) not in ['', '/', '/opt', '/var', '/etc', '/usr', '/root', '/home', '/tmp']
       - project_name is match('^[A-Za-z0-9][A-Za-z0-9_.-]*$')
       - pulp_content_paths is mapping
       - pulp_content_paths.content_route is string
@@ -116,7 +116,7 @@
   ansible.builtin.assert:
     that:
       - input_project_dir is match('^/')
-      - (input_project_dir | regex_replace('/+$', '')) not in ['', '/opt', '/var', '/etc', '/usr', '/root']
+      - (input_project_dir | regex_replace('/+$', '')) not in ['', '/', '/opt', '/var', '/etc', '/usr', '/root', '/home', '/tmp']
     fail_msg: "{{ repo_manager_setup_validate_resolved_project_input_path_msg }}"
     quiet: true
 # --- Verify project input directory exists ---
