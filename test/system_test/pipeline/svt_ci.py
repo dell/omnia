@@ -997,6 +997,25 @@ def _read_json(path: str) -> Dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _failed_jobs(statuses: Dict[str, str], details: Dict[str, Dict[str, Any]]) -> List[str]:
+    """Return "<job> <status>" for every job of this theme pipeline that failed or was cancelled.
+
+    Every job counts, including the soft stages (``allow_failure``): their failure must fail the
+    theme. The jobs are not taken from SVT_JOB_ORDER: the cluster pipeline forwards its own
+    SVT_JOB_ORDER (preflight, initialization, theme_*, summary) to every theme pipeline and it
+    wins over the order of the theme file, so that list never names a stage of the theme.
+    ``statuses`` is what each job recorded in its own after_script; a cancelled job does not run
+    its after_script and leaves none, so ``details`` (what GitLab reports for this pipeline, best
+    effort: {} when the API is not reachable) is merged in and wins.
+    """
+    merged = dict(statuses)
+    for job, item in details.items():
+        if item.get("status") in ("success", "failed", "canceled"):
+            merged[job] = item["status"]
+    return [f"{job} {status}" for job, status in merged.items()
+            if job != "theme_result" and status in ("failed", "canceled")]
+
+
 def theme_result() -> int:
     """Run the theme's SVT summary on the OIM and keep the theme's verdict for the cluster summary.
 
@@ -1008,9 +1027,8 @@ def theme_result() -> int:
     """
     theme = _theme()
     statuses = _job_statuses()
-    order = [job for job in _env("SVT_JOB_ORDER").split(",") if job and job != "theme_result"]
-    problems = [f"{job} {statuses[job]}" for job in order
-                if statuses.get(job) in ("failed", "canceled")]
+    problems = _failed_jobs(statuses, _job_details())
+    order = sorted(job for job in statuses if job != "theme_result")
     run: Dict[str, Any] = {}
     try:
         with open(os.path.join(STATE_DIR, "run.json"), "r", encoding="utf-8") as stream:
@@ -1086,40 +1104,55 @@ def _api(method: str, path: str, token: str, header: str) -> Any:
         return json.load(response)
 
 
+def _retry_if_ended(base: str, pipeline: str, name: str, token: str, header: str) -> bool:
+    """Retry job ``name`` of ``pipeline`` when it ended and no other job of that pipeline is
+    unfinished (the job that is running this code is not counted); return whether it was retried."""
+    jobs = _api("GET", f"{base}/pipelines/{pipeline}/jobs?per_page=100", token, header)
+    done = next((job for job in jobs if job["name"] == name), None)
+    if not done or done["status"] in UNFINISHED:
+        return False
+    if any(job["status"] in UNFINISHED for job in jobs
+           if job["name"] != name and str(job["id"]) != _env("CI_JOB_ID")):
+        return False
+    _api("POST", f"{base}/jobs/{done['id']}/retry", token, header)
+    return True
+
+
 def rerun_summary() -> None:
-    """Run the summary job again when a retried job was the last one to finish.
+    """Run the verdict jobs again when a retried job was the last one to finish.
 
     GitLab does not run a job again that already ran: retry a failed stage after the pipeline
-    ended and its summary (report and email) still shows the old failure. The last job to end
-    asks GitLab to retry the summary; nothing happens while another job of the pipeline is
-    unfinished or before the summary ran. The token is the optional masked, protected CI/CD
-    variable SVT_API_TOKEN (a project access token with the api scope), else the job token.
+    ended and its verdict (theme_result), report and email (summary) still show the old failure.
+    The chain is: the last stage job to end in a theme pipeline retries that pipeline's
+    ``theme_result``; ``theme_result``, when it ends, retries the ``summary`` of the cluster
+    pipeline; in the cluster pipeline the last job to end retries ``summary``. Nothing happens
+    while another job of the pipeline is unfinished or before the job to retry ran. The token is
+    the optional masked, protected CI/CD variable SVT_API_TOKEN (a project access token with the
+    api scope), else the job token, which GitLab refuses for a retry.
     Best effort: a refusal is printed with the way to do it by hand, the job is never failed.
     """
-    if _env("CI_JOB_NAME") in ("summary", "preflight") or not _env("CI_API_V4_URL"):
+    job = _env("CI_JOB_NAME")
+    if job in ("summary", "preflight") or not _env("CI_API_V4_URL"):
         return
     key = os.environ.get("SVT_API_TOKEN", "")
     token, header = (key, "PRIVATE-TOKEN") if key else (os.environ.get("CI_JOB_TOKEN", ""),
                                                         "JOB-TOKEN")
     base = f"/projects/{_env('CI_PROJECT_ID')}"
+    cluster, pipeline = _env("SVT_CLUSTER_PIPELINE_ID"), _env("CI_PIPELINE_ID")
+    if cluster and cluster != pipeline:
+        target = ("summary", cluster) if job == "theme_result" else ("theme_result", pipeline)
+    else:
+        target = ("summary", pipeline)
     try:
-        jobs = _api("GET", f"{base}/pipelines/{_env('CI_PIPELINE_ID')}/jobs?per_page=100",
-                    token, header)
-        done = next((job for job in jobs if job["name"] == "summary"), None)
-        if not done or done["status"] in UNFINISHED:
-            return
-        if any(job["status"] in UNFINISHED for job in jobs
-               if job["name"] != "summary" and str(job["id"]) != _env("CI_JOB_ID")):
-            return
-        _api("POST", f"{base}/jobs/{done['id']}/retry", token, header)
-        _say(f"{_env('CI_JOB_NAME')} was the last job to end after the summary ran: the "
-             "summary job was started again")
+        if _retry_if_ended(base, target[1], target[0], token, header):
+            _say(f"{job} was the last job to end after {target[0]} ran: the {target[0]} job "
+                 "was started again")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         reason = (f"HTTP {exc.code}" if isinstance(exc, urllib.error.HTTPError)
                   else type(exc).__name__)
-        _say(f"the summary job could not be started again ({reason}): retry it by hand, or give "
-             "the project access token (api scope) as the masked, protected CI/CD variable "
-             "SVT_API_TOKEN")
+        _say(f"the {target[0]} job could not be started again ({reason}): retry it by hand, or "
+             "give the project access token (api scope) as the masked, protected CI/CD "
+             "variable SVT_API_TOKEN")
 
 
 # ----------------------------------------------------------------- summary

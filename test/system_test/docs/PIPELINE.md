@@ -111,7 +111,9 @@ that opens when you click it in the GitLab graph.
   "false"` skips the cleanup.
 - **theme ▶** (one per theme, in list order): there is no setup job. The theme starts directly with
   its first stage (`prepare_build_stream`, `catalog_01` ...), then the others, then `theme_result`
-  (the theme's SVT summary and verdict, kept on the OIM). The first theme uses the run the
+  (the theme's SVT summary and verdict, kept on the OIM: it fails when any job of the theme
+  pipeline failed or was cancelled, the soft stages included, and when the SVT report holds a
+  failed stage). The first theme uses the run the
   initialization started. A theme after the first one starts its own run inside its first stage
   job (`--configure`, `--install --yes`: no cleanup, the installation and the credential stores
   are kept). A retry of that job continues the same run.
@@ -283,13 +285,16 @@ so with `concurrent = 1` the clusters run one after the other.
 | Email | Subject with the status and the failed stage(s). A coloured status banner, then a table with the run, OIM, theme, **repository, branch and commit as links** (the branch and the commit open the page of the tested code on GitHub or GitLab), and the pipeline link; the failed job(s) as links to their GitLab page, each with the error its job recorded (for example the checkout error), the failed SVT steps with their error line and the jobs that did not run; buttons to open the pipeline, browse the report and download the artifacts; the job table and the SVT sections. A plain-text version is included for clients that do not show HTML. When the pipeline failed before any SVT step ran, the mail says so: there is no run, no commit, no SVT sections table, no report button and no attachment. Otherwise the SVT HTML report is attached (gzip above 5 MB) |
 | The OIM | `test/system_test/reports/<run_id>/` as for a run by hand |
 
-**Retry and the summary:** GitLab does not run a job again that already ran, so after you retry
-a failed stage the old `summary` (and its email) would stay failed. The last job to end after the
-summary ran therefore asks GitLab to run `summary` again (it does nothing while another job of the
-pipeline is unfinished, and never before the summary ran). It uses the job token; if this GitLab
-refuses it (the log says `the summary job could not be started again (HTTP ...)`), give a project
-access token with the `api` scope as the masked, protected CI/CD variable `SVT_API_TOKEN`, or
-retry `summary` by hand once the stages have ended.
+**Retry and the verdict:** GitLab does not run a job again that already ran, so after you retry
+a failed stage the old `theme_result` (the theme's verdict) and `summary` (the report and the
+email) would stay failed. The last job to end therefore asks GitLab to run the next verdict job
+again, and nothing happens while another job of that pipeline is unfinished or before the verdict
+job ran: the last stage job of a theme pipeline retries that pipeline's `theme_result`;
+`theme_result`, when it ends, retries the `summary` of the cluster pipeline; in the cluster
+pipeline the last job to end retries `summary`. GitLab usually refuses a retry with the job token
+(the log says `the ... job could not be started again (HTTP ...)`), so give a project access token
+with the `api` scope as the masked, protected CI/CD variable `SVT_API_TOKEN`, or retry
+`theme_result` and `summary` by hand once the stages have ended.
 
 **When a stage fails:** if it is a hard stage (`preflight`, `initialization`,
 `prepare_build_stream`) the pipeline stops at it (the later stages do not run); if it is a soft
