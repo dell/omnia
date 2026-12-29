@@ -200,6 +200,16 @@ KUBERNETES_HAPROXY_RELOAD_WINDOW_SECONDS = 120
 KUBERNETES_HAPROXY_INVALID_BOOT_OBSERVE_SECONDS = 90
 KUBERNETES_HAPROXY_CONFIG_BACKUP = "/root/.omnia_fvt_haproxy.cfg.original"
 # Static pod hostPath directory that holds the shared haproxy.cfg.
+# Telemetry's vmagent pods also run a container named config-reloader, so every HAProxy
+# container lookup is scoped to the HAProxy static pod. P stays empty when that pod is absent.
+_HAPROXY_POD_PROBE = (
+    "P=$(crictl pods --name '^haproxy-apiserver-' --namespace kube-system --state Ready -q "
+    "| head -1)"
+)
+_HAPROXY_CONTAINER_IN_POD = (
+    "$([ -n \"$P\" ] && crictl ps %s--pod \"$P\" --name '^%s$' -q | head -1)"
+)
+
 _HAPROXY_CONFIG_DIR_PROBE = (
     "D=$(awk '/hostPath:/{f=1} f&&/^ *path:/{print $2; exit}' "
     "/etc/kubernetes/manifests/haproxy-apiserver.yaml)"
@@ -432,7 +442,8 @@ PXEBOOT_COMMANDS: dict[str, str] = {
             f"{KUBERNETES_HAPROXY_MANIFEST})",
             "echo config_dir=$D",
             "echo config_md5=$(md5sum < \"$D/haproxy.cfg\" | cut -d' ' -f1)",
-            "C=$(crictl ps --name '^haproxy$' -q | head -1)",
+            _HAPROXY_POD_PROBE,
+            "C=" + _HAPROXY_CONTAINER_IN_POD % ("", "haproxy"),
             "if [ -n \"$C\" ] && crictl exec \"$C\" haproxy -c -f /etc/haproxy/haproxy.cfg "
             ">/dev/null 2>&1; then echo config_valid=ok; else echo config_valid=failed; fi",
             f"echo {KUBERNETES_HAPROXY_CONFIG_SEPARATOR}",
@@ -446,9 +457,10 @@ PXEBOOT_COMMANDS: dict[str, str] = {
             f"D=$(awk '/hostPath:/{{f=1}} f&&/^ *path:/{{print $2; exit}}' "
             f"{KUBERNETES_HAPROXY_MANIFEST})",
             "echo config_md5=$(md5sum < \"$D/haproxy.cfg\" | cut -d' ' -f1)",
-            "echo haproxy=$(crictl ps --name '^haproxy$' -q | grep -q . "
-            "&& echo running || echo missing)",
-            "R=$(crictl ps --name '^config-reloader$' -q | head -1)",
+            _HAPROXY_POD_PROBE,
+            "H=" + _HAPROXY_CONTAINER_IN_POD % ("", "haproxy"),
+            "echo haproxy=$([ -n \"$H\" ] && echo running || echo missing)",
+            "R=" + _HAPROXY_CONTAINER_IN_POD % ("", "config-reloader"),
             "echo reloader=$([ -n \"$R\" ] && echo running || echo missing)",
             "echo reloader_last=$([ -n \"$R\" ] && crictl logs --tail 50 \"$R\" 2>&1 "
             "| grep -E 'watching|reloaded|invalid|failed' | tail -1)",
@@ -471,7 +483,8 @@ PXEBOOT_COMMANDS: dict[str, str] = {
     ),
     "kubernetes_haproxy_backend_state": "; ".join(
         [
-            "C=$(crictl ps --name '^haproxy$' -q | head -1)",
+            _HAPROXY_POD_PROBE,
+            "C=" + _HAPROXY_CONTAINER_IN_POD % ("", "haproxy"),
             "[ -n \"$C\" ] && crictl logs --tail 500 \"$C\" 2>&1 "
             "| grep -F 'Server apiservers/%s is ' | tail -1",
         ]
@@ -500,10 +513,14 @@ PXEBOOT_COMMANDS: dict[str, str] = {
         f"&& rm -f {KUBERNETES_HAPROXY_CONFIG_BACKUP}"
     ),
     "kubernetes_haproxy_container_state": (
-        "C=$(crictl ps -a --name '^haproxy$' -q | head -1); "
+        f"{_HAPROXY_POD_PROBE}; "
+        "C=" + _HAPROXY_CONTAINER_IN_POD % ("-a ", "haproxy") + "; "
         "[ -n \"$C\" ] && crictl inspect -o go-template --template '{{.status.state}}' \"$C\""
     ),
-    "kubernetes_haproxy_container_id": "crictl ps --name '^haproxy$' -q | head -1",
+    "kubernetes_haproxy_container_id": (
+        f"{_HAPROXY_POD_PROBE}; "
+        "[ -n \"$P\" ] && crictl ps --pod \"$P\" --name '^haproxy$' -q | head -1"
+    ),
     "kubernetes_storage_classes": (
         "KUBECONFIG=/etc/kubernetes/admin.conf kubectl get storageclass -o json"
     ),
