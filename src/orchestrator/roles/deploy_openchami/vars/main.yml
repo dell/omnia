@@ -118,6 +118,7 @@ openchami_internal_ca_host_file: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.p
 # and makes it unreadable to acme-register/acme-deploy/coredns, which mount it too.
 openchami_internal_ca_copy: "{{ openchami_dir }}/internal-ca/ca-bundle.pem"
 openchami_internal_ca_file: "{{ ca_cert_path }}"
+openchami_profile_override: /etc/profile.d/zz-omnia-openchami-issuer.sh
 openchami_internal_tls_gateway: haproxy
 openchami_internal_tls_clients:
   - smd

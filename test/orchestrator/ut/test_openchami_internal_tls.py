@@ -151,3 +151,13 @@ def test_internal_tls_dropins_give_clients_ca_and_gateway_host():
     assert {"smd", "tokensmith", "boot-service", "metadata-service"} <= set(cfg["openchami_internal_tls_clients"])
     remove = next(t for t in tasks if t["name"].startswith("Remove internal TLS"))
     assert remove["ansible.builtin.file"]["state"] == "absent"
+
+
+def test_gen_access_token_override_signs_with_the_configured_issuer():
+    """The RPM helper omits --issuer; the override passes tokensmith_issuer so SMD accepts locally minted tokens."""
+    tasks = yaml.safe_load((_ROLE / "tasks" / "configs" / "internal_tls.yml").read_text(encoding="utf-8"))
+    task = next(t for t in tasks if t["name"].startswith("Install gen_access_token override"))
+    body = task["ansible.builtin.copy"]["content"]
+    assert "gen_access_token()" in body and "--issuer '{{ tokensmith_issuer }}'" in body
+    cfg = yaml.safe_load((_ROLE / "vars" / "main.yml").read_text(encoding="utf-8"))
+    assert cfg["openchami_profile_override"] > "/etc/profile.d/openchami.sh"

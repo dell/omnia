@@ -89,3 +89,36 @@
     path: "{{ openchami_quadlet_override_dir }}/{{ openchami_internal_tls_gateway }}.container.d/98-omnia-internal-tls.conf"
     state: absent
   when: not (openchami_internal_tls_enabled | bool)
+
+# The RPM's gen_access_token runs "tokensmith user-token create" without --issuer,
+# so the CLI signs tokens with its built-in default (http://tokensmith:8080) and
+# SMD rejects them (issuer_mismatch) once the issuer changes. Redefine the function
+# (this file sorts after openchami.sh) so locally minted tokens carry the same
+# issuer as TOKENSMITH_ISSUER / SMD_AUTH_ISSUER.
+- name: Install gen_access_token override that signs with the configured issuer
+  ansible.builtin.copy:
+    dest: "{{ openchami_profile_override }}"
+    mode: "{{ file_perm_rw }}"
+    content: |
+      # Managed by Omnia: mint admin tokens with the configured Tokensmith issuer.
+      gen_access_token() {
+          ${CONTAINER_CMD:-docker} exec tokensmith \
+              /bin/sh \
+              -c \
+              "/usr/local/bin/tokensmith \
+                  user-token \
+                  create \
+                  --audience smd \
+                  --key-file /tokensmith/data/keys/private.pem \
+                  --subject 'admin@example.com' \
+                  --scopes 'admin' \
+                  --issuer '{{ tokensmith_issuer }}' \
+                  --enable-local-user-mint"
+      }
+  when: openchami_internal_tls_enabled | bool
+
+- name: Remove the gen_access_token override when internal TLS is disabled
+  ansible.builtin.file:
+    path: "{{ openchami_profile_override }}"
+    state: absent
+  when: not (openchami_internal_tls_enabled | bool)
