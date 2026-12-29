@@ -1,0 +1,140 @@
+---
+# Internal service-to-service TLS: every OpenCHAMI client container reaches SMD and
+# Tokensmith through the HAProxy TLS gateway and verifies it with the host CA
+# bundle. Implemented as quadlet drop-ins so the RPM-owned *.container files stay
+# untouched. Drop-ins are removed when openchami_internal_tls_enabled is false.
+
+- name: Verify the CA bundle used to verify the gateway exists on the host
+  ansible.builtin.stat:
+    path: "{{ openchami_internal_ca_host_file }}"
+  register: _internal_ca_stat
+  when: openchami_internal_tls_enabled | bool
+
+- name: Fail when the CA bundle is missing
+  ansible.builtin.assert:
+    that: _internal_ca_stat.stat.exists
+    fail_msg: "{{ openchami_internal_ca_host_file }} is missing; the gateway certificate cannot be verified."
+    quiet: true
+  when: openchami_internal_tls_enabled | bool
+
+- name: Create the directory for the internal CA bundle copy
+  ansible.builtin.file:
+    path: "{{ openchami_internal_ca_copy | dirname }}"
+    state: directory
+    mode: "{{ file_perm_rwx }}"
+  when: openchami_internal_tls_enabled | bool
+
+- name: Copy the CA bundle for the TLS clients (kept in sync with the host bundle)
+  ansible.builtin.copy:
+    src: "{{ openchami_internal_ca_host_file }}"
+    dest: "{{ openchami_internal_ca_copy }}"
+    remote_src: true
+    mode: "{{ file_perm_rw }}"
+  register: _internal_ca_copy
+  when: openchami_internal_tls_enabled | bool
+
+- name: Create quadlet drop-in directories for the TLS clients
+  ansible.builtin.file:
+    path: "{{ openchami_quadlet_override_dir }}/{{ item }}.container.d"
+    state: directory
+    mode: "{{ file_perm_rwx }}"
+  loop: "{{ openchami_internal_tls_clients }}"
+  when: openchami_internal_tls_enabled | bool
+
+- name: Install internal TLS client drop-ins (CA bundle)
+  ansible.builtin.copy:
+    dest: "{{ openchami_quadlet_override_dir }}/{{ item }}.container.d/98-omnia-internal-tls.conf"
+    mode: "{{ file_perm_rw }}"
+    content: |
+      # Managed by Omnia: trust the CA that signed the HAProxy gateway certificate.
+      # The host /etc/hosts maps the FQDN to the host IP, which the Internal=True
+      # network cannot reach; use the image hosts file so the HAProxy alias resolves.
+      [Container]
+      PodmanArgs=--hosts-file=image
+      Volume={{ openchami_internal_ca_copy }}:{{ openchami_internal_ca_file }}:ro,z
+      Environment=SSL_CERT_FILE={{ openchami_internal_ca_file }}
+  loop: "{{ openchami_internal_tls_clients }}"
+  register: _internal_tls_dropins
+  when: openchami_internal_tls_enabled | bool
+
+- name: Remove internal TLS client drop-ins when internal TLS is disabled
+  ansible.builtin.file:
+    path: "{{ openchami_quadlet_override_dir }}/{{ item }}.container.d/98-omnia-internal-tls.conf"
+    state: absent
+  loop: "{{ openchami_internal_tls_clients }}"
+  register: _internal_tls_dropins_removed
+  when: not (openchami_internal_tls_enabled | bool)
+
+- name: Ensure the HAProxy quadlet drop-in directory exists
+  ansible.builtin.file:
+    path: "{{ openchami_quadlet_override_dir }}/{{ openchami_internal_tls_gateway }}.container.d"
+    state: directory
+    mode: "{{ file_perm_rwx }}"
+
+# HAProxy answers to the cluster FQDN on the Internal=True openchami-internal
+# network, so the https URLs resolve (aardvark-dns) without any host-IP route.
+- name: Install the HAProxy gateway network alias drop-in
+  ansible.builtin.copy:
+    dest: "{{ openchami_quadlet_override_dir }}/{{ openchami_internal_tls_gateway }}.container.d/98-omnia-internal-tls.conf"
+    mode: "{{ file_perm_rw }}"
+    content: |
+      # Managed by Omnia: internal clients reach the TLS gateway by the cluster FQDN.
+      [Container]
+      NetworkAlias={{ openchami_gateway_fqdn }}
+  register: _internal_tls_gateway_dropin
+  when: openchami_internal_tls_enabled | bool
+
+- name: Remove the HAProxy gateway network alias drop-in when internal TLS is disabled
+  ansible.builtin.file:
+    path: "{{ openchami_quadlet_override_dir }}/{{ openchami_internal_tls_gateway }}.container.d/98-omnia-internal-tls.conf"
+    state: absent
+  when: not (openchami_internal_tls_enabled | bool)
+
+# The RPM's gen_access_token runs "tokensmith user-token create" without --issuer,
+# so the CLI signs tokens with its built-in default (http://tokensmith:8080) and
+# SMD rejects them (issuer_mismatch) once the issuer changes. Redefine the function
+# (this file sorts after openchami.sh) so locally minted tokens carry the same
+# issuer as TOKENSMITH_ISSUER / SMD_AUTH_ISSUER.
+- name: Read the RPM helper script that gen_access_token is copied from
+  ansible.builtin.stat:
+    path: "{{ openchami_helper_script }}"
+    checksum_algorithm: sha256
+  register: _openchami_helper_stat
+  when: openchami_internal_tls_enabled | bool
+
+- name: Fail when the RPM helper differs from the version the override was copied from
+  ansible.builtin.assert:
+    that:
+      - _openchami_helper_stat.stat.exists
+      - _openchami_helper_stat.stat.checksum == openchami_helper_sha256
+    fail_msg: "{{ openchami_helper_changed_msg }}"
+    quiet: true
+  when: openchami_internal_tls_enabled | bool
+
+- name: Install gen_access_token override that signs with the configured issuer
+  ansible.builtin.copy:
+    dest: "{{ openchami_profile_override }}"
+    mode: "{{ file_perm_rw }}"
+    content: |
+      # Managed by Omnia: mint admin tokens with the configured Tokensmith issuer.
+      gen_access_token() {
+          ${CONTAINER_CMD:-docker} exec tokensmith \
+              /bin/sh \
+              -c \
+              "/usr/local/bin/tokensmith \
+                  user-token \
+                  create \
+                  --audience smd \
+                  --key-file /tokensmith/data/keys/private.pem \
+                  --subject 'admin@example.com' \
+                  --scopes 'admin' \
+                  --issuer '{{ tokensmith_issuer }}' \
+                  --enable-local-user-mint"
+      }
+  when: openchami_internal_tls_enabled | bool
+
+- name: Remove the gen_access_token override when internal TLS is disabled
+  ansible.builtin.file:
+    path: "{{ openchami_profile_override }}"
+    state: absent
+  when: not (openchami_internal_tls_enabled | bool)

@@ -41,9 +41,31 @@ OpenCHAMI package, so the packaged daily interval remains authoritative. The
 
 ## Role Variables
 
-See `vars/main.yml`; this role has no `defaults/main.yml`. Key internal values
+`defaults/main.yml` holds the overridable switch `openchami_internal_tls_enabled`
+(default `true`); see `vars/main.yml` for the rest. Key internal values
 cover the OpenCHAMI shared/configuration paths, package version, service ports,
 container images, certificate paths, and readiness retry settings.
+
+### Internal service-to-service TLS
+
+With `openchami_internal_tls_enabled: true` (set it to `false` in inventory,
+group_vars, play vars or `-e` to roll back) the role:
+
+- renders `SMD_JWKS_URL`, `SMD_AUTH_ISSUER`, `SMD_URL`, `HSM_URL`,
+  `TOKENSMITH_ISSUER`, `TOKENSMITH_URL` and the boot/metadata-service URLs from
+  `smd_url` / `tokensmith_url` / `tokensmith_issuer` (the HAProxy gateway,
+  `https://<cluster fqdn>`); `tokensmith_oidc_provider` stays overridable;
+- aliases HAProxy as the cluster FQDN on the `Internal=True` openchami-internal
+  network and gives smd, tokensmith, boot-service and metadata-service
+  `--hosts-file=image` plus a read-only `:z` mount of a private copy of the host CA
+  bundle (`/etc/openchami/internal-ca/ca-bundle.pem`, never the system bundle);
+- installs `/etc/profile.d/zz-omnia-openchami-issuer.sh`, a copy of the RPM
+  `gen_access_token` that adds `--issuer`; the deploy fails if
+  `/etc/profile.d/openchami.sh` no longer matches RPM 0.2.1
+  (`openchami_helper_sha256`).
+
+Changing the issuer invalidates tokens issued earlier; token consumers are
+restarted in the same run.
 
 ## Dependencies
 
