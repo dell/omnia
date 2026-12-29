@@ -536,6 +536,14 @@ ufm_configuration:
   # Default: "basic"
   auth_mode: "basic"
 
+  # Maximum scrape response size for UFM Prometheus metrics
+  # Overrides the default shared vmagent limit (16MB) for the UFM scrape job.
+  # Helpful for large fabrics where the uncompressed Prometheus response exceeds 16MB.
+  # Accepted values: size format with unit (e.g., "32MB", "64MB", "64MiB")
+  # Default: "" (empty — falls back to the shared vmagent maxScrapeSize of 16MB)
+  # Example: "64MB" or "64MiB"
+  max_scrape_size: ""
+
 # --------------------------------------------------------------------------
 # VAST Telemetry Configuration
 # --------------------------------------------------------------------------
