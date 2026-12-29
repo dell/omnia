@@ -29,6 +29,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -172,6 +173,21 @@ def test_missing_required_column_fails_naming_it(tmp_path):
     assert "missing the required column(s): HOSTNAME" in output
 
 
+@pytest.mark.parametrize(("value", "label"), [
+    ("fd00::43", "an IPv6 address"),
+    ("not-an-ip", "a malformed value"),
+    ("", "an empty value"),
+])
+def test_invalid_csv_admin_address_fails_naming_the_node_and_value(tmp_path, value, label):
+    rows = [CANONICAL_ROWS[0].replace("172.16.107.43", value), CANONICAL_ROWS[1]]
+    code, output, result = run_parser(tmp_path, "pxe.csv", csv_text(CANONICAL_HEADER, rows))
+    assert code != 0 and result is None, label
+    assert "column 'ADMIN_IPV4' must hold an IPv4 address" in output
+    assert f"slurm-ctl1='{value}'" in output
+    assert "pxe.csv" in output
+    assert "Add Slurm controller as dynamic host" not in output
+
+
 # --- YAML (TC-UT-002) --------------------------------------------------------
 
 
@@ -227,6 +243,15 @@ def test_yaml_without_nodes_fails(tmp_path):
     assert "has no 'nodes' list" in output
 
 
+def test_yaml_node_without_name_or_group_fails_naming_its_position(tmp_path):
+    complete = node("slurm-node1", COMPUTE, [("management", "172.16.107.44")])
+    no_name = node("", CONTROL, [("management", "172.16.107.43")])
+    del no_name["name"]
+    code, output, result = run_parser(tmp_path, "nodes_slurm.yaml", nodes_yaml(complete, no_name))
+    assert code != 0 and result is None
+    assert "node(s) at position(s) 2 of the 'nodes' list have no 'name' or no 'group'" in output
+
+
 # --- scale -------------------------------------------------------------------
 
 
@@ -235,5 +260,8 @@ def test_two_thousand_nodes_parse_quickly(tmp_path):
         f"slurm_node_x86_64,g,T{i},,slurm-n{i},cc:cc,172.16.{i // 250}.{i % 250 + 1},dd:dd,10.0.0.1,,,,fd00::{i},fd00:10::{i},x{i}"
         for i in range(1999)
     ]
+    started = time.monotonic()
     code, _, result = run_parser(tmp_path, "pxe.csv", csv_text(CANONICAL_HEADER, rows))
+    elapsed = time.monotonic() - started
     assert code == 0 and len(result["map"]) == 2000
+    assert elapsed < 10, f"parsing 2,000 nodes took {elapsed:.1f}s, the budget is 10s (NFR-1)"

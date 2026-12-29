@@ -53,8 +53,8 @@ The PXE/node mapping file auto-detects format based on file extension (.csv = CS
 
 Only the Slurm controller (the first `slurm_control_node_*` node) is used; its hostname and IPv4 address come from the mapping file. IPv6 values are never used.
 
-- **CSV** - columns are read by name. The admin address is the `ADMIN_IPV4` column; the deprecated `ADMIN_IP` column is accepted for one release (with a deprecation warning). A header with both `ADMIN_IP` and `ADMIN_IPV4` fails, naming both columns. A header with neither fails, naming the file and the columns found. `HOSTNAME` and `FUNCTIONAL_GROUP_NAME` are required. `ADMIN_IPV6`, `BMC_*` and `IB_*` columns are ignored, and a file without the IPv6 columns works.
-- **YAML (`nodes_slurm.yaml`)** - the admin address is the entry of `ip_addrs` whose `network` is `management`; when no such entry exists, the first IPv4 address of the node is used. `admin_ipv6` entries are ignored. A node without any IPv4 address fails, naming the node.
+- **CSV** - columns are read by name. The admin address is the `ADMIN_IPV4` column; the deprecated `ADMIN_IP` column is accepted for one release (with a deprecation warning). A header with both `ADMIN_IP` and `ADMIN_IPV4` fails, naming both columns. A header with neither fails, naming the file and the columns found. `HOSTNAME` and `FUNCTIONAL_GROUP_NAME` are required. `ADMIN_IPV6`, `BMC_*` and `IB_*` columns are ignored, and a file without the IPv6 columns works. The admin address of every node must be a valid IPv4 address; an IPv6, malformed or empty value fails, naming the file, the column, the node and the value.
+- **YAML (`nodes_slurm.yaml`)** - the admin address is the entry of `ip_addrs` whose `network` is `management`; when no such entry exists, the first IPv4 address of the node is used. `admin_ipv6` entries are ignored. A node without any IPv4 address fails, naming the node. A node without `name` or `group` fails, naming its position in the list.
 
 All checks run before any backup, cleanup or rollback step, so a failure leaves the Slurm configuration unchanged.
 

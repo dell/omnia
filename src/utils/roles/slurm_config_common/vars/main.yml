@@ -49,6 +49,13 @@ pxe_mapping_admin_deprecated_msg: >-
 pxe_mapping_yaml_nodes_missing_msg: >-
   PXE mapping file {{ pxe_mapping_path_effective }} has no 'nodes' list. No Slurm configuration was changed.
 pxe_mapping_node_no_ipv4_msg: >-
-  PXE mapping file {{ pxe_mapping_path_effective }}: node(s) {{ _pxe_nodes_without_ipv4 | join(', ') }}
+  PXE mapping file {{ pxe_mapping_path_effective }}: node(s) {{ _pxe_nodes_without_ipv4 | map(attribute='name') | join(', ') }}
   have no IPv4 admin address (address name '{{ pxe_yaml_admin_address_name }}' or any IPv4 address).
   An IPv4 admin address is required. No Slurm configuration was changed.
+pxe_mapping_node_invalid_ipv4_msg: >-
+  PXE mapping file {{ pxe_mapping_path_effective }}: column '{{ _pxe_csv_admin_column }}' must hold an IPv4 address
+  for every node. Invalid value(s): {% for n in _pxe_nodes_without_ipv4 %}{{ n.name }}='{{ n.ip }}'{{ ', ' if not loop.last else '' }}{% endfor %}.
+  No Slurm configuration was changed.
+pxe_mapping_yaml_node_incomplete_msg: >-
+  PXE mapping file {{ pxe_mapping_path_effective }}: node(s) at position(s) {{ _pxe_yaml_incomplete_nodes | join(', ') }}
+  of the 'nodes' list have no 'name' or no 'group'. No Slurm configuration was changed.

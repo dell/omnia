@@ -59,6 +59,25 @@
     - pxe_mapping_format == 'yaml'
     - pxe_mapping_yaml.nodes is not defined or pxe_mapping_yaml.nodes is not sequence
 
+- name: Find YAML nodes without a name or group
+  ansible.builtin.set_fact:
+    _pxe_yaml_incomplete_nodes: >-
+      {%- set out = [] -%}
+      {%- for node in pxe_mapping_yaml.nodes -%}
+        {%- if node is not mapping or not (node.name | default('', true)) or not (node.group | default('', true)) -%}
+          {%- set _ = out.append(loop.index) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+  when: pxe_mapping_format == 'yaml'
+
+- name: Fail if a YAML node has no name or group
+  ansible.builtin.fail:
+    msg: "{{ pxe_mapping_yaml_node_incomplete_msg }}"
+  when:
+    - pxe_mapping_format == 'yaml'
+    - _pxe_yaml_incomplete_nodes | length > 0
+
 - name: Select the IPv4 admin address of every node from YAML
   ansible.builtin.set_fact:
     _pxe_nodes: >-
@@ -127,27 +146,37 @@
     - pxe_mapping_format == 'csv'
     - "'ADMIN_IP' in _pxe_csv_columns"
 
+- name: Select the CSV admin address column
+  ansible.builtin.set_fact:
+    _pxe_csv_admin_column: "{{ 'ADMIN_IPV4' if 'ADMIN_IPV4' in _pxe_csv_columns else 'ADMIN_IP' }}"
+  when: pxe_mapping_format == 'csv'
+
 - name: Select the IPv4 admin address of every node from CSV
   ansible.builtin.set_fact:
     _pxe_nodes: >-
-      {%- set col = 'ADMIN_IPV4' if 'ADMIN_IPV4' in _pxe_csv_columns else 'ADMIN_IP' -%}
       {%- set out = [] -%}
       {%- for row in _pxe_mapping_csv.list -%}
-        {%- set _ = out.append({'name': row.HOSTNAME, 'group': row.FUNCTIONAL_GROUP_NAME, 'ip': row[col]}) -%}
+        {%- set _ = out.append({'name': row.HOSTNAME, 'group': row.FUNCTIONAL_GROUP_NAME,
+                                'ip': (row[_pxe_csv_admin_column] | default('', true) | trim)}) -%}
       {%- endfor -%}
       {{ out }}
   when: pxe_mapping_format == 'csv'
 
 # --- Common: build the maps ---------------------------------------------
 
-- name: Fail if a node has no IPv4 admin address
+- name: Find nodes without a valid IPv4 admin address
   ansible.builtin.set_fact:
-    _pxe_nodes_without_ipv4: "{{ _pxe_nodes | selectattr('ip', 'equalto', '') | map(attribute='name') | list }}"
+    _pxe_nodes_without_ipv4: "{{ _pxe_nodes | rejectattr('ip', 'match', pxe_ipv4_pattern) | list }}"
 
-- name: Report nodes without an IPv4 admin address
+- name: Fail if a YAML node has no IPv4 admin address
   ansible.builtin.fail:
     msg: "{{ pxe_mapping_node_no_ipv4_msg }}"
   when: _pxe_nodes_without_ipv4 | length > 0 and pxe_mapping_format == 'yaml'
+
+- name: Fail if a CSV node has no valid IPv4 admin address
+  ansible.builtin.fail:
+    msg: "{{ pxe_mapping_node_invalid_ipv4_msg }}"
+  when: _pxe_nodes_without_ipv4 | length > 0 and pxe_mapping_format == 'csv'
 
 - name: Build IP-to-name mapping
   ansible.builtin.set_fact:
