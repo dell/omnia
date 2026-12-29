@@ -25,14 +25,13 @@
   loop: "{{ openchami_internal_tls_clients }}"
   when: openchami_internal_tls_enabled | bool
 
-- name: Install internal TLS client drop-ins (gateway host entry and CA bundle)
+- name: Install internal TLS client drop-ins (CA bundle)
   ansible.builtin.copy:
     dest: "{{ openchami_quadlet_override_dir }}/{{ item }}.container.d/98-omnia-internal-tls.conf"
     mode: "{{ file_perm_rw }}"
     content: |
-      # Managed by Omnia: reach SMD/Tokensmith through the HAProxy TLS gateway.
+      # Managed by Omnia: trust the CA that signed the HAProxy gateway certificate.
       [Container]
-      PodmanArgs=--add-host='{{ openchami_gateway_fqdn }}:{{ cluster_boot_ip }}'
       Volume={{ openchami_internal_ca_host_file }}:{{ openchami_internal_ca_file }}:ro,Z
       Environment=SSL_CERT_FILE={{ openchami_internal_ca_file }}
   loop: "{{ openchami_internal_tls_clients }}"
@@ -45,4 +44,29 @@
     state: absent
   loop: "{{ openchami_internal_tls_clients }}"
   register: _internal_tls_dropins_removed
+  when: not (openchami_internal_tls_enabled | bool)
+
+- name: Ensure the HAProxy quadlet drop-in directory exists
+  ansible.builtin.file:
+    path: "{{ openchami_quadlet_override_dir }}/{{ openchami_internal_tls_gateway }}.container.d"
+    state: directory
+    mode: "{{ file_perm_rwx }}"
+
+# HAProxy answers to the cluster FQDN on the Internal=True openchami-internal
+# network, so the https URLs resolve (aardvark-dns) without any host-IP route.
+- name: Install the HAProxy gateway network alias drop-in
+  ansible.builtin.copy:
+    dest: "{{ openchami_quadlet_override_dir }}/{{ openchami_internal_tls_gateway }}.container.d/98-omnia-internal-tls.conf"
+    mode: "{{ file_perm_rw }}"
+    content: |
+      # Managed by Omnia: internal clients reach the TLS gateway by the cluster FQDN.
+      [Container]
+      NetworkAlias={{ openchami_gateway_fqdn }}
+  register: _internal_tls_gateway_dropin
+  when: openchami_internal_tls_enabled | bool
+
+- name: Remove the HAProxy gateway network alias drop-in when internal TLS is disabled
+  ansible.builtin.file:
+    path: "{{ openchami_quadlet_override_dir }}/{{ openchami_internal_tls_gateway }}.container.d/98-omnia-internal-tls.conf"
+    state: absent
   when: not (openchami_internal_tls_enabled | bool)

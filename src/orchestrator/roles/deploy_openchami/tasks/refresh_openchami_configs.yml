@@ -153,4 +153,5 @@
     coredhcp_config_result.changed or coredns_config_result.changed or
     haproxy_config_result.changed or service_url_config_result.changed or
     (_internal_tls_dropins.changed | default(false)) or
+    (_internal_tls_gateway_dropin.changed | default(false)) or
     (_internal_tls_dropins_removed.changed | default(false))
