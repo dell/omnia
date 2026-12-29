@@ -60,7 +60,9 @@ _JOIN_CREDENTIAL_PATTERN = re.compile(
 )
 _JINJA_EXPRESSION = re.compile(r"\{\{.*?\}\}", re.DOTALL)
 _CREDENTIAL_NAME = re.compile(r"(?i)\w*(password|passwd|secret|api_key|private_key|token)\w*")
-_NON_SECRET_NAME = re.compile(r"(?i)(_(ttl|msg|path|file|vaultname|stat)$|^passwordless)")
+_NON_SECRET_NAME = re.compile(r"(?i)(_(ttl|msg|path|file|vaultname|stat)$|^passwordless|tokensmith)")
+# The token sits in the registered result, outside any Jinja expression.
+_REGISTER_NAME = re.compile(r"(?m)^\s*register:\s*(\w+)")
 # Reviewed exceptions: (role task file suffix, task name) -> why the task needs no no_log.
 _MASKED = "the credential goes only to a module parameter declared no_log"
 _KEY_NAME = "cred_field.password is the credential key name, not its value"
@@ -83,6 +85,9 @@ _NO_LOG_PATTERN = re.compile(r'no_log:\s*true', re.IGNORECASE)
 def _task_handles_credential(block: str) -> bool:
     """True when an Ansible task block runs a join command or references a credential value."""
     if _JOIN_CREDENTIAL_PATTERN.search(block):
+        return True
+    if any("token" in name.lower() and not _NON_SECRET_NAME.search(name)
+           for name in _REGISTER_NAME.findall(block)):
         return True
     return any(not _NON_SECRET_NAME.search(name.group(0))
                for expr in _JINJA_EXPRESSION.findall(block)
@@ -246,7 +251,7 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
             # SERVICE_TAG must be alphanumeric (product validator)
             cols[2], cols[4] = f"NFT{seq:04d}", f"nft-scale-{seq:04d}"
             cols[5] = f"02:00:00:00:{seq >> 8 & 0xff:02x}:{seq & 0xff:02x}"
-            cols[6], cols[10], cols[11] = pool.pop(0), "", ""
+            cols[6], cols[7], cols[8], cols[10], cols[11] = pool.pop(0), "", "", "", ""
             extra_b.append(",".join(cols))
     if len(extra_b) + len(data_lines) < target_b:
         failures.append("(b) not enough free admin-subnet addresses to build the scale mapping")
@@ -515,7 +520,7 @@ def _source_root() -> str:
     from omnia_auto import is_local_execution, load_test_config  # pylint: disable=import-outside-toplevel
     from omnia_auto.vars.common_vars import get_module_root, get_setting  # pylint: disable=import-outside-toplevel
     if not is_local_execution():
-        return str(load_test_config().get("clone_path") or "").rstrip("/")
+        return str(load_test_config().get("clone_path") or "/root/omnia").rstrip("/")
     return get_setting("repository_root") or os.path.dirname(os.path.dirname(get_module_root()))
 
 

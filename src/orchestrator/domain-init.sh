@@ -315,7 +315,9 @@ create_runtime_directories() {
     # (top-level and playbooks/*/ansible.cfg) before the chmod.
     local log_file
     while IFS= read -r log_file; do
-        if [[ "$log_file" == "${ansible_log_dir}/"* ]]; then touch "$log_file"; fi
+        if [[ "$log_file" == "${ansible_log_dir}/"* && ! -e "$log_file" ]]; then
+            install -m 0640 /dev/null "$log_file"
+        fi
     done < <(sed -n 's/^log_path[[:space:]]*=[[:space:]]*//p' \
         "$SCRIPT_DIR"/ansible.cfg "$SCRIPT_DIR"/playbooks/ansible.cfg "$SCRIPT_DIR"/playbooks/*/ansible.cfg 2>/dev/null)
     find "$ansible_log_dir" -maxdepth 1 -type f -name '*.log*' -exec chmod 0640 {} +

@@ -408,6 +408,7 @@
       retries: 3
       delay: 5
       until: retry_token_result.rc == 0 and retry_token_result.stdout not in ["", "null"]
+      no_log: true
 
     - name: Update ochami_env with refreshed token for retry
       ansible.builtin.set_fact:

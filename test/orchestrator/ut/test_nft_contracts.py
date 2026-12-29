@@ -73,7 +73,7 @@ def test_persistent_change_count_requires_ansible_recap():
 
 
 def test_no_log_scan_flags_credential_tasks_without_no_log():
-    """ORCH_UT_659: TC-NFT-007 flags join, password, secret and token values that lack no_log."""
+    """ORCH_UT_683: TC-NFT-007 flags join, password, secret and token values that lack no_log."""
     from library.functions import multi_subnet_nft_func as nft  # pylint: disable=import-outside-toplevel
     tasks = "\n".join([
         "- name: Join worker", "  ansible.builtin.command: kubeadm join --token abc",
@@ -82,18 +82,22 @@ def test_no_log_scan_flags_credential_tasks_without_no_log():
         "      Authorization: \"Bearer {{ openchami_access_token }}\"",
         "- name: Write key", "  ansible.builtin.lineinfile:",
         "    line: \"{{ lookup('password', '/dev/null length=32') }}\"",
+        "- name: Refresh token", "  ansible.builtin.command: gen_access_token",
+        "  register: retry_token_result",
+        "- name: Check tokensmith", "  ansible.builtin.command: systemctl is-active tokensmith",
+        "  register: tokensmith_status",
         "- name: Use secret", "  ansible.builtin.debug:", "    msg: \"{{ api_secret }}\"", "  no_log: true",
         "- name: Describe only", "  ansible.builtin.debug:",
         "    msg: \"{{ k8s_bootstrap_token_ttl }} {{ ssh_private_key_path }} {{ token_fail_msg }}\"",
     ])
     violations, allowed = nft._no_log_violations("roles/x/tasks/main.yml", tasks)  # pylint: disable=protected-access
     names = [v.split("'")[1] for v in violations]
-    assert names == ["Join worker", "Set db password", "Call API", "Write key"]
+    assert names == ["Join worker", "Set db password", "Call API", "Write key", "Refresh token"]
     assert allowed == 0
 
 
 def test_no_log_scan_honours_reviewed_allow_list():
-    """ORCH_UT_660: a reviewed task passing its credential to a no_log parameter is not flagged."""
+    """ORCH_UT_684: a reviewed task passing its credential to a no_log parameter is not flagged."""
     from library.functions import multi_subnet_nft_func as nft  # pylint: disable=import-outside-toplevel
     task = ("- name: Set boot option from pxe\n  dellemc.openmanage.idrac_boot:\n"
             "    idrac_password: \"{{ bmc_password }}\"\n")
