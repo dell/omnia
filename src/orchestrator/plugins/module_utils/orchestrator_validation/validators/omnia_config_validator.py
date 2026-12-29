@@ -21,7 +21,7 @@ import os
 import subprocess
 from collections import Counter
 from logging import Logger
-from typing import Any
+from typing import Any, NamedTuple
 
 import yaml
 
@@ -348,41 +348,45 @@ def _check_network_canonical(
         )
 
 
-def external_range_entries(cluster: dict[str, Any]) -> list[tuple[str, Any]]:
-    """Return ``(field, address text)`` for every external address entry of a cluster.
+class ExternalEntry(NamedTuple):
+    """One address entry of ``pod_external_ip_ranges`` with the pool and network it belongs to."""
 
-    ``pod_external_ip_ranges`` lists named pools, each with several addresses. A missing list, a
-    pool that is not a mapping and a pool without addresses each give one entry with ``None`` so
-    that validation reports it.
+    field: str
+    address: Any
+    network: str | None
+    pool: str
+
+
+def external_range_entries(cluster: dict[str, Any]) -> list[ExternalEntry]:
+    """Return an ``ExternalEntry`` for every external address entry of a cluster.
+
+    ``pod_external_ip_ranges`` lists pools, each named after the network of ``network_spec.yml``
+    its addresses come from. ``field`` is ``pod_external_ip_ranges.<name>[i]``, ``network`` the
+    pool name (``None`` when the pool has no usable name) and ``pool`` the label of the pool. A
+    missing list, a pool that is not a mapping and a pool without addresses each give one entry
+    with an ``address`` of ``None`` so that validation reports it.
     """
     pools = cluster.get("pod_external_ip_ranges")
     if not isinstance(pools, list) or not pools:
-        return [("pod_external_ip_ranges", None)]
-    entries: list[tuple[str, Any]] = []
+        return [ExternalEntry("pod_external_ip_ranges", None, None, "pod_external_ip_ranges")]
+    entries: list[ExternalEntry] = []
     for index, pool in enumerate(pools):
         if not isinstance(pool, dict):
-            entries.append((f"pod_external_ip_ranges[{index + 1}]", None))
+            label = f"pod_external_ip_ranges[{index + 1}]"
+            entries.append(ExternalEntry(label, None, None, label))
             continue
-        label = f"pod_external_ip_ranges.{pool.get('name', index + 1)}"
+        name = pool.get("name")
+        label = f"pod_external_ip_ranges.{name if name not in (None, '') else index + 1}"
+        network = name if isinstance(name, str) and name else None
         addresses = pool.get("addresses")
         if not isinstance(addresses, list) or not addresses:
-            entries.append((label, None))
+            entries.append(ExternalEntry(label, None, network, label))
             continue
-        entries.extend((f"{label}[{position}]", address) for position, address in enumerate(addresses))
+        entries.extend(
+            ExternalEntry(f"{label}[{position}]", address, network, label)
+            for position, address in enumerate(addresses)
+        )
     return entries
-
-
-def external_pool_networks(cluster: dict[str, Any]) -> dict[str, str]:
-    """Return the network each pool is, keyed by the pool label of ``external_range_entries``.
-
-    The name of a pool is the name of the network of ``network_spec.yml`` its addresses come from.
-    """
-    pools = cluster.get("pod_external_ip_ranges")
-    result: dict[str, str] = {}
-    for index, pool in enumerate(pools if isinstance(pools, list) else []):
-        if isinstance(pool, dict) and isinstance(pool.get("name"), str):
-            result[f"pod_external_ip_ranges.{pool['name'] or index + 1}"] = pool["name"]
-    return result
 
 
 def _validate_k8s_networks(
@@ -407,13 +411,12 @@ def _validate_k8s_networks(
         pod_network = _strict_ipv4_network(
             cluster.get("k8s_pod_network_cidr")
         )
-        external_entries = [
-            (field, parse_ipv4_range_or_cidr(text))
-            for field, text in external_range_entries(cluster)
-        ]
-        pool_networks = external_pool_networks(cluster)
+        entries = external_range_entries(cluster)
+        external_entries = [(entry.field, parse_ipv4_range_or_cidr(entry.address)) for entry in entries]
         if declared_networks.get(ADMIN_NETWORK):
-            for pool_label, network_name in pool_networks.items():
+            for pool_label, network_name in {
+                entry.pool: entry.network for entry in entries if entry.network is not None
+            }.items():
                 if not declared_networks.get(network_name) and network_name not in address_spaces:
                     record_error(
                         errors,
@@ -426,11 +429,9 @@ def _validate_k8s_networks(
                             network_name == IB_NETWORK,
                         ),
                     )
-        for field, external_range in external_entries:
-            if not external_range or not declared_networks.get(ADMIN_NETWORK):
-                continue
-            network_name = pool_networks.get(field.split("[", 1)[0])
-            if network_name is None:
+        for entry, (_field, external_range) in zip(entries, external_entries):
+            network_name = entry.network
+            if not external_range or network_name is None or not declared_networks.get(ADMIN_NETWORK):
                 continue
             networks = declared_networks.get(network_name)
             if not networks and network_name in address_spaces:
@@ -450,13 +451,13 @@ def _validate_k8s_networks(
                     logger,
                     msg.omnia_external_pool_outside_networks_msg(
                         cluster_name,
-                        field,
+                        entry.field,
                         f"{external_range[0]}-{external_range[1]}",
                         network_name,
                         [str(network) for network in networks],
                     ),
                 )
-        _check_pool_settings(cluster_name, cluster, external_range_entries(cluster), errors, logger)
+        _check_pool_settings(cluster_name, cluster, entries, errors, logger)
         parsed_ranges: dict[str, AddressRange] = {}
         for field, parsed in (
             ("k8s_service_addresses", service_network),
@@ -523,12 +524,13 @@ def _validate_k8s_networks(
 def _check_pool_settings(
     cluster_name: str,
     cluster: dict[str, Any],
-    entries: list[tuple[str, Any]],
+    entries: list[ExternalEntry],
     errors: list[str],
     logger: Logger | None,
 ) -> None:
     """Reject host bits in an address CIDR, duplicate pool names and more than one automatic pool."""
-    for field, text in entries:
+    for entry in entries:
+        field, text = entry.field, entry.address
         if not (isinstance(text, str) and "/" in text and parse_ipv4_range_or_cidr(text)):
             continue
         if _strict_ipv4_network(text.strip()) is None:

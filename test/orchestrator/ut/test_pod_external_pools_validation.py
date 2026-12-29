@@ -42,6 +42,7 @@ from module_utils.orchestrator_validation.validators import (
     k8s_ha_validator as ha,
 )  # noqa: E402  # pylint: disable=C0413,C0411
 from module_utils.orchestrator_validation.validators.omnia_config_validator import (  # noqa: E402  # pylint: disable=C0413,C0411
+    ExternalEntry,
     _validate_k8s_networks,
     external_range_entries,
     load_pxe_mapping_rows,
@@ -85,20 +86,23 @@ def _errors(tmp_path, pools, pod_external=None, networks=None):
 
 
 def test_external_range_entries_expand_every_address_of_every_pool():
-    """ORCH_UT_601: every address of every pool is one entry; a missing list or pool is reported."""
+    """ORCH_UT_601: every address of every pool is one entry with its pool and network; a missing list or pool is reported."""
     pools = [
         {"name": "a", "addresses": ["10.0.0.0/28", "10.0.1.0/28"]},
-        {"name": "b", "addresses": ["10.0.2.0/28"]},
+        {"name": "b_net", "addresses": ["10.0.2.0/28"]},
     ]
     assert external_range_entries({"pod_external_ip_ranges": pools}) == [
-        ("pod_external_ip_ranges.a[0]", "10.0.0.0/28"),
-        ("pod_external_ip_ranges.a[1]", "10.0.1.0/28"),
-        ("pod_external_ip_ranges.b[0]", "10.0.2.0/28"),
+        ("pod_external_ip_ranges.a[0]", "10.0.0.0/28", "a", "pod_external_ip_ranges.a"),
+        ("pod_external_ip_ranges.a[1]", "10.0.1.0/28", "a", "pod_external_ip_ranges.a"),
+        ("pod_external_ip_ranges.b_net[0]", "10.0.2.0/28", "b_net", "pod_external_ip_ranges.b_net"),
     ]
-    assert external_range_entries({}) == [("pod_external_ip_ranges", None)]
-    assert external_range_entries({"pod_external_ip_ranges": ["x", {"name": "c"}]}) == [
-        ("pod_external_ip_ranges[1]", None),
-        ("pod_external_ip_ranges.c", None),
+    assert external_range_entries({}) == [
+        ("pod_external_ip_ranges", None, None, "pod_external_ip_ranges")
+    ]
+    assert external_range_entries({"pod_external_ip_ranges": ["x", {"name": "c"}, {"addresses": ["10.0.3.0/28"]}]}) == [
+        ("pod_external_ip_ranges[1]", None, None, "pod_external_ip_ranges[1]"),
+        ("pod_external_ip_ranges.c", None, "c", "pod_external_ip_ranges.c"),
+        ("pod_external_ip_ranges.3[0]", "10.0.3.0/28", None, "pod_external_ip_ranges.3"),
     ]
 
 
@@ -314,9 +318,9 @@ def test_flat_mode_pools_must_be_in_the_control_plane_subnet_and_vip_conflicts_a
     vip = ipaddress.IPv4Address("192.168.10.50")
     errors: list[str] = []
     entries = [
-        ("pod_external_ip_ranges.main[0]", "192.168.10.200/29"),
-        ("pod_external_ip_ranges.far[0]", "192.168.20.0/29"),
-        ("pod_external_ip_ranges.far[1]", "192.168.30.0/29"),
+        ExternalEntry("pod_external_ip_ranges.main[0]", "192.168.10.200/29", "main", "pod_external_ip_ranges.main"),
+        ExternalEntry("pod_external_ip_ranges.far[0]", "192.168.20.0/29", "far", "pod_external_ip_ranges.far"),
+        ExternalEntry("pod_external_ip_ranges.far[1]", "192.168.30.0/29", "far", "pod_external_ip_ranges.far"),
     ]
     ha._validate_subnet_compatibility(  # pylint: disable=protected-access
         vip, entries, network, errors, None
@@ -328,8 +332,8 @@ def test_flat_mode_pools_must_be_in_the_control_plane_subnet_and_vip_conflicts_a
     ha._validate_vip_conflicts(  # pylint: disable=protected-access
         vip,
         [
-            ("pod_external_ip_ranges.main[0]", "192.168.10.200/29"),
-            ("pod_external_ip_ranges.vip[0]", "192.168.10.48/29"),
+            ExternalEntry("pod_external_ip_ranges.main[0]", "192.168.10.200/29", "main", "pod_external_ip_ranges.main"),
+            ExternalEntry("pod_external_ip_ranges.vip[0]", "192.168.10.48/29", "vip", "pod_external_ip_ranges.vip"),
         ],
         [],
         [],
