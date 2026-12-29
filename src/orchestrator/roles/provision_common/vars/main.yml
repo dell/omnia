@@ -314,3 +314,8 @@ provision_ci_group_common_template_rescue_msg: |
   The common cloud-init group template could not be rendered.
   What to fix: confirm the template exists and all values it uses are defined.
   Then re-run provisioning.
+
+# Multi-subnet mode: how long a speaker node waits for its BGP session to the ToR switch during
+# cloud-init, and how often it polls (ER-ORCH-012 AC-025).
+k8s_bgp_session_wait_seconds: 300
+k8s_bgp_session_poll_seconds: 10

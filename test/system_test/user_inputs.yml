@@ -454,7 +454,7 @@ orchestrator:
   # | omnia_config.yml - Kubernetes service cluster                            |
   # |   IP ranges differ per cluster; the values below are sample values,      |
   # |   change them when they overlap your networks:                           |
-  # |     pod_external_ip_range  "first-last" for LoadBalancer services,       |
+  # |     pod_external_ip_ranges list of named pools for LoadBalancer services, |
   # |                            inside the admin subnet, outside the DHCP pool|
   # |     k8s_service_addresses  service CIDR                                  |
   # |     k8s_pod_network_cidr   pod CIDR                                      |
@@ -488,7 +488,11 @@ orchestrator:
   omnia_config:
     service_k8s_cluster:
       - cluster_name: "service_cluster"
-        pod_external_ip_range: "172.16.107.170-172.16.107.200"
+        pod_external_ip_ranges:
+          - name: "admin"
+            auto_assign: true
+            addresses:
+              - "172.16.107.170-172.16.107.200"
         k8s_service_addresses: "10.233.0.0/18"
         k8s_pod_network_cidr: "10.233.64.0/18"
         virtual_ip_address: "172.16.107.1"

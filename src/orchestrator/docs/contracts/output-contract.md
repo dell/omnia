@@ -240,7 +240,7 @@ the provision phase first.
 
 | File | Purpose |
 |---|---|
-| `orchestrator_inventory.yml` | Ansible inventory grouped by functional group, including administrative addresses and optional Kubernetes VIP data. |
+| `orchestrator_inventory.yml` | Ansible inventory grouped by functional group, including administrative addresses and Kubernetes VIP data. `kube_vip_group` holds the floating VIP of a single-subnet (kube-vip) cluster. Multi-subnet clusters have no VIP: the group is still written, with a blank `ansible_host` (`""`), so the inventory structure is the same in both modes. |
 | `bmc_group_data.csv` | BMC inventory exported with BMC address, group name, and parent-group data. |
 
 Telemetry may consume `orchestrator_inventory.yml` through its
@@ -306,4 +306,4 @@ cleanup. Use `--tags cleanup_credentials` for credential-only cleanup.
 | Compute nodes (PXE) | Boot Service parameters and Metadata Service data | Boot and configure nodes |
 | Orchestrator provisioning and validation roles | `functional_groups_config.yml`, category node files | Scope provisioning and validate registered nodes and images. |
 | `generate_inventories` | `functional_groups_config.yml`, PXE mapping data, SMD data | Publish `orchestrator_inventory.yml` and `bmc_group_data.csv`. |
-| Telemetry | `orchestrator_inventory.yml` when configured | Resolve the service Kubernetes VIP and source-node groups. |
+| Telemetry | `orchestrator_inventory.yml` when configured | Resolve the service Kubernetes VIP (or, when there is none, the first reachable control plane) and source-node groups. |

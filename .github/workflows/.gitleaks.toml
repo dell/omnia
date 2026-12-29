@@ -144,6 +144,12 @@ useDefault = true
     # ------------------------------------------------------------------
     '''REDACTED\.get\("gitlab_ssh_password''',
     '''password: plaintext''',
+
+    # ------------------------------------------------------------------
+    # 13. Kubernetes configuration fields / dummy tokens (false positives)
+    # ------------------------------------------------------------------
+    '''apiServerEndpoint''',
+    '''abcdef\.0123456789abcdef''',
   ]
 
 # ==========================  CUSTOM RULES  =================================

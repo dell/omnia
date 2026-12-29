@@ -33,7 +33,7 @@ from fvt.result import verify_pxeboot
 @pytest.mark.kubernetes
 @pytest.mark.order(40809)
 def test_kubernetes_worker_join_file_permissions(host):
-    """Verify worker-join-command.sh has mode 600 and is owned by root."""
+    """Verify worker-join-command.sh is absent from NFS and RAM join configs exist."""
     tc = TC["kubernetes_worker_join_file_permissions"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_kubernetes_worker_join_file_permissions)
@@ -44,7 +44,7 @@ def test_kubernetes_worker_join_file_permissions(host):
 @pytest.mark.kubernetes
 @pytest.mark.order(40810)
 def test_kubernetes_cp_join_file_permissions(host):
-    """Verify control-plane-join-command.sh has mode 600 and is owned by root."""
+    """Verify CP join scripts are absent from NFS."""
     tc = TC["kubernetes_cp_join_file_permissions"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_kubernetes_cp_join_file_permissions)
@@ -55,7 +55,7 @@ def test_kubernetes_cp_join_file_permissions(host):
 @pytest.mark.kubernetes
 @pytest.mark.order(40811)
 def test_kubernetes_worker_join_file_format(host):
-    """Verify worker join file is single-line, matches worker regex, rejected by CP regex."""
+    """Verify RAM join configs for workers contain valid JoinConfiguration YAML."""
     tc = TC["kubernetes_worker_join_file_format"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_kubernetes_worker_join_file_format)
@@ -66,7 +66,7 @@ def test_kubernetes_worker_join_file_format(host):
 @pytest.mark.kubernetes
 @pytest.mark.order(40812)
 def test_kubernetes_cp_join_file_format(host):
-    """Verify CP join file is single-line, matches CP regex, rejected by worker regex."""
+    """Verify RAM join configs for CPs contain valid JoinConfiguration with controlPlane."""
     tc = TC["kubernetes_cp_join_file_format"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_kubernetes_cp_join_file_format)
@@ -78,7 +78,7 @@ def test_kubernetes_cp_join_file_format(host):
 @pytest.mark.token_renew
 @pytest.mark.order(40813)
 def test_kubernetes_bootstrap_token_ttl(host):
-    """Run refresh script, extract tokens from join files, verify TTL in kubeadm token list."""
+    """Run RAM refresh script, extract tokens from join configs, verify TTL."""
     tc = TC["kubernetes_bootstrap_token_ttl"]
     test_log = TestLogger(tc["title"], tc["id"])
     verify_pxeboot(test_log, tc, host, check_kubernetes_bootstrap_token_ttl)

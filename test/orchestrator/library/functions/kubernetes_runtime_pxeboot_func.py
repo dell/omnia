@@ -454,11 +454,15 @@ def _local_etcd_node_state(host, row) -> tuple[bool, str]:
     uuid = str(selected.get("uuid") or "")
     label = str(selected.get("label") or "")
     fstype = str(selected.get("fstype") or "").lower()
-    # local-disk-prep.sh writes fstab using LABEL=omnia_etcd (not UUID)
+    # local-disk-prep.sh writes fstab using either the LVM device path
+    # (/dev/omnia-etcd-vg/etcd_lv0) or legacy LABEL=omnia_etcd
     fstab_ok = (
         fstab.rc == 0
         and len(fstab_lines) == 1
-        and fstab_lines[0].startswith("LABEL=omnia_etcd|")
+        and (
+            fstab_lines[0].startswith("LABEL=omnia_etcd|")
+            or fstab_lines[0].startswith("/dev/omnia-etcd-vg/etcd_lv0|")
+        )
         and "|/var/lib/etcd|ext4|" in fstab_lines[0]
     )
     boss_disks = [
@@ -541,6 +545,12 @@ def _local_etcd_provisioning_state(host, row) -> tuple[bool, str]:
     selected, selected_disk, by_name, root_name = _etcd_disk_layout(host, row)
     selected_name = str(selected_disk.get("name") or "")
     pttype = str(selected_disk.get("pttype") or "").lower()
+    # LVM directly on disk has no partition table (pttype is empty).
+    # Detect LVM layout via the mount source containing "omnia--etcd--vg".
+    mount_source = str(selected.get("name") or "")
+    is_lvm = "omnia--etcd--vg" in mount_source or "omnia-etcd-vg" in mount_source
+    disk_layout_ok = pttype == "gpt" or is_lvm
+    layout_label = "LVM" if is_lvm else pttype or "missing"
     boss_disks = [
         device
         for device in by_name.values()
@@ -564,17 +574,20 @@ def _local_etcd_provisioning_state(host, row) -> tuple[bool, str]:
         selection_log.stdout,
     )
     selection_logged = selected_name in logged_disks
+    # For LVM, the selected device has a pkname pointing to the dm device;
+    # accept either a pkname or an LVM mount.
+    has_parent = bool(selected.get("pkname")) or is_lvm
     ok = (
-        bool(selected.get("pkname"))
+        has_parent
         and selection_ok
-        and pttype == "gpt"
+        and disk_layout_ok
         and scripts_ok
         and bool(completed)
         and selection_logged
     )
     detail = (
         f"disk={selected_name or 'missing'} | selection={selection_mode} | "
-        f"partition-table={pttype or 'missing'} | "
+        f"partition-table={layout_label} | "
         f"scripts={'valid' if scripts_ok else 'missing/not executable'} | "
         f"boot-script={_boot_script_label(completed)} | "
         f"logged-selection={'matched' if selection_logged else 'mismatch'}"

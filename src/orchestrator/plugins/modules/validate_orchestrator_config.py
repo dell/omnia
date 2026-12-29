@@ -172,6 +172,7 @@ class _ValidationState:
     """Track validation data and structured result collections."""
 
     errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
     valid_files: list[str] = field(default_factory=list)
     invalid_files: list[str] = field(default_factory=list)
     unvalidated_files: list[str] = field(default_factory=list)
@@ -502,6 +503,7 @@ def _run_l2_validation(
             logger,
             auxiliary_file_statuses,
             auxiliary_errors,
+            state.warnings,
         )
         for path, is_valid in auxiliary_file_statuses.items():
             state.mark_file(path, is_valid)
@@ -624,6 +626,8 @@ def run_module() -> None:
     )
     state.errors = [redact(error, state.secrets) for error in state.errors]
     logger.info(msg.VALIDATION_END_MSG)
+    for warning in state.warnings:
+        module.warn(redact(warning, state.secrets))
 
     validation_failed = bool(state.errors) or bool(state.unvalidated_files)
     status = "failed" if validation_failed else "completed"

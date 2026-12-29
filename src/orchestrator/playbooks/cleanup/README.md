@@ -219,6 +219,43 @@ service unit, removes each deployed OpenCHAMI container, and verifies both
 conditions before reporting success. It also removes the configured work and
 log directories using the canonical `workdir` and `log_dir` component fields.
 
+## Local disk cleanup (Kafka and etcd)
+
+When `storage_config.yml` declares `local_storage` entries with `purpose: kafka`
+or `purpose: etcd`, the K8s cleanup includes local disk teardown gated by the
+`delete_sinks_volume` extra variable.
+
+| `delete_sinks_volume` | Kafka worker disks | Etcd control-plane disks |
+|---|---|---|
+| `false` (default) | Preserved. A notice lists the options. | Preserved. A notice lists the options. |
+| `true` | Wiped: StorageClass, TopoLVM, node labels removed via kubectl; LVM volume groups, logical volumes, and PVs destroyed on every Kafka worker. | Wiped: LVM volume groups, logical volumes, and PVs destroyed on every control-plane node. **This kills the Kubernetes control plane.** |
+
+Ordering within a single cleanup run:
+
+1. Kafka K8s resources (StorageClass, labels, TopoLVM) — needs the API server.
+2. Kafka disk wipe on workers — SSH only.
+3. **Etcd disk wipe on control-plane nodes** — SSH only; the cluster goes down.
+4. NFS shared data removal, unmount, fstab cleanup — OIM-local, no API needed.
+
+Etcd teardown runs last in the local storage sequence because every earlier step
+(Kafka PVC query, StorageClass deletion, Helm uninstall) depends on the API
+server, which depends on etcd.
+
+```bash
+# Full wipe including Kafka and etcd local disks:
+ansible-playbook playbooks/orchestrator.yml --tags cleanup \
+  -e delete_sinks_volume=true
+
+# Dry run to preview what would be wiped:
+DRY_RUN=true ansible-playbook playbooks/orchestrator.yml --tags cleanup \
+  -e delete_sinks_volume=true
+```
+
+**Warning:** `delete_sinks_volume=true` is destructive and irreversible. Etcd
+data, Kafka topic data, and all LVM structures on the dedicated disks are
+permanently destroyed. The Kubernetes cluster will not be functional after this
+operation. Nodes must be reprovisioned to restore service.
+
 ## Configuration
 
 Component behaviour is defined in two places:

@@ -1,0 +1,76 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+---
+# refresh_k8s_tokens.yml - Regenerate Kubernetes bootstrap join tokens
+#
+# Implements Ticket #2225: Playbook-Driven K8s Bootstrap Token Refresh
+# and Join Remediation for Failed/Delayed Nodes.
+#
+# This utility:
+#   1. Discovers all control-plane and worker IPs from pxe_mapping_file.csv
+#   2. Probes CPs (SSH + kube-apiserver /readyz) and selects first healthy one
+#   3. Identifies unjoined nodes via cluster_initialized_<ip> markers
+#   4. Revokes stale bootstrap tokens from kube-system
+#   5. Generates fresh per-node JoinConfiguration files
+#   6. Distributes join files to all healthy CPs
+#
+# After running this playbook, re-run orchestrator.yml on the failed nodes
+# so that cloud-init fetches the fresh join configs and completes the join.
+#
+# Input files (read from orchestrator input, NOT utils input):
+#   - <OMNIA_DATA_PATH>/orchestrator/input/<OMNIA_PROJECT_NAME>/pxe_mapping_file.csv
+#   - <OMNIA_DATA_PATH>/orchestrator/input/<OMNIA_PROJECT_NAME>/omnia_config.yml
+#   Default: /opt/omnia/orchestrator/input/project_default/
+#
+# Usage:
+#   cd src/utils
+#
+#   # Refresh all unjoined nodes (auto-discovers from PXE CSV + markers):
+#   ansible-playbook playbooks/refresh_k8s_tokens.yml
+#
+#   # Via master entry point:
+#   ansible-playbook playbooks/utils.yml --tags refresh_k8s_tokens
+#
+# Optional overrides:
+#   -e target_nodes="10.60.0.104,10.60.0.105"   # Specific nodes only
+#   -e k8s_control_plane_ip=<ip>                 # Force a specific CP (bypass auto-detect)
+#   -e k8s_bootstrap_token_ttl=4h                # Custom token TTL (default: from omnia_config)
+#   -e pxe_mapping_path=<path>                   # Custom PXE mapping CSV path
+#   -e omnia_config_path=<path>                  # Custom omnia_config.yml path
+
+- name: Refresh Kubernetes bootstrap join tokens
+  hosts: localhost
+  gather_facts: true
+  tags:
+    - refresh_k8s_tokens
+  pre_tasks:
+    - name: Record execution start time
+      ansible.builtin.set_fact:
+        utils_execution_start_time: "{{ ansible_date_time.iso8601 }}"
+        cacheable: true
+  roles:
+    - role: k8s_token_refresh
+  post_tasks:
+    - name: Record execution end time
+      ansible.builtin.set_fact:
+        utils_execution_end_time: "{{ ansible_date_time.iso8601 }}"
+        cacheable: true
+
+    - name: Write execution status
+      ansible.builtin.include_role:
+        name: utils_status_writer
+      vars:
+        utils_domain_status: "{{ 'success' if ansible_failed_result is not defined else 'failure' }}"
+        utils_playbook_name: "refresh_k8s_tokens.yml"

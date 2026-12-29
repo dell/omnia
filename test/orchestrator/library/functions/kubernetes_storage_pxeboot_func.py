@@ -77,6 +77,11 @@ def _kubernetes_nfs_storage(context, config) -> dict[str, str]:
     }
 
 
+def kubernetes_nfs_storage(context, config) -> dict[str, str]:
+    """Return the NFS storage of the deployed Kubernetes cluster (name, server, export, mount point)."""
+    return _kubernetes_nfs_storage(context, config)
+
+
 def check_kubernetes_default_storage_class(host) -> Dict[str, Any]:
     """Verify exactly one product-selected default StorageClass."""
     summary = "Kubernetes default StorageClass"

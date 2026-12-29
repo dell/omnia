@@ -205,7 +205,6 @@
     service_k8s_version: "{{ hostvars['localhost']['service_k8s_version'] }}"
     k8s_pod_network_cidr: "{{ metadata_service_k8s_cluster.k8s_pod_network_cidr }}"
     k8s_service_addresses: "{{ metadata_service_k8s_cluster.k8s_service_addresses }}"
-    pod_external_ip_range: "{{ metadata_service_k8s_cluster.pod_external_ip_range }}"
     k8s_crio_storage_size: "{{ metadata_service_k8s_cluster.k8s_crio_storage_size }}"
     k8s_bootstrap_token_ttl: "{{ metadata_service_k8s_cluster.k8s_bootstrap_token_ttl | default('2h') }}"
     admin_netmask_bits: "{{ hostvars['localhost']['admin_netmask_bits'] }}"
@@ -214,6 +213,17 @@
     dns: "{{ hostvars['localhost']['dns'] | default([]) }}"
     offline_pip_module_path: >-
       {{ metadata_k8s_repo_base_urls['pip_module'] }}
+  when: target_category | default('') == 'kubernetes'
+
+- name: Resolve the MetalLB external address pools for the metadata templates
+  resolve_metallb_pools:
+    ranges: "{{ metadata_service_k8s_cluster.pod_external_ip_ranges }}"
+  register: metadata_metallb_pools
+  when: target_category | default('') == 'kubernetes'
+
+- name: Set the MetalLB pools fact for the metadata templates
+  ansible.builtin.set_fact:
+    metallb_pools: "{{ metadata_metallb_pools.pools }}"
   when: target_category | default('') == 'kubernetes'
 
 - name: Select K8s storage entry for metadata configuration
@@ -298,6 +308,12 @@
           | selectattr('package', 'search', 'metallb-native')
           | map(attribute='package')
           | join }}
+        metallb_frr_package: >-
+          {{ _k8s_packages_json['service_kube_control_plane_first']['cluster']
+          | selectattr('type', 'equalto', 'manifest')
+          | selectattr('package', 'search', 'metallb-frr-k8s')
+          | map(attribute='package')
+          | join }}
         nfs_subdir_external_provisioner_pkg: >-
           {{ _k8s_packages_json['service_kube_control_plane_first']['cluster']
           | selectattr('type', 'equalto', 'tarball')
@@ -326,6 +342,12 @@
              | selectattr('packagetype', 'equalto', 'manifest')
              | selectattr('name', 'search', '^metallb-native')
              | map(attribute='name') | first | default('metallb-native') }}
+        metallb_frr_package: >-
+          {{ hostvars['localhost']['catalog_data'].catalog.packages.values()
+             | selectattr('packagetype', 'defined')
+             | selectattr('packagetype', 'equalto', 'manifest')
+             | selectattr('name', 'search', '^metallb-frr-k8s')
+             | map(attribute='name') | first | default('') }}
         nfs_subdir_external_provisioner_pkg: >-
           {{ hostvars['localhost']['catalog_data'].catalog.packages.values()
              | selectattr('packagetype', 'defined')

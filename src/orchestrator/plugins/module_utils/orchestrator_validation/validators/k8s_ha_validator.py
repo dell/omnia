@@ -26,12 +26,17 @@ control-plane subnet.
 from __future__ import annotations
 
 import ipaddress
+from collections import Counter
+from collections.abc import Collection, Mapping
 from logging import Logger
 from typing import Any
 
+from ...metallb_bgp import validate_bgp_input
 from ..messages import orchestrator_messages as msg
+from .functional_group_rules import record_warning
 from .network_spec_validator import record_error
 from .omnia_config_validator import (
+    external_range_entries,
     AddressRange,
     load_project_yaml,
     load_pxe_mapping_rows,
@@ -131,6 +136,164 @@ def _mapped_addresses(
     return mapped
 
 
+SUBNET_RESOLVED = "resolved"
+SUBNET_UNRESOLVED = "unresolved"
+SUBNET_AMBIGUOUS = "ambiguous"
+KUBERNETES_NODE_GROUP_PREFIXES = ("service_kube_control_plane", "service_kube_node")
+CONTROL_PLANE_GROUP_PREFIX = "service_kube_control_plane"
+MODE_L2 = "l2"
+MODE_BGP = "bgp"
+# Fewer control-plane nodes than this are not a highly available quorum.
+MIN_HA_CONTROL_PLANE_NODES = 3
+
+
+def resolve_node_subnet(
+    address: ipaddress.IPv4Address,
+    admin_networks: Collection[ipaddress.IPv4Network],
+) -> tuple[str, list[ipaddress.IPv4Network]]:
+    """Resolve one node address to its declared admin subnet.
+
+    Returns ``(SUBNET_RESOLVED, [network])`` for exactly one match,
+    ``(SUBNET_UNRESOLVED, [])`` when no declared subnet holds the address, and
+    ``(SUBNET_AMBIGUOUS, networks)`` when overlapping subnets both hold it.
+    """
+    matches = [network for network in admin_networks if address in network]
+    if len(matches) == 1:
+        return SUBNET_RESOLVED, matches
+    return (SUBNET_UNRESOLVED if not matches else SUBNET_AMBIGUOUS), matches
+
+
+def select_advertisement_mode(subnets: Collection[ipaddress.IPv4Network]) -> str:
+    """Return ``l2`` for one control-plane subnet and ``bgp`` for several.
+
+    The mode follows the control-plane subnets only. Worker subnets never
+    change it: control planes in one subnet keep the legacy flat flow.
+
+    Raises ``ValueError`` for an empty set, so no mode is ever assumed.
+    """
+    if not subnets:
+        raise ValueError(msg.HA_NO_KUBERNETES_SUBNET_MSG)
+    return MODE_BGP if len(subnets) > 1 else MODE_L2
+
+
+def control_plane_quorum_risk(
+    counts: Mapping[ipaddress.IPv4Network, int],
+) -> list[tuple[ipaddress.IPv4Network, int, int]]:
+    """Return the subnets whose loss would lose the etcd quorum.
+
+    With N control-plane nodes the quorum is N // 2 + 1, so a subnet holding
+    ceil(N / 2) or more of them takes the quorum down with it. Clusters below
+    three control-plane nodes are not highly available and are not assessed.
+    Each result is ``(subnet, nodes_in_subnet, total_nodes)``.
+    """
+    total = sum(counts.values())
+    if total < MIN_HA_CONTROL_PLANE_NODES:
+        return []
+    threshold = (total + 1) // 2
+    return [
+        (network, count, total)
+        for network, count in sorted(counts.items())
+        if count >= threshold
+    ]
+
+
+def _ipv4_node_rows(
+    mapping_rows: list[dict[str, str]], prefixes: tuple[str, ...]
+) -> list[tuple[str, ipaddress.IPv4Address]]:
+    """Return ``(group, address)`` for mapped nodes in the given groups."""
+    nodes = []
+    for row in mapping_rows:
+        group = row.get("FUNCTIONAL_GROUP_NAME", "")
+        if not group.startswith(prefixes):
+            continue
+        try:
+            address = ipaddress.ip_address(row.get("ADMIN_IP", ""))
+        except (TypeError, ValueError):
+            continue
+        if isinstance(address, ipaddress.IPv4Address):
+            nodes.append((group, address))
+    return nodes
+
+
+def _kubernetes_node_subnets(
+    mapping_rows: list[dict[str, str]],
+    admin_networks: list[ipaddress.IPv4Network],
+    errors: list[str],
+    logger: Logger | None,
+    group_prefixes: tuple[str, ...] = KUBERNETES_NODE_GROUP_PREFIXES,
+) -> set[ipaddress.IPv4Network]:
+    """Return the admin subnets holding Kubernetes nodes of the given groups.
+
+    By default both control-plane and worker nodes are counted; pass
+    ``(CONTROL_PLANE_GROUP_PREFIX,)`` for the control-plane subnets only.
+
+    Every Kubernetes node address must belong to exactly one declared admin
+    subnet; an address that matches none, or several, is reported by address.
+    """
+    subnets: set[ipaddress.IPv4Network] = set()
+    unresolved: list[str] = []
+    ambiguous: list[str] = []
+    for _, address in _ipv4_node_rows(mapping_rows, group_prefixes):
+        status, matches = resolve_node_subnet(address, admin_networks)
+        if status == SUBNET_RESOLVED:
+            subnets.add(matches[0])
+        elif status == SUBNET_UNRESOLVED:
+            unresolved.append(str(address))
+        else:
+            ambiguous.append(f"{address} ({', '.join(str(net) for net in matches)})")
+    if unresolved:
+        record_error(
+            errors,
+            logger,
+            msg.ha_control_plane_network_unresolved_msg(sorted(unresolved)),
+        )
+    if ambiguous:
+        record_error(
+            errors, logger, msg.ha_node_subnet_ambiguous_msg(sorted(ambiguous))
+        )
+    return subnets
+
+
+def _control_plane_subnets(
+    mapping_rows: list[dict[str, str]],
+    admin_networks: list[ipaddress.IPv4Network],
+) -> set[ipaddress.IPv4Network]:
+    """Return the admin subnets holding control-plane nodes, which decide the mode."""
+    return _kubernetes_node_subnets(
+        mapping_rows, admin_networks, [], None, (CONTROL_PLANE_GROUP_PREFIX,)
+    )
+
+
+def _control_plane_subnet_counts(
+    mapping_rows: list[dict[str, str]],
+    admin_networks: list[ipaddress.IPv4Network],
+) -> Counter[ipaddress.IPv4Network]:
+    """Count the control-plane nodes in each resolved admin subnet."""
+    counts: Counter[ipaddress.IPv4Network] = Counter()
+    for _, address in _ipv4_node_rows(mapping_rows, (CONTROL_PLANE_GROUP_PREFIX,)):
+        status, matches = resolve_node_subnet(address, admin_networks)
+        if status == SUBNET_RESOLVED:
+            counts[matches[0]] += 1
+    return counts
+
+
+def resolve_api_endpoint_mode(
+    mapping_rows: list[dict[str, str]],
+    admin_networks: list[ipaddress.IPv4Network],
+) -> str:
+    """Return ``vip`` for one control-plane subnet, else ``haproxy``.
+
+    A floating virtual IP only works inside one layer-2 subnet. When the
+    control-plane nodes span several admin subnets the API endpoint is the
+    node-local HAProxy static pod instead. Worker subnets do not matter:
+    control planes in one subnet keep the legacy VIP flow even with workers
+    elsewhere. The mode is derived from control-plane placement, never a user
+    toggle, and mirrors the rule the k8s_config role applies.
+    """
+    subnets = _control_plane_subnets(mapping_rows, admin_networks)
+    return "haproxy" if len(subnets) > 1 else "vip"
+
+
 def _control_plane_network(
     mapping_rows: list[dict[str, str]],
     admin_networks: list[ipaddress.IPv4Network],
@@ -186,7 +349,7 @@ def _control_plane_network(
 
 def _validate_vip_conflicts(
     vip: ipaddress.IPv4Address,
-    external_pool: Any,
+    external_entries: list[tuple[str, Any]],
     mapping_rows: list[dict[str, str]],
     dhcp_ranges: list[AddressRange],
     oim_addresses: dict[str, set[str]],
@@ -222,23 +385,45 @@ def _validate_vip_conflicts(
             msg.ha_vip_dhcp_conflict_msg(vip_text, matching_dhcp),
         )
 
-    parsed_external = parse_ipv4_range_or_cidr(external_pool)
-    if parsed_external and parsed_external[0] <= vip <= parsed_external[1]:
-        record_error(
-            errors,
-            logger,
-            msg.ha_vip_external_pool_conflict_msg(
-                vip_text, str(external_pool)
-            ),
-        )
+    for entry_field, external_pool in external_entries:
+        parsed_external = parse_ipv4_range_or_cidr(external_pool)
+        if parsed_external and parsed_external[0] <= vip <= parsed_external[1]:
+            record_error(
+                errors,
+                logger,
+                msg.ha_vip_external_pool_conflict_msg(
+                    vip_text, str(external_pool), entry_field
+                ),
+            )
+
+
+def _subnet_gateways(input_project_dir: str) -> dict[ipaddress.IPv4Network, ipaddress.IPv4Address]:
+    """Return the router address of every admin subnet declared in network_spec.yml."""
+    data = load_project_yaml(input_project_dir, "network_spec.yml")
+    gateways: dict[ipaddress.IPv4Network, ipaddress.IPv4Address] = {}
+    networks = data.get("Networks") if isinstance(data, dict) else None
+    for item in networks if isinstance(networks, list) else []:
+        admin = item.get("admin_network") if isinstance(item, dict) else None
+        if not isinstance(admin, dict):
+            continue
+        for entry in [admin, *(admin.get("additional_subnets") or [])]:
+            network = _network_from_entry(entry)
+            try:
+                router = ipaddress.ip_address(str(entry.get("router", "")).strip())
+            except (AttributeError, ValueError):
+                continue
+            if network and isinstance(router, ipaddress.IPv4Address):
+                gateways[network] = router
+    return gateways
 
 
 def _validate_subnet_compatibility(
     vip: ipaddress.IPv4Address,
-    external_pool: Any,
+    external_entries: list[tuple[str, Any]],
     control_plane_network: ipaddress.IPv4Network,
     errors: list[str],
     logger: Logger | None,
+    gateway: ipaddress.IPv4Address | None = None,
 ) -> None:
     """Validate kube-vip and MetalLB pool placement on the control-plane L2."""
     if (
@@ -254,23 +439,132 @@ def _validate_subnet_compatibility(
             ),
         )
 
-    parsed_external = parse_ipv4_range_or_cidr(external_pool)
-    if parsed_external and not all(
-        address in control_plane_network for address in parsed_external
-    ):
-        record_error(
-            errors,
-            logger,
-            msg.ha_external_pool_control_plane_subnet_msg(
-                str(external_pool), str(control_plane_network)
-            ),
+    for entry_field, external_pool in external_entries:
+        parsed_external = parse_ipv4_range_or_cidr(external_pool)
+        if parsed_external and not all(
+            address in control_plane_network for address in parsed_external
+        ):
+            record_error(
+                errors,
+                logger,
+                msg.ha_external_pool_control_plane_subnet_msg(
+                    str(external_pool), str(control_plane_network), entry_field
+                ),
+            )
+        if (
+            gateway is not None
+            and parsed_external
+            and parsed_external[0] <= gateway <= parsed_external[1]
+        ):
+            record_error(
+                errors,
+                logger,
+                msg.ha_external_pool_gateway_msg(
+                    str(external_pool), str(gateway), str(control_plane_network), entry_field
+                ),
+            )
+
+
+def _log_derived_mode(
+    logger: Logger | None,
+    api_mode: str,
+    node_subnets: set[ipaddress.IPv4Network],
+) -> None:
+    """Write the derived mode and the subnets that caused it to the log."""
+    if node_subnets and logger:
+        logger.info(
+            msg.ha_api_endpoint_mode_msg(
+                api_mode,
+                select_advertisement_mode(node_subnets),
+                [str(network) for network in sorted(node_subnets)],
+            )
         )
+
+
+def _validate_multi_subnet_nodes(
+    mapping_rows: list[dict[str, str]],
+    admin_networks: list[ipaddress.IPv4Network],
+    errors: list[str],
+    logger: Logger | None,
+    warnings: list[str] | None,
+) -> None:
+    """Validate node placement when control-plane nodes span several admin subnets.
+
+    No floating VIP exists in this mode, so the VIP, enable_k8s_ha and the single
+    control-plane subnet are not required. Node placement is still checked.
+    Placement stays the operator's choice; a rack holding half or more of the
+    control-plane nodes is only advised against. A cluster whose control planes
+    sit in one subnet runs the legacy flow, has no other rack to spread over
+    (workers elsewhere do not change that), and is never advised.
+    """
+    if not any(
+        row.get("FUNCTIONAL_GROUP_NAME", "").startswith(CONTROL_PLANE_GROUP_PREFIX)
+        for row in mapping_rows
+    ):
+        record_error(errors, logger, msg.HA_CONTROL_PLANE_REQUIRED_MSG)
+    for network, count, total in control_plane_quorum_risk(
+        _control_plane_subnet_counts(mapping_rows, admin_networks)
+    ):
+        record_warning(
+            logger,
+            msg.ha_control_plane_quorum_risk_msg(str(network), count, total),
+            warnings,
+        )
+
+
+def _admin_network_and_bgp(
+    input_project_dir: str,
+) -> tuple[dict[str, Any], Any]:
+    """Return the ``admin_network`` entry and the ``k8s_bgp`` block of network_spec.yml."""
+    data = load_project_yaml(input_project_dir, "network_spec.yml")
+    if not isinstance(data, dict):
+        return {}, None
+    for item in data.get("Networks") or []:
+        if isinstance(item, dict) and isinstance(item.get("admin_network"), dict):
+            return item["admin_network"], data.get("k8s_bgp")
+    return {}, data.get("k8s_bgp")
+
+
+def _validate_bgp_input(
+    external_entries: list[tuple[str, Any]],
+    input_project_dir: str,
+    mapping_rows: list[dict[str, str]],
+    node_subnets: set[ipaddress.IPv4Network],
+    errors: list[str],
+    logger: Logger | None,
+    warnings: list[str] | None,
+) -> None:
+    """Check the MetalLB BGP input that multi-subnet mode needs.
+
+    ``k8s_bgp`` must resolve one peer per Kubernetes subnet and at least one
+    speaker in each; the pool is advised to stay outside the node subnets.
+    """
+    admin_network, k8s_bgp = _admin_network_and_bgp(input_project_dir)
+    bgp_errors, bgp_warnings = validate_bgp_input(admin_network, mapping_rows, k8s_bgp)
+    for message in bgp_errors:
+        record_error(errors, logger, msg.bgp_input_msg(message))
+    for message in bgp_warnings:
+        record_warning(logger, msg.bgp_input_msg(message), warnings)
+    for entry_field, external_pool in external_entries:
+        pool = parse_ipv4_range_or_cidr(external_pool)
+        if pool is None:
+            continue
+        overlapping = [
+            str(network)
+            for network in sorted(node_subnets)
+            if pool[0] <= network.broadcast_address and network.network_address <= pool[1]
+        ]
+        if overlapping:
+            record_warning(
+                logger, msg.bgp_pool_node_subnet_msg(str(external_pool), overlapping, entry_field), warnings
+            )
 
 
 def validate_deployed_cluster_ha(
     deployed_cluster: Any,
     input_project_dir: str,
     logger: Logger | None = None,
+    warnings: list[str] | None = None,
 ) -> list[str]:
     """Validate Kubernetes HA settings on the deployed ``service_k8s_cluster``.
 
@@ -285,6 +579,8 @@ def validate_deployed_cluster_ha(
             is true.
         input_project_dir: Current project input directory.
         logger: Optional validation logger.
+        warnings: Optional list that receives non-blocking advisory messages
+            (also written to the validation log).
 
     Returns:
         Validation error messages, or an empty list when the PXE mapping
@@ -296,6 +592,48 @@ def validate_deployed_cluster_ha(
 
     mapping_rows = load_pxe_mapping_rows(input_project_dir)
     if "kubernetes" not in selected_workloads(mapping_rows):
+        return errors
+
+    admin_networks, dhcp_ranges, oim_addresses = _network_context(
+        input_project_dir
+    )
+    node_errors: list[str] = []
+    node_subnets = _kubernetes_node_subnets(
+        mapping_rows, admin_networks, node_errors, None
+    )
+    control_plane_subnets = _control_plane_subnets(mapping_rows, admin_networks)
+    api_mode = "haproxy" if len(control_plane_subnets) > 1 else "vip"
+    _log_derived_mode(logger, api_mode, control_plane_subnets)
+    if not any(
+        row.get("FUNCTIONAL_GROUP_NAME", "").startswith(CONTROL_PLANE_GROUP_PREFIX)
+        for row in mapping_rows
+    ):
+        record_error(errors, logger, msg.HA_CONTROL_PLANE_REQUIRED_MSG)
+        return errors
+    if api_mode == "haproxy":
+        # Multi-subnet clusters require enable_k8s_ha: true.  Any value other
+        # than the boolean True (including absent/None or explicit False) is
+        # incompatible with the HAProxy endpoint mode that multi-subnet forces.
+        if deployed_cluster.get("enable_k8s_ha") is not True:
+            record_error(
+                errors, logger, msg.ha_multi_subnet_requires_ha_enabled_msg()
+            )
+            return errors
+        for message in node_errors:
+            record_error(errors, logger, message)
+        _validate_multi_subnet_nodes(
+            mapping_rows, admin_networks, errors, logger, warnings
+        )
+        if not node_errors:
+            _validate_bgp_input(
+                external_range_entries(deployed_cluster),
+                input_project_dir,
+                mapping_rows,
+                node_subnets,
+                errors,
+                logger,
+                warnings,
+            )
         return errors
 
     # Required only when the mapping selects Kubernetes, so Slurm-only projects
@@ -323,13 +661,10 @@ def validate_deployed_cluster_ha(
         record_error(errors, logger, msg.ha_vip_invalid_msg(str(raw_vip or "")))
         return errors
 
-    admin_networks, dhcp_ranges, oim_addresses = _network_context(
-        input_project_dir
-    )
-    external_pool = deployed_cluster.get("pod_external_ip_range")
+    external_entries = external_range_entries(deployed_cluster)
     _validate_vip_conflicts(
         vip,
-        external_pool,
+        external_entries,
         mapping_rows,
         dhcp_ranges,
         oim_addresses,
@@ -342,10 +677,11 @@ def validate_deployed_cluster_ha(
     if control_plane_network:
         _validate_subnet_compatibility(
             vip,
-            external_pool,
+            external_entries,
             control_plane_network,
             errors,
             logger,
+            _subnet_gateways(input_project_dir).get(control_plane_network),
         )
     return errors
 
@@ -354,3 +690,26 @@ def is_applicable(input_project_dir: str) -> bool:
     """Return whether the PXE mapping selects a Kubernetes workload."""
     mapping_rows = load_pxe_mapping_rows(input_project_dir)
     return "kubernetes" in selected_workloads(mapping_rows)
+
+
+def is_multi_subnet(
+    input_project_dir: str,
+    errors: list[str] | None = None,
+) -> bool:
+    """Return whether the PXE mapping places control-plane nodes in several subnets.
+
+    Used by the caller to decide whether BGP input validation must run even
+    when ``enable_k8s_ha`` is absent from the cluster entry (AC-007).
+
+    *errors*, when supplied, receives address-resolution problems (node IPs
+    that cannot be placed into a declared admin subnet).  Without it, those
+    problems are silently discarded — callers that care about completeness
+    should pass their own list.
+    """
+    mapping_rows = load_pxe_mapping_rows(input_project_dir)
+    if "kubernetes" not in selected_workloads(mapping_rows):
+        return False
+    admin_networks, _, _ = _network_context(input_project_dir)
+    resolution_errors: list[str] = [] if errors is None else errors
+    _kubernetes_node_subnets(mapping_rows, admin_networks, resolution_errors, None)
+    return len(_control_plane_subnets(mapping_rows, admin_networks)) > 1

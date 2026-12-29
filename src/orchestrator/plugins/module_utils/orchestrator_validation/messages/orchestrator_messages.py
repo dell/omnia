@@ -752,24 +752,70 @@ def omnia_k8s_physical_network_overlap_msg(
 
 
 def omnia_external_pool_address_conflict_msg(
-    cluster: str, source: str, addresses: list[str]
+    cluster: str, source: str, addresses: list[str], entry: str = "pod_external_ip_ranges"
 ) -> str:
-    """Return a reserved-address conflict in the external pool."""
+    """Return a reserved-address conflict in an external pool entry."""
     return (
         f"omnia_config.yml: Kubernetes cluster '{cluster}' "
-        "pod_external_ip_range contains address(es) reserved by "
+        f"{entry} contains address(es) reserved by "
         f"{source}: {', '.join(addresses)}."
     )
 
 
 def omnia_external_pool_dhcp_overlap_msg(
-    cluster: str, ranges: list[str]
+    cluster: str, ranges: list[str], entry: str = "pod_external_ip_ranges"
 ) -> str:
     """Return an external-pool/DHCP overlap error message."""
     return (
         f"omnia_config.yml: Kubernetes cluster '{cluster}' "
-        "pod_external_ip_range overlaps DHCP pool(s): "
+        f"{entry} overlaps DHCP pool(s): "
         f"{', '.join(ranges)}."
+    )
+
+
+def omnia_pod_external_network_invalid_msg(subnet: str, bits: str, canonical: str) -> str:
+    """Return a used pod_external network error with host bits set."""
+    return (
+        f"network_spec.yml: pod_external {subnet}/{bits} is not a canonical IPv4 network; "
+        f"expected {canonical}."
+    )
+
+
+def omnia_external_pool_outside_networks_msg(
+    cluster: str, field: str, address: str, admin_networks: list[str], pod_external: str
+) -> str:
+    """Return an external address entry that is inside neither the admin nor the pod_external network."""
+    allowed = f"the admin network ({', '.join(admin_networks)})"
+    if pod_external:
+        allowed += f" or the pod_external network {pod_external}"
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' {field} entry {address} "
+        f"is not inside {allowed}."
+    )
+
+
+def omnia_external_pool_host_bits_msg(cluster: str, field: str, value: str, canonical: str) -> str:
+    """Return an external address CIDR that has host bits set."""
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' {field} entry {value} has host bits set; "
+        f"use the network address (expected {canonical})."
+    )
+
+
+def omnia_external_pool_duplicate_name_msg(cluster: str, names: list[str]) -> str:
+    """Return a message for pools that share a name."""
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' pod_external_ip_ranges: pool name(s) "
+        f"{', '.join(names)} are used more than once; every pool needs a unique name."
+    )
+
+
+def omnia_external_pool_multiple_auto_assign_msg(cluster: str, names: list[str]) -> str:
+    """Return a message for more than one pool that is assigned addresses automatically."""
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' pod_external_ip_ranges: only one pool may use "
+        f"auto_assign true, but {', '.join(names)} do (the first pool is true when auto_assign is omitted). "
+        "Set auto_assign false on the others."
     )
 
 
@@ -993,6 +1039,16 @@ def ha_field_required_msg(field_name: str, expected: str) -> str:
     )
 
 
+def ha_multi_subnet_requires_ha_enabled_msg() -> str:
+    """Return error when enable_k8s_ha is absent or False on a multi-subnet cluster."""
+    return (
+        "omnia_config.yml service_k8s_cluster: enable_k8s_ha must be set to true for "
+        "multi-subnet Kubernetes clusters. Kubernetes nodes are spread across "
+        "multiple subnets, which requires HAProxy for API endpoint routing. "
+        "Set enable_k8s_ha: true to proceed."
+    )
+
+
 def ha_vip_invalid_msg(value: str) -> str:
     """Return an invalid HA virtual IPv4 address error message."""
     return (
@@ -1017,11 +1073,13 @@ def ha_vip_dhcp_conflict_msg(vip: str, ranges: list[str]) -> str:
     )
 
 
-def ha_vip_external_pool_conflict_msg(vip: str, pool: str) -> str:
+def ha_vip_external_pool_conflict_msg(
+    vip: str, pool: str, entry: str = "pod_external_ip_ranges"
+) -> str:
     """Return an HA virtual-IP external-pool collision error message."""
     return (
         f"omnia_config.yml service_k8s_cluster: virtual_ip_address '{vip}' belongs "
-        f"to Kubernetes pod_external_ip_range '{pool}'."
+        f"to Kubernetes {entry} '{pool}'."
     )
 
 
@@ -1031,6 +1089,44 @@ def ha_control_plane_network_unresolved_msg(addresses: list[str]) -> str:
         "omnia_config.yml service_k8s_cluster: Control-plane ADMIN_IP address(es) "
         "must belong to exactly one configured admin subnet: "
         f"{', '.join(addresses)}."
+    )
+
+
+def ha_node_subnet_ambiguous_msg(entries: list[str]) -> str:
+    """Return an ambiguous Kubernetes node admin-subnet error message."""
+    return (
+        "omnia_config.yml service_k8s_cluster: Kubernetes node ADMIN_IP address(es) "
+        "match more than one configured admin subnet, so the node subnet is "
+        f"ambiguous: {', '.join(entries)}."
+    )
+
+
+HA_NO_KUBERNETES_SUBNET_MSG = (
+    "No Kubernetes node address resolves to a configured admin subnet, so the "
+    "Kubernetes API endpoint mode cannot be derived."
+)
+
+
+def ha_api_endpoint_mode_msg(
+    api_mode: str, advertisement_mode: str, subnets: list[str]
+) -> str:
+    """Return the derived-mode summary naming the subnets that caused it."""
+    count = len(subnets)
+    noun = "subnet" if count == 1 else "subnets"
+    return (
+        f"Kubernetes API endpoint mode '{api_mode}' (advertisement mode "
+        f"'{advertisement_mode}') derived from {count} control-plane {noun}: "
+        f"{', '.join(subnets)}."
+    )
+
+
+def ha_control_plane_quorum_risk_msg(subnet: str, in_subnet: int, total: int) -> str:
+    """Return the advisory warning for control planes concentrated in one rack."""
+    return (
+        f"Advisory: {in_subnet} of {total} Kubernetes control-plane nodes are in "
+        f"subnet {subnet}. Losing that rack or subnet would lose the etcd quorum "
+        "and stop changes to the cluster. Spread the control-plane nodes over more "
+        "racks if the hardware allows. Validation continues."
     )
 
 
@@ -1051,14 +1147,41 @@ def ha_vip_control_plane_subnet_msg(vip: str, network: str) -> str:
     )
 
 
+def bgp_input_msg(detail: str) -> str:
+    """Return a multi-subnet MetalLB BGP input message."""
+    return f"network_spec.yml k8s_bgp: {detail}"
+
+
+def bgp_pool_node_subnet_msg(
+    pool: str, networks: list[str], entry: str = "pod_external_ip_ranges"
+) -> str:
+    """Return the advisory for a BGP pool that overlaps a node subnet."""
+    return (
+        f"omnia_config.yml service_k8s_cluster: Kubernetes {entry} "
+        f"'{pool}' overlaps node subnet(s) {', '.join(networks)}. In multi-subnet "
+        "(BGP) mode every service address is advertised as its own /32 route, so the "
+        "fabric must route it."
+    )
+
+
 def ha_external_pool_control_plane_subnet_msg(
-    pool: str, network: str
+    pool: str, network: str, entry: str = "pod_external_ip_ranges"
 ) -> str:
     """Return a MetalLB pool/control-plane subnet error message."""
     return (
-        "omnia_config.yml service_k8s_cluster: Kubernetes pod_external_ip_range "
+        f"omnia_config.yml service_k8s_cluster: Kubernetes {entry} "
         f"'{pool}' must be fully contained in the control-plane subnet "
         f"{network} for MetalLB L2 operation."
+    )
+
+
+def ha_external_pool_gateway_msg(
+    pool: str, gateway: str, network: str, entry: str = "pod_external_ip_ranges"
+) -> str:
+    """Return a MetalLB pool that contains the control-plane subnet gateway."""
+    return (
+        f"omnia_config.yml service_k8s_cluster: Kubernetes {entry} '{pool}' contains the gateway "
+        f"address {gateway} of the control-plane subnet {network}; remove the gateway from the range."
     )
 
 
@@ -1210,6 +1333,14 @@ def local_storage_disabled_etcd_msg(entry: str, node: str) -> str:
         f"storage_config.yml: node_overrides '{node}' in '{entry}' sets enabled: false, "
         "which is allowed only for purpose 'kafka'; a control-plane node declared for "
         "etcd must have its etcd disk."
+    )
+
+
+def local_storage_disabled_hardware_msg(entry: str, node: str) -> str:
+    """Return an error when slot or target_id is set on an enabled: false override."""
+    return (
+        f"storage_config.yml: in local_storage entry '{entry}', node '{node}' specifies "
+        "slot or target_id with enabled: false; hardware fields are not allowed when disabled."
     )
 
 

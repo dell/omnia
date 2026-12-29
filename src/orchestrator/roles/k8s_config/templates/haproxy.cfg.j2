@@ -1,0 +1,30 @@
+global
+  log stdout format raw local0
+  maxconn 2000
+
+defaults
+  mode tcp
+  log global
+  option tcplog
+  option dontlognull
+  timeout connect 5s
+  timeout client 3h
+  timeout server 3h
+  timeout check 5s
+  retries 3
+  option redispatch
+
+frontend apiserver
+  bind 127.0.0.1:{{ k8s_apiserver_lb_port }}
+  default_backend apiservers
+
+backend apiservers
+  balance roundrobin
+  option httpchk
+  http-check connect ssl
+  http-check send meth GET uri /readyz
+  http-check expect status 200
+  default-server inter 3s fall 3 rise 2 check check-ssl verify none
+{% for backend in k8s_apiserver_lb_backends %}
+  server {{ backend.name }} {{ backend.ip }}:6443
+{% endfor %}

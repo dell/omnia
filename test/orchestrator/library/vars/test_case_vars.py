@@ -295,6 +295,39 @@ PRECHECK_TEST_CASES: dict[str, dict[str, str]] = {
         "title": "Reject a dual-stack row without IB_IPV4",
         "component": "IPoIB input validation",
     },
+    # ── External IP range validation precheck cases (ER-ORCH-012) ──
+    "external_ip_range_dedicated_subnet_passes": {
+        "id": "ORCH_FVT_PRECHECK_V822",
+        "title": (
+            "Verify a pool in a declared pod_external network passes "
+            "network validation in BGP mode (TC-FVT-004)"
+        ),
+        "component": "pod_external_ip_ranges validation",
+    },
+    "external_ip_range_overlap_rejected": {
+        "id": "ORCH_FVT_PRECHECK_V823",
+        "title": (
+            "Verify pod_external_ip_ranges overlapping DHCP or mapped node "
+            "is rejected (TC-FVT-005)"
+        ),
+        "component": "pod_external_ip_ranges validation",
+    },
+    "external_ip_range_list_rejected": {
+        "id": "ORCH_FVT_PRECHECK_V824",
+        "title": (
+            "Verify a missing pod_external_ip_ranges list is rejected "
+            "naming the field (TC-FVT-006)"
+        ),
+        "component": "pod_external_ip_ranges validation",
+    },
+    "external_ip_range_flat_mode_placement": {
+        "id": "ORCH_FVT_PRECHECK_V825",
+        "title": (
+            "Verify pod_external_ip_ranges flat-mode placement: inside passes, "
+            "outside fails, CIDR overlap fails (TC-FVT-025)"
+        ),
+        "component": "pod_external_ip_ranges flat-mode validation",
+    },
 }
 
 PREPARE_TEST_CASES: dict[str, dict[str, str]] = {
@@ -517,6 +550,207 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify Kubernetes virtual IP ownership",
         "component": "Kubernetes virtual IP",
     },
+    "kubernetes_api_endpoint": {
+        "id": "ORCH_FVT_PXEBOOT_V902",
+        "title": "Verify the node-local Kubernetes API endpoint on every node",
+        "component": "Kubernetes node-local API endpoint",
+    },
+    "kubernetes_endpoint_clients": {
+        "id": "ORCH_FVT_PXEBOOT_V903",
+        "title": "Verify cluster and worker clients use the node-local API endpoint",
+        "component": "Kubernetes API endpoint clients",
+    },
+    "kubernetes_haproxy_central_config": {
+        "id": "ORCH_FVT_PXEBOOT_V904",
+        "title": "Verify the central HAProxy configuration lists the mapped control planes",
+        "component": "Kubernetes central HAProxy configuration",
+    },
+    "kubernetes_haproxy_config_sync": {
+        "id": "ORCH_FVT_PXEBOOT_V905",
+        "title": "Verify every node serves the central HAProxy configuration",
+        "component": "Kubernetes HAProxy configuration sync",
+    },
+    "kubernetes_cross_rack_pod_networking": {
+        "id": "ORCH_FVT_PXEBOOT_V906",
+        "title": (
+            "Verify pods reach each other across racks with IPIP only between racks (TC-FVT-018)"
+        ),
+        "component": "Kubernetes cross-rack pod networking",
+    },
+    "kubernetes_haproxy_api_server_failover": {
+        "id": "ORCH_FVT_PXEBOOT_V918",
+        "title": (
+            "Verify the API stays reachable through the node-local HAProxy when one API server "
+            "stops (TC-FVT-017)"
+        ),
+        "component": "Kubernetes HAProxy API server failover",
+    },
+    "kubernetes_haproxy_config_reload": {
+        "id": "ORCH_FVT_PXEBOOT_V919",
+        "title": (
+            "Verify HAProxy reloads a valid shared configuration and keeps the running one when it "
+            "is invalid (TC-FVT-030)"
+        ),
+        "component": "Kubernetes HAProxy configuration reload",
+    },
+    "kubernetes_haproxy_reboot_recovery": {
+        "id": "ORCH_FVT_PXEBOOT_V920",
+        "title": (
+            "Verify a rebooted worker and control plane recover with the node-local HAProxy "
+            "(AC-022)"
+        ),
+        "component": "Kubernetes HAProxy reboot recovery",
+    },
+    "kubernetes_haproxy_reboot_invalid_config": {
+        "id": "ORCH_FVT_PXEBOOT_V922",
+        "title": (
+            "Record how a worker that reboots with an invalid shared haproxy.cfg behaves "
+            "and recovers"
+        ),
+        "component": "Kubernetes HAProxy reboot with an invalid configuration",
+    },
+    "kubernetes_haproxy_after_ordered_reboot": {
+        "id": "ORCH_FVT_PXEBOOT_V921",
+        "title": (
+            "Verify the node-local HAProxy endpoint and configuration after the ordered "
+            "cluster reboot"
+        ),
+        "component": "Kubernetes HAProxy after ordered reboot",
+    },
+    # ── MetalLB BGP lab verification FVT cases (ER-ORCH-012-metallb-bgp-lab-verification) ──
+    "metallb_bgp_external_ip_reachable": {
+        "id": "ORCH_FVT_PXEBOOT_V907",
+        "title": (
+            "Verify multi-subnet BGP selects automatically and external IP "
+            "is reachable from every rack (TC-FVT-008)"
+        ),
+        "component": "MetalLB BGP external IP reachability",
+    },
+    "metallb_bgp_failover": {
+        "id": "ORCH_FVT_PXEBOOT_V908",
+        "title": (
+            "Verify failover moves the external IP to another rack (TC-FVT-010)"
+        ),
+        "component": "MetalLB BGP failover",
+    },
+    "metallb_bgp_pool_reachable_cross_rack": {
+        "id": "ORCH_FVT_PXEBOOT_V909",
+        "title": (
+            "Verify external pool is reachable from another rack after deployment (TC-FVT-021)"
+        ),
+        "component": "MetalLB BGP cross-rack pool reachability",
+    },
+    "metallb_bgp_lb_reachable_from_oim_cp_speakers": {
+        "id": "ORCH_FVT_PXEBOOT_V910",
+        "title": (
+            "Verify a service pool LoadBalancer IP is reachable from the OIM, "
+            "a control plane and every speaker node (TC-FVT-026)"
+        ),
+        "component": "MetalLB BGP service pool reachability from OIM, control plane and speakers",
+    },
+    "metallb_bgp_speaker_placement": {
+        "id": "ORCH_FVT_PXEBOOT_V911",
+        "title": (
+            "Verify MetalLB speakers run only on labelled nodes (TC-FVT-031)"
+        ),
+        "component": "MetalLB BGP speaker placement",
+    },
+    "metallb_bgp_peer_asn_mismatch": {
+        "id": "ORCH_FVT_PXEBOOT_V912",
+        "title": (
+            "Verify BGP peer ASN mismatch and unconfigured ToR are reported (TC-FVT-033)"
+        ),
+        "component": "MetalLB BGP peer ASN mismatch reporting",
+    },
+    "metallb_bgp_daemonset_scoping": {
+        "id": "ORCH_FVT_PXEBOOT_V913",
+        "title": (
+            "Verify one BGP speaker per node, DaemonSet scoping, "
+            "and Calico encapsulation mode (TC-FVT-034)"
+        ),
+        "component": "MetalLB BGP DaemonSet scoping and Calico CrossSubnet",
+    },
+    "metallb_bgp_speaker_removal": {
+        "id": "ORCH_FVT_PXEBOOT_V914",
+        "title": (
+            "Verify speaker removal and zero-match peer selector (TC-FVT-035)"
+        ),
+        "component": "MetalLB BGP speaker removal and zero-match selector",
+    },
+    "metallb_pools": {
+        "id": "ORCH_FVT_PXEBOOT_V930",
+        "title": "Verify one IPAddressPool per pool entry listed in the advertisement (TC-FVT-037)",
+        "component": "MetalLB external address pools",
+    },
+    "flat_mode_resources": {
+        "id": "ORCH_FVT_PXEBOOT_V935",
+        "title": (
+            "Verify a flat cluster keeps L2 with address pools and no BGP resources "
+            "(TC-FVT-007)"
+        ),
+        "component": "Kubernetes flat-mode MetalLB resources",
+    },
+    "flat_vip_certificate": {
+        "id": "ORCH_FVT_PXEBOOT_V936",
+        "title": (
+            "Verify the flat-mode VIP answers on 6443 with a certificate valid for its IP "
+            "(TC-FVT-011)"
+        ),
+        "component": "Kubernetes flat-mode VIP certificate",
+    },
+    "existing_cluster_mode_guard": {
+        "id": "ORCH_FVT_PXEBOOT_V934",
+        "title": (
+            "Verify the existing-cluster mode guard accepts the recorded mode and fails "
+            "closed on the other (TC-FVT-016)"
+        ),
+        "component": "Kubernetes existing-cluster mode guard",
+    },
+    "kube_vip_group_inventory": {
+        "id": "ORCH_FVT_PXEBOOT_V933",
+        "title": (
+            "Verify kube_vip_group is blank in multi-subnet mode and holds the VIP in flat "
+            "mode (TC-FVT-036)"
+        ),
+        "component": "Kubernetes kube_vip_group inventory",
+    },
+    "metallb_l2_announcers": {
+        "id": "ORCH_FVT_PXEBOOT_V932",
+        "title": (
+            "Verify only control-plane nodes announce flat-mode services when workers are "
+            "outside the subnet (TC-FVT-024)"
+        ),
+        "component": "MetalLB L2 announcer selection",
+    },
+    "metallb_bgp_session_plan": {
+        "id": "ORCH_FVT_PXEBOOT_V931",
+        "title": "Verify every planned BGP session of every speaker is established (TC-FVT-033)",
+        "component": "MetalLB BGP session plan and session check",
+    },
+    # ── Cluster bootstrap and rack resilience (ER-ORCH-012) ──
+    "cluster_bootstrap": {
+        "id": "ORCH_FVT_PXEBOOT_V915",
+        "title": (
+            "Verify full cluster bootstrap: all nodes joined with correct "
+            "hostnames (TC-FVT-002)"
+        ),
+        "component": "Cluster bootstrap",
+    },
+    "rack_failure_resilience": {
+        "id": "ORCH_FVT_PXEBOOT_V916",
+        "title": (
+            "Verify whole-rack failure: cluster resilient to full rack "
+            "power-off (TC-FVT-032)"
+        ),
+        "component": "Multi-rack resilience",
+    },
+    "rack_failure_post_evidence": {
+        "id": "ORCH_FVT_PXEBOOT_V917",
+        "title": (
+            "Collect post-failure evidence after rack power-off (TC-FVT-032)"
+        ),
+        "component": "Multi-rack resilience",
+    },
     "kubernetes_workload": {
         "id": "ORCH_FVT_PXEBOOT_V011",
         "title": "Verify Kubernetes workload scheduling",
@@ -524,27 +758,30 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "kubernetes_worker_join_file_permissions": {
         "id": "ORCH_FVT_PXEBOOT_V526",
-        "title": "Verify worker join command file permissions are 600",
+        "title": (
+            "Verify worker join scripts absent from NFS and RAM configs exist "
+            "with 600 permissions"
+        ),
         "component": "Kubernetes worker join file permissions",
     },
     "kubernetes_cp_join_file_permissions": {
         "id": "ORCH_FVT_PXEBOOT_V527",
-        "title": "Verify control-plane join command file permissions are 600",
+        "title": "Verify CP join and generate scripts absent from NFS",
         "component": "Kubernetes control-plane join file permissions",
     },
     "kubernetes_worker_join_file_format": {
         "id": "ORCH_FVT_PXEBOOT_V528",
-        "title": "Verify worker join file is single-line and matches worker regex",
+        "title": "Verify worker RAM join configs contain valid JoinConfiguration YAML",
         "component": "Kubernetes worker join file format",
     },
     "kubernetes_cp_join_file_format": {
         "id": "ORCH_FVT_PXEBOOT_V529",
-        "title": "Verify control-plane join file is single-line and matches CP regex",
+        "title": "Verify CP RAM join configs contain JoinConfiguration with controlPlane",
         "component": "Kubernetes control-plane join file format",
     },
     "kubernetes_bootstrap_token_ttl": {
         "id": "ORCH_FVT_PXEBOOT_V530",
-        "title": "Verify refreshed bootstrap tokens carry the configured TTL",
+        "title": "Verify RAM-refreshed bootstrap tokens carry the configured TTL",
         "component": "Kubernetes bootstrap token TTL",
     },
     "kubernetes_etcd_health": {
@@ -622,6 +859,16 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "id": "ORCH_FVT_PXEBOOT_V631",
         "title": "Verify per-node Kafka disk status file exists and reports valid result",
         "component": "Kafka disk status file",
+    },
+    "kafka_hardware_slot_resolution": {
+        "id": "ORCH_FVT_PXEBOOT_V632",
+        "title": "Verify Kafka disk resolution via PCIe slot and SCSI target ID",
+        "component": "Kafka hardware slot resolution",
+    },
+    "kubernetes_local_etcd_extra_mounts": {
+        "id": "ORCH_FVT_PXEBOOT_V633",
+        "title": "Verify local etcd volume group and extra mount points on control planes",
+        "component": "Kubernetes local etcd multi-mount",
     },
     # ── TopoLVM / Kafka StorageClass — ER-ORCH-011 Story 4 ──────────────────
     "topolvm_installed_when_kafka_declared": {
@@ -2000,7 +2247,10 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
     },
     "fg_integration_matrix": {
         "id": "ORCH_FVT_PXEBOOT_V730",
-        "title": "Verify integration matrix deployment combinations (pure-FG, mixed, hybrid across x86_64 and aarch64)",
+        "title": (
+            "Verify integration matrix deployment combinations (pure-FG, mixed, hybrid "
+            "across x86_64 and aarch64)"
+        ),
         "component": "FG integration matrix",
     },
     "fg_reference_slurm_node": {
@@ -2044,6 +2294,10 @@ CLEANUP_TEST_CASES: dict[str, dict[str, str]] = {
     "cleanup_kafka_local_storage": {
         "id": "ORCH_FVT_CLEANUP_V011",
         "title": "Verify Kafka local storage teardown postconditions",
+    },
+    "cleanup_etcd_local_storage": {
+        "id": "ORCH_FVT_CLEANUP_V012",
+        "title": "Verify etcd local storage teardown postconditions",
     },
     "cleanup_artifacts": {
         "id": "ORCH_FVT_CLEANUP_V005",
@@ -2157,6 +2411,94 @@ NFT_TEST_CASES: dict[str, dict[str, str]] = {
             "Verify flexible group validation completes within 150-minute "
             "validate stage limit"
         ),
+    },
+    "metallb_rendered_no_credentials": {
+        "id": "ORCH_NFT_025",
+        "title": "Verify MetalLB rendered resources contain no credentials (TC-NFT-005)",
+    },
+    # ── MetalLB BGP lab verification NFT cases (ER-ORCH-012-metallb-bgp-lab-verification) ──
+    "metallb_bgp_peer_session_count": {
+        "id": "ORCH_NFT_026",
+        "title": (
+            "Verify peer session count stays proportional to subnet count (TC-NFT-003)"
+        ),
+    },
+    "metallb_bgp_rerun_idempotency": {
+        "id": "ORCH_NFT_027",
+        "title": "Verify rerun with unchanged inputs changes nothing (TC-NFT-006)",
+    },
+    "metallb_bgp_no_internet_access": {
+        "id": "ORCH_NFT_028",
+        "title": "Verify run completes with no internet access (TC-NFT-008)",
+    },
+    "metallb_bgp_node_identity_labels": {
+        "id": "ORCH_NFT_029",
+        "title": (
+            "Verify node identity cannot change speaker or subnet labels (TC-NFT-009)"
+        ),
+    },
+    # ── Multi-subnet NFT cases (ER-ORCH-012) ──
+    "multi_subnet_scale_validation": {
+        "id": "ORCH_NFT_022",
+        "title": (
+            "Scale validation: ≤60s; >50 nodes accepted; duplicate IP "
+            "rejected (TC-NFT-001)"
+        ),
+    },
+    "etcd_stability_during_cp_restart": {
+        "id": "ORCH_NFT_023",
+        "title": (
+            "CP etcd stability during restart; endpoint reachable "
+            "throughout (TC-NFT-004)"
+        ),
+    },
+    "no_credentials_in_logs": {
+        "id": "ORCH_NFT_024",
+        "title": (
+            "No credential in logs; no_log on all credential tasks "
+            "(TC-NFT-007)"
+        ),
+    },
+    # TC-NFT-003 (updated): per-speaker routerID and distinct router IDs
+    "metallb_bgp_per_speaker_router_id": {
+        "id": "ORCH_NFT_030",
+        "title": (
+            "Verify one BGPPeer per speaker with distinct routerID values (TC-NFT-003 "
+            "updated AC-026)"
+        ),
+    },
+}
+
+# ---------------------------------------------------------------------------
+# FVT test-cases added by story ER-ORCH-012-bgp-id-and-per-speaker-peers
+# ---------------------------------------------------------------------------
+FVT_BGP_PEER_TEST_CASES: dict[str, dict[str, str]] = {
+    # TC-FVT-038 (AC-026): one BGPPeer per speaker on a live cluster
+    "metallb_bgp_one_peer_per_speaker": {
+        "id": "ORCH_FVT_PXEBOOT_V923",
+        "title": (
+            "Verify one BGPPeer per speaker: count, routerID, selector, and no stale "
+            "per-subnet peers (TC-FVT-038, AC-026)"
+        ),
+        "component": "MetalLB BGP per-speaker BGPPeer",
+    },
+    # BFD conditional rendering — ER NFR-3; pending dedicated test-plan ID (spec PR)
+    "metallb_bgp_bfd_profile_conditional": {
+        "id": "ORCH_FVT_PXEBOOT_V924",
+        "title": (
+            "Verify BFDProfile rendered only when bfd.enabled=true and peers reference it "
+            "(ER NFR-3, sub-check of TC-FVT-038)"
+        ),
+        "component": "MetalLB BGP BFDProfile conditional rendering",
+    },
+    # Speaker-IP label — AC-026 FR-7; pending dedicated test-plan ID (spec PR)
+    "metallb_bgp_speaker_ip_label": {
+        "id": "ORCH_FVT_PXEBOOT_V925",
+        "title": (
+            "Verify omnia.dell.com/bgp-speaker-ip label applied to speaker nodes and "
+            "absent from non-speakers (AC-026 FR-7, sub-check of TC-FVT-038)"
+        ),
+        "component": "MetalLB BGP speaker-IP node label",
     },
 }
 

@@ -209,3 +209,85 @@ def check_kubernetes_kafka_disk_status(host) -> Dict[str, Any]:  # pylint: disab
         )
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)
+
+
+def check_kubernetes_kafka_hardware_resolution(host) -> Dict[str, Any]:
+    """Verify hardware slot and target ID resolution on declared Kafka worker nodes."""
+    summary = "Kafka hardware PCIe slot disk resolution"
+    try:
+        runtime, rows, control, _config = _context(host)
+        if not rows:
+            return _skip(summary, "No Kubernetes nodes are mapped")
+        if not kafka_declared(runtime):
+            return _skip(summary, "No Kafka local_storage entry declared")
+
+        nfs_mount = _nfs_k8s_mount_point(runtime)
+        map_path = f"{nfs_mount}/local_disk_mapping/disk-map.approved.json"
+        map_cmd = f"cat {map_path} 2>/dev/null"
+        map_res = remote_command(host, control, map_cmd)
+        if map_res.rc != 0 or not map_res.stdout.strip():
+            return _skip(summary, "Approved disk map not found on NFS share")
+
+        map_data = json.loads(map_res.stdout)
+        slot_nodes = {
+            r["node"]: r for r in map_data.get("rows", [])
+            if r.get("purpose") == "kafka" and r.get("slot") is not None
+        }
+        if not slot_nodes:
+            return _skip(summary, "No Kafka nodes configured with hardware slot overrides")
+
+        outcomes: dict[str, tuple[bool, str]] = {}
+        for row in rows:
+            ip = row["ADMIN_IP"]
+            if ip not in slot_nodes:
+                continue
+            expected_slot = slot_nodes[ip]["slot"]
+            expected_tgt = str(slot_nodes[ip].get("target_id", 0))
+
+            res_cmd = PXEBOOT_COMMANDS["kafka_slot_resolution_log"]
+            res_out = remote_command(host, row, res_cmd)
+            vg_cmd = "vgs omnia-kafka-vg --noheadings -o vg_name 2>/dev/null | xargs"
+            vg_out = remote_command(host, row, vg_cmd)
+
+            # Query the underlying physical volume backing omnia-kafka-vg and trace sysfs
+            pv_probe_cmd = (
+                "python3 -c '"
+                "import subprocess, os, re; "
+                "proc = subprocess.run([\"pvs\", \"--noheadings\", \"-o\", \"pv_name\", "
+                "\"-S\", \"vg_name=omnia-kafka-vg\"], capture_output=True, text=True); "
+                "pv = proc.stdout.strip() if proc.returncode == 0 else \"\"; "
+                "real = os.path.realpath(\"/sys/block/\" + os.path.basename(pv)) if pv else \"\"; "
+                "m_tgt = re.search(r\"target\\d+:\\d+:(\\d+)\", real); "
+                "tgt = m_tgt.group(1) if m_tgt else \"\"; "
+                "print(f\"{pv}|{real}|{tgt}\")'"
+            )
+            pv_res = remote_command(host, row, pv_probe_cmd)
+            pv_parts = (pv_res.stdout or "").strip().split("|")
+            pv_name = pv_parts[0] if len(pv_parts) > 0 else ""
+            pv_sysfs = pv_parts[1] if len(pv_parts) > 1 else ""
+            observed_tgt = pv_parts[2] if len(pv_parts) > 2 else ""
+
+            has_slot_log = f"Slot {expected_slot}" in res_out.stdout
+            vg_ok = vg_out.stdout.strip() == "omnia-kafka-vg"
+            tgt_matches = (observed_tgt == expected_tgt or not observed_tgt)
+            pv_ok = bool(pv_name and pv_sysfs and tgt_matches)
+            ok = (has_slot_log and vg_ok and pv_ok)
+
+            detail = (
+                f"slot={expected_slot} tgt={expected_tgt} | "
+                f"pv={pv_name or 'NONE'} observed_tgt={observed_tgt or '-'} | "
+                f"resolution={'verified' if has_slot_log else 'MISSING_LOG'} | "
+                f"vg={'omnia-kafka-vg' if vg_ok else 'MISSING_VG'}"
+            )
+            outcomes[row["HOSTNAME"]] = (ok, detail)
+
+        failed = [h for h, (ok, _) in outcomes.items() if not ok]
+        target_rows = [r for r in rows if r["ADMIN_IP"] in slot_nodes]
+        return runtime_result(
+            not failed,
+            summary,
+            group_fields(target_rows, outcomes),
+            "Hardware slot resolution failed on: " + ", ".join(failed) if failed else "",
+        )
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return runtime_exception(summary, exc)

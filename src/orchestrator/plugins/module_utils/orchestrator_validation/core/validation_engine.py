@@ -150,6 +150,7 @@ def logic_omnia(
     logger: Logger | None = None,
     file_statuses: dict[str, bool] | None = None,
     auxiliary_errors: list[str] | None = None,
+    warnings: list[str] | None = None,
 ) -> list[str]:
     """Dispatch ``omnia_config.yml`` L2 validation.
 
@@ -167,6 +168,7 @@ def logic_omnia(
         logger,
         file_statuses,
         auxiliary_errors,
+        warnings,
     )
 
 

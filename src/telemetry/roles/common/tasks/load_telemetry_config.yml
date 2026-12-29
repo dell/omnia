@@ -125,8 +125,8 @@
         kube_vip: >-
           {%- set hosts = cluster_inv.all.children.kube_vip_group.hosts -%}
           {%- set first_entry = hosts | dict2items | first -%}
-          {%- if first_entry.value.ansible_host is defined -%}
-            {{ first_entry.value.ansible_host }}
+          {%- if first_entry.value is mapping and first_entry.value.ansible_host is defined -%}
+            {{ first_entry.value.ansible_host | default('', true) }}
           {%- else -%}
             {{ first_entry.key }}
           {%- endif -%}
@@ -177,6 +177,73 @@
       when:
         - kube_vip is not defined or kube_vip | length == 0
         - telemetry_config.kube_vip is defined
+
+    # Clusters without a floating VIP (multi-subnet, node-local HAProxy API
+    # endpoint) have a blank kube_vip_group address (or no kube_vip_group at
+    # all in a customer inventory). Fall back to the control-plane chain:
+    # service_kube_control_plane_first_* first, then the other
+    # service_kube_control_plane_* hosts, and use the first that answers on
+    # SSH. Every control plane's admin.conf targets its node-local HAProxy,
+    # so kubectl there reaches any live API server.
+    - name: Build control-plane candidate chain for kube_vip
+      ansible.builtin.set_fact:
+        _kube_vip_candidates: >-
+          {#- Two passes so a node listed in both groups keeps primary priority. -#}
+          {%- set ns = namespace(candidates=[]) -%}
+          {%- for want_primary in [true, false] -%}
+            {%- for group_name, group_data in (cluster_inv.all.children | default({}, true)).items() -%}
+              {%- if group_name is match('^service_kube_control_plane_') and group_data is mapping
+                    and (group_name is match('^service_kube_control_plane_first_')) == want_primary -%}
+                {%- for host_name, host_vars in (group_data.hosts | default({}, true)).items() -%}
+                  {%- set address = (host_vars.ansible_host
+                                     if (host_vars is mapping and host_vars.ansible_host is defined)
+                                     else host_name) | string -%}
+                  {%- if address | length > 0 and address != 'None' and address not in ns.candidates -%}
+                    {%- set ns.candidates = ns.candidates + [address] -%}
+                  {%- endif -%}
+                {%- endfor -%}
+              {%- endif -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ ns.candidates }}
+      when:
+        - kube_vip is not defined or kube_vip | length == 0
+        - cluster_inv is defined
+        - cluster_inv.all.children is defined
+
+    - name: Probe control-plane candidates on SSH
+      ansible.builtin.wait_for:
+        host: "{{ item }}"
+        port: 22
+        timeout: "{{ kube_vip_candidate_ssh_timeout | default(5) }}"
+      loop: "{{ _kube_vip_candidates }}"
+      register: _kube_vip_probe
+      ignore_errors: true
+      delegate_to: localhost
+      when:
+        - kube_vip is not defined or kube_vip | length == 0
+        - _kube_vip_candidates | default([]) | length > 0
+
+    - name: Set kube_vip to the first reachable control plane
+      ansible.builtin.set_fact:
+        kube_vip: >-
+          {{ (_kube_vip_probe.results | rejectattr('failed') | map(attribute='item') | list
+              + _kube_vip_candidates) | first }}
+        cacheable: true
+      when:
+        - kube_vip is not defined or kube_vip | length == 0
+        - _kube_vip_candidates | default([]) | length > 0
+
+    - name: Report kube_vip chosen from the control-plane chain
+      ansible.builtin.debug:
+        msg: >-
+          No kube_vip_group address in {{ _cluster_inv_path }}; using control plane
+          {{ kube_vip }} as kube_vip (candidates: {{ _kube_vip_candidates | join(', ') }};
+          reachable: {{ _kube_vip_probe.results | rejectattr('failed')
+                        | map(attribute='item') | join(', ') or 'none' }}).
+      when:
+        - _kube_vip_probe is defined
+        - _kube_vip_probe is not skipped
 
     - name: Load telemetry storage configuration
       ansible.builtin.include_vars:

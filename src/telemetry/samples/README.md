@@ -74,7 +74,7 @@ all:
 ```
 
 **Structure:**
-- `kube_vip_group`: Contains kube-vip host with ansible_host and ansible_user
+- `kube_vip_group`: Contains kube-vip host with ansible_host and ansible_user. On clusters without a floating VIP (multi-subnet), `ansible_host` is blank (`""`) and Telemetry uses the first SSH-reachable `service_kube_control_plane_*` host
 - Functional groups: Service groups (service_kube_*, slurm_*) with node attributes
 - Node attributes: `ansible_host`, `bmc_ip`, `service_tag`, `group_name`
 
