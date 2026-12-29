@@ -435,3 +435,21 @@ def test_orch_ut_474_artefacts_staged_only_for_kafka(local_storage, stages: bool
     context = {} if local_storage is None else {"local_storage": local_storage}
     entries = _expression(resolve["ansible.builtin.set_fact"]["_kafka_disk_entries"])(**context)
     assert bool(_expression(include["when"])(_kafka_disk_entries=entries)) is stages
+
+
+def test_orch_ut_475_controller_anti_affinity_is_preferred_not_required():
+    """ORCH_UT_475: the controller never needs a node per replica, so it cannot stay Pending."""
+    role_vars = _role_vars()
+    values = yaml.safe_load(_render(
+        VALUES,
+        _vg="vg-kafka-test",
+        _img_ref=role_vars["topolvm_image_ref"],
+        _label_key=role_vars["kafka_node_label_key"],
+    ))
+    helm_name = '{{ include "topolvm.name" . }}'
+    assert helm_name in values["controller"]["affinity"]
+    affinity = yaml.safe_load(values["controller"]["affinity"].replace(helm_name, "topolvm"))
+    affinity = affinity["podAntiAffinity"]
+    assert "requiredDuringSchedulingIgnoredDuringExecution" not in affinity
+    term = affinity["preferredDuringSchedulingIgnoredDuringExecution"][0]["podAffinityTerm"]
+    assert term["topologyKey"] == "kubernetes.io/hostname"

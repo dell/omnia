@@ -5,7 +5,10 @@
    _img_ref   : image reference with digest (e.g. 0.42.0@sha256:<digest>)
    _label_key : Kafka node label; lvmd and node pods run only on labelled nodes
    NFR-3: image pinned by digest. cert-manager is not deployed, and the pod
-   mutating webhook is disabled, so the chart needs no webhook TLS secret. #}
+   mutating webhook is disabled, so the chart needs no webhook TLS secret.
+   The controller keeps 2 replicas, but its pod anti-affinity is preferred, not
+   required (chart default): with a single worker the second replica would stay
+   Pending forever and fail the telemetry pod-health precheck. #}
 cert-manager:
   enabled: false
 webhook:
@@ -19,6 +22,25 @@ image:
   repository: "ghcr.io/topolvm/topolvm-with-sidecar"
   reference: "{{ _img_ref }}"
   pullPolicy: IfNotPresent
+controller:
+  affinity: |
+{% raw %}
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values:
+                    - controller
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                    - {{ include "topolvm.name" . }}
+            topologyKey: kubernetes.io/hostname
+{% endraw %}
 lvmd:
   managed: true
   socketName: /run/topolvm/lvmd.sock
