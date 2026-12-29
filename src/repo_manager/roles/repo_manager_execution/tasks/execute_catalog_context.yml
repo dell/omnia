@@ -12,7 +12,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 ---
+# main.yml expands the include_tasks loop for every context before any included task runs, so a
+# condition on that loop cannot see a failure of an earlier context. Each context therefore takes
+# the halt flag when its own tasks start; they run in order, after the earlier context finished.
+- name: Check whether an earlier catalog context failed
+  ansible.builtin.set_fact:
+    catalog_context_skipped: "{{ catalog_execution_halted | bool }}"
+
+- name: Skip the catalog context after an earlier failure
+  ansible.builtin.debug:
+    msg: >-
+      Skipping catalog context {{ execution_context.context_id }}:
+      an earlier catalog context failed. Fix it and rerun repo_manager.yml.
+  when: catalog_context_skipped | bool
+
 - name: Publish active catalog execution context
+  when: not (catalog_context_skipped | bool)
   ansible.builtin.set_fact:
     catalog_context: "{{ execution_context }}"
     cluster_os_type: "{{ execution_context.os_type }}"
@@ -41,6 +56,7 @@
       {{ repo_manager_log_dir }}/{{ execution_context.os_type }}/{{ execution_context.os_version }}/standard.log
 
 - name: Display catalog context start
+  when: not (catalog_context_skipped | bool)
   ansible.builtin.debug:
     msg:
       - "========== CATALOG CONTEXT START =========="
@@ -49,6 +65,7 @@
       - "==========================================="
 
 - name: Execute active catalog context
+  when: not (catalog_context_skipped | bool)
   block:
     - name: Decrypt user certificates if encrypted
       cert_vault_handler:
@@ -174,6 +191,7 @@
         final_status: failed
 
 - name: Display catalog context completion
+  when: not (catalog_context_skipped | bool)
   ansible.builtin.debug:
     msg:
       - "========== CATALOG CONTEXT COMPLETE =========="

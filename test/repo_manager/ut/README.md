@@ -637,6 +637,10 @@ explicitly excluded from aggregate FVT execution.
 | RM_UT_581 | `test_unpinned_include_keeps_existing_remote_includes` | Adding a tag without a digest keeps every existing remote include. |
 | RM_UT_582 | `test_failed_sync_command_hints_missing_pinned_digest` | Only a failed Pulp sync of a pinned image suggests the registry no longer serves the digest. |
 | RM_UT_585 | `test_empty_pinned_sync_names_pulp_container_minimum` | An empty sync of a pinned digest names the pulp_container 2.28.0 minimum; an unpinned image does not. |
+| RM_UT_586 | `test_later_context_does_not_run_after_a_failed_context` | A failed catalog context leaves the next OS version unexecuted and logs that it was skipped. |
+| RM_UT_587 | `test_every_context_after_the_failed_one_is_skipped` | With three contexts, a failing middle one skips only the last; the first and the failed one ran. |
+| RM_UT_588 | `test_summary_is_failed_and_lists_the_skipped_context_as_remaining` | The persisted catalog execution summary is failed and keeps the skipped context as remaining. |
+| RM_UT_589 | `test_all_contexts_run_when_none_fails` | Without a failure every context runs, none is skipped and the summary is success. |
 ## Registry summary
 
 | Suite | Count | Coverage |
@@ -644,6 +648,7 @@ explicitly excluded from aggregate FVT execution.
 | `test_artifact_reuse.py` | 6 | Verified immutable reuse and standalone RPM processing |
 | `test_catalog_add_merge.py` | 10 | Catalog merge, delete side effects, add CLI and legacy message contracts |
 | `test_catalog_compatibility_warnings.py` | 5 | Image tag and repository identifier compatibility warnings |
+| `test_catalog_context_halt.py` | 4 | A failed catalog context stops the later OS versions and the summary says so |
 | `test_catalog_component_diff.py` | 10 | Component diff sequences, edits, duplicates and legacy replacement |
 | `test_catalog_diff_cli.py` | 8 | Diff schema requirements and output collision detection |
 | `test_catalog_digest_pinning.py` | 16 | Image digest schema, validation, merge, parser and resolver |
@@ -675,4 +680,4 @@ explicitly excluded from aggregate FVT execution.
 | `test_status_contract.py` | 11 | Multi-version aggregation, version-first endpoints and fail-closed publication |
 | `test_vault_in_memory_read.py` | 16 | In-memory vault decryption, error redaction and subprocess safety |
 | `test_wget_argument_contract.py` | 5 | wget end-of-options marker and option-like URL rejection (CWE-88) |
-| **Total** | **394** | |
+| **Total** | **398** | |
