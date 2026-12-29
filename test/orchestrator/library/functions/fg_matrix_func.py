@@ -698,7 +698,16 @@ def check_fg_active_deployment_cell(host) -> Dict[str, Any]:  # pylint: disable=
         context = load_runtime_context(host)
         all_rows = context.get("rows", [])
         if not all_rows:
-            return _skip(summary, "No deployed nodes found in runtime context")
+            if not _release_gate_enforced():
+                return _skip(
+                    summary,
+                    "No deployed nodes found in runtime context and this is not a "
+                    f"release-gate run ({RELEASE_GATE_ENV} is not true)",
+                )
+            return runtime_result(
+                False, summary, [("Deployed nodes", 0)],
+                "No deployed nodes found in runtime context: not evidenced",
+            )
         fg_rows = [
             r for r in all_rows
             if is_flexible_group_name(r.get("EXPECTED_FUNCTIONAL_GROUP", ""))
@@ -723,10 +732,17 @@ def check_fg_active_deployment_cell(host) -> Dict[str, Any]:  # pylint: disable=
             )
         )
         if not build_id:
-            return _skip(
-                summary,
-                "Build identity is missing: build_status.yml has no build_id, "
-                "OMNIA_BUILD_ID is not set and the build is not a catalog-mode build",
+            if not _release_gate_enforced():
+                return _skip(
+                    summary,
+                    "Build identity is missing: build_status.yml has no build_id, "
+                    "OMNIA_BUILD_ID is not set and the build is not a catalog-mode build, "
+                    f"and this is not a release-gate run ({RELEASE_GATE_ENV} is not true)",
+                )
+            return runtime_result(
+                False, summary, [("Candidate Build ID", "missing")],
+                "Build identity is missing: build_status.yml has no build_id, OMNIA_BUILD_ID is "
+                "not set and the build is not a catalog-mode build: not evidenced",
             )
 
         catalog_fgs = {

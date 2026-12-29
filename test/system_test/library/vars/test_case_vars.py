@@ -595,6 +595,7 @@ TEST_CASES = {
                  "architecture evaluated on the candidate build (TC-011)",
         "step": (_ORCH, ("pxeboot", "verify", "--suite", "flexible_groups",
                          "--marker", "fg_environment")),
+        "env": {"OMNIA_RELEASE_GATE": "true"},
     },
     # SVT_036 is the release matrix: every combination (pure, mixed, hybrid) on
     # both architectures on one build, plus the release-gate and pipeline

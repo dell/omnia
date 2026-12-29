@@ -460,7 +460,7 @@ class TestFgActiveDeploymentCell:
 
     @staticmethod
     def _patch(monkeypatch, roles, catalog_layers, source="catalog", build_id_env=None):
-        for key in ("OMNIA_BUILD_ID", "OMNIA_CANDIDATE_BUILD_ID"):
+        for key in ("OMNIA_BUILD_ID", "OMNIA_CANDIDATE_BUILD_ID", "OMNIA_RELEASE_GATE"):
             monkeypatch.delenv(key, raising=False)
         if build_id_env:
             monkeypatch.setenv("OMNIA_BUILD_ID", build_id_env)
@@ -526,6 +526,49 @@ class TestFgActiveDeploymentCell:
         assert result["success"] is True
         assert result["skipped"] is True
 
+    def test_config_mode_missing_build_id_fails_in_release_gate(self, monkeypatch):
+        """GIVEN a release-gate run with no build ID, THEN the check fails as not evidenced."""
+        self._patch(
+            monkeypatch,
+            ["slurm_node_rhel_10_2_x86_64", "fg_web_rhel_10_2_x86_64"],
+            [],
+            source="config",
+        )
+        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
+        result = check_fg_active_deployment_cell(MagicMock())
+        assert result["success"] is False
+        assert not result["skipped"]
+        assert "Build identity is missing" in result["error"]
+        assert "not evidenced" in result["error"]
+
+    def test_empty_context_skips_outside_release_gate(self, monkeypatch):
+        """GIVEN no deployed nodes and no release gate, THEN the check skips with the reason."""
+        self._patch(monkeypatch, [], [])
+        result = check_fg_active_deployment_cell(MagicMock())
+        reason = dict(result["details"]["fields"])["Reason"]
+        assert result["success"] is True and result["skipped"] is True
+        assert "OMNIA_RELEASE_GATE is not true" in reason
+
+    def test_empty_context_fails_in_release_gate(self, monkeypatch):
+        """GIVEN no deployed nodes in a release-gate run, THEN the check fails as not evidenced."""
+        self._patch(monkeypatch, [], [])
+        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
+        result = check_fg_active_deployment_cell(MagicMock())
+        assert result["success"] is False
+        assert not result["skipped"]
+        assert "not evidenced" in result["error"]
+
+    def test_no_fg_rows_skips_in_release_gate(self, monkeypatch):
+        """GIVEN no flexible group mapped in a release-gate run, THEN the check still skips."""
+        self._patch(
+            monkeypatch,
+            ["slurm_node_rhel_10_2_x86_64"],
+            ["slurm_node_rhel_10_2_x86_64"],
+        )
+        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
+        result = check_fg_active_deployment_cell(MagicMock())
+        assert result["success"] is True and result["skipped"] is True
+
     def test_no_fg_rows_skips(self, monkeypatch):
         """GIVEN only predefined rows in context, THEN the check skips."""
         self._patch(
@@ -542,7 +585,7 @@ class TestFgActiveDeploymentCell:
 
     def test_mixed_build_evidence_rejected(self, monkeypatch):
         """GIVEN groups built on different builds, THEN the check fails."""
-        for key in ("OMNIA_BUILD_ID", "OMNIA_CANDIDATE_BUILD_ID"):
+        for key in ("OMNIA_BUILD_ID", "OMNIA_CANDIDATE_BUILD_ID", "OMNIA_RELEASE_GATE"):
             monkeypatch.delenv(key, raising=False)
         monkeypatch.setattr(
             fg_matrix_func,
