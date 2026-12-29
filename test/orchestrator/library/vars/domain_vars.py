@@ -86,6 +86,8 @@ MARKERS: list[str] = [
     "topolvm",
     "scale",
     "airgap",
+    "multi_subnet_destructive",
+    "resilience",
 ]
 
 # =====================================================================
