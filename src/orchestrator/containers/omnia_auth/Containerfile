@@ -16,11 +16,23 @@
 # NOTE: slapd.conf, bootstrap.ldif, and TLS certs are bind-mounted at
 # runtime via Quadlet Volume directives (see auth.j2).
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:88a20e2d017bd20cdc0cb3910de603e7bea9512a6c351a8dd3c9df212ab03d73
+FROM cgr.dev/chainguard/wolfi-base@sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200
 
 # Install OpenLDAP 2.7 server, backends (MDB + LDAP + Meta for proxy),
 # clients, matching library, and tools for certificate verification
-RUN apk update && apk add --no-cache \
+# Strip version pins from /etc/apk/world and run apk upgrade to get latest
+# security patches for base packages (fixes CVE-2026-119586, CVE-2026-95691,
+# CVE-2026-136270, and other CVEs in sqlite, openssl-4.0, and glibc-2.44)
+RUN sed -i 's/[=<>~].*$//' /etc/apk/world \
+    && apk upgrade --no-cache \
+    && apk add --no-cache \
+    'openssl-4.0>=4.0.5_git20261222-r0' \
+    'openssl-4.0-libcrypto>=4.0.5_git20261222-r0' \
+    'openssl-4.0-libssl>=4.0.5_git20261222-r0' \
+    'glibc-2.44>=2.44-r39' \
+    'glibc-2.44-locale-posix>=2.44-r39' \
+    'libcrypt1-2.44>=2.44-r39' \
+    'ld-linux-2.44>=2.44-r39' \
     openldap \
     openldap-back-mdb \
     openldap-back-ldap \
