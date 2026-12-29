@@ -146,7 +146,7 @@
 # Released builder image: pulled by tag + digest. Skipped while the builder is
 # built from the pinned upstream commit (_thrillhouse_source_commit).
 - name: Pull the released Image Thrillhouse builder image
-  when: _thrillhouse_source_commit | default('') | length == 0
+  when: not (_thrillhouse_build_from_source | bool)
   block:
     # ---------------------------------------------------------------------------
     # Multi-name local image detection (aarch64)
@@ -317,7 +317,7 @@
     _th_src_image: "{{ local_tag }}"
     _th_src_dir: "{{ aarch64_work_dir }}/thrillhouse-src"
     _th_src_become: true
-  when: _thrillhouse_source_commit | default('') | length > 0
+  when: _thrillhouse_build_from_source | bool
 
 - name: Install and configure registry tooling
   ansible.builtin.include_tasks: configure_registry_tools.yml

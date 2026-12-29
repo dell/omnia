@@ -44,7 +44,7 @@
 # Released builder image: pulled by tag + digest. Skipped while the builder is
 # built from the pinned upstream commit (_thrillhouse_source_commit).
 - name: Pull the released Image Thrillhouse builder image
-  when: _thrillhouse_source_commit | default('') | length == 0
+  when: not (_thrillhouse_build_from_source | bool)
   block:
     # ---------------------------------------------------------------------------
     # Multi-name local image detection
@@ -214,4 +214,4 @@
   vars:
     _th_src_image: "{{ local_tag }}"
     _th_src_dir: "{{ thrillhouse_source_dir }}"
-  when: _thrillhouse_source_commit | default('') | length > 0
+  when: _thrillhouse_build_from_source | bool
