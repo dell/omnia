@@ -209,6 +209,11 @@ QUEUE_SHARED_GID: Optional[int] = (
 QUEUE_SHARED_DIR_MODE = 0o2770
 QUEUE_TRAVERSE_DIR_MODE = 0o710
 QUEUE_SHARED_RESULT_FILE_MODE = 0o640
+# Umask of the ansible-playbook process. The service umask (0002) only exists so
+# the watcher's own files in the shared setgid directories stay group-writable.
+# Playbooks of every domain run through this watcher, and a file or directory
+# they create without an explicit mode must not become group-writable.
+PLAYBOOK_UMASK = 0o022
 
 # Environment configuration (sourced from omnia.env)
 OMNIA_DATA_PATH = os.getenv("OMNIA_DATA_PATH", "/opt/omnia")
@@ -1367,6 +1372,7 @@ def _run_playbook_with_redaction(  # pylint: disable=too-many-arguments,too-many
             cwd=playbook_dir,
             env=env,
             start_new_session=True,
+            umask=PLAYBOOK_UMASK,
             bufsize=1,
             text=True,
             encoding="utf-8",
