@@ -264,7 +264,7 @@ def _collect_live_node_records(
     return records
 
 
-def check_fg_buildstream_validate(host) -> Dict[str, Any]:
+def check_fg_buildstream_validate(host) -> Dict[str, Any]:  # pylint: disable=too-many-locals
     """TC-FVT-018: Verify flexible group validation in BuildStream validate stage."""
     summary = "BuildStream validate stage flexible group integration"
     try:
@@ -278,7 +278,8 @@ def check_fg_buildstream_validate(host) -> Dict[str, Any]:
             return _skip(summary, "No flexible groups in ImageGroup")
 
         catalog = _resolve_catalog(host)
-        functional_layers = catalog.get("functionallayer", []) if catalog else []
+        catalog_body = catalog.get("catalog", catalog) if catalog else {}
+        functional_layers = catalog_body.get("functionallayer", []) if catalog_body else []
         image_build_config = _resolve_image_build_config(host)
         functional_groups_source = (
             image_build_config.get("functional_groups_source") if image_build_config else None
