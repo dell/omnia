@@ -18,9 +18,14 @@
 # =============================================================================
 # Supports two input formats:
 #   - YAML (default): openchami-generated nodes_slurm.yaml
-#       nodes: [{name, group, interfaces: [{ip_addrs: [{ip_addr}]}]}]
-#   - CSV: pxe_mapping_file.csv (pre-openchami inventory)
-#       FUNCTIONAL_GROUP_NAME,GROUP_NAME,...,HOSTNAME,...,ADMIN_IP,...
+#       nodes: [{name, group, interfaces: [{ip_addrs: [{network, ip_addr}]}]}]
+#       The IPv4 admin address is the entry named 'management', or the first
+#       IPv4 address when that name is absent; admin_ipv6 is ignored.
+#   - CSV: pxe_mapping_file.csv (orchestrator domain)
+#       FUNCTIONAL_GROUP_NAME,GROUP_NAME,...,HOSTNAME,...,ADMIN_IPV4,...,ADMIN_IPV6,BMC_IPV6
+#       ADMIN_IPV4 is read by name; the deprecated ADMIN_IP is accepted for one
+#       release; both together fail. IPv6 columns are never read.
+# The operator provides the path to either file (see resolve_inputs.yml).
 
 - name: Validate PXE mapping file exists
   ansible.builtin.stat:
@@ -37,6 +42,9 @@
     pxe_mapping_format: "{{ 'csv' if (pxe_mapping_path_effective | lower).endswith('.csv') else 'yaml' }}"
 
 # --- YAML format -------------------------------------------------------------
+# Each node address is selected by its network name ('management'), or by the
+# first IPv4 address when that name is absent. IPv6 addresses (admin_ipv6) are
+# never used (FR-1.2).
 
 - name: Load nodes from YAML PXE mapping
   ansible.builtin.include_vars:
@@ -44,25 +52,51 @@
     name: pxe_mapping_yaml
   when: pxe_mapping_format == 'yaml'
 
-- name: Build IP-to-name mapping from YAML
+- name: Fail if the YAML PXE mapping has no nodes list
+  ansible.builtin.fail:
+    msg: "{{ pxe_mapping_yaml_nodes_missing_msg }}"
+  when:
+    - pxe_mapping_format == 'yaml'
+    - pxe_mapping_yaml.nodes is not defined or pxe_mapping_yaml.nodes is not sequence
+
+- name: Find YAML nodes without a name or group
   ansible.builtin.set_fact:
-    ip_name_map: "{{ ip_name_map | default({}) | combine({item.name: item.interfaces[0].ip_addrs[0].ip_addr}) }}"
-  loop: "{{ pxe_mapping_yaml.nodes }}"
-  loop_control:
-    label: "{{ item.name }}"
+    _pxe_yaml_incomplete_nodes: >-
+      {%- set out = [] -%}
+      {%- for node in pxe_mapping_yaml.nodes -%}
+        {%- if node is not mapping or not (node.name | default('', true)) or not (node.group | default('', true)) -%}
+          {%- set _ = out.append(loop.index) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
   when: pxe_mapping_format == 'yaml'
 
-- name: Build group-to-nodes mapping from YAML
+- name: Fail if a YAML node has no name or group
+  ansible.builtin.fail:
+    msg: "{{ pxe_mapping_yaml_node_incomplete_msg }}"
+  when:
+    - pxe_mapping_format == 'yaml'
+    - _pxe_yaml_incomplete_nodes | length > 0
+
+- name: Select the IPv4 admin address of every node from YAML
   ansible.builtin.set_fact:
-    grouped_nodes: >-
-      {{ grouped_nodes | default({}) | combine({item.group: (grouped_nodes | default({}) | dict2items
-         | selectattr('key', 'equalto', item.group) | map(attribute='value') | list | first | default([])) + [item.name]}) }}
-  loop: "{{ pxe_mapping_yaml.nodes }}"
-  loop_control:
-    label: "{{ item.name }}"
+    _pxe_nodes: >-
+      {%- set out = [] -%}
+      {%- for node in pxe_mapping_yaml.nodes -%}
+        {%- set addrs = node.interfaces | default([], true) | map(attribute='ip_addrs') | map('default', [], true) | flatten -%}
+        {%- set v4 = addrs | selectattr('ip_addr', 'defined') | selectattr('ip_addr', 'string')
+                          | selectattr('ip_addr', 'match', pxe_ipv4_pattern) | list -%}
+        {%- set named = v4 | selectattr('network', 'defined')
+                           | selectattr('network', 'equalto', pxe_yaml_admin_address_name) | list -%}
+        {%- set _ = out.append({'name': node.name, 'group': node.group,
+                                'ip': ((named + v4) | first | default({'ip_addr': ''})).ip_addr}) -%}
+      {%- endfor -%}
+      {{ out }}
   when: pxe_mapping_format == 'yaml'
 
 # --- CSV format ----------------------------------------------------------
+# Columns are read by name: ADMIN_IPV4, or the deprecated ADMIN_IP (FR-1.1).
+# Every other column (ADMIN_IPV6, BMC_*, IB_*) is ignored.
 
 - name: Read CSV PXE mapping file
   ansible.builtin.read_csv:
@@ -70,23 +104,92 @@
   register: _pxe_mapping_csv
   when: pxe_mapping_format == 'csv'
 
-- name: Build IP-to-name mapping from CSV
+- name: Read the CSV column names
   ansible.builtin.set_fact:
-    ip_name_map: "{{ ip_name_map | default({}) | combine({item.HOSTNAME: item.ADMIN_IP}) }}"
-  loop: "{{ _pxe_mapping_csv.list }}"
-  loop_control:
-    label: "{{ item.HOSTNAME }}"
+    _pxe_csv_columns: "{{ (_pxe_mapping_csv.list | first | default({})).keys() | list }}"
   when: pxe_mapping_format == 'csv'
 
-- name: Build group-to-nodes mapping from CSV
+- name: Fail if the CSV header has both ADMIN_IP and ADMIN_IPV4
+  ansible.builtin.fail:
+    msg: "{{ pxe_mapping_mixed_header_msg }}"
+  when:
+    - pxe_mapping_format == 'csv'
+    - "'ADMIN_IP' in _pxe_csv_columns"
+    - "'ADMIN_IPV4' in _pxe_csv_columns"
+
+- name: Fail if the CSV header has no admin address column
+  ansible.builtin.fail:
+    msg: "{{ pxe_mapping_admin_column_missing_msg }}"
+  when:
+    - pxe_mapping_format == 'csv'
+    - _pxe_csv_columns | length > 0
+    - "'ADMIN_IP' not in _pxe_csv_columns"
+    - "'ADMIN_IPV4' not in _pxe_csv_columns"
+
+- name: Check the other required CSV columns
+  ansible.builtin.set_fact:
+    _pxe_csv_missing_columns: "{{ pxe_csv_required_columns | difference(_pxe_csv_columns) }}"
+  when: pxe_mapping_format == 'csv'
+
+- name: Fail if a required CSV column is missing
+  ansible.builtin.fail:
+    msg: "{{ pxe_mapping_required_column_missing_msg }}"
+  when:
+    - pxe_mapping_format == 'csv'
+    - _pxe_csv_columns | length > 0
+    - _pxe_csv_missing_columns | length > 0
+
+- name: Warn if the deprecated ADMIN_IP column is used
+  ansible.builtin.debug:
+    msg: "{{ pxe_mapping_admin_deprecated_msg }}"
+  when:
+    - pxe_mapping_format == 'csv'
+    - "'ADMIN_IP' in _pxe_csv_columns"
+
+- name: Select the CSV admin address column
+  ansible.builtin.set_fact:
+    _pxe_csv_admin_column: "{{ 'ADMIN_IPV4' if 'ADMIN_IPV4' in _pxe_csv_columns else 'ADMIN_IP' }}"
+  when: pxe_mapping_format == 'csv'
+
+- name: Select the IPv4 admin address of every node from CSV
+  ansible.builtin.set_fact:
+    _pxe_nodes: >-
+      {%- set out = [] -%}
+      {%- for row in _pxe_mapping_csv.list -%}
+        {%- set _ = out.append({'name': row.HOSTNAME, 'group': row.FUNCTIONAL_GROUP_NAME,
+                                'ip': (row[_pxe_csv_admin_column] | default('', true) | trim)}) -%}
+      {%- endfor -%}
+      {{ out }}
+  when: pxe_mapping_format == 'csv'
+
+# --- Common: build the maps ---------------------------------------------
+
+- name: Find nodes without a valid IPv4 admin address
+  ansible.builtin.set_fact:
+    _pxe_nodes_without_ipv4: "{{ _pxe_nodes | rejectattr('ip', 'match', pxe_ipv4_pattern) | list }}"
+
+- name: Fail if a YAML node has no IPv4 admin address
+  ansible.builtin.fail:
+    msg: "{{ pxe_mapping_node_no_ipv4_msg }}"
+  when: _pxe_nodes_without_ipv4 | length > 0 and pxe_mapping_format == 'yaml'
+
+- name: Fail if a CSV node has no valid IPv4 admin address
+  ansible.builtin.fail:
+    msg: "{{ pxe_mapping_node_invalid_ipv4_msg }}"
+  when: _pxe_nodes_without_ipv4 | length > 0 and pxe_mapping_format == 'csv'
+
+- name: Build IP-to-name mapping
+  ansible.builtin.set_fact:
+    ip_name_map: "{{ dict(_pxe_nodes | map(attribute='name') | zip(_pxe_nodes | map(attribute='ip'))) }}"
+
+- name: Build group-to-nodes mapping
   ansible.builtin.set_fact:
     grouped_nodes: >-
-      {{ grouped_nodes | default({}) | combine({item.FUNCTIONAL_GROUP_NAME: (grouped_nodes | default({}) | dict2items
-         | selectattr('key', 'equalto', item.FUNCTIONAL_GROUP_NAME) | map(attribute='value') | list | first | default([])) + [item.HOSTNAME]}) }}
-  loop: "{{ _pxe_mapping_csv.list }}"
-  loop_control:
-    label: "{{ item.HOSTNAME }}"
-  when: pxe_mapping_format == 'csv'
+      {%- set out = {} -%}
+      {%- for group in _pxe_nodes | map(attribute='group') | unique -%}
+        {%- set _ = out.update({group: _pxe_nodes | selectattr('group', 'equalto', group) | map(attribute='name') | list}) -%}
+      {%- endfor -%}
+      {{ out }}
 
 # --- Common: identify Slurm controller(s) -------------------------------
 

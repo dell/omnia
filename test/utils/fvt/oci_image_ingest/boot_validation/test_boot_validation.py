@@ -80,7 +80,7 @@ def _load_pxe_nodes(host):
     for row in reader:
         fg = row.get("FUNCTIONAL_GROUP_NAME", "").strip()
         hostname = row.get("HOSTNAME", "").strip()
-        ip = row.get("ADMIN_IP", "").strip()
+        ip = (row.get("ADMIN_IPV4") or row.get("ADMIN_IP") or "").strip()
         if fg and ip:
             nodes.append({
                 "functional_group": fg,
