@@ -9,11 +9,11 @@ enable_legacy_api: false
 
 # Enable token authentication (requires tokensmith_url)
 enable_auth: true
-tokensmith_url: 'http://tokensmith:8080'
+tokensmith_url: '{{ tokensmith_url }}'
 tokensmith_target_service: 'smd'
 
 # URL to inventory service for syncing node/BMC data
-hsm_url: 'http://smd:27779'
+hsm_url: '{{ smd_url }}'
 hsm_sync_enabled: true
 
 # Persistent data storage

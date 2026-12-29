@@ -5,14 +5,14 @@
 port: 8080
 
 # SMD URL (internal Podman network address)
-smd_url: 'http://smd:27779'
+smd_url: '{{ smd_url }}'
 
 # Synchronization with SMD
 smd_sync_enabled: true
 
 # Enable token authentication (requires tokensmith_url)
 enable_auth: true
-tokensmith_url: 'http://tokensmith:8080'
+tokensmith_url: '{{ tokensmith_url }}'
 tokensmith_target_service: 'smd'
 
 # Persistent data storage
