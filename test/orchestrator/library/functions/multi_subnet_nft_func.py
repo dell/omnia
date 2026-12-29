@@ -51,14 +51,57 @@ _CREDENTIAL_PATTERN = re.compile(
 _ANSIBLE_SRC_DIRS = (
     "src/orchestrator/roles",
 )
-# TC-NFT-007 (AC-019) covers the Kubernetes join credentials: tasks handling a bootstrap
-# token, join command or certificate key must carry no_log: true. Generic words such as
-# "token" match OpenCHAMI and credential-prompt tasks outside ER-ORCH-012.
-_CREDENTIAL_TASK_PATTERN = re.compile(
-    r'(?i)(bootstrap[_ -]?token(?!_ttl)|kubeadm\s+(token|join)|join[_-]?command'
-    r'|certificate[_-]key|discovery-token|--token\b)',
+# TC-NFT-007 (AC-019): any task that reads or writes a bootstrap token or other credential
+# must carry no_log: true. A task matches when it runs a join command or references a
+# credential value in Jinja; variable names that only describe a credential (TTL, path,
+# message) are not values.
+_JOIN_CREDENTIAL_PATTERN = re.compile(
+    r'(?i)(kubeadm\s+(token|join)|join[_-]?command|certificate[_-]key|discovery-token|--token\b)',
 )
+_JINJA_EXPRESSION = re.compile(r"\{\{.*?\}\}", re.DOTALL)
+_CREDENTIAL_NAME = re.compile(r"(?i)\w*(password|passwd|secret|api_key|private_key|token)\w*")
+_NON_SECRET_NAME = re.compile(r"(?i)(_(ttl|msg|path|file|vaultname|stat)$|^passwordless)")
+# Reviewed exceptions: (role task file suffix, task name) -> why the task needs no no_log.
+_MASKED = "the credential goes only to a module parameter declared no_log"
+_KEY_NAME = "cred_field.password is the credential key name, not its value"
+_IDRAC, _SLURM = "idrac_pxe_boot/tasks/main.yml", "slurm_config/tasks/confs.yml"
+_PROMPT = "orchestrator_credentials/tasks/prompt_credential_field.yml"
+_NO_LOG_ALLOWED = {
+    (_IDRAC, "Get LC status of iDRAC"): _MASKED,
+    (_IDRAC, "IDRAC ops when ready"): _MASKED,
+    (_IDRAC, "Set boot option from pxe"): _MASKED,
+    (_SLURM, "Bulk discover homogeneous groups without specs (parallel group iDRAC)"): _MASKED,
+    (_SLURM, "Bulk discover node hardware specs via iDRAC (parallel per-node)"): _MASKED,
+    ("validate_provisioning/tasks/main.yml", "Prune stale Omnia-owned Metadata Service groups"): _MASKED,
+    (_PROMPT, "Report stored credentials that require replacement"): _KEY_NAME,
+    (_PROMPT, "Skip prompt for stored credentials"): _KEY_NAME,
+    (_PROMPT, "Fetch validation rule for password"): _KEY_NAME,
+}
 _NO_LOG_PATTERN = re.compile(r'no_log:\s*true', re.IGNORECASE)
+
+
+def _task_handles_credential(block: str) -> bool:
+    """True when an Ansible task block runs a join command or references a credential value."""
+    if _JOIN_CREDENTIAL_PATTERN.search(block):
+        return True
+    return any(not _NON_SECRET_NAME.search(name.group(0))
+               for expr in _JINJA_EXPRESSION.findall(block)
+               for name in _CREDENTIAL_NAME.finditer(expr))
+
+
+def _no_log_violations(task_file: str, text: str) -> tuple[list[str], int]:
+    """Credential tasks in ``text`` that lack no_log, and the count of allow-listed ones."""
+    violations, allowed = [], 0
+    for block in re.split(r'\n(?=\s*-\s+name:)', text):
+        if not _task_handles_credential(block) or _NO_LOG_PATTERN.search(block):
+            continue
+        name_match = re.search(r'-\s+name:\s+(.+)', block)
+        name = name_match.group(1).strip().strip('"\'') if name_match else "(unnamed)"
+        if any(task_file.endswith(f) and name == n for f, n in _NO_LOG_ALLOWED):
+            allowed += 1
+        else:
+            violations.append(f"{task_file}: task '{name}'")
+    return violations, allowed
 
 # Validation performance budget from NFR-1 / AC-017
 # NFR-1 says validation must complete within 60s AND must NOT impose a
@@ -508,14 +551,15 @@ def check_no_credentials_in_logs(host) -> dict[str, Any]:
             failures.append(f"No Ansible task files under {source_root}/{src_dir}; cannot verify no_log")
 
         violations: list[str] = []
+        allowed = 0
         for task_file in task_files:
             cat_result = run_on_host(host, "cat %s 2>/dev/null", task_file)
             if cat_result.rc != 0:
                 continue
-            for block in re.split(r'\n(?=\s*-\s+name:)', cat_result.stdout or ""):
-                if _CREDENTIAL_TASK_PATTERN.search(block) and not _NO_LOG_PATTERN.search(block):
-                    name_match = re.search(r'-\s+name:\s+(.+)', block)
-                    violations.append(f"{task_file}: task '{name_match.group(1).strip() if name_match else '(unnamed)'}'")
+            found, skipped = _no_log_violations(task_file, cat_result.stdout or "")
+            violations += found
+            allowed += skipped
+        fields.append(("Credential tasks allow-listed (masked parameter or key name)", allowed))
 
         if violations:
             fields.append(("Tasks missing no_log", len(violations)))
