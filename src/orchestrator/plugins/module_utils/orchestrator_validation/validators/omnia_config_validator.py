@@ -1250,6 +1250,7 @@ def _validate_kubernetes(
     logger: Logger | None,
     file_statuses: FileStatuses | None,
     auxiliary_errors: list[str],
+    warnings: list[str] | None = None,
 ) -> None:
     """Run Kubernetes checks when its functional groups are selected."""
     clusters = config_data.get("service_k8s_cluster")
@@ -1300,7 +1301,7 @@ def _validate_kubernetes(
         if deployed_cluster.get("enable_k8s_ha") is not None or multi_subnet:
             errors.extend(
                 validate_deployed_cluster_ha(
-                    deployed_cluster, input_project_dir, logger
+                    deployed_cluster, input_project_dir, logger, warnings
                 )
             )
     _validate_storage(
@@ -1368,6 +1369,7 @@ def validate(
     logger: Logger | None = None,
     file_statuses: FileStatuses | None = None,
     auxiliary_errors: list[str] | None = None,
+    warnings: list[str] | None = None,
 ) -> list[str]:
     """Run current, PXE-applicable L2 validation for ``omnia_config.yml``."""
     errors: list[str] = []
@@ -1390,6 +1392,7 @@ def validate(
             logger,
             file_statuses,
             collected_auxiliary_errors,
+            warnings,
         )
     if "slurm" in workloads:
         _validate_slurm(

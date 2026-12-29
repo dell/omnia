@@ -1083,15 +1083,15 @@ PXEBOOT_COMMANDS: dict[str, str] = {
     ),
     "metallb_bgp_advertisements": (
         "KUBECONFIG=/etc/kubernetes/admin.conf "
-        "kubectl get bgpadvertisements.metallb.io -o json"
+        "kubectl get bgpadvertisements.metallb.io -n metallb-system -o json"
     ),
     "metallb_ip_address_pools": (
         "KUBECONFIG=/etc/kubernetes/admin.conf "
-        "kubectl get ipaddresspools.metallb.io -o json"
+        "kubectl get ipaddresspools.metallb.io -n metallb-system -o json"
     ),
     "metallb_l2_advertisements": (
         "KUBECONFIG=/etc/kubernetes/admin.conf "
-        "kubectl get l2advertisements.metallb.io -o json"
+        "kubectl get l2advertisements.metallb.io -n metallb-system -o json"
     ),
     "metallb_bgp_session_plan": "cat /opt/omnia/k8s_mount/metallb/bgp-sessions.txt",
     "kubernetes_vip_certificate": (
