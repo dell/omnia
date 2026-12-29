@@ -1110,7 +1110,7 @@ def _validate_admin_ipv6(
                     (row_number, hostname, admin_ipv4, subnet["label"])
                 )
 
-        if admin_ipv6 and not no_subnet_prefix:
+        if admin_ipv6:
             try:
                 addr = ipaddress.IPv6Address(admin_ipv6)
             except ValueError:

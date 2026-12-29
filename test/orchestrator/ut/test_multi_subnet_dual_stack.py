@@ -106,14 +106,14 @@ class TestSchemas:
         data = json.loads((schema_dir / "network_spec.json").read_text())
         found = []
 
-        def walk(node):
-            if isinstance(node, dict):
-                if "additional_subnets" in node.get("properties", {}):
-                    found.append(node["properties"]["additional_subnets"])
-                for value in node.values():
+        def walk(tree_node):
+            if isinstance(tree_node, dict):
+                if "additional_subnets" in tree_node.get("properties", {}):
+                    found.append(tree_node["properties"]["additional_subnets"])
+                for value in tree_node.values():
                     walk(value)
-            elif isinstance(node, list):
-                for value in node:
+            elif isinstance(tree_node, list):
+                for value in tree_node:
                     walk(value)
 
         walk(data)
@@ -242,6 +242,7 @@ class TestNetworkSpecRules:
 
 
 CANONICAL = list(pxe_validator.CANONICAL_HEADERS)
+FIXTURE_CATALOG = {"catalog": {"functionallayer": [{"name": "slurm_node_rhel_10_2_x86_64"}]}}
 
 
 def node(number, admin_ipv4, admin_ipv6="", host=None):
@@ -277,7 +278,10 @@ def mapping_errors(tmp_path, rows, admin_network):
     os.chmod(path, 0o640)
     text = yaml.safe_dump({"Networks": [{"admin_network": admin_network}]})
     (directory / "network_spec.yml").write_text(text, encoding="utf-8")
-    return pxe_validator.validate({"pxe_mapping_file_path": ""}, str(directory))
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(json.dumps(FIXTURE_CATALOG), encoding="utf-8")
+    config = {"pxe_mapping_file_path": "", "catalog_file_path": str(catalog)}
+    return pxe_validator.validate(config, str(directory))
 
 
 class TestNodeAddressPerSubnet:
@@ -315,6 +319,18 @@ class TestNodeAddressPerSubnet:
         assert len(errors) == 1
         assert "rack3-n1" in errors[0] and "rack3-n2" in errors[0]
         assert "additional_subnets[1]" in errors[0] and "no ipv6_subnet" in errors[0]
+
+    @pytest.mark.parametrize(
+        "address, text",
+        [("fd00:41:13::253", "equals the OIM admin IPv6"), ("ff02::5", "global unicast or unique-local")],
+    )
+    def test_prefixless_subnet_still_checks_class_and_oim(self, tmp_path, address, text):
+        """A node of a prefix-less entry gets the missing-prefix error and the address checks."""
+        rows = [node(3, "172.16.3.10", address, host="rack3-n1")]
+        errors = mapping_errors(tmp_path, rows, self.config())
+        assert len(errors) == 2
+        assert any("no ipv6_subnet" in e and "rack3-n1" in e for e in errors)
+        assert any(text in e for e in errors)
 
     def test_router_collision_uses_subnet_router(self, tmp_path):
         """A node cannot take the ipv6_router of its own subnet."""
