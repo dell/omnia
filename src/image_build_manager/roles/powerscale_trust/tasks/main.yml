@@ -1,0 +1,128 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# powerscale_trust — verify the PowerScale S3 endpoint before any credential is
+# sent and make every client of the boot store trust the PowerScale CA.
+#
+# provider powerscale:
+#   1. powerscale_trust module: CA-only bundle (iPXE trusts CAs only), chain,
+#      dates and hostname/IP SAN over TLS >= 1.2, then again restricted to
+#      TLS 1.2 and the iPXE v2.0.0 cipher suites, key types and signatures.
+#   2. Install the verified PEM as the Omnia-managed copy and as an OIM trust
+#      anchor; update-ca-trust only when the anchor changed.
+# other providers:
+#   Remove the anchor and the managed copy, so a CA that is no longer the boot
+#   store CA is not kept in the OIM trust store, the images or iPXE.
+
+- name: Verify PowerScale TLS and trust its CA
+  when: powerscale_trust_enabled | bool
+  block:
+    - name: Verify the PowerScale S3 endpoint against the configured CA (before any credential is sent)
+      powerscale_trust:
+        endpoint_url: "{{ s3_configurations.endpoint_url }}"
+        ca_cert_path: "{{ s3_configurations.ca_cert_path | default('') }}"
+        timeout: "{{ powerscale_verify_timeout }}"
+      register: _ps_tls
+
+    - name: Create the PowerScale trust directory
+      ansible.builtin.file:
+        path: "{{ powerscale_trust_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the verified PowerScale CA bundle (Omnia-managed copy)
+      ansible.builtin.copy:
+        content: "{{ _ps_tls.ca_pem }}"
+        dest: "{{ powerscale_ca_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Record the PowerScale trust state for the orchestrator
+      ansible.builtin.copy:
+        content: >-
+          {{ {'endpoint_url': s3_configurations.endpoint_url | regex_replace('/+$', ''),
+              'host': _ps_tls.host, 'port': _ps_tls.port, 'host_is_ip': _ps_tls.host_is_ip,
+              'ca_file': powerscale_ca_file, 'ca_sha256': _ps_tls.ca_sha256,
+              'ca_fingerprints': _ps_tls.ca_fingerprints, 'ca_count': _ps_tls.ca_count,
+              'ipxe_cipher': _ps_tls.ipxe_cipher} | to_nice_json }}
+        dest: "{{ powerscale_trust_state_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install the PowerScale CA as an OIM trust anchor
+      ansible.builtin.copy:
+        content: "{{ _ps_tls.ca_pem }}"
+        dest: "{{ powerscale_ca_anchor }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: _ps_anchor
+
+    - name: Rebuild the OIM CA trust bundle
+      ansible.builtin.command:
+        argv: [update-ca-trust, extract]
+      when: _ps_anchor is changed  # noqa: no-handler
+      changed_when: true
+
+    - name: Publish the PowerScale trust facts
+      ansible.builtin.set_fact:
+        powerscale_boot_ca_file: "{{ powerscale_ca_file }}"
+        powerscale_boot_ca_sha256: "{{ _ps_tls.ca_sha256 }}"
+        powerscale_boot_ca_fingerprints: "{{ _ps_tls.ca_fingerprints }}"
+        cacheable: true
+
+    - name: Report the verified PowerScale endpoint
+      ansible.builtin.debug:
+        msg: >-
+          PowerScale S3 {{ _ps_tls.host }}:{{ _ps_tls.port }} verified against
+          {{ s3_configurations.ca_cert_path }} ({{ _ps_tls.ca_count }} CA, bundle SHA-256
+          {{ _ps_tls.ca_sha256 }}); iPXE profile negotiated {{ _ps_tls.ipxe_cipher }}.
+
+- name: Remove PowerScale trust when PowerScale is not the S3 provider
+  when: not (powerscale_trust_enabled | bool)
+  block:
+    - name: Check for a PowerScale CA trust anchor left from an earlier configuration
+      ansible.builtin.stat:
+        path: "{{ powerscale_ca_anchor }}"
+      register: _ps_old_anchor
+
+    - name: Remove the PowerScale CA trust anchor and managed copy
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ powerscale_ca_anchor }}"
+        - "{{ powerscale_trust_dir }}"
+
+    - name: Rebuild the OIM CA trust bundle without the PowerScale CA
+      ansible.builtin.command:
+        argv: [update-ca-trust, extract]
+      when: _ps_old_anchor.stat.exists
+      changed_when: true
+
+    - name: Report the removed PowerScale trust
+      ansible.builtin.debug:
+        msg: "{{ powerscale_trust_removed_msg }}"
+      when: _ps_old_anchor.stat.exists
+
+    - name: Clear the PowerScale trust facts
+      ansible.builtin.set_fact:
+        powerscale_boot_ca_file: ""
+        powerscale_boot_ca_sha256: ""
+        powerscale_boot_ca_fingerprints: []
+        cacheable: true

@@ -103,6 +103,12 @@ domain_pki_cleanup_directories:
   - "{{ omnia_pki_dir }}/minio"
   - "{{ omnia_pki_dir }}/registry"
   - "{{ omnia_pki_dir }}/certs.d"
+  # Verified PowerScale CA bundle and trust state (powerscale_trust role).
+  - "{{ omnia_pki_dir }}/external/powerscale"
+
+# PowerScale CA installed in the OIM trust store by powerscale_trust (IBM input,
+# not main-domain PKI, so the IBM cleanup removes it).
+powerscale_ca_anchor: /etc/pki/ca-trust/source/anchors/omnia-powerscale-ca.crt
 
 # Keep the public runtime roots present but empty after a full domain cleanup.
 domain_data_preserved_directories:
