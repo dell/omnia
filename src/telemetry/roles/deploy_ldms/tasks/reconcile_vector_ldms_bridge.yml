@@ -45,5 +45,5 @@
     -n {{ telemetry_namespace }} --replicas=0
   register: scale_down_vector_result
   changed_when: "'scaled' in scale_down_vector_result.stdout"
-  failed_when: false
+  failed_when: scale_down_vector_result.rc != 0 and 'NotFound' not in (scale_down_vector_result.stderr | default(''))
   when: not (telemetry_config.telemetry_bridges.vector_ldms.metrics_enabled | default(false) | bool)

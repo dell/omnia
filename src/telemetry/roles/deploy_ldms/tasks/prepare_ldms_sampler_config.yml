@@ -50,6 +50,7 @@
     group: root
     mode: "{{ file_permissions_600 }}"
   delegate_to: "{{ _ldms_deploy_aggregator_control_host }}"
+  no_log: true
 
 - name: Render shared LDMS sampler environment file
   ansible.builtin.template:

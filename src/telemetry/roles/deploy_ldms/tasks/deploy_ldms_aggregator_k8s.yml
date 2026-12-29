@@ -147,6 +147,7 @@
     src: "{{ role_path }}/templates/ldms/ldmsauth.conf.j2"
     dest: "{{ ldms_aggregator_share_path }}/ldmsauth.conf"
     mode: "{{ file_permissions_600 }}"
+  no_log: true
 
 - name: Log LDMS aggregator configuration complete
   ansible.builtin.debug:
@@ -207,6 +208,15 @@
     'created' in ovis_secret_apply.stdout
     or 'configured' in ovis_secret_apply.stdout
   no_log: true
+
+- name: Remove sensitive credential files from shared storage
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ ldms_aggregator_share_path }}/munge.key"
+    - "{{ ldms_aggregator_share_path }}/ldmsauth.conf"
+  run_once: true
 
 # ---- Helm install / upgrade ----
 
