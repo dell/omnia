@@ -3,6 +3,8 @@
 # Contains BMC IP addresses grouped by functional groups
 #
 # Format: BMC_IP,GROUP_NAME,PARENT
+# Optional: a BMC_IPV6 column with the iDRAC IPv6 address (IPv6 first,
+# IPv4 fallback). BMC_IPV4 is accepted in place of BMC_IP.
 #
 # This file is used by telemetry for iDRAC telemetry deployment
 # to identify BMC IPs for Redfish telemetry collection.

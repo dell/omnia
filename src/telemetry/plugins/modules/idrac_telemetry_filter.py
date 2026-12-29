@@ -98,6 +98,8 @@ from requests import packages
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils._text import to_native
+# pylint: disable-next=import-error,no-name-in-module
+from ansible.module_utils.bmc_address import format_url_host
 
 packages.urllib3.disable_warnings()
 
@@ -115,7 +117,7 @@ def get_bmc_license_info(bmc_ip, username, password, module) -> bool:
 	- bool: True if the BMC has a valid Datacenter license, False otherwise.
 	"""
 
-    licenses_url = f"https://{bmc_ip}/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLicenses"
+    licenses_url = f"https://{format_url_host(bmc_ip)}/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLicenses"
 
     try:
         # Get the license details
@@ -179,7 +181,7 @@ def get_bmc_firmware_info(bmc_ip, username, password, module, min_firmware_versi
 	- bool: True if the BMC's firmware version meets the minimum required version, False otherwise.
 	"""
 
-    manager_url = f"https://{bmc_ip}/redfish/v1/Managers/iDRAC.Embedded.1"
+    manager_url = f"https://{format_url_host(bmc_ip)}/redfish/v1/Managers/iDRAC.Embedded.1"
 
     try:
         # Get the iDRAC manager details

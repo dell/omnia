@@ -4,6 +4,9 @@ metadata:
   name: nersc-ldms-store
   namespace: {{ .Values.namespace }}
 spec:
+  {{- if .Values.ipFamilyPolicy }}
+  ipFamilyPolicy: {{ .Values.ipFamilyPolicy }}
+  {{- end }}
   selector:
     app: nersc-ldms-store
   clusterIP: None

@@ -20,11 +20,33 @@
 # (deleted nodes) and removes them from the database so Omnia stops collecting
 # from them. The iDRAC's own telemetry settings are left untouched, matching
 # the iDRAC disable flow (disable.yml), which never changes BMC configuration.
+#
+# When a BMC's selected address family changes (for example IPv4 -> IPv6), its
+# previous address is no longer in bmc_ips. That address is kept until the new
+# address is active (already in the DB or validated and inserted in this run),
+# so a failed switch never stops collection from that BMC.
 # =============================================================================
+
+- name: Identify previous-family addresses to keep until the new address is active
+  ansible.builtin.set_fact:
+    family_switch_kept_ips: >-
+      {%- set kept = [] -%}
+      {%- set active = db_idrac_ip_list + (telemetry_idrac | default([])) -%}
+      {%- for item in idrac_address_selection | default([]) if item.selected and item.selected not in active -%}
+        {%- for other in [item.ipv4, item.ipv6] if other and other != item.selected and other in db_idrac_ip_list -%}
+          {%- set _ = kept.append(other) -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ kept }}
 
 - name: Identify iDRAC IPs to remove (present in DB but not in bmc_group_data.csv)
   ansible.builtin.set_fact:
-    ips_to_remove: "{{ db_idrac_ip_list | difference(bmc_ips) }}"
+    ips_to_remove: "{{ db_idrac_ip_list | difference(bmc_ips) | difference(family_switch_kept_ips) }}"
+
+- name: Show iDRAC IPs kept until their new address family is active
+  ansible.builtin.debug:
+    msg: "{{ family_switch_kept_msg }}"
+  when: family_switch_kept_ips | length > 0
 
 - name: Show iDRAC IPs to be removed
   ansible.builtin.debug:

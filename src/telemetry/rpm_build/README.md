@@ -12,7 +12,7 @@ Build custom RPM packages for Omnia components. Currently supports LDMS (OVIS) R
 ./build_rpm.sh
 
 # Specify LDMS version
-./build_rpm.sh -v 4.5.3 -u <SLURM_REPO_URL> -n <SLURM_REPO_NAME>
+./build_rpm.sh -v 4.5.4 -u <SLURM_REPO_URL> -n <SLURM_REPO_NAME>
 ```
 
 ## Directory Layout
@@ -30,7 +30,7 @@ src/telemetry/rpm_build/
 
 ## How It Works
 
-1. **`build_rpm.sh`** clones the [OVIS repository](https://github.com/ovis-hpc/ovis.git) at the specified version tag
+1. **`build_rpm.sh`** clones the [OVIS LDMS repository](https://github.com/ovis-hpc/ldms.git) at the specified version tag and verifies it against the pinned commit for that release (4.5.3 and 4.5.4 are supported)
 2. **`start_build_container.rockylinux10.bash`** launches a Rocky Linux 10.2 (`rockylinux:10.2`) Podman container with the OVIS source mounted
 3. Inside the container, **`build_ldms.rockylinux10.bash`** compiles LDMS and produces the RPM
 
@@ -51,7 +51,7 @@ No separate scripts are needed — the same `start_build_container.rockylinux10.
 
 | Parameter | Flag | Default | Description |
 |-----------|------|---------|-------------|
-| LDMS version | `-v`, `--version` | `4.5.3` | OVIS LDMS version tag to build |
+| LDMS version | `-v`, `--version` | `4.5.4` | OVIS LDMS version tag to build (4.5.3 or 4.5.4) |
 | Slurm repo URL | `-u`, `--url` | — | YUM repo URL for Slurm (required for Slurm metrics) |
 | Slurm repo name | `-n`, `--name` | — | YUM repo name for Slurm |
 
@@ -75,14 +75,14 @@ Each LDMS version is cloned into its own directory, `$HOME/ovis-code/ovis-<LDMS_
 and the RPM is written there, e.g.:
 
 ```
-~/ovis-code/ovis-4.5.3/ovis-ldms-4.5.3.x86_64.rpm
+~/ovis-code/ovis-4.5.4/ovis-ldms-4.5.4.x86_64.rpm
 ```
 
 If that directory already exists at a different tag, the build stops instead of
 silently rebuilding the old version.
 
 The package is named `ovis-ldms-<LDMS_VERSION>.<arch>.rpm`
-(e.g. `ovis-ldms-4.5.3.x86_64.rpm`).
+(e.g. `ovis-ldms-4.5.4.x86_64.rpm`).
 
 ## Build Input Integrity
 

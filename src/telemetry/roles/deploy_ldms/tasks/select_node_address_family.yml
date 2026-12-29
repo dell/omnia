@@ -1,0 +1,246 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+# =============================================================================
+# deploy_ldms — Select the admin address family per Slurm node
+# =============================================================================
+# Always records whether the service cluster has IPv6 pod networking
+# (ldms_cluster_ipv6_capable), which the dual-stack Services and the
+# Vector-LDMS listener use.
+#
+# The per-node selection runs only when a Slurm node has an admin IPv6 address
+# (inventory attribute admin_ipv6, or an IPv6 literal in ansible_host). IPv6 is
+# selected for a node only when:
+#   1. a service cluster node has an IPv6 pod CIDR, and
+#   2. a short-lived probe pod opens a TCP connection to [admin_ipv6]:22 from
+#      the pod network (sshd is probed because the LDMS sampler is not
+#      listening yet; no credentials are sent), and
+# the address is written to the aggregator host map as a literal. Otherwise the
+# admin IPv4 address is used. A node that has neither a reachable IPv6 address
+# nor an IPv4 address is removed from the sampler deployment set and reported
+# as skipped. The InfiniBand IPv6 address is never used.
+#
+# Without admin IPv6 addresses nothing here changes the addresses LDMS uses.
+#
+# Inputs:  _ldms_deploy_candidate_hosts, _ldms_deploy_reachable_hosts
+# Outputs: ldms_cluster_ipv6_capable, _ldms_node_address_map,
+#          _ldms_node_address_selection, _ldms_address_unusable_details,
+#          _ldms_address_unusable_hosts, updated _ldms_deploy_reachable_hosts
+# =============================================================================
+
+- name: Initialize LDMS address family facts
+  ansible.builtin.set_fact:
+    ldms_cluster_ipv6_capable: false
+    ldms_ipv6_reachable: []
+    _ldms_node_address_map: {}
+    _ldms_node_address_selection: []
+    _ldms_address_unusable_details: []
+    _ldms_address_unusable_hosts: []
+
+- name: Read pod CIDRs of the service cluster nodes
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - get
+      - nodes
+      - -o
+      - "jsonpath={.items[*].spec.podCIDRs[*]}"
+  register: ldms_pod_cidrs
+  changed_when: false
+  failed_when: false
+
+- name: Determine whether the service cluster has IPv6 pod networking
+  ansible.builtin.set_fact:
+    ldms_cluster_ipv6_capable: >-
+      {{ ldms_pod_cidrs.rc == 0 and ':' in (ldms_pod_cidrs.stdout | default('')) }}
+
+- name: Build the Slurm node list for address selection
+  ansible.builtin.set_fact:
+    _ldms_address_nodes: >-
+      {%- set nodes = [] -%}
+      {%- for host in _ldms_deploy_candidate_hosts -%}
+      {%- set _ = nodes.append({
+            'name': host,
+            'ansible_host': hostvars[host].ansible_host | default(host),
+            'admin_ipv6': hostvars[host].admin_ipv6 | default(''),
+            'bindv6only': host in (hostvars['localhost']['ldms_precheck_bindv6only_nodes'] | default([]))
+          }) -%}
+      {%- endfor -%}
+      {{ nodes }}
+
+- name: Find Slurm nodes with an admin IPv6 address
+  select_ldms_node_addresses:
+    nodes: "{{ _ldms_address_nodes }}"
+  register: ldms_address_candidates
+  delegate_to: localhost
+
+- name: Select the admin address family for nodes with an IPv6 address
+  when: ldms_address_candidates.ipv6_candidates | length > 0
+  block:
+    - name: Report that the service cluster has no IPv6 pod networking
+      ansible.builtin.debug:
+        msg: "{{ ldms_cluster_not_ipv6_msg }}"
+      when: not (ldms_cluster_ipv6_capable | bool)
+
+    - name: Probe admin IPv6 addresses from the pod network
+      when:
+        - ldms_cluster_ipv6_capable | bool
+        - not (_ldms_deploy_skip | default(false) | bool)
+      block:
+        - name: Set IPv6 probe polling limits
+          ansible.builtin.set_fact:
+            ldms_ipv6_probe_retries: >-
+              {{ ((((ldms_address_candidates.ipv6_candidates | length) / ldms_ipv6_probe_parallel) | round(0, 'ceil') | int)
+                  * (ldms_ipv6_probe_max_time + 5) + ldms_ipv6_probe_startup_seconds)
+                 // ldms_ipv6_probe_poll_delay }}
+
+        - name: Ensure telemetry namespace exists
+          ansible.builtin.command: >
+            kubectl create namespace {{ telemetry_namespace | quote }} --dry-run=client -o yaml
+          register: ldms_ns_yaml
+          changed_when: false
+
+        - name: Apply telemetry namespace
+          ansible.builtin.command: kubectl apply -f -
+          args:
+            stdin: "{{ ldms_ns_yaml.stdout }}"
+          register: ldms_ns_result
+          changed_when: "'created' in ldms_ns_result.stdout | default('')"
+
+        - name: Remove a leftover IPv6 probe pod
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - delete
+              - pod
+              - "{{ ldms_ipv6_probe_pod_name }}"
+              - -n
+              - "{{ telemetry_namespace }}"
+              - --ignore-not-found
+              - --wait=true
+          changed_when: false
+
+        - name: Start IPv6 probe pod
+          ansible.builtin.command:
+            argv: >-
+              {{ ['kubectl', 'run', ldms_ipv6_probe_pod_name,
+                  '-n', telemetry_namespace,
+                  '--image=' ~ ldms_ipv6_probe_image,
+                  '--restart=Never',
+                  '--labels=app=' ~ ldms_ipv6_probe_pod_name,
+                  '--override-type=strategic',
+                  '--overrides=' ~ ldms_ipv6_probe_overrides,
+                  '--command', '--', 'sh', '-c', ldms_ipv6_probe_script, 'sh']
+                 + ldms_address_candidates.ipv6_candidates }}
+          changed_when: true
+
+        - name: Wait for IPv6 probe pod to finish
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - get
+              - pod
+              - "{{ ldms_ipv6_probe_pod_name }}"
+              - -n
+              - "{{ telemetry_namespace }}"
+              - -o
+              - "jsonpath={.status.phase}"
+          register: ldms_ipv6_probe_phase
+          until: ldms_ipv6_probe_phase.stdout | default('') in ['Succeeded', 'Failed']
+          retries: "{{ ldms_ipv6_probe_retries | int }}"
+          delay: "{{ ldms_ipv6_probe_poll_delay }}"
+          changed_when: false
+          failed_when: ldms_ipv6_probe_phase.stdout | default('') != 'Succeeded'
+
+        - name: Read IPv6 probe results
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - logs
+              - "pod/{{ ldms_ipv6_probe_pod_name }}"
+              - -n
+              - "{{ telemetry_namespace }}"
+          register: ldms_ipv6_probe_logs
+          changed_when: false
+
+        - name: Collect admin IPv6 addresses reachable from the pod network
+          ansible.builtin.set_fact:
+            ldms_ipv6_reachable: >-
+              {{ ldms_ipv6_probe_logs.stdout_lines
+                 | select('match', '^PROBE \\S+ open$')
+                 | map('regex_replace', '^PROBE (\\S+) open$', '\\1')
+                 | list }}
+      rescue:
+        - name: Fall back to IPv4 when the IPv6 probe cannot run
+          ansible.builtin.set_fact:
+            ldms_ipv6_reachable: []
+
+        - name: Report IPv6 probe failure
+          ansible.builtin.debug:
+            msg: "{{ ldms_ipv6_probe_failed_msg }}"
+      always:
+        - name: Remove IPv6 probe pod
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - delete
+              - pod
+              - "{{ ldms_ipv6_probe_pod_name }}"
+              - -n
+              - "{{ telemetry_namespace }}"
+              - --ignore-not-found
+              - --wait=false
+          changed_when: false
+          failed_when: false
+
+    - name: Select IPv6 first with IPv4 fallback for each Slurm node
+      select_ldms_node_addresses:
+        nodes: "{{ _ldms_address_nodes }}"
+        cluster_ipv6_capable: "{{ ldms_cluster_ipv6_capable | bool }}"
+        ipv6_reachable: "{{ ldms_ipv6_reachable }}"
+      register: ldms_address_selection_result
+      delegate_to: localhost
+
+    # Only nodes that would otherwise be deployed are reported as skipped; a node
+    # that is already skipped (unreachable, unhealthy in sinfo, ...) keeps its
+    # existing reason.
+    - name: Apply the selected node addresses
+      ansible.builtin.set_fact:
+        _ldms_node_address_map: "{{ ldms_address_selection_result.addresses }}"
+        _ldms_node_address_selection: "{{ ldms_address_selection_result.selection }}"
+        _ldms_address_unusable_details: >-
+          {{ ldms_address_selection_result.unusable
+             | selectattr('node', 'in', _ldms_deploy_reachable_hosts)
+             | list }}
+
+    - name: Derive nodes without a usable address
+      ansible.builtin.set_fact:
+        _ldms_address_unusable_hosts: "{{ _ldms_address_unusable_details | map(attribute='node') | list }}"
+
+    - name: Exclude nodes without a usable address from the sampler deployment set
+      ansible.builtin.set_fact:
+        _ldms_deploy_reachable_hosts: >-
+          {{ _ldms_deploy_reachable_hosts | difference(_ldms_address_unusable_hosts) | sort }}
+      when: _ldms_address_unusable_hosts | length > 0
+
+    - name: Show the admin address family selected for each Slurm node
+      ansible.builtin.debug:
+        msg: "{{ ldms_address_family_msg }}"
+
+    - name: Publish the address family selection for the final status
+      ansible.builtin.set_fact:
+        _ldms_address_family_report: "{{ _ldms_node_address_selection }}"
+      delegate_to: localhost
+      delegate_facts: true

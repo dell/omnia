@@ -394,14 +394,62 @@
   delegate_to: localhost
   run_once: true  # noqa
 
+# --- net.ipv6.bindv6only on Slurm nodes with an admin IPv6 address ---
+# The ldmsd listener binds [::]. With bindv6only=1 it then rejects IPv4, so the
+# aggregator can only reach such a node over IPv6. Only nodes that have an admin
+# IPv6 address (admin_ipv6, or an IPv6 literal in ansible_host) are checked, so
+# IPv4-only inventories add no per-node SSH work. A missing sysctl file means
+# IPv6 is disabled on the node and counts as 0.
+- name: Check net.ipv6.bindv6only on Slurm nodes with an admin IPv6 address
+  ansible.builtin.command:
+    cmd: cat /proc/sys/net/ipv6/bindv6only
+  register: ldms_bindv6only_check
+  delegate_to: "{{ item.value.ansible_host | default(item.key) }}"
+  loop: "{{ all_slurm_node_items | rejectattr('key', 'in', unreachable_nodes) | list }}"
+  loop_control:
+    label: "{{ item.key }} ({{ item.value.ansible_host | default(item.key) }})"
+  when: >-
+    (item.value.admin_ipv6 | default('') | string | length > 0)
+    or (':' in (item.value.ansible_host | default('') | string))
+  changed_when: false
+  failed_when: false
+  ignore_unreachable: true
+  run_once: true
+
+- name: Collect Slurm nodes whose ldmsd listener rejects IPv4
+  # HPC: run_once: true prevents loop fan-out
+  ansible.builtin.set_fact:
+    _ldms_bindv6only_nodes: >-
+      {%- set found = [] -%}
+      {%- for result in ldms_bindv6only_check.results | default([])
+            if not (result.skipped | default(false))
+            and not (result.unreachable | default(false))
+            and (result.stdout | default('') | trim) == '1' -%}
+      {%- set _ = found.append(result.item.key) -%}
+      {%- endfor -%}
+      {{ found | unique | sort }}
+  delegate_to: localhost
+  run_once: true  # noqa
+
 # --- Publish per-node findings (consumed by deploy_ldms and the final status) ---
 - name: Publish LDMS Slurm node findings to localhost
   # HPC: run_once: true prevents loop fan-out
   ansible.builtin.set_fact:
     ldms_precheck_skipped_nodes: >-
       {{ (_ldms_ssh_issues + _ldms_slurmctld_issues + _ldms_slurmd_issues) | unique | list }}
+    ldms_precheck_bindv6only_nodes: "{{ _ldms_bindv6only_nodes }}"
   delegate_to: localhost
   delegate_facts: true
+  run_once: true  # noqa
+
+- name: Warn about Slurm nodes whose ldmsd listener rejects IPv4
+  # HPC: run_once: true prevents loop fan-out
+  ansible.builtin.debug:
+    msg: "{{ ldms_warning_messages.bindv6only_enabled }}"
+  vars:
+    bindv6only_nodes: "{{ _ldms_bindv6only_nodes }}"
+  when: _ldms_bindv6only_nodes | length > 0
+  delegate_to: localhost
   run_once: true  # noqa
 
 - name: Warn about Slurm nodes that will be skipped for LDMS
