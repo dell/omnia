@@ -783,6 +783,14 @@ def omnia_pod_external_network_invalid_msg(
     )
 
 
+def omnia_address_space_network_incomplete_msg(name: str) -> str:
+    """Return a used address-space network that lacks its subnet or netmask_bits."""
+    return (
+        f"network_spec.yml: the network '{name}' is used by a MetalLB pool but needs both "
+        "subnet and netmask_bits."
+    )
+
+
 def omnia_external_pool_network_unknown_msg(
     cluster: str, pool: str, network: str, declared: list[str], infiniband: bool = False
 ) -> str:

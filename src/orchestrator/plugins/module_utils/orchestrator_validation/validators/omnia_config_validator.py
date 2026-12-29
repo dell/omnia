@@ -329,8 +329,11 @@ def _inside(address_range: AddressRange, network: ipaddress.IPv4Network) -> bool
 def _check_network_canonical(
     name: str, raw: dict[str, Any], errors: list[str], logger: Logger | None
 ) -> None:
-    """Reject a used address-space network that has host bits set, showing the canonical form."""
-    subnet, bits = str(raw.get("subnet", "")), str(raw.get("netmask_bits", ""))
+    """Reject a used address-space network that is incomplete or has host bits set."""
+    subnet, bits = str(raw.get("subnet") or ""), str(raw.get("netmask_bits") or "")
+    if not subnet or not bits:
+        record_error(errors, logger, msg.omnia_address_space_network_incomplete_msg(name))
+        return
     try:
         ipaddress.IPv4Network(f"{subnet}/{bits}", strict=True)
     except ValueError:
@@ -396,7 +399,6 @@ def _validate_k8s_networks(
     mapped_addresses = _mapping_addresses(mapping_rows)
     declared_networks, address_spaces = _declared_networks(input_project_dir)
     checked_spaces: set[str] = set()
-    unknown_reported: set[tuple[str, str]] = set()
     for cluster in clusters:
         cluster_name = str(cluster.get("cluster_name", ""))
         service_network = _strict_ipv4_network(
@@ -410,23 +412,9 @@ def _validate_k8s_networks(
             for field, text in external_range_entries(cluster)
         ]
         pool_networks = external_pool_networks(cluster)
-        for field, external_range in external_entries:
-            if not external_range or not declared_networks.get(ADMIN_NETWORK):
-                continue
-            pool_label = field.split("[", 1)[0]
-            network_name = pool_networks.get(pool_label)
-            if network_name is None:
-                continue
-            networks = declared_networks.get(network_name)
-            if not networks and network_name in address_spaces:
-                if network_name not in checked_spaces:
-                    checked_spaces.add(network_name)
-                    raw_entry = address_spaces[network_name]
-                    _check_network_canonical(network_name, raw_entry, errors, logger)
-                continue
-            if not networks:
-                if (pool_label, network_name) not in unknown_reported:
-                    unknown_reported.add((pool_label, network_name))
+        if declared_networks.get(ADMIN_NETWORK):
+            for pool_label, network_name in pool_networks.items():
+                if not declared_networks.get(network_name) and network_name not in address_spaces:
                     record_error(
                         errors,
                         logger,
@@ -438,6 +426,20 @@ def _validate_k8s_networks(
                             network_name == IB_NETWORK,
                         ),
                     )
+        for field, external_range in external_entries:
+            if not external_range or not declared_networks.get(ADMIN_NETWORK):
+                continue
+            network_name = pool_networks.get(field.split("[", 1)[0])
+            if network_name is None:
+                continue
+            networks = declared_networks.get(network_name)
+            if not networks and network_name in address_spaces:
+                if network_name not in checked_spaces:
+                    checked_spaces.add(network_name)
+                    raw_entry = address_spaces[network_name]
+                    _check_network_canonical(network_name, raw_entry, errors, logger)
+                continue
+            if not networks:
                 continue
             if network_name in address_spaces and network_name not in checked_spaces:
                 checked_spaces.add(network_name)

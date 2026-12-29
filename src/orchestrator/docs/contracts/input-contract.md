@@ -115,7 +115,7 @@ and Discovery-generated mappings are accepted; Discovery may place a
 | `Networks.ib_network.subnet` | string | Yes, when configured | InfiniBand network address |
 | `Networks.ib_network.netmask_bits` | string | Yes, when configured | InfiniBand CIDR prefix length |
 | `Networks.ib_network.dns` | list | No | InfiniBand DNS server addresses |
-| `Networks.<name>.subnet` | string | No | Optional address-space network for the MetalLB external pools, under any name that starts with a lowercase letter and holds lowercase letters, digits and `_` (for example `pod_external`); `admin_network` and `ib_network` are reserved. Ignored and not validated unless a pool names it |
+| `Networks.<name>.subnet` | string | No | Optional address-space network for the MetalLB external pools, under any name that starts with a lowercase letter, holds lowercase letters, digits and `_` and does not end with `_` (for example `pod_external`); `admin_network` and `ib_network` are reserved. Ignored and not validated unless a pool names it |
 | `Networks.<name>.netmask_bits` | string | No | CIDR prefix length of that network |
 
 ---

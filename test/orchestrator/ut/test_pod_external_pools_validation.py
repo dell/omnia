@@ -241,7 +241,7 @@ def test_overlaps_are_still_found_inside_a_named_network(tmp_path):
 
 
 def test_schemas_accept_a_network_of_any_name_and_a_pool_named_after_it():
-    """ORCH_UT_672: network_spec.json takes an address-space entry of any name, but not a clash or a bad name."""
+    """ORCH_UT_672: network_spec.json takes an address-space entry of any valid name; a name that ends with _ would not be a Kubernetes name and is refused."""
     omnia = json.loads((SCHEMAS / "omnia_config.json").read_text(encoding="utf-8"))
     network = json.loads((SCHEMAS / "network_spec.json").read_text(encoding="utf-8"))
     spec = yaml.safe_load((INPUT / "network_spec.yml").read_text(encoding="utf-8"))
@@ -249,18 +249,44 @@ def test_schemas_accept_a_network_of_any_name_and_a_pool_named_after_it():
     spec["Networks"].append({"lab_pool": {"subnet": "10.60.0.0", "netmask_bits": "16"}})
     assert not list(jsonschema.Draft7Validator(network).iter_errors(spec))
     for bad in ({"Lab_pool": {"subnet": "10.60.0.0"}}, {"1lab": {"subnet": "10.60.0.0"}},
+                {"lab_": {"subnet": "10.60.0.0"}},
                 {"lab_pool": {"subnet": "10.60.0.0", "router": "10.60.0.1"}},
                 {"lab_pool": {}, "other": {}}):
         broken = json.loads(json.dumps(spec))
         broken["Networks"].append(bad)
         assert list(jsonschema.Draft7Validator(network).iter_errors(broken)), bad
     pool = config["service_k8s_cluster"][0]["pod_external_ip_ranges"][0]
-    for good in ("lab_pool", "admin_network", "pod_external"):
+    for good in ("lab_pool", "admin_network", "pod_external", "a", "lab__x"):
         pool["name"] = good
         assert not list(jsonschema.Draft7Validator(omnia).iter_errors(config)), good
-    for bad_name in ("Lab_pool", "1lab", "lab pool", "lab-pool", ""):
+    for bad_name in ("Lab_pool", "1lab", "lab pool", "lab-pool", "lab_", ""):
         pool["name"] = bad_name
         assert list(jsonschema.Draft7Validator(omnia).iter_errors(config)), bad_name
+
+
+def test_a_used_address_space_network_without_subnet_or_netmask_is_named_in_the_error(tmp_path):
+    """ORCH_UT_681: a network declared with no subnet or netmask_bits says so, not that it is not a valid network."""
+    spec = Path(_make_project(tmp_path, external_range="192.168.10.200/29")) / "network_spec.yml"
+    spec.write_text(spec.read_text(encoding="utf-8") + "  - lab_pool: {}\n", encoding="utf-8")
+    cluster = {
+        "cluster_name": "test_cluster",
+        "deployment": True,
+        "pod_external_ip_ranges": [{"name": "lab_pool", "addresses": ["10.60.4.0/28"]}],
+        "k8s_service_addresses": "10.96.0.0/12",
+        "k8s_pod_network_cidr": "10.244.0.0/16",
+    }
+    errors: list[str] = []
+    _validate_k8s_networks([cluster], str(tmp_path), load_pxe_mapping_rows(str(tmp_path)), errors, None)
+    assert len(errors) == 1 and "'lab_pool'" in errors[0] and "subnet and netmask_bits" in errors[0]
+
+
+def test_an_unknown_pool_name_is_reported_even_when_an_address_is_malformed(tmp_path):
+    """ORCH_UT_682: the pool name is checked once per pool, whatever its addresses look like."""
+    pools = [{"name": "nosuch", "addresses": ["not-an-ip", "10.60.4.0/28"]}]
+    errors = _errors(tmp_path, pools)
+    assert any("'nosuch'" in e and "not a network declared in network_spec.yml" in e for e in errors)
+    assert any("pod_external_ip_ranges.nosuch[0]" in e and "invalid" in e for e in errors)
+    assert sum("'nosuch'" in e and "not a network declared" in e for e in errors) == 1
 
 
 def test_the_kubernetes_pool_name_writes_each_underscore_as_a_dash():

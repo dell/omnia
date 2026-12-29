@@ -93,8 +93,8 @@ Networks:
 
   # Address-space networks are optional. The name of a pool in pod_external_ip_ranges (omnia_config.yml) is
   # the network its addresses come from. admin_network needs no entry here. To take the addresses from another
-  # network, declare it here under any name that starts with a lowercase letter and holds lowercase letters,
-  # digits and '_' (pod_external, lab_pool) and give the pool that name:
+  # network, declare it here under any name that starts with a lowercase letter, holds lowercase letters,
+  # digits and '_' and does not end with '_' (pod_external, lab_pool), and give the pool that name:
   # - subnet and netmask_bits are written like admin_network, for example "10.50.0.0" and "16".
   # - Every address of the pool of that name must then lie inside this network.
   # - A pool whose name is not declared here (and is not admin_network) fails input validation.

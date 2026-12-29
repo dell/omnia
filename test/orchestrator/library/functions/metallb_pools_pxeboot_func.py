@@ -44,6 +44,7 @@ def expected_pools(config: dict) -> list[dict[str, Any]]:
     """
     return [
         {
+            # Same rule as pool_object_name() in plugins/module_utils/metallb_bgp.py.
             "name": str(entry["name"]).replace("_", "-"),
             "addresses": [str(address) for address in entry["addresses"]],
             "auto_assign": entry.get("auto_assign", index == 0),
