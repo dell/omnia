@@ -878,8 +878,9 @@ def get_registry_info(host) -> Dict[str, Any]:
     # regctl expects hostname:port without protocol
     if not endpoint:
         hostname = reg.get("registry_host") or reg.get("registry_hostname", "")
+        host_bracketed = f"[{hostname}]" if (":" in hostname and not hostname.startswith("[")) else hostname
         port = reg.get("registry_port", 443)
-        endpoint = f"{hostname}:{port}"
+        endpoint = f"{host_bracketed}:{port}"
     else:
         # Strip protocol if present (e.g., https://hostname:port -> hostname:port)
         if "://" in endpoint:

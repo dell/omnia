@@ -322,3 +322,30 @@ def test_oci_reingest_restores_release(host):
         f"All {verified_paths} artifact paths in build_status.yml "
         "reference existing S3 objects"
     )
+
+
+@pytest.mark.functional
+@pytest.mark.oci_image_ingest
+@pytest.mark.order(186)
+def test_oci_boot_endpoint_url_empty_for_ipv4_s3(host):
+    """FR-2.3 / AC-007: boot_endpoint_url is always present and empty unless the S3 host is an IPv6 literal."""
+    tc = TC["oci_boot_endpoint_url_empty_ipv4"]
+    tl = TestLogger(tc["title"], tc["id"])
+
+    result = validate_build_status(host)
+    if not result["success"] and "not found" in result.get("error", ""):
+        tl.skipped("build_status.yml not present")
+        pytest.skip("build_status.yml not present (pre-deployment state)")
+    assert result["success"], ASSERT["oci_build_status_invalid"].format(error=result["error"])
+
+    s3 = result["status_data"].get("s3_configurations", {})
+    endpoint = s3.get("endpoint_url", "")
+    if "[" in endpoint:
+        tl.skipped(f"S3 endpoint {endpoint} is an IPv6 literal; boot_endpoint_url is not empty by rule")
+        pytest.skip("S3 host is an IPv6 literal")
+    assert "boot_endpoint_url" in s3, "s3_configurations.boot_endpoint_url is missing from build_status.yml"
+    value = s3["boot_endpoint_url"]
+    assert value == "", (
+        f"boot_endpoint_url must be empty for IPv4 S3 endpoint {endpoint}, got {value!r}"
+    )
+    tl.passed(f"boot_endpoint_url is empty for S3 endpoint {endpoint}")
