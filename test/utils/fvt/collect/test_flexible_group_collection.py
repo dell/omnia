@@ -38,6 +38,7 @@ from library.vars import (
 
 
 @pytest.mark.functional
+@pytest.mark.fg_log_collection
 @pytest.mark.fvt
 @pytest.mark.order(13)
 def test_flexible_group_log_collection_lifecycle(host):
@@ -99,6 +100,7 @@ def test_flexible_group_log_collection_lifecycle(host):
 
 
 @pytest.mark.functional
+@pytest.mark.fg_log_collection
 @pytest.mark.fvt
 @pytest.mark.order(14)
 @pytest.mark.parametrize(
@@ -132,6 +134,7 @@ def test_reject_unsafe_collection_input(host, invalid_group):
 
 
 @pytest.mark.functional
+@pytest.mark.fg_log_collection
 @pytest.mark.fvt
 @pytest.mark.order(15)
 def test_evidence_sanitization_and_no_credentials(host):  # pylint: disable=unused-argument

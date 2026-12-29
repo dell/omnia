@@ -299,6 +299,22 @@ def pytest_configure(config):
         "node_add": "Kubernetes/Slurm node re-addition lifecycle checks",
         "token_renew": "Kubernetes bootstrap token renewal checks",
         "topolvm": "TopoLVM install and Kafka StorageClass checks (ER-ORCH-011 Story 4)",
+        "fg_lifecycle": (
+            "Flexible-group post-add verification: E2E pipeline, config routing, "
+            "IBM image contract, hybrid coexistence and predefined regression (BR-21709)"
+        ),
+        "fg_manage": (
+            "Flexible-group manage operations: configure, image override "
+            "and remove on existing groups (BR-21709)"
+        ),
+        "fg_environment": (
+            "Flexible-group live deployment cell: the combination and architecture "
+            "running on the target, evaluated on the candidate build (BR-21709)"
+        ),
+        "fg_release_matrix": (
+            "Flexible-group release matrix: every combination and architecture on one "
+            "build, release-gate and pipeline evidence (BR-21709)"
+        ),
         "scale": "Scale and proportionality checks (ER-ORCH-012 NFT)",
         "airgap": "Air-gapped and no-internet-access checks (ER-ORCH-012 NFT)",
         "multi_subnet_destructive": "ER-ORCH-012 CP-reboot checks (opt-in)",
