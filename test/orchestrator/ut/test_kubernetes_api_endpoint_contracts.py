@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 from library.functions import _kubernetes_helpers as helpers
+from library.functions import cluster_bootstrap_pxeboot_func as bootstrap
 from library.functions import kubernetes_endpoint_pxeboot_func as endpoint
 from library.functions import kubernetes_pxeboot_func as cluster
 from library.functions import kubernetes_recovery_pxeboot_func as recovery
@@ -554,3 +555,188 @@ def test_system_pod_check_fails_when_no_speaker_node_is_labelled(monkeypatch):
         lambda host: ({"network_spec": no_speakers}, MULTI_SUBNET_ROWS, MULTI_SUBNET_ROWS[0], config),
     )
     assert "declares no mapped Kubernetes node" in cluster.check_kubernetes_system_pods(None)["error"]
+
+
+def test_declared_speaker_count_parses_dict_format():
+    """ORCH_UT_561: declared_speaker_count resolves the {node, bgp_id} map format."""
+    speakers = [
+        {"node": "192.0.2.10", "bgp_id": ""},
+        {"node": "198.51.100.20", "bgp_id": "10.255.0.1"},
+        {"node": "worker-2", "bgp_id": ""},
+    ]
+    spec = {**NETWORK_SPEC, "k8s_bgp": {"speakers": speakers}}
+    # rows contain IPs 192.0.2.10, 198.51.100.20, 198.51.100.30, 203.0.113.30
+    # and hostnames cp-1, worker-1, cp-2, worker-2.
+    # Declared speakers reference 192.0.2.10, 198.51.100.20, and "worker-2" (hostname).
+    assert helpers.declared_speaker_count(MULTI_SUBNET_ROWS, spec) == 3
+
+
+def test_declared_speaker_count_returns_zero_for_empty_speakers():
+    """ORCH_UT_562: empty or missing speakers list gives zero."""
+    assert helpers.declared_speaker_count(MULTI_SUBNET_ROWS, NETWORK_SPEC) == 0
+    assert helpers.declared_speaker_count(MULTI_SUBNET_ROWS, {}) == 0
+    assert helpers.declared_speaker_count(
+        MULTI_SUBNET_ROWS, {**NETWORK_SPEC, "k8s_bgp": {"speakers": []}}
+    ) == 0
+
+
+# ---------------------------------------------------------------------------
+# check_cluster_bootstrap (TC-FVT-002) unit tests
+# ---------------------------------------------------------------------------
+
+
+def _bootstrap_row(name, address, group):
+    """Build a PXE row with the FUNCTIONAL_GROUP_NAME key used by bootstrap checks."""
+    return {"HOSTNAME": name, "ADMIN_IP": address, "FUNCTIONAL_GROUP_NAME": group, "SERVICE_TAG": name}
+
+
+def _make_k8s_node(name, internal_ip, ready=True):
+    """Build a minimal kubectl-get-nodes item."""
+    return {
+        "metadata": {"name": name, "labels": {}},
+        "status": {
+            "addresses": [{"type": "InternalIP", "address": internal_ip}],
+            "conditions": [{"type": "Ready", "status": "True" if ready else "False"}],
+        },
+    }
+
+
+_CP = "service_kube_control_plane_rhel_10_2_x86_64"
+_WK = "service_kube_node_rhel_10_2_x86_64"
+
+
+def _wire_bootstrap(monkeypatch, rows, node_items, network_spec=None):
+    """Monkeypatch kubernetes_context and remote_json for bootstrap checks."""
+    spec = network_spec if network_spec is not None else NETWORK_SPEC
+    context = {"network_spec": spec}
+    control = rows[0] if rows else None
+    monkeypatch.setattr(
+        bootstrap, "kubernetes_context",
+        lambda _h: (context, rows, control, {}),
+    )
+    monkeypatch.setattr(
+        bootstrap, "remote_json",
+        lambda _h, _r, _c: {"items": node_items},
+    )
+
+
+def test_bootstrap_passes_ip_mode_multi_subnet(monkeypatch):
+    """ORCH_UT_645: multi-subnet cluster with IP node names passes (FR-5/AC-009)."""
+    rows = [
+        _bootstrap_row("cp-1", "192.0.2.10", _CP),
+        _bootstrap_row("cp-2", "198.51.100.30", _CP),
+        _bootstrap_row("worker-1", "198.51.100.20", _WK),
+    ]
+    nodes = [
+        _make_k8s_node("192.0.2.10", "192.0.2.10"),
+        _make_k8s_node("198.51.100.30", "198.51.100.30"),
+        _make_k8s_node("198.51.100.20", "198.51.100.20"),
+    ]
+    _wire_bootstrap(monkeypatch, rows, nodes)
+    result = bootstrap.check_cluster_bootstrap(None)
+    assert result["success"], result.get("error")
+
+
+def test_bootstrap_passes_ip_mode(monkeypatch):
+    """ORCH_UT_646: flat cluster with IP node names passes."""
+    flat_spec = {
+        "Networks": [{"admin_network": {"subnet": "192.0.2.0", "netmask_bits": "24"}}]
+    }
+    rows = [
+        _bootstrap_row("cp-1", "192.0.2.10", _CP),
+        _bootstrap_row("worker-1", "192.0.2.20", _WK),
+    ]
+    nodes = [
+        _make_k8s_node("192.0.2.10", "192.0.2.10"),
+        _make_k8s_node("192.0.2.20", "192.0.2.20"),
+    ]
+    _wire_bootstrap(monkeypatch, rows, nodes, network_spec=flat_spec)
+    result = bootstrap.check_cluster_bootstrap(None)
+    assert result["success"], result.get("error")
+
+
+def test_bootstrap_fails_wrong_identity_mode(monkeypatch):
+    """ORCH_UT_647: multi-subnet cluster with hostname node names fails (AC-009/FR-5).
+
+    All clusters must register nodes by ADMIN_IP; hostname-named nodes violate FR-5.
+    """
+    rows = [
+        _bootstrap_row("cp-1", "192.0.2.10", _CP),
+        _bootstrap_row("cp-2", "198.51.100.30", _CP),
+        _bootstrap_row("worker-1", "198.51.100.20", _WK),
+    ]
+    # Nodes registered by hostname instead of IP — violates FR-5 for all clusters
+    nodes = [
+        _make_k8s_node("cp-1", "192.0.2.10"),
+        _make_k8s_node("cp-2", "198.51.100.30"),
+        _make_k8s_node("worker-1", "198.51.100.20"),
+    ]
+    _wire_bootstrap(monkeypatch, rows, nodes)
+    result = bootstrap.check_cluster_bootstrap(None)
+    assert not result["success"]
+    assert "admin_ip" in result["error"].lower() and "expects" in result["error"].lower()
+
+
+def test_bootstrap_fails_missing_node(monkeypatch):
+    """ORCH_UT_648: a mapped node not in the cluster is reported."""
+    rows = [
+        _bootstrap_row("cp-1", "192.0.2.10", _CP),
+        _bootstrap_row("worker-1", "198.51.100.20", _WK),
+    ]
+    nodes = [_make_k8s_node("cp-1", "192.0.2.10")]
+    _wire_bootstrap(monkeypatch, rows, nodes)
+    result = bootstrap.check_cluster_bootstrap(None)
+    assert not result["success"]
+    assert "not found" in result["error"]
+
+
+def test_bootstrap_fails_not_ready_node(monkeypatch):
+    """ORCH_UT_649: a NotReady node is reported."""
+    flat_spec = {
+        "Networks": [{"admin_network": {"subnet": "192.0.2.0", "netmask_bits": "24"}}]
+    }
+    rows = [
+        _bootstrap_row("cp-1", "192.0.2.10", _CP),
+        _bootstrap_row("worker-1", "192.0.2.20", _WK),
+    ]
+    nodes = [
+        _make_k8s_node("192.0.2.10", "192.0.2.10"),
+        _make_k8s_node("192.0.2.20", "192.0.2.20", ready=False),
+    ]
+    _wire_bootstrap(monkeypatch, rows, nodes, network_spec=flat_spec)
+    result = bootstrap.check_cluster_bootstrap(None)
+    assert not result["success"]
+    assert "not Ready" in result["error"]
+
+
+def test_bootstrap_fails_duplicate_resolution(monkeypatch):
+    """ORCH_UT_650: two rows resolving to the same node reports a count mismatch."""
+    flat_spec = {
+        "Networks": [{"admin_network": {"subnet": "192.0.2.0", "netmask_bits": "24"}}]
+    }
+    rows = [
+        _bootstrap_row("cp-1", "192.0.2.10", _CP),
+        _bootstrap_row("worker-1", "192.0.2.10", _WK),  # same IP as cp-1
+    ]
+    nodes = [_make_k8s_node("192.0.2.10", "192.0.2.10")]
+    _wire_bootstrap(monkeypatch, rows, nodes, network_spec=flat_spec)
+    result = bootstrap.check_cluster_bootstrap(None)
+    assert not result["success"]
+    assert "mapped nodes resolved to only" in result["error"]
+
+
+def test_bootstrap_handles_duplicate_node_valueerror(monkeypatch):
+    """ORCH_UT_651: a stale duplicate node is caught, not raised."""
+    flat_spec = {
+        "Networks": [{"admin_network": {"subnet": "192.0.2.0", "netmask_bits": "24"}}]
+    }
+    rows = [_bootstrap_row("cp-1", "192.0.2.10", _CP)]
+    # Two K8s nodes share the same InternalIP — resolve_kubernetes_node raises ValueError
+    nodes = [
+        _make_k8s_node("192.0.2.10", "192.0.2.10"),
+        _make_k8s_node("cp-1-old", "192.0.2.10"),
+    ]
+    _wire_bootstrap(monkeypatch, rows, nodes, network_spec=flat_spec)
+    result = bootstrap.check_cluster_bootstrap(None)
+    assert not result["success"]
+    assert "Multiple" in result["error"]
