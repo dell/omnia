@@ -42,6 +42,24 @@ options:
     default: 15
 """
 
+EXAMPLES = r"""
+- name: Verify the PowerScale S3 endpoint against the operator CA
+  powerscale_trust:
+    endpoint_url: "https://powerscale.example.com:9021"
+    ca_cert_path: /root/pscerts/powerscale-ca.pem
+  register: powerscale_trust_result
+
+- name: Verify with a longer connection timeout
+  powerscale_trust:
+    endpoint_url: "https://192.0.2.10:9021"
+    ca_cert_path: /root/pscerts/powerscale-ca.pem
+    timeout: 30
+
+- name: Show the identity of the verified trust set
+  ansible.builtin.debug:
+    msg: "CA sha256 {{ powerscale_trust_result.ca_sha256 }}"
+"""
+
 RETURN = r"""
 host: {description: Endpoint host., type: str, returned: success}
 port: {description: Endpoint port., type: int, returned: success}
