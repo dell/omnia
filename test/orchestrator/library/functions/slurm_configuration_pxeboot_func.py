@@ -15,10 +15,15 @@
 """Slurm custom configuration and distribution verification."""
 
 import re
+import time
 from collections.abc import Mapping
 from typing import Any, Dict
 
-from ..vars.pxeboot_vars import PXEBOOT_COMMANDS
+from ..vars.pxeboot_vars import (
+    PXEBOOT_COMMANDS,
+    SLURM_RECONFIGURE_POLL_SECONDS,
+    SLURM_RECONFIGURE_SETTLE_SECONDS,
+)
 from ._pxeboot_helpers import (
     remote_command,
     remote_json,
@@ -459,8 +464,23 @@ def check_slurm_configless_mode(host) -> Dict[str, Any]:
         return runtime_exception(summary, exc)
 
 
+def _node_states(membership: Mapping[str, Any]) -> str:
+    """Return ``host=state`` pairs from a membership result, for the failure detail."""
+    states, node = [], ""
+    for key, value in membership.get("details", {}).get("fields", []):
+        if key.startswith("  ") and not key.startswith("    "):
+            node = key.strip()
+        elif key.strip() == "State" and node:
+            states.append(f"{node}={str(value).split(' ', 1)[-1]}")
+    return ", ".join(states)
+
+
 def check_slurm_reconfigure(host) -> Dict[str, Any]:
-    """Request a controller reconfigure and confirm all nodes remain healthy."""
+    """Request a controller reconfigure and confirm all nodes remain healthy.
+
+    Nodes re-register for a few seconds after ``scontrol reconfigure``, so the node
+    check is repeated until they settle or ``SLURM_RECONFIGURE_SETTLE_SECONDS`` pass.
+    """
     summary = "Slurm configuration reconfigure"
     try:
         gated = _require_functional(summary)
@@ -470,17 +490,31 @@ def check_slurm_reconfigure(host) -> Dict[str, Any]:
         if not rows:
             return _skip(summary, "No Slurm nodes are mapped")
         result = remote_command(host, control, PXEBOOT_COMMANDS["slurm_reconfigure"])
+        started = time.monotonic()
         membership = check_slurm_membership(host)
+        while (
+            result.rc == 0
+            and not membership["success"]
+            and time.monotonic() - started < SLURM_RECONFIGURE_SETTLE_SECONDS
+        ):
+            time.sleep(SLURM_RECONFIGURE_POLL_SECONDS)
+            membership = check_slurm_membership(host)
+        waited = round(time.monotonic() - started)
         ok = result.rc == 0 and membership["success"]
+        nodes = "healthy"
+        if not membership["success"]:
+            nodes = "invalid: " + "; ".join(
+                part
+                for part in (membership.get("error", ""), _node_states(membership))
+                if part
+            )
         return runtime_result(
             ok,
             summary,
             [
                 ("scontrol reconfigure", "passed" if result.rc == 0 else "failed"),
-                (
-                    "Post-reconfigure nodes",
-                    "healthy" if membership["success"] else "invalid",
-                ),
+                ("Post-reconfigure nodes", nodes),
+                ("Waited for nodes to settle", f"{waited}s"),
             ],
             "Reconfigure failed or left unhealthy Slurm nodes" if not ok else "",
         )
