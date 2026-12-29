@@ -140,10 +140,11 @@ def test_internal_tls_dropins_give_clients_ca_and_gateway_host():
     install = next(t for t in tasks if t["name"].startswith("Install internal TLS"))
     body = install["ansible.builtin.copy"]["content"]
     assert "--add-host" not in body
+    assert ":Z" not in body and "ca_host_file" not in body
     assert "PodmanArgs=--hosts-file=image" in body
     alias = next(t for t in tasks if t["name"].startswith("Install the HAProxy gateway network alias"))
     assert "NetworkAlias={{ openchami_gateway_fqdn }}" in alias["ansible.builtin.copy"]["content"]
-    for needle in ("{{ openchami_internal_ca_host_file }}:{{ openchami_internal_ca_file }}:ro",
+    for needle in ("{{ openchami_internal_ca_copy }}:{{ openchami_internal_ca_file }}:ro,z",
                    "SSL_CERT_FILE={{ openchami_internal_ca_file }}"):
         assert needle in body
     cfg = yaml.safe_load((_ROLE / "vars" / "main.yml").read_text(encoding="utf-8"))

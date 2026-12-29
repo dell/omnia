@@ -17,6 +17,22 @@
     quiet: true
   when: openchami_internal_tls_enabled | bool
 
+- name: Create the directory for the internal CA bundle copy
+  ansible.builtin.file:
+    path: "{{ openchami_internal_ca_copy | dirname }}"
+    state: directory
+    mode: "{{ file_perm_rwx }}"
+  when: openchami_internal_tls_enabled | bool
+
+- name: Copy the CA bundle for the TLS clients (kept in sync with the host bundle)
+  ansible.builtin.copy:
+    src: "{{ openchami_internal_ca_host_file }}"
+    dest: "{{ openchami_internal_ca_copy }}"
+    remote_src: true
+    mode: "{{ file_perm_rw }}"
+  register: _internal_ca_copy
+  when: openchami_internal_tls_enabled | bool
+
 - name: Create quadlet drop-in directories for the TLS clients
   ansible.builtin.file:
     path: "{{ openchami_quadlet_override_dir }}/{{ item }}.container.d"
@@ -35,7 +51,7 @@
       # network cannot reach; use the image hosts file so the HAProxy alias resolves.
       [Container]
       PodmanArgs=--hosts-file=image
-      Volume={{ openchami_internal_ca_host_file }}:{{ openchami_internal_ca_file }}:ro,Z
+      Volume={{ openchami_internal_ca_copy }}:{{ openchami_internal_ca_file }}:ro,z
       Environment=SSL_CERT_FILE={{ openchami_internal_ca_file }}
   loop: "{{ openchami_internal_tls_clients }}"
   register: _internal_tls_dropins
