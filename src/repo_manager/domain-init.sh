@@ -105,6 +105,12 @@ _load_env() {
     OMNIA_DATA_PATH="${OMNIA_DATA_PATH:-/opt/omnia}"
     OMNIA_PROJECT_NAME="${OMNIA_PROJECT_NAME:-project_default}"
     DOMAIN_INIT_LOG_ROOT="${DOMAIN_INIT_LOG_ROOT:-/var/log/omnia}"
+
+    # Validate OMNIA_PROJECT_NAME before creating directories or files
+    if ! [[ "$OMNIA_PROJECT_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
+        echo -e "${RED}[${DOMAIN_NAME}] Invalid OMNIA_PROJECT_NAME '${OMNIA_PROJECT_NAME}': must start with alphanumeric and contain only [A-Za-z0-9_.-]${NC}" >&2
+        return 1
+    fi
 }
 
 cleanup_initializer_artifacts() {
