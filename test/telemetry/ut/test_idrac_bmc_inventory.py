@@ -143,9 +143,37 @@ def test_csv_parser_matches_deploy_parser():
     entries = idrac_func.parse_bmc_group_data(csv_text)
 
     assert entries == [
-        {"bmc_ip": "10.0.0.1", "group_name": "grp0", "parent": ""},
-        {"bmc_ip": "10.0.0.2", "group_name": "grp1", "parent": "SVC1"},
+        {"bmc_ip": "10.0.0.1", "bmc_ipv6": "", "group_name": "grp0", "parent": ""},
+        {"bmc_ip": "10.0.0.2", "bmc_ipv6": "", "group_name": "grp1", "parent": "SVC1"},
     ]
+
+
+def test_csv_parser_reads_dual_stack_header_by_name():
+    """BMC_IPV4/BMC_IPV6 columns are read by name in any order; IPv6-only rows are kept."""
+    csv_text = (
+        "BMC_IPV4,BMC_IPV6,GROUP_NAME,PARENT\n"
+        "10.0.0.1,2001:db8::1,grp0,\n"
+        ",2001:db8::2,grp1,SVC1\n"
+        "10.0.0.3,,grp1,SVC1\n"
+        ",,grp1,SVC1\n"
+    )
+
+    entries = idrac_func.parse_bmc_group_data(csv_text)
+
+    assert [(e["bmc_ip"], e["bmc_ipv6"], e["parent"]) for e in entries] == [
+        ("10.0.0.1", "2001:db8::1", ""),
+        ("", "2001:db8::2", "SVC1"),
+        ("10.0.0.3", "", "SVC1"),
+    ]
+
+
+def test_expected_bmc_address_follows_the_reported_family():
+    """A BMC is expected under IPv6 only when the report lists it as using IPv6."""
+    entry = {"bmc_ip": "10.0.0.1", "bmc_ipv6": "2001:DB8::1"}
+
+    assert idrac_func.expected_bmc_address(entry, ["2001:db8::1"]) == "2001:db8::1"
+    assert idrac_func.expected_bmc_address(entry, []) == "10.0.0.1"
+    assert idrac_func.expected_bmc_address({"bmc_ip": "", "bmc_ipv6": "2001:db8::2"}, []) == ""
 
 
 def test_lifecycle_candidate_never_changes_pod_layout():

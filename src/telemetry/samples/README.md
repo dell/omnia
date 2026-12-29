@@ -44,9 +44,23 @@ BMC_IP,GROUP_NAME,PARENT
 ```
 
 **Columns:**
-- `BMC_IP`: BMC IP address of the node
+- `BMC_IP`: BMC IPv4 address of the node (`BMC_IPV4` is accepted as an alias)
 - `GROUP_NAME`: Functional group name (e.g., grp0, grp1)
 - `PARENT`: Parent group identifier (optional)
+- `BMC_IPV6`: iDRAC IPv6 address of the node (optional column)
+
+Columns are matched by header name, so their order does not matter. When a row
+has a `BMC_IPV6` value, iDRAC telemetry uses it first if the service cluster has
+IPv6 pod networking and the iDRAC answers over IPv6 from the pod network;
+otherwise the IPv4 address is used. Link-local, loopback, multicast and
+IPv4-mapped IPv6 addresses, and zone IDs (`%eth0`), are not accepted. The address
+family chosen for each BMC is recorded in `idrac_telemetry_report.yml`.
+
+```
+BMC_IP,GROUP_NAME,PARENT,BMC_IPV6
+10.42.1.11,grp0,,2001:db8:42::11
+10.42.1.12,grp1,ABCDEF,
+```
 
 ### orchestrator_inventory.yml
 ```yaml

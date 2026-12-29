@@ -7,7 +7,7 @@ UT IDs use `TEL_UT_<SEQ>`: `TEL` is the stable Telemetry domain code, `UT` ident
 The cleanup sink tests were previously numbered `TEL_UT_CLEANUP_V019`–`TEL_UT_CLEANUP_V062`. They now use `TEL_UT_093`–`TEL_UT_136` (old sequence + 74, so `V041` and `V044`, which were never used, leave `TEL_UT_115` and `TEL_UT_118` unused). `LEGACY_ID_MAP` in `library/vars/test_case_vars.py` maps each old ID to its new one.
 
 Every registered unit-test function has a stable ID in the range `TEL_UT_001`
-through `TEL_UT_233`. `TEL_UT_001`–`TEL_UT_092` and `TEL_UT_140`–`TEL_UT_233` are mapped in
+through `TEL_UT_249`. `TEL_UT_001`–`TEL_UT_092` and `TEL_UT_140`–`TEL_UT_249` are mapped in
 `library/vars/ut_test_case_vars.py`, and the cleanup sink IDs `TEL_UT_093`–`TEL_UT_139`
 in `library/vars/test_case_vars.py`. `TEL_UT_137` is the multi-source VictoriaLogs
 dependency test, which previously reused the `TEL_UT_102` entry, and `TEL_UT_138`–`TEL_UT_139`
@@ -26,7 +26,7 @@ an ID is used in both. Descriptive pytest function names remain unchanged.
 | `TEL_UT_057`–`TEL_UT_061` | `test_project_name_validation.py` | `project_name` path-traversal rejection, vault path and log path containment |
 | `TEL_UT_062`–`TEL_UT_066` | `test_input_validation_fail_closed.py` | Telemetry `validate_input` fails closed on unknown or empty tags |
 | `TEL_UT_067` | `test_log_permissions.py` | Restricted Ansible log directory/file permissions (CWE-532) |
-| `TEL_UT_068`–`TEL_UT_077` | `test_idrac_bmc_inventory.py` | iDRAC MySQL ↔ `bmc_group_data.csv` parity (missing, stale, wrong-pod, duplicate rows), CSV parsing, safe lifecycle BMC selection, and MySQL-only node deletion |
+| `TEL_UT_068`–`TEL_UT_077`, `TEL_UT_248`–`TEL_UT_249` | `test_idrac_bmc_inventory.py` | iDRAC MySQL ↔ `bmc_group_data.csv` parity (missing, stale, wrong-pod, duplicate rows), CSV parsing by header (including `BMC_IPV6`), the expected address per BMC, safe lifecycle BMC selection, and MySQL-only node deletion |
 | `TEL_UT_078`–`TEL_UT_092` | `test_ldms_partial_deployment.py` | LDMS skips unhealthy Slurm nodes with warnings instead of failing the run, skips LDMS only without a usable munge key, reports skipped nodes in the status, and an LDMS-only run does not apply an empty VMPodScrape manifest |
 | `TEL_UT_093`–`TEL_UT_109`, `TEL_UT_137` | `cleanup_sinks/test_cleanup_sinks_deps.py` | Cleanup sink dependency checking for Kafka, VictoriaMetrics, and VictoriaLogs |
 | `TEL_UT_110`–`TEL_UT_119` | `cleanup_sinks/test_cleanup_sinks_shortform.py` | Cleanup sink short-form parameter syntax and normalization |
@@ -36,6 +36,7 @@ an ID is used in both. Descriptive pytest function names remain unchanged.
 | `TEL_UT_203`–`TEL_UT_209` | `test_image_digest_pinning.py` | `telemetry_packages.yml` images are digest-pinned; L2 validation rejects tag-only, `:latest` and malformed digests |
 | `TEL_UT_210`–`TEL_UT_227` | `test_ome_feed_prerequisites.py` | OME source check for the telemetry and alert tests: the transfer history decides, with no PowerService, no monitored devices, opt-in AddDevices, and unreadable OME or Kafka never skipping |
 | `TEL_UT_228`–`TEL_UT_233` | `test_sfm_feed_prerequisites.py` | SFM source check for the transceiver metrics (skip when SFM's Prometheus holds none, fail when SFM has them but VictoriaMetrics does not or the probe cannot run) and the default metrics identity |
+| `TEL_UT_234`–`TEL_UT_247` | `test_idrac_ipv6_addresses.py` | iDRAC dual-stack addresses (ER-TELE-001 TC-UT-002, TC-UT-003): IPv6 validation and canonical form, URL brackets, header-based parsing equal to the previous release for IPv4-only files, IPv6-first selection with IPv4 fallback and reasons, IPv4 fallback after IPv6 validation fails, one MySQL record per BMC across a family switch, delete-after-insert order, restart after deletes, and the report statement that the earlier record is not carried over |
 `test_ufm_lifecycle.py` (UFM reconciliation contracts) and `test_vault_in_memory_read.py` (vault handling in the input-validation module) have no `TEL_UT` ID yet, so they are not in the registry. Run them directly (see Execution).
 
 ## Test Categories
@@ -193,6 +194,27 @@ registered here.
 | TEL_UT_075 | idrac_nft_bmc_ip validation (in CSV, registered, keeps pod layout) | ut |
 | TEL_UT_076 | Node deletion only removes MySQL rows (no Redfish change) | ut |
 | TEL_UT_077 | idrac_nft_bmc_ip config parsing and IPv4 validation | ut |
+| TEL_UT_248 | CSV parser reads `BMC_IPV4`/`BMC_IPV6` by name and keeps IPv6-only rows | ut |
+| TEL_UT_249 | Expected MySQL address follows the family listed in the iDRAC report | ut |
+
+### iDRAC Dual-Stack Addresses (TEL_UT_234–TEL_UT_247)
+
+| TC ID | Test | Marker |
+|-------|------|--------|
+| TEL_UT_234 | Link-local, zone ID, loopback, multicast, unspecified and IPv4-mapped IPv6 are rejected | ut |
+| TEL_UT_235 | IPv6 is stored in canonical form and bracketed in URLs | ut |
+| TEL_UT_236 | An IPv4-only file selects exactly what the previous positional parser produced | ut |
+| TEL_UT_237 | Column order and the `BMC_IPV4` alias do not change the result | ut |
+| TEL_UT_238 | A missing required column fails and names the column | ut |
+| TEL_UT_239 | An invalid address is reported and not stored | ut |
+| TEL_UT_240 | A dual-stack BMC uses exactly one address, IPv6 first, with the fallback reason | ut |
+| TEL_UT_241 | IPv6-only and IPv4-only BMCs; an unreachable IPv6-only BMC is reported | ut |
+| TEL_UT_242 | Validation falls back to IPv4 when the IPv6 address fails | ut |
+| TEL_UT_243 | When both families fail, the selected address keeps its failure category | ut |
+| TEL_UT_244 | A family switch replaces the MySQL record only after the new address is inserted | ut |
+| TEL_UT_245 | A failed switch keeps the previous MySQL record | ut |
+| TEL_UT_246 | IPv4 fallback before insert, delete after insert, restart after any delete | ut |
+| TEL_UT_247 | The report lists the family per BMC and states that the earlier record is not carried over | ut |
 
 ### LDMS Partial Deployment (TEL_UT_078–TEL_UT_092)
 

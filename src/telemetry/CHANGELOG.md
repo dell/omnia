@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- iDRAC telemetry IPv6 support. `bmc_group_data.csv` may carry an optional
+  `BMC_IPV6` column (and `BMC_IPV4` as an alias of `BMC_IP`). For each BMC the
+  IPv6 address is used first when a service cluster node has an IPv6 pod CIDR
+  and a short-lived probe pod (`images.support.curl`, no credentials) reaches
+  `https://[ipv6]/redfish/v1/`; otherwise the IPv4 address is used. The chosen
+  family and the fallback reason are recorded in `idrac_telemetry_report.yml`.
+  Files without `BMC_IPV6` behave as before.
+- Each BMC keeps exactly one record in the iDRAC telemetry database: its IPv6
+  address when IPv6 is selected, otherwise its IPv4 address. When the IPv6
+  address answers the pod probe but fails authenticated validation from the
+  worker node, the IPv4 address is validated and used instead (reason
+  `ipv6_validation_failed`), so the BMC is still collected over one address.
+- When a BMC's record moves to the other address family, the run output and
+  `idrac_telemetry_report.yml` state that the record of the previous address
+  was replaced and that the earlier record is not carried over
+  (ER-TELE-001 FR-4.1).
+
+### Changed
+- `bmc_group_data.csv` is parsed by header (new `parse_bmc_group_data` module)
+  instead of by column position; unknown extra columns are ignored and invalid
+  addresses are reported and skipped. `update_bmc_group_entry` accepts and
+  preserves extra columns instead of failing on them, and no longer reads the
+  CSV in verify mode.
+- IPv6 literals are bracketed in all Redfish URLs built by
+  `update_bmc_group_entry`, `idrac_telemetry_filter` and
+  `enable_telemetry_service`.
+- iDRAC entries that are no longer in `bmc_group_data.csv` are now removed from
+  the database after BMC validation and insertion instead of before. When a BMC
+  switches address family, its previous address stays in the database until the
+  new address has been inserted successfully, and is then removed in the same
+  run. The iDRAC telemetry StatefulSet is now also restarted when records were
+  only deleted, because the receiver reads the database only at start-up.
+- `validate_bmc_group_data` accepts `BMC_IPV4`/`BMC_IPV6` and validates IPv4
+  with `ipaddress` instead of a digits-only pattern.
+
 ### Security
 - Removed hardcoded TLS verification bypasses from internal Victoria traffic:
   vlselect -> vlstorage (`storageNode.tlsInsecureSkipVerify`) now verifies

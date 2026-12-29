@@ -27,6 +27,9 @@ description:
   - Checks that headers match the expected columns (C(BMC_IP),
     C(GROUP_NAME), C(PARENT)), all IP addresses are well-formed,
     and external IPs (not in omniadb) do not have PARENT or GROUP_NAME set.
+  - C(BMC_IPV4) is accepted in place of C(BMC_IP), and an optional
+    C(BMC_IPV6) column may carry the iDRAC IPv6 address. Rows with only an
+    IPv6 address are mapped by that address.
   - Returns a structured dictionary mapping parent service tags to
     their child BMC IPs, plus a C(MGMT_node) key for standalone entries.
 options:
@@ -101,18 +104,40 @@ msg:
   returned: always
 '''
 
-import re
 from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils.bmc_address import (
+    BMC_IPV4_COLUMNS,
+    BMC_IPV6_COLUMN,
+    canonical_ipv4,
+    canonical_ipv6,
+)
+
+# Columns that may appear in addition to the expected headers.
+OPTIONAL_COLUMNS = {BMC_IPV6_COLUMN, *BMC_IPV4_COLUMNS}
+
 
 def is_valid_ip(ip) -> bool:
     """
-    This function checks if the given IP address is valid.
+    This function checks if the given IPv4 address is valid.
     Parameters:
         ip (str): IP address to be validated.
     Returns:
         bool: True if IP address is valid, False otherwise.
     """
-    return bool(re.match(r'^\d{1,3}(\.\d{1,3}){3}$', ip))
+    return canonical_ipv4(ip) is not None
+
+
+def headers_match(headers, expected_headers) -> bool:
+    """
+    Return True when every expected header is present (BMC_IP may be given as
+    BMC_IPV4) and the only additional columns are BMC_IPV4/BMC_IP/BMC_IPV6.
+    """
+    present = set(headers)
+    for expected in expected_headers:
+        accepted = set(BMC_IPV4_COLUMNS) if expected in BMC_IPV4_COLUMNS else {expected}
+        if not accepted & present:
+            return False
+    return not present - set(expected_headers) - OPTIONAL_COLUMNS
 
 def validate_bmc_group_data(bmc_group_data, bmc_group_data_headers, bmc_group_data_file, nodes_bmc_ips) -> dict:
     """
@@ -129,9 +154,9 @@ def validate_bmc_group_data(bmc_group_data, bmc_group_data_headers, bmc_group_da
     invalid_bmc_group_data_file_msg = f"Invalid BMC group data file {bmc_group_data_file}. Please execute discovery_provision.yml to Generate valid BMC data file."
     if not bmc_group_data:
         raise ValueError("BMC group data is empty")
-    headers = bmc_group_data[0].split(',')
+    headers = [header.strip() for header in bmc_group_data[0].split(',')]
 
-    if headers != bmc_group_data_headers:
+    if not headers_match(headers, bmc_group_data_headers):
         raise ValueError(f"Failed. Invalid headers in BMC group data file. Expected: {bmc_group_data_headers}, Found: {headers}. {invalid_bmc_group_data_file_msg}")
     bmc_dict_list = []
     invalid_ip = []
@@ -141,14 +166,22 @@ def validate_bmc_group_data(bmc_group_data, bmc_group_data_headers, bmc_group_da
         raise ValueError(f"Failed. No BMC entries found in BMC group data file {bmc_group_data_file}")
 
     for line in bmc_group_data[1:]:
-        values = line.split(',')
+        values = [value.strip() for value in line.split(',')]
         entry = dict(zip(headers, values))
-        ip = entry.get('BMC_IP', '')
-        if not is_valid_ip(ip):
-            invalid_ip.append(ip)
-        if ip not in nodes_bmc_ips:
+        ipv4 = next((entry[column] for column in BMC_IPV4_COLUMNS if entry.get(column)), '')
+        ipv6_raw = entry.get(BMC_IPV6_COLUMN, '')
+        ipv6 = canonical_ipv6(ipv6_raw) if ipv6_raw else ''
+        if ipv4 and not is_valid_ip(ipv4):
+            invalid_ip.append(ipv4)
+        if ipv6_raw and not ipv6:
+            invalid_ip.append(ipv6_raw)
+        if not ipv4 and not ipv6_raw:
+            invalid_ip.append(ipv4)
+        ip = ipv4 or ipv6 or ipv6_raw
+        if ip not in nodes_bmc_ips and (not ipv6 or ipv6 not in nodes_bmc_ips):
             if entry.get('PARENT') or entry.get('GROUP_NAME'):
                 external_ip.append(ip)
+        entry['_address'] = ip
         bmc_dict_list.append(entry)
 
     if invalid_ip:
@@ -168,10 +201,12 @@ def validate_bmc_group_data(bmc_group_data, bmc_group_data_headers, bmc_group_da
     for entry in bmc_dict_list:
         parent = entry.get('PARENT')
         if parent:
-            sn_bmc_ips.setdefault(parent, []).append(entry['BMC_IP'])
+            sn_bmc_ips.setdefault(parent, []).append(entry['_address'])
 
-    mgmt_bmc_ips = [entry['BMC_IP'] for entry in bmc_dict_list if not entry.get('PARENT')]
+    mgmt_bmc_ips = [entry['_address'] for entry in bmc_dict_list if not entry.get('PARENT')]
     result['bmc_ips'] = {**sn_bmc_ips, 'MGMT_node': mgmt_bmc_ips}
+    for entry in bmc_dict_list:
+        del entry['_address']
 
 
     return result
