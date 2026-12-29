@@ -66,18 +66,21 @@ _VALIDATION_TIMEOUT_SECONDS = 60
 _REFERENCE_ENVELOPE_NODES = 50
 
 
-def _free_admin_ips(net_spec_text: str, used: set[str]) -> list[str]:
-    """Free host addresses in the declared admin subnets, excluding DHCP ranges and ``used``."""
-    free: list[str] = []
+def _free_admin_ips(net_spec_text: str, used: set[str]) -> dict[str, list[str]]:
+    """Free host addresses per admin subnet (primary and additional), excluding DHCP, router, OIM and ``used``."""
+    free: dict[str, list[str]] = {}
     for item in (yaml.safe_load(net_spec_text) or {}).get("Networks", []):
         adm = item.get("admin_network") if isinstance(item, dict) else None
         if not isinstance(adm, dict) or not adm.get("subnet"):
             continue
-        net = ipaddress.ip_network(f"{adm['subnet']}/{adm.get('netmask_bits', 24)}", strict=False)
-        lo, _, hi = str(adm.get("dynamic_range", "")).partition("-")
-        dhcp = (ipaddress.ip_address(lo.strip()), ipaddress.ip_address(hi.strip())) if hi else None
-        free += [str(h) for h in net.hosts()
-                 if str(h) not in used and not (dhcp and dhcp[0] <= h <= dhcp[1])]
+        reserved = used | {str(adm.get("primary_oim_admin_ip", ""))}
+        for sub in [adm] + list(adm.get("additional_subnets") or []):
+            net = ipaddress.ip_network(f"{sub['subnet']}/{sub.get('netmask_bits', 24)}", strict=False)
+            lo, _, hi = str(sub.get("dynamic_range", "")).partition("-")
+            dhcp = (ipaddress.ip_address(lo.strip()), ipaddress.ip_address(hi.strip())) if hi else None
+            skip = reserved | {str(sub.get("router", ""))}
+            free[str(net)] = [str(h) for h in net.hosts()
+                              if str(h) not in skip and not (dhcp and dhcp[0] <= h <= dhcp[1])]
     return free
 
 
@@ -183,15 +186,21 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
     ns_res = run_on_host(host, "cat %s/network_spec.yml 2>/dev/null", input_path)
     free_ips = _free_admin_ips(ns_res.stdout or "", used)
     target_b, extra_b = _REFERENCE_ENVELOPE_NODES + 5, []
-    for ln in k8s_lines * ((target_b // max(len(k8s_lines), 1)) + 2):
+    # Clone workers only, each inside its source row's subnet, so the BGP speaker
+    # coverage and control-plane layout (and thus the derived mode) stay unchanged.
+    worker_lines = [ln for ln in k8s_lines if ln.startswith("service_kube_node")] or k8s_lines
+    for ln in worker_lines * ((target_b // max(len(worker_lines), 1)) + 2):
         if len(extra_b) + len(data_lines) >= target_b:
             break
         cols = list(csv.reader(io.StringIO(ln)))[0]
-        if len(cols) >= 12 and free_ips:
+        pool = next((ips for net, ips in free_ips.items() if len(cols) >= 7 and cols[6].strip()
+                     and ipaddress.ip_address(cols[6].strip()) in ipaddress.ip_network(net)), [])
+        if len(cols) >= 12 and pool:
             seq = len(extra_b)
-            cols[2], cols[4] = f"NFT-{seq:04d}", f"nft-scale-{seq:04d}"
+            # SERVICE_TAG must be alphanumeric (product validator)
+            cols[2], cols[4] = f"NFT{seq:04d}", f"nft-scale-{seq:04d}"
             cols[5] = f"02:00:00:00:{seq >> 8 & 0xff:02x}:{seq & 0xff:02x}"
-            cols[6], cols[10], cols[11] = free_ips.pop(0), "", ""
+            cols[6], cols[10], cols[11] = pool.pop(0), "", ""
             extra_b.append(",".join(cols))
     if len(extra_b) + len(data_lines) < target_b:
         failures.append("(b) not enough free admin-subnet addresses to build the scale mapping")
