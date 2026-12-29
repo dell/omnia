@@ -167,7 +167,7 @@ direct extra variables, or the current legacy runtime fallbacks.
 |-------|------|--------------------|
 | `omnia_config_path` | string | Set to the producer-owned Orchestrator `omnia_config.yml`; empty retains the legacy Utils runtime fallback |
 | `storage_config_path` | string | Set to the producer-owned Orchestrator `storage_config.yml`; empty retains the legacy Utils runtime fallback |
-| `pxe_mapping_path` | string | Set to producer-generated `nodes_slurm.yaml` or `pxe_mapping_file.csv`; empty retains the legacy Utils runtime fallback, and `.csv` selects CSV parsing |
+| `pxe_mapping_path` | string | Set to producer-generated `nodes_slurm.yaml` or `pxe_mapping_file.csv`; empty retains the legacy Utils runtime fallback, and `.csv` selects CSV parsing. CSV: `ADMIN_IPV4` is read by name (`ADMIN_IP` accepted for one release; both together fail); YAML: the `management` address, else the first IPv4 address; IPv6 values are ignored |
 | `slurm_share_dir_name` | string | `slurm` |
 | `slurm_backups_dir_name` | string | `slurm_backups` |
 | `nfs_storage_name` | string | Empty uses the storage name selected by the Slurm cluster input |

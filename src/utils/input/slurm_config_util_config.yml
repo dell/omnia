@@ -34,6 +34,10 @@ storage_config_path: ""
 #   - CSV format: pxe_mapping_file.csv (orchestrator-generated)
 #       Example: OMNIA_DATA_PATH/orchestrator/input/<project>/pxe_mapping_file.csv
 # Format is auto-detected from the file extension (.csv = CSV, otherwise YAML).
+# The IPv4 admin address is read from ADMIN_IPV4 (CSV; the deprecated ADMIN_IP is
+# accepted for one release) or from the 'management' address (YAML). IPv6 values
+# are ignored. Provide the path to the file produced by the orchestrator domain,
+# or copy it to the utils input directory.
 # Default: OMNIA_DATA_PATH/utils/input/OMNIA_PROJECT_NAME/nodes_slurm.yaml
 pxe_mapping_path: ""
 

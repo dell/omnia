@@ -26,3 +26,36 @@ slurm_config_directories:
   - etc/slurm
   - etc/munge
   - etc/my.cnf.d
+
+# PXE mapping reader (ER-UTIL-002 FR-1.1, FR-1.2)
+pxe_ipv4_pattern: '^(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$'
+pxe_yaml_admin_address_name: "management"
+pxe_csv_required_columns:
+  - HOSTNAME
+  - FUNCTIONAL_GROUP_NAME
+
+pxe_mapping_mixed_header_msg: >-
+  PXE mapping file {{ pxe_mapping_path_effective }} has both 'ADMIN_IP' and 'ADMIN_IPV4' columns.
+  Remove 'ADMIN_IP' (deprecated) and keep 'ADMIN_IPV4'. No Slurm configuration was changed.
+pxe_mapping_admin_column_missing_msg: >-
+  PXE mapping file {{ pxe_mapping_path_effective }} has neither an 'ADMIN_IPV4' nor an 'ADMIN_IP' column.
+  Found columns: {{ _pxe_csv_columns | join(', ') }}. No Slurm configuration was changed.
+pxe_mapping_required_column_missing_msg: >-
+  PXE mapping file {{ pxe_mapping_path_effective }} is missing the required column(s):
+  {{ _pxe_csv_missing_columns | join(', ') }}. No Slurm configuration was changed.
+pxe_mapping_admin_deprecated_msg: >-
+  DEPRECATION WARNING: the 'ADMIN_IP' column of {{ pxe_mapping_path_effective }} is deprecated and
+  will be removed in a future release. Use 'ADMIN_IPV4' instead.
+pxe_mapping_yaml_nodes_missing_msg: >-
+  PXE mapping file {{ pxe_mapping_path_effective }} has no 'nodes' list. No Slurm configuration was changed.
+pxe_mapping_node_no_ipv4_msg: >-
+  PXE mapping file {{ pxe_mapping_path_effective }}: node(s) {{ _pxe_nodes_without_ipv4 | map(attribute='name') | join(', ') }}
+  have no IPv4 admin address (address name '{{ pxe_yaml_admin_address_name }}' or any IPv4 address).
+  An IPv4 admin address is required. No Slurm configuration was changed.
+pxe_mapping_node_invalid_ipv4_msg: >-
+  PXE mapping file {{ pxe_mapping_path_effective }}: column '{{ _pxe_csv_admin_column }}' must hold an IPv4 address
+  for every node. Invalid value(s): {% for n in _pxe_nodes_without_ipv4 %}{{ n.name }}='{{ n.ip }}'{{ ', ' if not loop.last else '' }}{% endfor %}.
+  No Slurm configuration was changed.
+pxe_mapping_yaml_node_incomplete_msg: >-
+  PXE mapping file {{ pxe_mapping_path_effective }}: node(s) at position(s) {{ _pxe_yaml_incomplete_nodes | join(', ') }}
+  of the 'nodes' list have no 'name' or no 'group'. No Slurm configuration was changed.
