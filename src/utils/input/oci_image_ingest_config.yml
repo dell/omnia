@@ -28,7 +28,8 @@
 #   registry_name      unique label referenced by image_mappings
 #   registry_type      only "harbor" is supported in this increment
 #   registry_protocol  https (the only supported value)
-#   registry_host      host name or IP of the registry (canonical name)
+#   registry_host      host name, IPv4 or unbracketed IPv6 (global unicast/unique-local).
+#                      If an IP is used, the registry certificate must include an IP SAN.
 #   registry_hostname  deprecated alias for registry_host; accepted for one release
 #   registry_port      optional; defaults to 443
 registries: []
