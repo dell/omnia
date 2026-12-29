@@ -100,7 +100,7 @@ FIREWALL_PORTS: tuple[str, ...] = (
     "68/udp",
     "69/udp",
     "123/udp",
-    "8081/tcp",
+    "8082/tcp",
     "8443/tcp",
 )
 

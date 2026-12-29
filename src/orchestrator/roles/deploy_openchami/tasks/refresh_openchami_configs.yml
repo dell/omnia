@@ -126,9 +126,31 @@
     mode: "{{ file_perm_rw }}"
   register: haproxy_config_result
 
+# Re-render the service URLs and TLS client drop-ins so existing clusters move to
+# the verified HTTPS gateway; token consumers restart with the new issuer.
+- name: Refresh internal service-to-service TLS drop-ins
+  ansible.builtin.include_tasks: configs/internal_tls.yml
+
+- name: Refresh OpenCHAMI service URL configs
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ openchami_config_dir }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "{{ file_perm_rw }}"
+  loop:
+    - { src: openchami.env.j2, dest: openchami.env }
+    - { src: boot-service.yaml.j2, dest: boot-service.yaml }
+    - { src: metadata-service.yaml.j2, dest: metadata-service.yaml }
+  register: service_url_config_result
+
 - name: Restart openchami services if configs changed
   ansible.builtin.systemd:
     name: openchami.target
     state: restarted
     daemon_reload: true
-  when: coredhcp_config_result.changed or coredns_config_result.changed or haproxy_config_result.changed
+  when: >-
+    coredhcp_config_result.changed or coredns_config_result.changed or
+    haproxy_config_result.changed or service_url_config_result.changed or
+    (_internal_tls_dropins.changed | default(false)) or
+    (_internal_tls_dropins_removed.changed | default(false))

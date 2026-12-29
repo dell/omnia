@@ -87,6 +87,38 @@ smd_dbname: hmsds
 smd_dbuser: smd-user
 smd_dbopts: "sslmode=disable"
 
+# --- OpenCHAMI internal service URLs (single source of truth) ---
+# Service-to-service calls (SMD JWKS fetch, boot/metadata -> SMD and Tokensmith,
+# Tokensmith issuer) go through the HAProxy TLS gateway instead of plain HTTP on
+# the Podman network: Tokensmith v0.4.1 has no TLS listener of its own, and
+# HAProxy already routes /hsm/v2 -> smd and /tokensmith/ -> tokensmith. Each
+# client container is given the gateway FQDN (--add-host) and the CA bundle that
+# verifies the gateway certificate (see tasks/configs/internal_tls.yml).
+openchami_internal_tls_enabled: true
+openchami_gateway_fqdn: "{{ cluster_name }}.{{ cluster_domain }}"
+openchami_gateway_port: 8443
+openchami_gateway_url: "https://{{ openchami_gateway_fqdn }}:{{ openchami_gateway_port }}"
+openchami_internal_scheme: "{{ 'https' if openchami_internal_tls_enabled | bool else 'http' }}"
+smd_url: "{{ openchami_gateway_url if openchami_internal_tls_enabled | bool else 'http://smd:27779' }}"
+tokensmith_url: "{{ openchami_gateway_url ~ '/tokensmith' if openchami_internal_tls_enabled | bool else 'http://tokensmith:8080' }}"
+tokensmith_jwks_url: "{{ tokensmith_url }}/.well-known/jwks.json"
+# Issuer claim (iss) of issued tokens and the issuer SMD expects: one variable so
+# they always change together. Changing it invalidates tokens issued earlier;
+# renew_service_tokens.yml restarts the token consumers in the same run.
+tokensmith_issuer: "{{ tokensmith_url }}"
+# Hydra is not deployed by Omnia; override tokensmith_oidc_provider to point at an
+# external provider. The default follows the TLS switch.
+openchami_oidc_provider_default: "{{ openchami_internal_scheme }}://hydra:4444"
+# CA bundle (host path -> container path) that verifies the gateway certificate:
+# the host trust store holds the step-ca root used by the ACME-issued HAProxy cert.
+openchami_internal_ca_host_file: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+openchami_internal_ca_file: "{{ ca_cert_path }}"
+openchami_internal_tls_clients:
+  - smd
+  - tokensmith
+  - boot-service
+  - metadata-service
+
 # --- OpenCHAMI configs role variables ---
 # Directory paths
 ochami_dir: /etc/ochami

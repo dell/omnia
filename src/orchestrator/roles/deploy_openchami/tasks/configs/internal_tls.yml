@@ -1,0 +1,48 @@
+---
+# Internal service-to-service TLS: every OpenCHAMI client container reaches SMD and
+# Tokensmith through the HAProxy TLS gateway and verifies it with the host CA
+# bundle. Implemented as quadlet drop-ins so the RPM-owned *.container files stay
+# untouched. Drop-ins are removed when openchami_internal_tls_enabled is false.
+
+- name: Verify the CA bundle used to verify the gateway exists on the host
+  ansible.builtin.stat:
+    path: "{{ openchami_internal_ca_host_file }}"
+  register: _internal_ca_stat
+  when: openchami_internal_tls_enabled | bool
+
+- name: Fail when the CA bundle is missing
+  ansible.builtin.assert:
+    that: _internal_ca_stat.stat.exists
+    fail_msg: "{{ openchami_internal_ca_host_file }} is missing; the gateway certificate cannot be verified."
+    quiet: true
+  when: openchami_internal_tls_enabled | bool
+
+- name: Create quadlet drop-in directories for the TLS clients
+  ansible.builtin.file:
+    path: "{{ openchami_quadlet_override_dir }}/{{ item }}.container.d"
+    state: directory
+    mode: "{{ file_perm_rwx }}"
+  loop: "{{ openchami_internal_tls_clients }}"
+  when: openchami_internal_tls_enabled | bool
+
+- name: Install internal TLS client drop-ins (gateway host entry and CA bundle)
+  ansible.builtin.copy:
+    dest: "{{ openchami_quadlet_override_dir }}/{{ item }}.container.d/98-omnia-internal-tls.conf"
+    mode: "{{ file_perm_rw }}"
+    content: |
+      # Managed by Omnia: reach SMD/Tokensmith through the HAProxy TLS gateway.
+      [Container]
+      PodmanArgs=--add-host='{{ openchami_gateway_fqdn }}:{{ cluster_boot_ip }}'
+      Volume={{ openchami_internal_ca_host_file }}:{{ openchami_internal_ca_file }}:ro,Z
+      Environment=SSL_CERT_FILE={{ openchami_internal_ca_file }}
+  loop: "{{ openchami_internal_tls_clients }}"
+  register: _internal_tls_dropins
+  when: openchami_internal_tls_enabled | bool
+
+- name: Remove internal TLS client drop-ins when internal TLS is disabled
+  ansible.builtin.file:
+    path: "{{ openchami_quadlet_override_dir }}/{{ item }}.container.d/98-omnia-internal-tls.conf"
+    state: absent
+  loop: "{{ openchami_internal_tls_clients }}"
+  register: _internal_tls_dropins_removed
+  when: not (openchami_internal_tls_enabled | bool)
