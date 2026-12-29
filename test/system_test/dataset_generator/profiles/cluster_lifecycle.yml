@@ -31,8 +31,8 @@ name: cluster_lifecycle
 description: >-
   Inputs of the cluster_lifecycle system test: omnia.env, the full
   orchestrator input set (network_spec, orchestrator_config, storage_config,
-  omnia_config, pxe_mapping_file) and the telemetry config
-  (kafka_on_local_disk for ER-ORCH-011).
+  omnia_config, pxe_mapping_file, functional_group_config), the telemetry
+  config (kafka_on_local_disk for ER-ORCH-011), and the discovery config.
 
 targets:
   - section: main.omnia_env
@@ -60,6 +60,10 @@ targets:
     file: src/orchestrator/input/pxe_mapping_file.csv
     format: csv
     out: orchestrator/input/pxe_mapping_file.csv
+  - section: orchestrator.functional_group_config
+    file: src/orchestrator/input/functional_group_config.yml
+    format: yaml
+    out: orchestrator/input/functional_group_config.yml
   - section: telemetry.telemetry_config
     file: src/telemetry/input/telemetry_config.yml
     format: yaml
