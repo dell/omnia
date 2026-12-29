@@ -1,0 +1,106 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Gate the boot chain when PowerScale is the boot store (run before Boot Service
+# configurations that point nodes at PowerScale are published).
+#
+# Nodes download kernel and initramfs with iPXE and the rootfs with dracut, both
+# straight from PowerScale over HTTPS, and verify it against the PowerScale CA
+# that image_build_manager verified (powerscale_trust) and baked into the images.
+# Fail closed unless all of these hold:
+#   1. build_status.yml records the CA the images were built with (ca_sha256).
+#      A build_status.yml without it (an older release, or an external endpoint
+#      without provider) predates PowerScale TLS: the images cannot verify it.
+#   2. The verified CA bundle on the OIM is that same bundle (no rotation since
+#      the build; otherwise the images trust a CA PowerScale no longer uses).
+#   3. PowerScale still verifies against it now, including the TLS 1.2 /
+#      iPXE cipher, key and signature profile.
+#   4. The served iPXE embeds every CA of the bundle (custom_ipxe rebuilds the
+#      release when needed and always verifies the served binaries).
+# Runs once per play.
+#
+# Input: s3_configurations (configure_s3_access.yml).
+
+- name: Load S3 configuration messages
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/vars/s3_config_messages.yml"
+
+- name: Identify the boot store from build_status.yml
+  vars:
+    _minio_endpoint: "https://{{ hostvars['localhost']['admin_nic_ip'] | default('') }}:9000"
+  ansible.builtin.set_fact:
+    _boot_store_is_powerscale: >-
+      {{ (s3_configurations.provider | default('')) == 'powerscale'
+         or ((s3_configurations.provider | default('')) == ''
+             and (s3_configurations.endpoint_url | default('') | length > 0)
+             and (s3_configurations.endpoint_url | regex_replace('^https?://', 'https://')) != _minio_endpoint) }}
+
+- name: Verify the PowerScale boot store trust chain
+  when:
+    - _boot_store_is_powerscale | bool
+    - not (_powerscale_boot_store_verified | default(false) | bool)
+  vars:
+    _ps_pki_dir: >-
+      {{ hostvars['localhost']['omnia_pki_dir']
+         | default((hostvars['localhost']['omnia_data_path'] | default(lookup('ansible.builtin.env', 'OMNIA_DATA_PATH'), true)) ~ '/pki') }}
+    _ps_ca_file: "{{ _ps_pki_dir }}/external/powerscale/ca.crt"
+  block:
+    - name: Require the boot store CA identity in build_status.yml
+      ansible.builtin.assert:
+        that:
+          - (s3_configurations.provider | default('')) == 'powerscale'
+          - s3_configurations.ca_sha256 | default('') | length == 64
+        fail_msg: "{{ powerscale_build_status_without_ca_msg }}"
+        quiet: true
+
+    - name: Stat the verified PowerScale CA bundle on the OIM
+      ansible.builtin.stat:
+        path: "{{ _ps_ca_file }}"
+        checksum_algorithm: sha256
+      register: _ps_ca_stat
+
+    - name: Require the CA bundle the images were built with
+      ansible.builtin.assert:
+        that:
+          - _ps_ca_stat.stat.exists
+          - _ps_ca_stat.stat.checksum == s3_configurations.ca_sha256
+        fail_msg: "{{ powerscale_ca_drift_msg }}"
+        quiet: true
+
+    - name: Verify PowerScale now (chain, dates, SAN, TLS 1.2 iPXE profile)
+      powerscale_trust:
+        endpoint_url: "{{ s3_configurations.endpoint_url }}"
+        ca_cert_path: "{{ _ps_ca_file }}"
+      register: _ps_boot_tls
+
+    - name: Require the verified bundle to be the recorded one
+      ansible.builtin.assert:
+        that: _ps_boot_tls.ca_sha256 == s3_configurations.ca_sha256
+        fail_msg: "{{ powerscale_ca_drift_msg }}"
+        quiet: true
+
+    - name: Ensure the served iPXE embeds the PowerScale CA
+      ansible.builtin.include_role:
+        name: custom_ipxe
+
+    - name: Record that the PowerScale boot store was verified
+      ansible.builtin.set_fact:
+        _powerscale_boot_store_verified: true
+
+    - name: Report the verified PowerScale boot store
+      ansible.builtin.debug:
+        msg: >-
+          PowerScale boot store {{ _ps_boot_tls.host }}:{{ _ps_boot_tls.port }} verified
+          (CA bundle {{ s3_configurations.ca_sha256[:16] }}…, iPXE profile {{ _ps_boot_tls.ipxe_cipher }});
+          iPXE and the images trust the same CA.
