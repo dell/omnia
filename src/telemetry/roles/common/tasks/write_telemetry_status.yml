@@ -82,6 +82,7 @@
       ufm_logs: "{{ hostvars['localhost']['_deploy_result_ufm_logs'] | default('skipped') }}"
       vast_metrics: "{{ hostvars['localhost']['_deploy_result_vast_metrics'] | default('skipped') }}"
       vast_logs: "{{ hostvars['localhost']['_deploy_result_vast_logs'] | default('skipped') }}"
+      powervault_metrics: "{{ hostvars['localhost']['_deploy_result_powervault_metrics'] | default('skipped') }}"
       ome_metrics: "{{ hostvars['localhost']['_deploy_result_ome_metrics'] | default('skipped') }}"
       ome_logs: "{{ hostvars['localhost']['_deploy_result_ome_logs'] | default('skipped') }}"
 
@@ -100,6 +101,7 @@
          + [_source_results.powerscale_metrics, _source_results.powerscale_logs]
          + [_source_results.ufm_metrics, _source_results.ufm_logs]
          + [_source_results.vast_metrics, _source_results.vast_logs]
+         + [_source_results.powervault_metrics]
          + [_source_results.ome_metrics, _source_results.ome_logs]
          + [_bridge_results.vector_ldms, _bridge_results.vector_ome] }}
     _has_failed: "{{ 'failed' in _all_results }}"
@@ -145,6 +147,7 @@
       - "  powerscale:        metrics={{ _source_results.powerscale_metrics }}, logs={{ _source_results.powerscale_logs }}"
       - "  ufm:               metrics={{ _source_results.ufm_metrics }}, logs={{ _source_results.ufm_logs }}"
       - "  vast:              metrics={{ _source_results.vast_metrics }}, logs={{ _source_results.vast_logs }}"
+      - "  powervault:        metrics={{ _source_results.powervault_metrics }}"
       - "  ome:               metrics={{ _source_results.ome_metrics }}, logs={{ _source_results.ome_logs }}"
       - ""
       - "Bridges:"

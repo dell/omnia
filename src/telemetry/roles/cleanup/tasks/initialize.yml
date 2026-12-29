@@ -23,6 +23,7 @@
     _cleanup_powerscale: "{{ 'cleanup_powerscale' in ansible_run_tags }}"
     _cleanup_ufm: "{{ 'cleanup_ufm' in ansible_run_tags }}"
     _cleanup_vast: "{{ 'cleanup_vast' in ansible_run_tags }}"
+    _cleanup_powervault: "{{ 'cleanup_powervault' in ansible_run_tags }}"
     cacheable: true
 
 - name: Initialize cleanup state
@@ -36,6 +37,7 @@
       powerscale: skipped
       ufm: skipped
       vast: skipped
+      powervault: skipped
       source_drain: skipped
       kafka: skipped
       victoria_metrics: skipped
@@ -49,6 +51,7 @@
       ufm_logs: false
       vast_metrics: false
       vast_logs: false
+      powervault_metrics: false
       ome_metrics: false
       ome_logs: false
       vector_ldms: false
@@ -282,6 +285,8 @@
             {{ telemetry_config.telemetry_sources.vast.metrics_enabled | default(false) | bool }}
           vast_logs: >-
             {{ telemetry_config.telemetry_sources.vast.logs_enabled | default(false) | bool }}
+          powervault_metrics: >-
+            {{ telemetry_config.telemetry_sources.powervault.metrics_enabled | default(false) | bool }}
           ome_metrics: >-
             {{ telemetry_config.telemetry_sources.ome.metrics_enabled | default(false) | bool }}
           ome_logs: >-

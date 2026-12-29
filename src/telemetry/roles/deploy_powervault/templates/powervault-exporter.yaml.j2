@@ -1,0 +1,122 @@
+{% set cfg = _powervault_detailed_config %}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ powervault_exporter.app_name }}
+  namespace: {{ telemetry_namespace }}
+  labels:
+    app: {{ powervault_exporter.app_name }}
+    source: powervault
+    app.kubernetes.io/managed-by: omnia
+    app.kubernetes.io/component: powervault-telemetry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ powervault_exporter.app_name }}
+  template:
+    metadata:
+      labels:
+        app: {{ powervault_exporter.app_name }}
+        source: powervault
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: exporter-script
+          configMap:
+            name: {{ powervault_exporter.script_configmap_name }}
+        - name: ca-cert
+          secret:
+            secretName: {{ powervault_exporter.credentials_secret_name }}
+            defaultMode: 0440
+            items:
+              - key: ca.crt
+                path: ca.crt
+      containers:
+        - name: exporter
+          image: {{ powervault_exporter.image }}
+          command: ["python3", "/app/powervault_exporter.py"]
+          env:
+            - name: POWERVAULT_ENDPOINT
+              value: {{ cfg.powervault_endpoint | string | to_json }}
+            - name: POWERVAULT_PORT
+              value: "{{ cfg.powervault_port | default(443) }}"
+            - name: POWERVAULT_LOGIN_PATH
+              value: {{ cfg.login_path | default('/api/login') | to_json }}
+            - name: POWERVAULT_REQUESTS
+              value: {{ cfg.api_requests | to_json | to_json }}
+            - name: POWERVAULT_TIMEOUT
+              value: "{{ cfg.api_timeout_seconds | default(20) }}"
+            - name: POWERVAULT_CA_FILE
+              value: /etc/powervault-ca/ca.crt
+            - name: POWERVAULT_AUTH_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ powervault_exporter.credentials_secret_name }}
+                  key: username
+            - name: POWERVAULT_AUTH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ powervault_exporter.credentials_secret_name }}
+                  key: password
+            - name: METRICS_PORT
+              value: "{{ powervault_exporter.metrics_port }}"
+          ports:
+            - name: metrics
+              containerPort: {{ powervault_exporter.metrics_port }}
+          volumeMounts:
+            - name: exporter-script
+              mountPath: /app
+              readOnly: true
+            - name: ca-cert
+              mountPath: /etc/powervault-ca
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: {{ powervault_exporter.resources.requests.cpu }}
+              memory: {{ powervault_exporter.resources.requests.memory }}
+            limits:
+              cpu: {{ powervault_exporter.resources.limits.cpu }}
+              memory: {{ powervault_exporter.resources.limits.memory }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ powervault_exporter.service_name }}
+  namespace: {{ telemetry_namespace }}
+  labels:
+    app: {{ powervault_exporter.app_name }}
+    app.kubernetes.io/managed-by: omnia
+    app.kubernetes.io/component: powervault-telemetry
+spec:
+  selector:
+    app: {{ powervault_exporter.app_name }}
+  ports:
+    - name: metrics
+      port: {{ powervault_exporter.metrics_port }}
+      targetPort: metrics

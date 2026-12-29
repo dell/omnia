@@ -1,0 +1,69 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+- name: PowerVault | Discover Victoria API resources
+  ansible.builtin.command: >
+    kubectl api-resources --namespaced=true --api-group=operator.victoriametrics.com --output=name
+  register: _powervault_victoria_api_resources
+  changed_when: false
+  failed_when: false
+
+- name: "PowerVault | Delete resources (non-CRD)"
+  ansible.builtin.command: >
+    kubectl -n {{ telemetry_namespace }} delete {{ item.type }} {{ item.name }}
+    --ignore-not-found=true --wait=false
+  loop: "{{ powervault_resources }}"
+  loop_control:
+    label: "{{ item.type }}/{{ item.name }}"
+  register: _powervault_delete
+  when: item.type != 'vmservicescrape'
+  changed_when: _powervault_delete.rc == 0
+  failed_when: false
+
+- name: "PowerVault | Delete resources (CRD)"
+  ansible.builtin.command: >
+    kubectl -n {{ telemetry_namespace }} delete {{ item.type }} {{ item.name }}
+    --ignore-not-found=true --wait=false
+  loop: "{{ powervault_resources }}"
+  loop_control:
+    label: "{{ item.type }}/{{ item.name }}"
+  register: _powervault_crd_delete
+  when:
+    - item.type == 'vmservicescrape'
+    - _powervault_victoria_api_resources.stdout_lines is defined
+    - "'vmservicescrapes.operator.victoriametrics.com' in _powervault_victoria_api_resources.stdout_lines"
+  changed_when: _powervault_crd_delete.rc == 0
+  failed_when: false
+
+- name: "PowerVault | Force delete pods"
+  ansible.builtin.command: >
+    kubectl -n {{ telemetry_namespace }} delete pod -l {{ powervault_pod_label }}
+    --grace-period={{ cleanup_resource_grace_period }} --force --ignore-not-found=true
+  register: _powervault_pod_delete
+  changed_when: _powervault_pod_delete.rc == 0 and 'deleted' in _powervault_pod_delete.stdout
+  failed_when: false
+
+- name: "PowerVault | Remove generated manifests"
+  ansible.builtin.file:
+    path: "{{ telemetry_deployments_dir | default('/opt/omnia/k8s_mount/telemetry/deployments') }}/{{ item }}"
+    state: absent
+  loop:
+    - powervault-telemetry-secret.yaml
+    - powervault-exporter.yaml
+    - powervault_exporter.py
+
+- name: "PowerVault | Cleanup complete"
+  ansible.builtin.debug:
+    msg: "PowerVault telemetry cleanup completed"

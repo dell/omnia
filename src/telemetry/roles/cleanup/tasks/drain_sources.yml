@@ -41,6 +41,7 @@
     - app=vast-external
     - app=skyway-telemetry
     - app=powervault-telemetry
+    - app=powervault-exporter
   loop_control:
     label: "{{ item }}"
   register: _source_pod_delete_before
@@ -64,6 +65,7 @@
     - app=vast-external
     - app=skyway-telemetry
     - app=powervault-telemetry
+    - app=powervault-exporter
   loop_control:
     label: "{{ item }}"
   register: _source_pod_drain
@@ -90,6 +92,7 @@
     - app=vast-external
     - app=skyway-telemetry
     - app=powervault-telemetry
+    - app=powervault-exporter
   loop_control:
     label: "{{ item }}"
   register: _source_pod_delete_after

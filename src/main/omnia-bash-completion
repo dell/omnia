@@ -123,7 +123,7 @@ _omnia_tags_for_domain() {
             printf '%s' "precheck credentials prepare deploy execute download status cleanup cleanup_pulp cleanup_repos catalog_generate catalog_add catalog_delete catalog_validate"
             ;;
         telemetry)
-            printf '%s' "precheck validate validation prepare credentials execute deploy deploy_sinks cleanup cleanup_sinks cleanup_idrac cleanup_ldms cleanup_ome cleanup_powerscale cleanup_ufm cleanup_vast external_kafka external_victoria"
+            printf '%s' "precheck validate validation prepare credentials execute deploy deploy_sinks cleanup cleanup_sinks cleanup_idrac cleanup_ldms cleanup_ome cleanup_powerscale cleanup_ufm cleanup_vast cleanup_powervault external_kafka external_victoria"
             ;;
         utils)
             printf '%s' "precheck setup collect install_os oci_image_ingest backup_oim_logs slurm_config_backup slurm_config_cleanup slurm_config_rollback cleanup cleanup_logs cleanup_install_os cleanup_oci_image_ingest cleanup_backup_oim_logs cleanup_slurm_config_backups upgrade rollback"
