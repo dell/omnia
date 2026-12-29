@@ -38,13 +38,22 @@
 
 - name: Identify the boot store from build_status.yml
   vars:
-    _minio_endpoint: "https://{{ hostvars['localhost']['admin_nic_ip'] | default('') }}:9000"
+    _oim_admin_hosts: >-
+      {{ [hostvars['localhost']['admin_nic_ip'] | default(''),
+          hostvars['localhost']['admin_nic_ipv6'] | default('')]
+         | select | list }}
+    _oim_admin_hosts_bracketed: >-
+      {{ _oim_admin_hosts | map('regex_replace', '^(.*)$', '[\1]') | list }}
+    _endpoint_host: >-
+      {{ s3_configurations.endpoint_url | default('')
+         | regex_replace('^[a-zA-Z]+://(\[[^\]]+\]|[^:/]+).*$', '\1') }}
   ansible.builtin.set_fact:
     _boot_store_is_powerscale: >-
       {{ (s3_configurations.provider | default('')) == 'powerscale'
          or ((s3_configurations.provider | default('')) == ''
-             and (s3_configurations.endpoint_url | default('') | length > 0)
-             and (s3_configurations.endpoint_url | regex_replace('^https?://', 'https://')) != _minio_endpoint) }}
+             and (s3_configurations.ca_sha256 | default('') | length > 0
+                  or (s3_configurations.endpoint_url | default('') | length > 0
+                      and _endpoint_host not in (_oim_admin_hosts + _oim_admin_hosts_bracketed)))) }}
 
 - name: Verify the PowerScale boot store trust chain
   when:
