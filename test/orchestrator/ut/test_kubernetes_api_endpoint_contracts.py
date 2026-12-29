@@ -620,17 +620,17 @@ def _wire_bootstrap(monkeypatch, rows, node_items, network_spec=None):
     )
 
 
-def test_bootstrap_passes_hostname_mode(monkeypatch):
-    """ORCH_UT_645: multi-subnet cluster with hostname node names passes."""
+def test_bootstrap_passes_ip_mode_multi_subnet(monkeypatch):
+    """ORCH_UT_645: multi-subnet cluster with IP node names passes (FR-5/AC-009)."""
     rows = [
         _bootstrap_row("cp-1", "192.0.2.10", _CP),
         _bootstrap_row("cp-2", "198.51.100.30", _CP),
         _bootstrap_row("worker-1", "198.51.100.20", _WK),
     ]
     nodes = [
-        _make_k8s_node("cp-1", "192.0.2.10"),
-        _make_k8s_node("cp-2", "198.51.100.30"),
-        _make_k8s_node("worker-1", "198.51.100.20"),
+        _make_k8s_node("192.0.2.10", "192.0.2.10"),
+        _make_k8s_node("198.51.100.30", "198.51.100.30"),
+        _make_k8s_node("198.51.100.20", "198.51.100.20"),
     ]
     _wire_bootstrap(monkeypatch, rows, nodes)
     result = bootstrap.check_cluster_bootstrap(None)
@@ -656,22 +656,25 @@ def test_bootstrap_passes_ip_mode(monkeypatch):
 
 
 def test_bootstrap_fails_wrong_identity_mode(monkeypatch):
-    """ORCH_UT_647: multi-subnet cluster with IP node names fails (AC-009)."""
+    """ORCH_UT_647: multi-subnet cluster with hostname node names fails (AC-009/FR-5).
+
+    All clusters must register nodes by ADMIN_IP; hostname-named nodes violate FR-5.
+    """
     rows = [
         _bootstrap_row("cp-1", "192.0.2.10", _CP),
         _bootstrap_row("cp-2", "198.51.100.30", _CP),
         _bootstrap_row("worker-1", "198.51.100.20", _WK),
     ]
-    # Nodes registered by IP instead of hostname — violates multi-subnet FR-5
+    # Nodes registered by hostname instead of IP — violates FR-5 for all clusters
     nodes = [
-        _make_k8s_node("192.0.2.10", "192.0.2.10"),
-        _make_k8s_node("198.51.100.30", "198.51.100.30"),
-        _make_k8s_node("198.51.100.20", "198.51.100.20"),
+        _make_k8s_node("cp-1", "192.0.2.10"),
+        _make_k8s_node("cp-2", "198.51.100.30"),
+        _make_k8s_node("worker-1", "198.51.100.20"),
     ]
     _wire_bootstrap(monkeypatch, rows, nodes)
     result = bootstrap.check_cluster_bootstrap(None)
     assert not result["success"]
-    assert "hostname" in result["error"].lower() and "expects" in result["error"].lower()
+    assert "admin_ip" in result["error"].lower() and "expects" in result["error"].lower()
 
 
 def test_bootstrap_fails_missing_node(monkeypatch):

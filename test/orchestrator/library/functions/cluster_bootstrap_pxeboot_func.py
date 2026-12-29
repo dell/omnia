@@ -51,8 +51,7 @@ def check_cluster_bootstrap(host) -> dict[str, Any]:
 
     Verifies:
     - Every mapped Kubernetes node appears in ``kubectl get nodes`` with Ready.
-    - The resolved Kubernetes node name matches the derived identity mode:
-      HOSTNAME in multi-subnet (HAProxy), ADMIN_IP in flat (VIP) — per FR-5/AC-009.
+    - The resolved Kubernetes node name matches ADMIN_IP for all clusters — per FR-5/AC-009.
     - All expected nodes are accounted for with no extra unknown nodes.
     """
     summary = "Full cluster bootstrap: all nodes joined and Ready (TC-FVT-002)"
@@ -70,7 +69,7 @@ def check_cluster_bootstrap(host) -> dict[str, Any]:
 
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
-    fields.append(("Identity mode", "hostname" if multi_subnet else "admin_ip"))
+    fields.append(("Identity mode", "admin_ip"))
 
     # Build lists of expected rows by role
     cp_rows: list[dict] = []
@@ -109,13 +108,12 @@ def check_cluster_bootstrap(host) -> dict[str, Any]:
                 failures.append(f"{role_label} node '{label}' not found in cluster")
                 continue
             matched_names.add(cluster_name)
-            # FR-5 / AC-009: assert node name matches the identity mode
-            expected_name = hostname if multi_subnet else admin_ip
+            # FR-5 / AC-009: all clusters use ADMIN_IP as the Kubernetes node name
+            expected_name = admin_ip
             if expected_name and cluster_name != expected_name:
                 failures.append(
                     f"{role_label} node '{label}': Kubernetes name is '{cluster_name}' "
-                    f"but {'hostname' if multi_subnet else 'ADMIN_IP'} mode expects "
-                    f"'{expected_name}'"
+                    f"but ADMIN_IP mode expects '{expected_name}'"
                 )
             conditions = item.get("status", {}).get("conditions", [])
             ready = any(
