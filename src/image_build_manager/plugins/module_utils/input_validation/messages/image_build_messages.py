@@ -60,16 +60,35 @@ def s3_boot_endpoint_invalid_msg(value):
 
 AARCH64_SSH_USER_REQUIRED_MSG = (
     "image_build_config: aarch64_ssh_user is required when "
-    "aarch64_inventory_host_ip is set."
+    "aarch64_inventory_host is set."
 )
+
+AARCH64_ALIAS_DEPRECATED_WARN_MSG = (
+    "aarch64_inventory_host_ip is deprecated and aarch64_inventory_host replaces it."
+)
+
+AARCH64_ALIAS_CONFLICT_MSG = (
+    "image_build_config: 'aarch64_inventory_host_ip' and 'aarch64_inventory_host' "
+    "are both set with different values. Remove 'aarch64_inventory_host_ip' "
+    "(deprecated) and keep 'aarch64_inventory_host'."
+)
+
+
+def aarch64_invalid_host_msg(field, value, reason):
+    """Returns message when aarch64 host is invalid."""
+    return (
+        f"image_build_config: {field} '{value}' is invalid: {reason}. "
+        "Use a DNS hostname, an IPv4 address, or an IPv6 address "
+        "(global unicast or unique-local)."
+    )
 
 
 def aarch64_reserved_ip_msg(ip_address):
     """Returns message when aarch64 IP is a reserved address."""
-    return (
-        f"image_build_config: aarch64_inventory_host_ip '{ip_address}' is a "
-        f"reserved address (loopback or broadcast). "
-        f"Provide a valid, routable IPv4 address for the ARM build host."
+    return aarch64_invalid_host_msg(
+        "aarch64_inventory_host",
+        ip_address,
+        "a reserved address (loopback or broadcast) is not accepted",
     )
 
 # =============================================================================
@@ -87,11 +106,27 @@ EXTERNAL_OCI_TLS_DISABLED_WARN_MSG = (
 )
 
 
-def external_oci_hostname_invalid_msg(hostname):
-    """Returns message when the registry host name is not a valid host."""
+def external_oci_registry_host_invalid_msg(host):
+    """Returns message when the registry host is not a valid host."""
     return (
-        f"image_build_config: external_oci_registry.registry_hostname "
-        f"'{hostname}' is not a valid host name or IPv4 address."
+        f"image_build_config: external_oci_registry.registry_host "
+        f"'{host}' is not a valid host."
+    )
+
+
+def external_oci_registry_host_bracketed_msg(host):
+    """Returns message when the registry host is given with brackets."""
+    return (
+        f"image_build_config: external_oci_registry.registry_host "
+        f"'{host}' must be given without brackets, for example 'fd00::90'."
+    )
+
+
+def external_oci_registry_host_class_msg(host):
+    """Returns message when the registry IPv6 address is not global unicast or unique-local."""
+    return (
+        f"image_build_config: external_oci_registry.registry_host "
+        f"'{host}' must be a global unicast or unique-local IPv6 address."
     )
 
 
@@ -154,7 +189,7 @@ S3_ACCESS_ID_REQUIRED_MSG = (
 
 AARCH64_SSH_PASSWORD_REQUIRED_MSG = (
     "image_build_credentials: aarch64_ssh_password is required when "
-    "aarch64_inventory_host_ip is set."
+    "aarch64_inventory_host is set."
 )
 
 # =============================================================================

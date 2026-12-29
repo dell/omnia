@@ -33,10 +33,10 @@
 - name: Run PowerScale S3 endpoint validation
   ansible.builtin.include_tasks: powerscale_check.yml
 
-- name: Validate aarch64 host IP (if aarch64 build requested)
+- name: Validate aarch64 host (if aarch64 build requested)
   ansible.builtin.assert:
     that:
-      - aarch64_inventory_host_ip | default('') | length > 0
+      - (aarch64_inventory_host | default(aarch64_inventory_host_ip | default('', true), true) | length > 0)
     fail_msg: "{{ validate_aarch64_host_fail_msg }}"
     quiet: true
   when: build_arch | default('x86_64') == 'aarch64'

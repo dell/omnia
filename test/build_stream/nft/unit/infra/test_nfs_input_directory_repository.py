@@ -144,4 +144,45 @@ class TestNfsInputRepository:
         dest_path = repo.get_destination_input_repository_path()
         assert dest_path == Path(custom_playbook_input_dir)
 
+    def test_aarch64_inventory_host_canonical_and_ipv6(self, tmp_path):
+        """Test reading canonical aarch64_inventory_host with IPv6 (FR-7.1, FR-2.2)."""
+        custom_config = tmp_path / "build_stream_config.yml"
+        custom_config.write_text("aarch64_inventory_host: fd00::80\n", encoding="utf-8")
+
+        repo = NfsInputRepository(config_file_path=str(custom_config))
+        job_id = JobId(str(uuid.uuid4()))
+
+        inv_host = repo.get_aarch64_inv_host(str(job_id))
+        assert inv_host is not None
+        assert str(inv_host) == "fd00::80"
+
+    def test_aarch64_inventory_host_conflict_raises_error(self, tmp_path):
+        """Test conflicting aarch64_inventory_host and aarch64_inventory_host_ip raises InventoryHostInvalidError."""
+        from core.build_image.exceptions import InventoryHostInvalidError
+        custom_config = tmp_path / "build_stream_config.yml"
+        custom_config.write_text(
+            "aarch64_inventory_host: arm1.example.com\naarch64_inventory_host_ip: 10.0.0.5\n",
+            encoding="utf-8",
+        )
+
+        repo = NfsInputRepository(config_file_path=str(custom_config))
+        job_id = JobId(str(uuid.uuid4()))
+
+        import pytest
+        with pytest.raises(InventoryHostInvalidError, match="Conflicting"):
+            repo.get_aarch64_inv_host(str(job_id))
+
+    def test_aarch64_inventory_host_malformed_raises_error(self, tmp_path):
+        """Test malformed host e.g. ::: raises InventoryHostInvalidError."""
+        from core.build_image.exceptions import InventoryHostInvalidError
+        custom_config = tmp_path / "build_stream_config.yml"
+        custom_config.write_text("aarch64_inventory_host: ':::'\n", encoding="utf-8")
+
+        repo = NfsInputRepository(config_file_path=str(custom_config))
+        job_id = JobId(str(uuid.uuid4()))
+
+        import pytest
+        with pytest.raises(InventoryHostInvalidError):
+            repo.get_aarch64_inv_host(str(job_id))
+
 

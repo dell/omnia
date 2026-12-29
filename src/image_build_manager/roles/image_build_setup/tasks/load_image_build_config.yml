@@ -62,3 +62,12 @@
     - not (item.key == 'repo_manager_output_path'
            and (item.value | default('', true) | length) == 0
            and repo_manager_output_path is defined)
+
+- name: Normalize aarch64 inventory host alias
+  ansible.builtin.set_fact:
+    aarch64_inventory_host: >-
+      {{ aarch64_inventory_host | default(aarch64_inventory_host_ip | default('', true), true) }}
+    aarch64_inventory_host_ip: >-
+      {{ aarch64_inventory_host | default(aarch64_inventory_host_ip | default('', true), true) }}
+  when:
+    - aarch64_inventory_host is defined or aarch64_inventory_host_ip is defined

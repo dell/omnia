@@ -82,7 +82,7 @@ def lab_registry(
         "registry_type": "harbor",
         "auth_type": "basic",
         "registry_protocol": "https",
-        "registry_hostname": LAB_HOST,
+        "registry_host": LAB_HOST,
         "registry_port": LAB_PORT,
         "namespace_name": os.environ.get("OMNIA_OCI_LAB_NAMESPACE", "omnia-lab"),
     }

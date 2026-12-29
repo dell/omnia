@@ -28,12 +28,12 @@ when the domain-specific path is unset.
 | `build_image.force_rebuild` | bool | Yes | `false` | Single rebuild control for direct and BuildStream-triggered runs; bypasses config cache and catalog dictionary reuse |
 | `build_image.backup_s3_images` | bool | Yes | `false` | In config mode, copy rebuilt compute artifacts to a `_prev` prefix; catalog mode uses the global dictionary and does not create `_prev` |
 | `build_image.repo_ssl_verify` | bool | Yes | `true` | Enable TLS certificate and repository GPG verification |
-| `aarch64_inventory_host_ip` | string | No | `""` | ARM host IPv4 address; empty disables aarch64 builds |
-| `aarch64_ssh_user` | string | Conditional | `"root"` | Required when an ARM host IP is configured |
+| `aarch64_inventory_host` | string | No | `""` | ARM host hostname, IPv4 address, or IPv6 address; empty disables aarch64 builds. `aarch64_inventory_host_ip` is accepted as a deprecated alias |
+| `aarch64_ssh_user` | string | Conditional | `"root"` | Required when an ARM host is configured |
 | `external_oci_registry` | object | No | omitted | Optional Harbor registry. When present, the OCI image of every functional group is annotated, tagged and pushed to it after the build. Omit for local-only builds (no network call, no credential prompt) |
 | `external_oci_registry.registry_type` | string | Yes (with section) | - | `harbor` is the only supported value |
 | `external_oci_registry.registry_protocol` | string | Yes (with section) | - | `https`, or `http` together with `tls_verify: false` |
-| `external_oci_registry.registry_hostname` | string | Yes (with section) | - | Host name or IPv4 address of the registry |
+| `external_oci_registry.registry_host` | string | Yes (with section) | - | DNS hostname, IPv4 address, or unbracketed IPv6 address (global unicast `2000::/3` or unique-local `fc00::/7`) of the registry |
 | `external_oci_registry.registry_port` | int | No | 443 (https), 80 (http) | Registry port |
 | `external_oci_registry.namespace_name` | string | Yes (with section) | - | Harbor project; it must already exist |
 | `external_oci_registry.auth_type` | string | Yes (with section) | - | `basic` (user or robot account name and secret) is the only supported value |

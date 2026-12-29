@@ -130,10 +130,19 @@ OCI_MAPPINGS_EMPTY_MSG = (
     "(see the commented example in oci_image_ingest_config.yml)"
 )
 OCI_HOSTNAME_PORT_MSG = (
-    "registries[{name}]: registry_host (or registry_hostname) must not include a port; use registry_port"
+    "registries[{name}]: registry_host (or registry_hostname) must not include a port; the port is given in registry_port"
 )
 OCI_HOSTNAME_FORMAT_MSG = (
-    "registry_host (or registry_hostname) must be a host name or IPv4 address without a port; use registry_port"
+    "registry_host (or registry_hostname) must be a host name, IPv4 address or IPv6 address without a port; use registry_port"
+)
+OCI_REGISTRY_HOST_BRACKETED_MSG = (
+    "registries[{name}]: registry_host '{host}' must be given without brackets"
+)
+OCI_REGISTRY_HOST_CLASS_MSG = (
+    "registries[{name}]: registry_host '{host}' is not allowed; a global unicast or unique-local IPv6 address is required"
+)
+OCI_REGISTRY_HOST_INVALID_MSG = (
+    "registries[{name}]: registry_host '{host}' is not a valid host name or IP address"
 )
 OCI_REGISTRY_HOST_CONFLICT_MSG = (
     "registries[{name}]: 'registry_hostname' and 'registry_host' are both set "

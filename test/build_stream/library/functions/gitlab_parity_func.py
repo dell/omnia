@@ -557,6 +557,17 @@ def check_gitlab_hosted_external_parity(
         ]
         return summarize_probes("gitlab_hosted_external_parity", probes)
 
+    if active_mode == "hosted" and not external_data:
+        probes = [
+            ("Active GitLab mode", active_mode, True),
+            ("External validate run artifacts", "not applicable (hosted-only deployment)", True),
+        ]
+        result = summarize_probes("gitlab_hosted_external_parity", probes)
+        result.update(skipped=True, skip_reason=(
+            "this deployment runs hosted GitLab only, so there is no external-mode validate "
+            "run to compare with"))
+        return result
+
     h_found = "found" if hosted_data else "missing"
     e_found = "found" if external_data else "missing"
     probes = [

@@ -325,16 +325,23 @@ def expect_error(result: Dict[str, Any], label: str, response: Dict[str, Any],
 # Target job
 # =============================================================================
 
-def _target_job(settings: Dict[str, Any]) -> Tuple[str, str]:
-    """Return (job_id, source) of the job under test ("" when none)."""
+def _target_candidates(settings: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """Return the (job_id, source) pairs the log query may target, best first."""
     configured = settings["build"]["job_id"]
     if configured:
-        return configured, "pipeline.build_job_id"
+        return [(configured, "pipeline.build_job_id")]
+    candidates = []
     for key, suite in _SESSION_SUITES:
         state = pipeline_monitor_func.PIPELINE_STATE.get(key) or {}
         if state.get("job_id") and not state.get("skip_reason"):
-            return state["job_id"], f"{suite} in this run"
-    return "", ""
+            candidates.append((state["job_id"], f"{suite} in this run"))
+    return candidates
+
+
+def _logged_stages(body: Dict[str, Any]) -> Dict[str, int]:
+    """Return {playbook stage: log lines} for the stages that have a published log."""
+    return {s["stage_name"]: int(s.get("log_lines") or 0) for s in body.get("stages") or []
+            if s.get("has_log") and s.get("stage_name") in LOG_PLAYBOOK_STAGES}
 
 
 def target() -> Optional[Dict[str, Any]]:
@@ -350,11 +357,15 @@ def _gate() -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
 
 
 def resolve_log_target(host: Any, settings: Dict[str, Any], emit: Emit) -> Dict[str, Any]:
-    """Resolve the job under test and the stages that have a published log."""
+    """Resolve the job under test and the stages that have a published log.
+
+    A job whose upload failed never reaches a playbook stage, so the first
+    session job with a published playbook log is chosen, not simply the first.
+    """
     SESSION.pop("target", None)
     SESSION.pop("ci", None)
-    job_id, source = _target_job(settings)
-    if not job_id:
+    candidates = _target_candidates(settings)
+    if not candidates:
         return blocked_result(STEP_MSGS["log_no_job"])
     result = new_result()
     api = log_api(host)
@@ -362,6 +373,13 @@ def resolve_log_target(host: Any, settings: Dict[str, Any], emit: Emit) -> Dict[
         result["failures"].append(api["error"])
         return finish(result)
     limits = api["settings"]
+    fetched = []
+    for job_id, source in candidates:
+        response = log_request(api, "GET", job_path(job_id))
+        body = response.get("json") if response["status"] == 200 else None
+        fetched.append((job_id, source, response, body if isinstance(body, dict) else None))
+    job_id, source, response, body = next(
+        (item for item in fetched if item[3] and _logged_stages(item[3])), fetched[0])
     result["fields"].extend([
         ("Job ID", job_id), ("Source", source), ("Limits from", limits["source"]),
         ("Tail lines", f"default {limits['default_tail']}, max {limits['max_tail']}"),
@@ -369,8 +387,6 @@ def resolve_log_target(host: Any, settings: Dict[str, Any], emit: Emit) -> Dict[
         ("Rate / concurrency", f"{limits['rate_limit']}/min, {limits['max_concurrent']} "
                                "concurrent"),
         ("CI preview lines", limits["ci_preview"])])
-    response = log_request(api, "GET", job_path(job_id))
-    body = response.get("json") if response["status"] == 200 else None
     if not add_check(result, isinstance(body, dict), "GET /jobs/{id}",
                      f"HTTP {response['status']}",
                      STEP_MSGS["log_job_unreadable"].format(job_id=job_id,
@@ -382,8 +398,7 @@ def resolve_log_target(host: Any, settings: Dict[str, Any], emit: Emit) -> Dict[
                      "present" if has_fields else "missing",
                      STEP_MSGS["log_feature_missing"].format(job_id=job_id)):
         return finish(result)
-    logged = {s["stage_name"]: int(s.get("log_lines") or 0) for s in stages
-              if s.get("has_log") and s.get("stage_name") in LOG_PLAYBOOK_STAGES}
+    logged = _logged_stages(body)
     add_check(result, bool(logged), "Stages with a published log",
               ", ".join(f"{name} ({lines})" for name, lines in sorted(logged.items())) or "none",
               STEP_MSGS["log_no_logged_stage"].format(job_id=job_id))

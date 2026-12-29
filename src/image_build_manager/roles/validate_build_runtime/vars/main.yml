@@ -37,13 +37,13 @@ validate_fg_config_fail_msg: >
   Catalog mode: Ensure the catalog JSON contains functional layers for the target architecture.
 
 validate_aarch64_host_fail_msg: >
-  aarch64_inventory_host_ip is empty but aarch64 build was requested.
-  Please set aarch64_inventory_host_ip in image_build_config.yml
-  with the IP address of the ARM admin build host.
+  aarch64_inventory_host is empty but aarch64 build was requested.
+  Please set aarch64_inventory_host in image_build_config.yml
+  with the hostname or IP address of the ARM admin build host.
 
 aarch64_unreachable_fail_msg: >-
-  Cannot reach aarch64 build host at {{ aarch64_inventory_host_ip }}.
-  Verify the IP is correct and the host is powered on and network-reachable.
+  Cannot reach aarch64 build host at {{ aarch64_inventory_host | default(aarch64_inventory_host_ip | default('')) }}.
+  Verify the host is correct and the host is powered on and network-reachable.
   Ping stderr: {{ _aarch64_ping.stderr | default('no output') }}
 
 powerscale_validation_fail_msg: >-

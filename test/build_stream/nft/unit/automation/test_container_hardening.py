@@ -119,7 +119,9 @@ def build_stream_quadlet(bsm_vars):
         build_stream_api_bind_addresses=[HOST_IP, HOST_IPV6],
         build_stream_container_listen_hosts="0.0.0.0,::",
         postgres_user="admin", postgres_password="pw", project_name="p1",
-        omnia_path="/srv/omnia", admin_nic_ip=HOST_IP,
+        omnia_path="/srv/omnia", system_oim_hostname="omniacp.omnia.test",
+        system_admin_nic_ipv6=HOST_IPV6, build_stream_minio_host="omniacp.omnia.test",
+        build_stream_container_host_entries=[f"omniacp.omnia.test:{HOST_IP}"],
     )
     return _render(BSM / "templates" / "build_stream.j2", ctx)
 

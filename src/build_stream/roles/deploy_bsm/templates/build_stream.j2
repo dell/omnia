@@ -31,6 +31,12 @@ Network=omnia_build_stream.network
 {% for bind_address in build_stream_api_bind_addresses %}
 PublishPort={{ ('[' ~ bind_address ~ ']') if ':' in bind_address else bind_address }}:{{ build_stream_port }}:{{ build_stream_port }}
 {% endfor %}
+{# The OIM canonical name resolves to the admin IPv4 inside the container, where
+   MinIO listens (ER-BSM-006 FR-4.1). PodmanArgs is used instead of AddHost=,
+   which Quadlet only accepts from Podman 5.0. #}
+{% for entry in build_stream_container_host_entries %}
+PodmanArgs=--add-host={{ entry }}
+{% endfor %}
 
 # Run unprivileged; must match BS_UID/BS_GID in the Containerfile
 User={{ build_stream_container_uid }}
@@ -43,6 +49,10 @@ Environment=HOST={{ build_stream_container_listen_host }}
 Environment=HOSTS={{ build_stream_container_listen_hosts }}
 Environment=PORT={{ build_stream_port }}
 
+# OIM identity from omnia.env (ER-MAIN-002, ER-BSM-006 FR-4.2)
+Environment=SYSTEM_OIM_HOSTNAME={{ system_oim_hostname }}
+Environment=SYSTEM_ADMIN_NIC_IPV6={{ system_admin_nic_ipv6 }}
+
 # Build Stream SSL certificates (for HTTPS server)
 Environment=SSL_KEYFILE=/etc/ssl/omnia/bs_key.pem
 Environment=SSL_CERTFILE=/etc/ssl/omnia/bs_cert.pem
@@ -53,7 +63,7 @@ Environment=DATABASE_URL=postgresql://{{ postgres_user }}:{{ postgres_password }
 # MinIO S3 configuration for s3cmd
 Environment=MINIO_ACCESS_KEY={{ minio_s3_username }}
 Environment=MINIO_SECRET_KEY={{ minio_s3_password }}
-Environment=MINIO_HOST={{ admin_nic_ip }}:9000
+Environment=MINIO_HOST={{ build_stream_minio_host }}:9000
 Environment=MINIO_USE_HTTPS=False
 
 # Authentication and OAuth configuration

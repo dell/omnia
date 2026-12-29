@@ -302,8 +302,8 @@ ORCHESTRATOR_REQUIRED_COLUMNS: List[str] = [
     "SERVICE_TAG",
     "HOSTNAME",
     "ADMIN_MAC",
-    "ADMIN_IP",
-    "BMC_IP",
+    "ADMIN_IPV4",
+    "BMC_IPV4",
     "GROUP_NAME",
 ]
 
@@ -319,28 +319,31 @@ ORCHESTRATOR_OPTIONAL_COLUMNS: List[str] = [
 
 # Discovery mechanisms (discovery_mechanism in discovery_config.yml and
 # test_config.yml): "ome" is Dell OpenManage Enterprise, "omrs" is Dell
-# OpenManage Rack Scale, and "magellan" is direct iDRAC Redfish (no console).
+# OpenManage Rack Scale, and "idrac" is direct iDRAC Redfish (no console);
+# "magellan" is the deprecated former name of "idrac".
 # Each entry names the discovery_config.yml key that holds the console IP
-# (empty for magellan), the discovery_credentials.yml keys that hold its
+# (empty for idrac), the discovery_credentials.yml keys that hold its
 # credentials, and the REST API prefix the console serves.
 DEFAULT_DISCOVERY_MECHANISM: str = "ome"
 DISCOVERY_MECHANISM_PROFILES: Dict[str, Dict[str, str]] = {
     "ome": {
         "label": "OME",
-        "ip_key": "ome_ip",
+        "ip_key": "ome_host",
+        "ip_key_deprecated": "ome_ip",
         "username_key": "ome_username",
         "password_key": "ome_password",
         "api_prefix": "/api",
     },
     "omrs": {
         "label": "OMRS",
-        "ip_key": "omrs_ip",
+        "ip_key": "omrs_host",
+        "ip_key_deprecated": "omrs_ip",
         "username_key": "omrs_username",
         "password_key": "omrs_password",
         "api_prefix": "/api/v1",
     },
-    "magellan": {
-        "label": "Magellan",
+    "idrac": {
+        "label": "iDRAC",
         "ip_key": "",
         "username_key": "bmc_username",
         "password_key": "bmc_password",
@@ -348,8 +351,11 @@ DISCOVERY_MECHANISM_PROFILES: Dict[str, Dict[str, str]] = {
     },
 }
 
+# Deprecated mechanism names accepted for one release, mapped to the canonical name.
+DISCOVERY_MECHANISM_ALIASES: Dict[str, str] = {"magellan": "idrac"}
+
 # Console mechanisms — mechanisms that require a management console (OME/OMRS).
-# Magellan is NOT a console mechanism; it talks directly to iDRACs.
+# iDRAC is NOT a console mechanism; it talks directly to iDRACs.
 CONSOLE_MECHANISMS: List[str] = ["ome", "omrs"]
 
 
@@ -360,7 +366,7 @@ def is_console_mechanism(mechanism: str = "") -> bool:
         mechanism: Discovery mechanism name. Defaults to the configured value.
 
     Returns:
-        True for ome/omrs, False for magellan.
+        True for ome/omrs, False for idrac.
     """
     if not mechanism:
         mechanism = DEFAULT_DISCOVERY_MECHANISM

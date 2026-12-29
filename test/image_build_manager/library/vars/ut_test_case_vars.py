@@ -370,6 +370,12 @@ UT_TEST_CASE_IDS = {
             217: "test_cleanup_flag_rejects_non_boolean_values",
             218: "test_cleanup_flag_is_optional_and_accepts_a_boolean",
             219: "test_cleanup_flag_without_harbor_warns_that_images_are_not_retained",
+            313: "test_external_registry_host_valid_forms_accepted",
+            314: "test_bracketed_ipv6_host_rejected",
+            315: "test_unsupported_ipv6_class_rejected",
+            316: "test_malformed_host_rejected",
+            317: "test_endpoint_and_reference_construction_brackets_ipv6",
+            318: "test_tls_failure_message_names_host_and_suggests_hostname",
         },
     ),
     **_module_cases(

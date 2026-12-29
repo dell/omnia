@@ -36,6 +36,7 @@ from omnia_auto import (
 )
 from ..vars.common_vars import (
     DEFAULT_DISCOVERY_MECHANISM,
+    DISCOVERY_MECHANISM_ALIASES,
     DISCOVERY_MECHANISM_PROFILES,
     OME_API_TIMEOUT,
     OME_SESSION_ENDPOINT,
@@ -56,7 +57,7 @@ OME_SESSION_LOGOUT_ENDPOINT: str = "/SessionService/Sessions('current')"
 
 
 def get_discovery_mechanism() -> str:
-    """Return the discovery mechanism under test (``ome`` or ``omrs``).
+    """Return the discovery mechanism under test (``ome``, ``omrs`` or ``idrac``).
 
     Read from ``discovery_mechanism`` in test_config.yml, which the FVT also
     passes to discovery.yml as an extra var, so the live console checks always
@@ -65,6 +66,7 @@ def get_discovery_mechanism() -> str:
     mechanism = str(
         load_test_config().get("discovery_mechanism") or DEFAULT_DISCOVERY_MECHANISM
     ).strip()
+    mechanism = DISCOVERY_MECHANISM_ALIASES.get(mechanism, mechanism)
     if mechanism not in DISCOVERY_MECHANISM_PROFILES:
         raise ValueError(
             f"Unsupported discovery_mechanism '{mechanism}'. "
@@ -165,7 +167,12 @@ def _ome_api_request(
 
     if api_prefix is None:
         api_prefix = get_mechanism_profile()["api_prefix"]
-    url = f"https://{ome_ip}{api_prefix}{endpoint}"
+    # Bracket IPv6 addresses in URLs (required by RFC 2732)
+    if ":" in ome_ip and not ome_ip.startswith("["):
+        host_part = f"[{ome_ip}]"
+    else:
+        host_part = ome_ip
+    url = f"https://{host_part}{api_prefix}{endpoint}"
 
     # Build curl command
     curl_parts = [
@@ -297,18 +304,29 @@ def _get_ome_config(host) -> Dict[str, Any]:
             result["error"] = f"Cannot read {DISCOVERY_CONFIG_FILE}"
             return result
 
-        # Parse YAML to get the console IP
+        # Parse YAML to get the console IP (canonical key first, then deprecated)
         import yaml
         try:
             config = yaml.safe_load(cmd.stdout)
-            result["ome_ip"] = config.get(profile["ip_key"], "")
+            ip_key = profile["ip_key"]
+            ip_key_dep = profile.get("ip_key_deprecated", "")
+            raw_ip = (
+                config.get(ip_key, "")
+                or config.get(ip_key_dep, "")
+                or ""
+            )
+            # Strip brackets if present (e.g. [fd00::20] -> fd00::20)
+            result["ome_ip"] = raw_ip.strip("[]").strip()
         except yaml.YAMLError as e:
             result["error"] = f"Failed to parse {DISCOVERY_CONFIG_FILE}: {e}"
             return result
 
         if not result["ome_ip"]:
+            keys = profile["ip_key"]
+            if profile.get("ip_key_deprecated"):
+                keys += f" or {profile['ip_key_deprecated']}"
             result["error"] = (
-                f"{profile['ip_key']} not configured in discovery_config.yml"
+                f"{keys} not configured in discovery_config.yml"
             )
             return result
 

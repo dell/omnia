@@ -418,3 +418,28 @@
   loop: "{{ build_stream_api_bind_addresses }}"
   loop_control:
     loop_var: bound_address
+
+# --------------------------------------------------------------------
+# 8) Health by the API hostname that pipelines call (ER-BSM-006 FR-4.1):
+#    the name resolves on the OIM and the certificate names it.
+# -------------------------------------------------------------------
+- name: Check API health by the API hostname
+  ansible.builtin.uri:
+    url: "https://{{ build_stream_api_name_url_host }}:{{ build_stream_port }}/health"
+    method: GET
+    status_code: "{{ health_check_status_code }}"
+    validate_certs: true
+    ca_path: "{{ build_stream_ssl_cert }}"
+  register: api_name_health
+  failed_when: false
+  retries: "{{ health_check_retries }}"
+  delay: "{{ health_check_delay }}"
+  until: api_name_health.status | default(0) == health_check_status_code
+  when: build_stream_api_name | default('') | length > 0
+
+- name: Fail when the API hostname does not answer
+  ansible.builtin.fail:
+    msg: "{{ build_stream_name_health_failed_msg }}"
+  when:
+    - build_stream_api_name | default('') | length > 0
+    - api_name_health.status | default(0) != health_check_status_code

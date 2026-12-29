@@ -85,9 +85,9 @@
     - name: Fail if aarch64 build host not configured
       ansible.builtin.fail:
         msg: >
-          aarch64_inventory_host_ip is not set in image_build_config.yml.
+          aarch64_inventory_host is not set in image_build_config.yml.
           Cannot proceed with aarch64 image build.
-          Set aarch64_inventory_host_ip in:
+          Set aarch64_inventory_host in:
             {{ input_project_dir }}/image_build_config.yml
       when: not (aarch64_build_enabled | default(false) | bool)
 

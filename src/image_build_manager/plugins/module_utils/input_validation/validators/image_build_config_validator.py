@@ -22,10 +22,18 @@ This module validates image_build_config.yml for:
 - Functional groups source/list consistency
 - Build concurrency settings
 """
+import ipaddress
 import os
+import re
 
 from ansible.module_utils.input_validation.messages import (  # pylint: disable=E0401
     image_build_messages as msg,
+)
+
+_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+_ACCEPTED_IPV6_NETWORKS = (
+    ipaddress.ip_network("2000::/3"),
+    ipaddress.ip_network("fc00::/7"),
 )
 
 
@@ -52,32 +60,98 @@ def _validate_s3_config(config_data, errors, logger=None):
             logger.warning(msg.S3_ENDPOINT_NOT_SET_MINIO_MSG)
 
 
+def _check_host_value(host: str) -> str:
+    """Return why host cannot name a build host, or an empty string if valid."""
+    try:
+        addr = ipaddress.ip_address(host)
+        if addr.version == 4:
+            if addr.is_loopback:
+                return "a loopback address is not accepted"
+            if addr.is_unspecified:
+                return "the unspecified address is not accepted"
+            if addr.is_multicast or str(addr) == "255.255.255.255":
+                return "a broadcast or multicast address is not accepted"
+            if addr.is_reserved:
+                return "a reserved IPv4 address is not accepted"
+            return ""
+        if addr.version == 6:
+            if addr.ipv4_mapped is not None:
+                return "an IPv4-mapped address is not accepted"
+            if addr.is_unspecified:
+                return "the unspecified address is not accepted"
+            if addr.is_loopback:
+                return "a loopback address is not accepted"
+            if addr.is_link_local:
+                return "a link-local address is not accepted"
+            if addr.is_multicast:
+                return "a multicast address is not accepted"
+            if not any(addr in net for net in _ACCEPTED_IPV6_NETWORKS):
+                return "only global unicast and unique-local IPv6 addresses are accepted"
+            return ""
+    except ValueError:
+        pass
+
+    if len(host) > 253:
+        return "a hostname must not exceed 253 characters"
+    if ".." in host:
+        return "a hostname cannot contain empty labels"
+    labels = host.split(".")
+    if not all(_LABEL_RE.fullmatch(label) for label in labels):
+        return "not a valid hostname, IPv4 address, or IPv6 address"
+    return ""
+
+
 def _validate_aarch64_config(config_data, errors, logger=None):
     """
     Validate aarch64 build configuration logic.
 
     Rules:
-    - If aarch64_inventory_host_ip is set, aarch64_ssh_user must also be set.
-    - aarch64_inventory_host_ip must not be a reserved address (loopback,
-      unspecified, or broadcast).
-    - aarch64_inventory_host_ip format is already validated by L1 schema regex.
+    - aarch64_inventory_host (new) and aarch64_inventory_host_ip (deprecated)
+      are accepted. If both are set with different values, fail validation.
+    - If only aarch64_inventory_host_ip is set, emit deprecation warning.
+    - If aarch64_inventory_host is set, aarch64_ssh_user must also be set.
+    - aarch64_inventory_host accepts a hostname, IPv4 or IPv6 address.
+      Reserved addresses and invalid classes (link-local, loopback, etc.) are rejected.
     """
-    host_ip = config_data.get("aarch64_inventory_host_ip", "")
-    ssh_user = config_data.get("aarch64_ssh_user", "")
+    new_val = config_data.get("aarch64_inventory_host", "")
+    old_val = config_data.get("aarch64_inventory_host_ip", "")
 
-    if host_ip and host_ip.strip():
-        # Check for reserved/unusable IPs
-        reserved_ips = {"127.0.0.1", "255.255.255.255"}
-        if host_ip.strip() in reserved_ips:
-            error = msg.aarch64_reserved_ip_msg(host_ip.strip())
-            errors.append(error)
-            if logger:
-                logger.error(error)
+    new_str = str(new_val).strip() if new_val is not None else ""
+    old_str = str(old_val).strip() if old_val is not None else ""
 
-        if not ssh_user:
+    if new_str and old_str and new_str != old_str:
+        errors.append(msg.AARCH64_ALIAS_CONFLICT_MSG)
+        if logger:
+            logger.error(msg.AARCH64_ALIAS_CONFLICT_MSG)
+
+    if old_str and not new_str and logger:
+        logger.warning(msg.AARCH64_ALIAS_DEPRECATED_WARN_MSG)
+
+    host = new_str or old_str
+    field_name = "aarch64_inventory_host" if new_str else "aarch64_inventory_host_ip"
+
+    if host:
+        ssh_user = config_data.get("aarch64_ssh_user", "")
+        if not ssh_user or not str(ssh_user).strip():
             errors.append(msg.AARCH64_SSH_USER_REQUIRED_MSG)
             if logger:
                 logger.error(msg.AARCH64_SSH_USER_REQUIRED_MSG)
+
+        reason = _check_host_value(host)
+        if reason:
+            err = msg.aarch64_invalid_host_msg(field_name, host, reason)
+            errors.append(err)
+            if logger:
+                logger.error(err)
+
+
+def _is_disallowed_ipv6(addr: ipaddress.IPv6Address) -> bool:
+    """Return True if the IPv6 address is outside the accepted unicast classes."""
+    if addr.ipv4_mapped is not None or addr.is_unspecified or addr.is_loopback:
+        return True
+    if addr.is_link_local or addr.is_multicast or addr.is_site_local or addr.is_reserved:
+        return True
+    return not any(addr in net for net in _ACCEPTED_IPV6_NETWORKS)
 
 
 def _validate_external_oci_registry(config_data, errors, logger=None):
@@ -85,7 +159,10 @@ def _validate_external_oci_registry(config_data, errors, logger=None):
     Validate the optional external OCI registry section.
 
     Rules:
-    - registry_hostname must not contain empty labels ("..").
+    - registry_host accepts a DNS hostname, IPv4 address or IPv6 address.
+    - registry_host must not be given with brackets (e.g. "[fd00::90]").
+    - IPv6 must be global unicast (2000::/3) or unique-local (fc00::/7).
+    - registry_host must not contain empty labels ("..").
     - registry_protocol 'http' is accepted only with tls_verify false.
     - https with tls_verify false is accepted with a warning.
     - ca_cert_path, when set, must be an existing readable file.
@@ -95,12 +172,48 @@ def _validate_external_oci_registry(config_data, errors, logger=None):
     if not registry:
         return
 
-    hostname = str(registry.get("registry_hostname", ""))
-    if ".." in hostname:
-        error = msg.external_oci_hostname_invalid_msg(hostname)
+    host = str(registry.get("registry_host", "")).strip()
+    if host.startswith("[") or host.endswith("]"):
+        error = msg.external_oci_registry_host_bracketed_msg(host)
         errors.append(error)
         if logger:
             logger.error(error)
+    elif ":" in host:
+        try:
+            addr = ipaddress.ip_address(host)
+            if addr.version != 6:
+                error = msg.external_oci_registry_host_invalid_msg(host)
+                errors.append(error)
+                if logger:
+                    logger.error(error)
+            elif _is_disallowed_ipv6(addr):
+                error = msg.external_oci_registry_host_class_msg(host)
+                errors.append(error)
+                if logger:
+                    logger.error(error)
+        except ValueError:
+            error = msg.external_oci_registry_host_invalid_msg(host)
+            errors.append(error)
+            if logger:
+                logger.error(error)
+    else:
+        try:
+            addr = ipaddress.ip_address(host)
+            if addr.version == 4:
+                pass
+        except ValueError:
+            if len(host) > 253 or ".." in host:
+                error = msg.external_oci_registry_host_invalid_msg(host)
+                errors.append(error)
+                if logger:
+                    logger.error(error)
+            else:
+                labels = host.split(".")
+                if not all(_LABEL_RE.fullmatch(label) for label in labels):
+                    error = msg.external_oci_registry_host_invalid_msg(host)
+                    errors.append(error)
+                    if logger:
+                        logger.error(error)
 
     tls_verify = registry.get("tls_verify", True)
     if registry.get("registry_protocol") == "http" and tls_verify:

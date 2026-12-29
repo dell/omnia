@@ -90,6 +90,7 @@ def _env(trim=False):
     env.filters["quote"] = lambda value: shlex.quote(str(value))
     env.filters["regex_replace"] = lambda value, pattern, replacement: re.sub(
         pattern, replacement, str(value))
+    env.tests["match"] = lambda value, pattern: re.match(pattern, str(value)) is not None
     return env
 
 
@@ -385,6 +386,62 @@ class TestRunnerHostPinning:
             _gitlab_runner_host_entries=entries)
         assert [line for line in text.splitlines() if line.startswith("PodmanArgs=")] == [
             f"PodmanArgs=--add-host={entry}" for entry in entries]
+
+
+class TestBsmApiHostPinning:
+    """FR-4.1: the API hostname of BSM_API_URL resolves inside the job containers."""
+
+    RUNNER_TASKS = HOSTED / "tasks" / "deploy_runner.yml"
+    PIN_TASK = "Pin the BSM API hostname to the OIM addresses in the runner containers"
+    RESOLVE_TASK = "Resolve the BSM API hostname on the OIM"
+    UNPINNABLE = _yaml(HOSTED / "vars" / "main.yml")["gitlab_unpinnable_address_pattern"]
+
+    def _entries(self, addresses, api_name=OIM_NAME, existing=None):
+        """Render the pinning fact for the addresses the OIM resolves the API name to."""
+        task = _task(self.RUNNER_TASKS, self.PIN_TASK)
+        template = task["ansible.builtin.set_fact"]["_gitlab_runner_host_entries"]
+        rendered = _render(
+            template,
+            _gitlab_runner_host_entries=list(existing or []),
+            _gitlab_bsm_api_name=api_name,
+            _gitlab_bsm_api_addresses={"stdout_lines": list(addresses)},
+            gitlab_unpinnable_address_pattern=self.UNPINNABLE)
+        return yaml.safe_load(rendered.strip())
+
+    @pytest.mark.parametrize("addresses,expected", [
+        ([OIM_V4], [f"{OIM_NAME}:{OIM_V4}"]),
+        ([OIM_V6], [f"{OIM_NAME}:{OIM_V6}"]),
+        ([OIM_V4, OIM_V6], [f"{OIM_NAME}:{OIM_V4}", f"{OIM_NAME}:{OIM_V6}"]),
+    ], ids=["ipv4_only", "ipv6_only", "dual_stack"])
+    def test_api_name_is_pinned_to_every_address_the_oim_answers_on(self, addresses, expected):
+        """The API hostname is pinned once per family the OIM resolves it to."""
+        assert self._entries(addresses) == expected
+
+    def test_the_gitlab_host_entries_are_kept(self):
+        """Pinning the API name never drops the gitlab_host entries pinned before it."""
+        existing = [f"{GITLAB_NAME}:{GITLAB_V4}"]
+        assert self._entries([OIM_V4], existing=existing) == [
+            f"{GITLAB_NAME}:{GITLAB_V4}", f"{OIM_NAME}:{OIM_V4}"]
+
+    @pytest.mark.parametrize("address", ["127.0.0.1", "::1", "fe80::1"])
+    def test_addresses_a_container_cannot_reach_are_dropped(self, address):
+        """A loopback or link-local address of the OIM is never pinned in a container."""
+        assert self._entries([address, OIM_V4]) == [f"{OIM_NAME}:{OIM_V4}"]
+
+    def test_a_name_the_oim_does_not_resolve_pins_nothing(self):
+        """An unresolvable API name leaves the entries exactly as gitlab_host left them."""
+        existing = [f"{GITLAB_NAME}:{GITLAB_V4}"]
+        assert self._entries([], existing=existing) == existing
+        assert self._entries([]) == []
+
+    def test_the_resolve_task_is_skipped_for_a_literal_or_missing_name(self):
+        """FR-4.1 writes a hostname, so a literal or empty name resolves nothing."""
+        task = _task(self.RUNNER_TASKS, self.RESOLVE_TASK)
+        assert task["delegate_to"] == "localhost"
+        assert task["changed_when"] is False
+        conditions = " ".join(task["when"])
+        assert "length > 0" in conditions
+        assert "':' not in" in conditions
 
 
 # --------------------------------------------------------------------------- FR-3.2
