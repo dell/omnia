@@ -1,0 +1,92 @@
+{
+  "system": [
+    {
+      "object-name": "system-information",
+      "meta": "/meta/system",
+      "system-name": "me4_fall_iscsi",
+      "system-contact": "Uninitialized Contact",
+      "system-location": "Uninitialized Location",
+      "system-information": "Uninitialized Info",
+      "midplane-serial-number": "00C0FFAAAAAA",
+      "vendor-name": "DELL EMC",
+      "product-id": "ME4024",
+      "product-brand": "",
+      "scsi-vendor-id": "DellEMC",
+      "scsi-product-id": "ME4",
+      "enclosure-count": 1,
+      "health": "Degraded",
+      "health-numeric": 1,
+      "health-reason": "A subcomponent of this component is unhealthy.",
+      "other-MC-status": "Not Communicating",
+      "other-MC-status-numeric": 1532,
+      "pfuStatus": "Idle",
+      "supported-locales": "English (English), Spanish (español), French (français), German (Deutsch), Japanese (日本語), Korean (한국어), Chinese-Simplified (简体中文)",
+      "current-node-wwn": "208000c0ffaaaaaa",
+      "fde-security-status": "Unsecured",
+      "fde-security-status-numeric": 1,
+      "platform-type": "Gallium",
+      "platform-type-numeric": 3,
+      "platform-brand": "DELL EMC",
+      "platform-brand-numeric": 22,
+      "redundancy": [
+        {
+          "object-name": "system-redundancy",
+          "meta": "/meta/redundancy",
+          "redundancy-mode": "Failed Over",
+          "redundancy-mode-numeric": 10,
+          "redundancy-status": "Operational but not redundant",
+          "redundancy-status-numeric": 0,
+          "controller-a-status": "Operational",
+          "controller-a-status-numeric": 0,
+          "controller-a-serial-number": "CN0TESTSERIAL0000000000",
+          "controller-b-status": "Not installed",
+          "controller-b-status-numeric": 2,
+          "controller-b-serial-number": "Not Available",
+          "other-MC-status": "Not Operational",
+          "other-MC-status-numeric": 3244
+        }
+      ],
+      "unhealthy-component": [
+        {
+          "object-name": "unhealthy-component",
+          "meta": "/meta/unhealthy-component",
+          "component-type": "controller",
+          "component-type-numeric": 3,
+          "component-id": "Enclosure 0, Controller B",
+          "basetype": "controllers",
+          "primary-key": "controller_b",
+          "health": "Fault",
+          "health-numeric": 2,
+          "health-reason": "The controller is not present.",
+          "health-recommendation": "- Install the missing controller module."
+        },
+        {
+          "object-name": "unhealthy-component",
+          "meta": "/meta/unhealthy-component",
+          "component-type": "PSU",
+          "component-type-numeric": 5,
+          "component-id": "Enclosure 0, Power Supply 0",
+          "basetype": "power-supplies",
+          "primary-key": "psu_0.0",
+          "health": "Fault",
+          "health-numeric": 2,
+          "health-reason": "The power supply is not receiving any input power.",
+          "health-recommendation": "- Check that the power supply module has its switch turned on (if equipped with a switch) and the power cable is firmly plugged into both the power supply and a functional electrical outlet.  - If this does not resolve the problem and if the error persists, replace the power supply."
+        }
+      ]
+    }
+  ],
+  "status": [
+    {
+      "object-name": "status",
+      "meta": "/meta/status",
+      "response-type": "Success",
+      "response-type-numeric": 0,
+      "response": "Command completed successfully. (2026-12-09 03:38:52)",
+      "return-code": 0,
+      "component-id": "",
+      "time-stamp": "2026-12-09 03:38:52",
+      "time-stamp-numeric": 1796787532
+    }
+  ]
+}

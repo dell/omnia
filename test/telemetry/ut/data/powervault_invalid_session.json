@@ -1,0 +1,15 @@
+{
+"status":[
+  {
+    "object-name":"status",
+"meta":"/meta/status",
+    "response-type":"Error",
+    "response-type-numeric":1,
+    "response":"Invalid sessionkey",
+    "return-code":2,
+    "component-id":"",
+    "time-stamp":"2026-12-09 03:33:23",
+    "time-stamp-numeric":1796787203
+  }
+]
+}
