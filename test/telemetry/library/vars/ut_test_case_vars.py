@@ -281,6 +281,9 @@ UT_TEST_CASE_IDS = {
             225: "test_alerts_are_not_expected_when_ome_sent_none",
             226: "test_feed_is_expected_when_ome_or_kafka_cannot_be_read",
             227: "test_other_topics_are_always_expected",
+            265: "test_topic_listing_is_repeated_for_a_feed_topic_created_late",
+            266: "test_kafka_topics_test_passes_when_the_feed_topic_appears_after_the_first_listing",
+            267: "test_kafka_topics_test_still_fails_when_the_feed_topic_never_appears",
         },
     ),
     **_module_cases(

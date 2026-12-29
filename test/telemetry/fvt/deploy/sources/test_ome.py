@@ -111,6 +111,7 @@ from library.vars import (
 from library.vars.ome_vars import (
     OME_TELEMETRY_TOPIC_SUFFIX,
     OME_FEED_PROBE_TIMEOUT_SECONDS,
+    OME_KAFKA_TOPIC_RECHECK_SECONDS,
     OME_TELEMETRY_RECHECK_SECONDS,
     OME_TELEMETRY_WAIT_SECONDS,
     OME_TRANSFER_CATEGORIES,
@@ -328,6 +329,26 @@ def _ome_feed_reason(host, topic, test_log=None):
                     reason += f". {hint}" if hint else ""
     _ome_feed_reasons[suffix] = reason
     return reason
+
+
+def _recheck_feed_topics(host, missing):
+    """List the OME feed topics again and return ``(now_found, still_missing)``.
+
+    OME creates ``ome.telemetry`` and ``ome.alerts`` on its first transfer, which the
+    feed wait can bring after the first topic listing was taken. Other topics are not
+    listed again, and an unreadable listing keeps every topic missing.
+    """
+    feed = [t for t in missing if t.rsplit(".", maxsplit=1)[-1] in OME_TRANSFER_CATEGORIES]
+    if not feed:
+        return [], list(missing)
+    recheck = verify_ome_kafka_topics(
+        host, expected_topics=feed, timeout_seconds=OME_KAFKA_TOPIC_RECHECK_SECONDS,
+    )
+    if recheck.get("error"):
+        return [], list(missing)
+    still = set(recheck.get("missing_topics", []))
+    found = [t for t in feed if t not in still]
+    return found, [t for t in missing if t not in found]
 
 
 def _skip_if_ome_feed_not_expected(host, topic, test_log=None):
@@ -993,7 +1014,7 @@ def test_ome_kafka_topics(host):
         )
         assert False, result["error"]
 
-    found = result.get("found_topics", [])
+    found = list(result.get("found_topics", []))
     missing = result.get("missing_topics", [])
     expected = result.get("expected_topics", context["expected_topics"])
 
@@ -1004,7 +1025,11 @@ def test_ome_kafka_topics(host):
         if (reason := _ome_feed_reason(host, topic, tl))
     }
     missing = [topic for topic in missing if topic not in excused]
-    success = result["success"] or (bool(excused) and not missing)
+    if missing and not result["success"]:
+        # The feed wait above can have created a topic after the first listing.
+        rechecked, missing = _recheck_feed_topics(host, missing)
+        found.extend(rechecked)
+    success = result["success"] or not missing
 
     details = [
         f"Kafka bridge IP  : {result.get('bridge_ip')}:{result.get('port')}",
