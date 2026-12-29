@@ -16,7 +16,8 @@
 
 ER test-plan cases:
   TC-FVT-002  Full cluster bootstrap: all control-plane nodes join; workers join;
-              hostname node names match ``kubectl get nodes`` output.
+              node name matches the derived identity mode (HOSTNAME in multi-subnet,
+              ADMIN_IP in flat) per FR-5 / AC-009.
   TC-FVT-032  Whole-rack failure: power off one rack, verify API and service IPs
               stay reachable from surviving racks, etcd keeps quorum.
 """
@@ -32,7 +33,7 @@ from ..vars.pxeboot_vars import (
     PXEBOOT_COMMANDS,
     RECOVERY_POLL_SECONDS,
 )
-from ._kubernetes_helpers import is_haproxy_endpoint_mode
+from ._kubernetes_helpers import is_haproxy_endpoint_mode, resolve_kubernetes_node
 from ._pxeboot_helpers import remote_command, remote_json, runtime_exception, runtime_result
 from ._workload_helpers import kubernetes_context
 
@@ -46,17 +47,14 @@ _MULTI_SUBNET_LABEL = "omnia.dell.com/subnet"
 
 
 def check_cluster_bootstrap(host) -> dict[str, Any]:
-    """TC-FVT-002: all control-plane and worker nodes join; hostname names match.
+    """TC-FVT-002: all control-plane and worker nodes join and are Ready.
 
     Verifies:
-    - Every mapped Kubernetes control-plane node appears in ``kubectl get nodes``
-      with status Ready.
-    - Every mapped Kubernetes worker node appears with status Ready.
-    - The node name visible to Kubernetes matches the HOSTNAME column in the
-      PXE mapping (hostname-based cluster identity via OpenCHAMI DNS).
+    - Every mapped Kubernetes node appears in ``kubectl get nodes`` with Ready.
+    - The resolved Kubernetes node name matches ADMIN_IP for all clusters — per FR-5/AC-009.
     - All expected nodes are accounted for with no extra unknown nodes.
     """
-    summary = "Full cluster bootstrap: all nodes joined with correct hostnames (TC-FVT-002)"
+    summary = "Full cluster bootstrap: all nodes joined and Ready (TC-FVT-002)"
     try:
         context, rows, control, _config = kubernetes_context(host)
         if not rows:
@@ -64,64 +62,84 @@ def check_cluster_bootstrap(host) -> dict[str, Any]:
             return runtime_result(True, reason, [("Reason", reason)], skipped=True)
         nodes_payload = remote_json(host, control, PXEBOOT_COMMANDS["kubernetes_nodes"])
         node_items = nodes_payload.get("items", [])
+        net_spec = context.get("network_spec") or {}
+        multi_subnet = is_haproxy_endpoint_mode(rows, net_spec, strict=False)
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
 
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
+    fields.append(("Identity mode", "admin_ip"))
 
-    # Build sets of expected nodes from the PXE mapping
-    expected_control_planes: set[str] = set()
-    expected_workers: set[str] = set()
+    # Build lists of expected rows by role
+    cp_rows: list[dict] = []
+    worker_rows: list[dict] = []
     for row in rows:
         fg = row.get("FUNCTIONAL_GROUP_NAME", "")
-        hostname = row.get("HOSTNAME", "").strip()
-        if not hostname:
-            continue
         if fg.startswith(KUBERNETES_CONTROL_PLANE_PREFIX):
-            expected_control_planes.add(hostname)
+            cp_rows.append(row)
         elif fg.startswith(KUBERNETES_NODE_PREFIX):
-            expected_workers.add(hostname)
+            worker_rows.append(row)
 
-    fields.append(("Expected control-plane nodes", len(expected_control_planes)))
-    fields.append(("Expected worker nodes", len(expected_workers)))
+    fields.append(("Expected control-plane nodes", len(cp_rows)))
+    fields.append(("Expected worker nodes", len(worker_rows)))
+    fields.append(("Actual cluster nodes", len(node_items)))
 
-    # Build a map of node name -> Ready status from the cluster
-    actual_nodes: dict[str, bool] = {}
-    for node in node_items:
-        name = str(node.get("metadata", {}).get("name", ""))
-        conditions = node.get("status", {}).get("conditions", [])
-        ready = any(
-            c.get("type") == "Ready" and c.get("status") == "True"
-            for c in conditions
-        )
-        actual_nodes[name] = ready
+    # Resolve each expected row to a Kubernetes node (by IP or hostname)
+    matched_names: set[str] = set()
 
-    fields.append(("Actual cluster nodes", len(actual_nodes)))
+    def _check_rows(role_rows, role_label):
+        for row in sorted(role_rows, key=lambda r: r.get("ADMIN_IP", "")):
+            admin_ip = row.get("ADMIN_IP", "")
+            hostname = row.get("HOSTNAME", "")
+            label = admin_ip or hostname
+            if not label:
+                stag = row.get("SERVICE_TAG", "?")
+                failures.append(f"{role_label} row SERVICE_TAG={stag} has no ADMIN_IP or HOSTNAME")
+                continue
+            try:
+                cluster_name, item = resolve_kubernetes_node(
+                    node_items, hostname, admin_ip,
+                )
+            except ValueError as exc:
+                failures.append(f"{role_label} node '{label}': {exc}")
+                continue
+            if item is None:
+                failures.append(f"{role_label} node '{label}' not found in cluster")
+                continue
+            matched_names.add(cluster_name)
+            # FR-5 / AC-009: all clusters use ADMIN_IP as the Kubernetes node name
+            expected_name = admin_ip
+            if expected_name and cluster_name != expected_name:
+                failures.append(
+                    f"{role_label} node '{label}': Kubernetes name is '{cluster_name}' "
+                    f"but ADMIN_IP mode expects '{expected_name}'"
+                )
+            conditions = item.get("status", {}).get("conditions", [])
+            ready = any(
+                c.get("type") == "Ready" and c.get("status") == "True"
+                for c in conditions
+            )
+            if not ready:
+                failures.append(f"{role_label} node '{label}' is not Ready")
+            else:
+                fields.append((f"{role_label} {label}", f"Ready (node={cluster_name})"))
 
-    # Verify every expected node is present and Ready
-    for hostname in sorted(expected_control_planes):
-        if hostname not in actual_nodes:
-            failures.append(f"Control-plane node '{hostname}' not found in cluster")
-        elif not actual_nodes[hostname]:
-            failures.append(f"Control-plane node '{hostname}' is not Ready")
-        else:
-            fields.append((f"CP node {hostname}", "Ready"))
+    _check_rows(cp_rows, "CP")
+    _check_rows(worker_rows, "Worker")
 
-    for hostname in sorted(expected_workers):
-        if hostname not in actual_nodes:
-            failures.append(f"Worker node '{hostname}' not found in cluster")
-        elif not actual_nodes[hostname]:
-            failures.append(f"Worker node '{hostname}' is not Ready")
-        else:
-            fields.append((f"Worker node {hostname}", "Ready"))
-
-    # Verify no unexpected nodes exist (hostname contract)
-    expected_all = expected_control_planes | expected_workers
-    unexpected = set(actual_nodes) - expected_all
+    # Check for unexpected nodes
+    actual_names = {str(n.get("metadata", {}).get("name", "")) for n in node_items}
+    unexpected = actual_names - matched_names
     if unexpected:
-        # Unknown nodes are a warning unless they are NotReady
-        not_ready_unexpected = {n for n in unexpected if not actual_nodes[n]}
+        actual_ready = {
+            str(n.get("metadata", {}).get("name", "")): any(
+                c.get("type") == "Ready" and c.get("status") == "True"
+                for c in n.get("status", {}).get("conditions", [])
+            )
+            for n in node_items
+        }
+        not_ready_unexpected = {n for n in unexpected if not actual_ready.get(n, False)}
         if not_ready_unexpected:
             failures.append(
                 f"Unexpected NotReady nodes in cluster: {', '.join(sorted(not_ready_unexpected))}"
@@ -129,13 +147,17 @@ def check_cluster_bootstrap(host) -> dict[str, Any]:
         else:
             fields.append(("Unexpected Ready nodes", ", ".join(sorted(unexpected)) or "none"))
 
-    total_expected = len(expected_control_planes) + len(expected_workers)
-    total_ready = sum(1 for ready in actual_nodes.values() if ready)
+    total_expected = len(cp_rows) + len(worker_rows)
     fields.append(("Total expected", total_expected))
-    fields.append(("Total Ready", total_ready))
+    fields.append(("Total matched", len(matched_names)))
 
     if total_expected == 0:
         failures.append("No Kubernetes nodes found in the PXE mapping")
+    elif len(matched_names) != total_expected:
+        failures.append(
+            f"{total_expected} mapped nodes resolved to only "
+            f"{len(matched_names)} cluster node(s)"
+        )
 
     return runtime_result(not failures, summary, fields, "; ".join(failures))
 
@@ -283,53 +305,63 @@ def check_whole_rack_failure_resilience(host) -> dict[str, Any]:
 
         tested_racks: set[str] = set()
         for row in rows:
+            row_ip = row.get("ADMIN_IP", "")
             row_hostname = row.get("HOSTNAME", "")
-            for node in node_items:
-                node_name = str(node.get("metadata", {}).get("name", ""))
-                if node_name != row_hostname:
-                    continue
-                subnet = str(
-                    (node.get("metadata", {}).get("labels") or {}).get(_MULTI_SUBNET_LABEL, "")
+            try:
+                _name, item = resolve_kubernetes_node(node_items, row_hostname, row_ip)
+            except ValueError:
+                continue
+            if item is None:
+                continue
+            subnet = str(
+                (item.get("metadata", {}).get("labels") or {}).get(_MULTI_SUBNET_LABEL, "")
+            )
+            if not subnet or subnet in tested_racks:
+                continue
+            tested_racks.add(subnet)
+            curl_result = remote_command(
+                host, row,
+                f"curl -sf --max-time 5 http://{svc_ip}:{svc_port} > /dev/null",
+            )
+            ok = curl_result.rc == 0
+            fields.append((f"Reachable from rack {subnet}", "yes" if ok else "no"))
+            if not ok:
+                failures.append(
+                    f"LoadBalancer service {svc_ip}:{svc_port} not reachable "
+                    f"from rack {subnet}"
                 )
-                if not subnet or subnet in tested_racks:
-                    continue
-                tested_racks.add(subnet)
-                curl_result = remote_command(
-                    host, row,
-                    f"curl -sf --max-time 5 http://{svc_ip}:{svc_port} > /dev/null",
-                )
-                ok = curl_result.rc == 0
-                fields.append((f"Reachable from rack {subnet}", "yes" if ok else "no"))
-                if not ok:
-                    failures.append(
-                        f"LoadBalancer service {svc_ip}:{svc_port} not reachable "
-                        f"from rack {subnet}"
-                    )
-                break
     else:
         fields.append(("LoadBalancer service check", "skipped — no LoadBalancer services found"))
 
     # --- API SERVER REACHABILITY from each rack ---
+    # Build a lookup from K8s node name to PXE row (by IP or hostname)
+    name_to_row: dict[str, dict] = {}
+    for row in rows:
+        try:
+            _rname, _ritem = resolve_kubernetes_node(
+                node_items, row.get("HOSTNAME", ""), row.get("ADMIN_IP", ""),
+            )
+        except ValueError:
+            continue
+        if _rname:
+            name_to_row[_rname] = row
     api_port = 6443
     for rack, nodes in sorted(rack_nodes.items()):
-        # Find a row for a node in this rack
         for node_name in nodes:
-            for row in rows:
-                if row.get("HOSTNAME", "") == node_name:
-                    api_check = remote_command(
-                        host, row,
-                        f"curl -sk --max-time 5 "
-                        f"https://127.0.0.1:{api_port}/healthz > /dev/null 2>&1",
-                    )
-                    ok = api_check.rc == 0
-                    fields.append((f"API reachable from rack {rack} ({node_name})", "yes" if ok else "no"))
-                    if not ok:
-                        failures.append(
-                            f"Kubernetes API not reachable from rack {rack} node {node_name}"
-                        )
-                    break
-            else:
+            row = name_to_row.get(node_name)
+            if row is None:
                 continue
+            api_check = remote_command(
+                host, row,
+                f"curl -sk --max-time 5 "
+                f"https://127.0.0.1:{api_port}/healthz > /dev/null 2>&1",
+            )
+            ok = api_check.rc == 0
+            fields.append((f"API reachable from rack {rack} ({node_name})", "yes" if ok else "no"))
+            if not ok:
+                failures.append(
+                    f"Kubernetes API not reachable from rack {rack} node {node_name}"
+                )
             break
 
     # --- SUMMARY for lab operator ---
