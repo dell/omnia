@@ -165,7 +165,7 @@ def get_gitlab_root_token(host) -> Dict[str, Any]:
         host,
         f"test -f {shlex.quote(cred_file)} && test -f {shlex.quote(vault_key)}",
     )
-    if not check_result["success"]:
+    if check_result.rc != 0:
         return {
             "success": False,
             "token": "",
@@ -178,17 +178,17 @@ def get_gitlab_root_token(host) -> Dict[str, Any]:
         f"ansible-vault view {shlex.quote(cred_file)} "
         f"--vault-password-file {shlex.quote(vault_key)}",
     )
-    if not decrypt_result["success"]:
+    if decrypt_result.rc != 0:
         return {
             "success": False,
             "token": "",
-            "error": f"Failed to decrypt credentials: {decrypt_result['error']}",
+            "error": f"Failed to decrypt credentials: {decrypt_result.stderr.strip()}",
         }
 
-    # Parse the decrypted YAML to extract gitlab_root_password
+    # Parse the decrypted YAML to extract gitlab_root_token (an API token; gitlab_root_password is rejected by the API)
     try:
         import yaml
-        credentials = yaml.safe_load(decrypt_result["stdout"])
+        credentials = yaml.safe_load(decrypt_result.stdout)
         if not isinstance(credentials, dict):
             return {
                 "success": False,
@@ -196,12 +196,12 @@ def get_gitlab_root_token(host) -> Dict[str, Any]:
                 "error": "Decrypted credentials are not a dictionary",
             }
 
-        token = credentials.get("gitlab_root_password", "")
+        token = credentials.get("gitlab_root_token", "")
         if not token:
             return {
                 "success": False,
                 "token": "",
-                "error": "gitlab_root_password not found in credentials",
+                "error": "gitlab_root_token not found in credentials",
             }
 
         return {
