@@ -19,9 +19,24 @@
   loop: "{{ product }}"
   register: existing_dir
 
+# The mode is explicit: without it the directory gets 0777 minus the umask of the caller. Under the
+# Build Stream playbook-watcher (UMask=0002) that is 0775, and munged refuses to start when the
+# NFS-mounted /etc/munge is group-writable ("Keyfile is insecure").
 - name: Create directories if not exist
-  ansible.builtin.file: # noqa: risky-file-permissions
+  ansible.builtin.file:
     path: "{{ slurm_config_path }}/{{ item.item.0 }}{{ item.item.1 }}"
     state: directory
+    mode: "{{ common_mode }}"
   loop: "{{ existing_dir.results }}"
   when: not item.stat.exists
+
+# Directories created by an earlier run under a group-writable umask keep that mode otherwise.
+- name: Remove group and world write from existing directories
+  ansible.builtin.file:
+    path: "{{ slurm_config_path }}/{{ item.item.0 }}{{ item.item.1 }}"
+    state: directory
+    mode: "{{ common_mode }}"
+  loop: "{{ existing_dir.results }}"
+  when:
+    - item.stat.exists
+    - (item.stat.wgrp | default(false)) or (item.stat.woth | default(false))

@@ -37,6 +37,8 @@ def test_gitlab_hosted_external_parity(host):
     tc = TC["gitlab_hosted_external_parity"]
     tl = TestLogger(tc["title"], tc["id"])
     result = check_gitlab_hosted_external_parity(host)
+    if result.get("blocked_reason"):
+        pytest.skip(result["blocked_reason"])
     report_check(tl, result)
     assert result["success"], (
         f"{tc['title']} failed: {result.get('error', 'unknown error')}"
@@ -50,6 +52,8 @@ def test_gitlab_token_expiry_resilience(host):
     tc = TC["gitlab_token_expiry_resilience"]
     tl = TestLogger(tc["title"], tc["id"])
     result = check_gitlab_token_expiry_resilience(host)
+    if result.get("blocked_reason"):
+        pytest.skip(result["blocked_reason"])
     report_check(tl, result)
     assert result["success"], (
         f"{tc['title']} failed: {result.get('error', 'unknown error')}"

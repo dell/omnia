@@ -322,6 +322,41 @@ def test_final_play_reapplies_credential_ownership_on_every_run():
     assert role_call == {"name": "deploy_bsm", "tasks_from": "fix_credential_ownership.yml"}
 
 
+def test_restart_state_is_group_writable_by_api_container(bsm_vars):
+    """restart_state stays root-owned; the API container writes through its GID only."""
+    task = _task(
+        BSM / "tasks" / "set_container_permissions.yml",
+        "Ensure restart_state directory is group-writable by the API container",
+    )
+    spec = task["ansible.builtin.file"]
+    assert spec["owner"] == "root"
+    assert spec["group"] == "{{ build_stream_container_gid }}"
+    assert spec["mode"] == "2770"
+
+
+def test_pxe_restart_state_directories_follow_the_same_model(bsm_vars):
+    """The directories the PXE role creates use root:<gid> 2770 with one GID definition."""
+    pxe = BS / "roles" / "pxe_buildstream_manager"
+    tasks = _yaml(pxe / "tasks" / "generate_effective_csv.yml")
+    specs = [t["ansible.builtin.file"] for t in tasks[:2]]
+    for spec in specs:
+        assert spec["owner"] == "root"
+        assert spec["group"] == "{{ bsm_container_gid }}"
+        assert spec["mode"] == "2770"
+    pxe_vars = _yaml(pxe / "vars" / "main.yml")
+    assert pxe_vars["bsm_container_gid"] == bsm_vars["build_stream_container_gid"]
+    assert "default(10001)" not in (pxe / "tasks" / "generate_effective_csv.yml").read_text(
+        encoding="utf-8")
+
+
+def test_container_gid_is_the_same_in_every_place_it_is_written(bsm_vars):
+    """The GID is written in the image, deploy_bsm and the PXE role; the three must not drift."""
+    containerfile = (CONTAINER / "Containerfile").read_text(encoding="utf-8")
+    image_gid = int(re.search(r"^ARG BS_GID=(\d+)$", containerfile, re.MULTILINE).group(1))
+    pxe_vars = _yaml(BS / "roles" / "pxe_buildstream_manager" / "vars" / "main.yml")
+    assert image_gid == bsm_vars["build_stream_container_gid"] == pxe_vars["bsm_container_gid"]
+
+
 # --------------------------------------------------------------------------
 # Idempotent install and cleanup
 # --------------------------------------------------------------------------
