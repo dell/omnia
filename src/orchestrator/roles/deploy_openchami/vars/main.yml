@@ -93,10 +93,11 @@ smd_dbopts: "sslmode=disable"
 # the Podman network: Tokensmith v0.4.1 has no TLS listener of its own, and
 # HAProxy already routes /hsm/v2 -> smd and /tokensmith/ -> tokensmith.
 # The openchami-internal network is Internal=True (no route to the host IP), so
+# The on/off switch openchami_internal_tls_enabled lives in defaults/main.yml so it
+# can be set from inventory or play vars.
 # HAProxy is given the cluster FQDN as a network alias on that network
 # (tasks/configs/internal_tls.yml); clients reach it on its container port 443
 # and verify the ACME certificate (SAN = FQDN) with the mounted CA bundle.
-openchami_internal_tls_enabled: true
 openchami_gateway_fqdn: "{{ cluster_name }}.{{ cluster_domain }}"
 openchami_gateway_url: "https://{{ openchami_gateway_fqdn }}"
 openchami_internal_scheme: "{{ 'https' if openchami_internal_tls_enabled | bool else 'http' }}"
@@ -119,6 +120,16 @@ openchami_internal_ca_host_file: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.p
 openchami_internal_ca_copy: "{{ openchami_dir }}/internal-ca/ca-bundle.pem"
 openchami_internal_ca_file: "{{ ca_cert_path }}"
 openchami_profile_override: /etc/profile.d/zz-omnia-openchami-issuer.sh
+# gen_access_token in the RPM helper below is copied into the override above with
+# --issuer added. The copy was taken from openchami RPM 0.2.1 (sha256 below); the
+# deploy fails if the helper changes so the override is reviewed against it.
+openchami_helper_script: /etc/profile.d/openchami.sh
+openchami_helper_sha256: d4ae3aeade6548850c8c04910ccfe7927df72aa2a5ceacad2dc018db22fbaf4a
+openchami_helper_changed_msg: >-
+  {{ openchami_helper_script }} no longer matches OpenCHAMI RPM 0.2.1, from which
+  the gen_access_token override ({{ openchami_profile_override }}) was copied.
+  Compare gen_access_token in the new helper with the override in
+  tasks/configs/internal_tls.yml, then update openchami_helper_sha256.
 openchami_internal_tls_gateway: haproxy
 openchami_internal_tls_clients:
   - smd

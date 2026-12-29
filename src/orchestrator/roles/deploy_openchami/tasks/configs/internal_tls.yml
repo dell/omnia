@@ -95,6 +95,22 @@
 # SMD rejects them (issuer_mismatch) once the issuer changes. Redefine the function
 # (this file sorts after openchami.sh) so locally minted tokens carry the same
 # issuer as TOKENSMITH_ISSUER / SMD_AUTH_ISSUER.
+- name: Read the RPM helper script that gen_access_token is copied from
+  ansible.builtin.stat:
+    path: "{{ openchami_helper_script }}"
+    checksum_algorithm: sha256
+  register: _openchami_helper_stat
+  when: openchami_internal_tls_enabled | bool
+
+- name: Fail when the RPM helper differs from the version the override was copied from
+  ansible.builtin.assert:
+    that:
+      - _openchami_helper_stat.stat.exists
+      - _openchami_helper_stat.stat.checksum == openchami_helper_sha256
+    fail_msg: "{{ openchami_helper_changed_msg }}"
+    quiet: true
+  when: openchami_internal_tls_enabled | bool
+
 - name: Install gen_access_token override that signs with the configured issuer
   ansible.builtin.copy:
     dest: "{{ openchami_profile_override }}"
