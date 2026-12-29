@@ -51,9 +51,12 @@ _CREDENTIAL_PATTERN = re.compile(
 _ANSIBLE_SRC_DIRS = (
     "src/orchestrator/roles",
 )
-# Tasks that handle credentials must carry no_log: true
+# TC-NFT-007 (AC-019) covers the Kubernetes join credentials: tasks handling a bootstrap
+# token, join command or certificate key must carry no_log: true. Generic words such as
+# "token" match OpenCHAMI and credential-prompt tasks outside ER-ORCH-012.
 _CREDENTIAL_TASK_PATTERN = re.compile(
-    r'(?i)(password|passwd|secret|token|api_key|private_key)',
+    r'(?i)(bootstrap[_ -]?token(?!_ttl)|kubeadm\s+(token|join)|join[_-]?command'
+    r'|certificate[_-]key|discovery-token|--token\b)',
 )
 _NO_LOG_PATTERN = re.compile(r'no_log:\s*true', re.IGNORECASE)
 
@@ -463,6 +466,16 @@ def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _source_root() -> str:
+    """Repository root the playbooks run from: the local checkout, or ``clone_path`` on a remote OIM."""
+    import os  # pylint: disable=import-outside-toplevel
+    from omnia_auto import is_local_execution, load_test_config  # pylint: disable=import-outside-toplevel
+    from omnia_auto.vars.common_vars import get_module_root, get_setting  # pylint: disable=import-outside-toplevel
+    if not is_local_execution():
+        return str(load_test_config().get("clone_path") or "").rstrip("/")
+    return get_setting("repository_root") or os.path.dirname(os.path.dirname(get_module_root()))
+
+
 def check_no_credentials_in_logs(host) -> dict[str, Any]:
     """TC-NFT-007: credential tasks have no_log; no bootstrap token in Orchestrator logs."""
     summary = "No credential in logs; no_log on all credential tasks (TC-NFT-007)"
@@ -473,25 +486,26 @@ def check_no_credentials_in_logs(host) -> dict[str, Any]:
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
 
-    from omnia_auto import read_remote_env, run_on_host  # pylint: disable=import-outside-toplevel
+    from omnia_auto import run_on_host  # pylint: disable=import-outside-toplevel
 
-    omnia_data_path = read_remote_env(host, "ORCHESTRATOR_DATA_PATH", required=False) or (read_remote_env(host, "OMNIA_DATA_PATH", required=False) or "/opt/omnia") + "/orchestrator"
+    source_root = _source_root()
 
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
 
-    # --- sub-check (a): static analysis of deployed Ansible task files ---
+    # --- sub-check (a): static analysis of the Ansible task files the playbooks run from ---
     for src_dir in _ANSIBLE_SRC_DIRS:
         find_result = run_on_host(
             host,
-            "find %s/%s -name '*.yml' -o -name '*.yaml' 2>/dev/null",
-            omnia_data_path, src_dir,
+            "find %s/%s \\( -name '*.yml' -o -name '*.yaml' \\) 2>/dev/null",
+            source_root, src_dir,
         )
-        task_files = [ln.strip() for ln in (find_result.stdout or "").splitlines() if ln.strip()]
+        task_files = [ln.strip() for ln in (find_result.stdout or "").splitlines()
+                      if ln.strip() and ("/tasks/" in ln or "/handlers/" in ln)]
         fields.append((f"Ansible task files scanned ({src_dir})", len(task_files)))
 
         if not task_files:
-            failures.append(f"No Ansible task files under {omnia_data_path}/{src_dir}; cannot verify no_log")
+            failures.append(f"No Ansible task files under {source_root}/{src_dir}; cannot verify no_log")
 
         violations: list[str] = []
         for task_file in task_files:
