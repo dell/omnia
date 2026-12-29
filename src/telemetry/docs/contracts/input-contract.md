@@ -23,7 +23,7 @@ Primary configuration file for the telemetry stack.
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
-| `cluster_inventory` | string | Yes | Path to the unified Ansible inventory file containing kube_vip_group. Slurm nodes may carry an optional `admin_ipv6` attribute (written by the orchestrator from `ADMIN_IPV6`); LDMS uses it only for the aggregator-to-sampler connection, with `ansible_host` (admin IPv4) as fallback |
+| `cluster_inventory` | string | Yes | Path to the unified Ansible inventory file containing kube_vip_group. Slurm nodes may carry an optional `admin_ipv6` attribute (added to the inventory by the operator); LDMS uses it only for the aggregator-to-sampler connection, with `ansible_host` (admin IPv4) as fallback |
 | `telemetry_sources.<source>.metrics_enabled` | bool | No | Enable/disable metrics for a telemetry source |
 | `telemetry_sources.<source>.logs_enabled` | bool | No | Enable/disable logs for a telemetry source |
 | `telemetry_sources.<source>.collection_targets` | list | No | Sink targets per source (e.g., `[kafka, victoria_metrics]`) |

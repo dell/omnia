@@ -21,9 +21,6 @@ all:
           bmc_ip: {{ item.value.BMC_IPV4 }}
           service_tag: {{ item.value.SERVICE_TAG }}
           group_name: {{ item.value.GROUP_NAME }}
-{% if item.value.ADMIN_IPV6 | default('', true) | string | trim %}
-          admin_ipv6: "{{ item.value.ADMIN_IPV6 | string | trim }}"
-{% endif %}
 {% endif %}
 {% endfor %}
 {% endfor %}

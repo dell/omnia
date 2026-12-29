@@ -20,11 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   address). The chosen family and the fallback reason per node are recorded in
   `telemetry_status.yml` under `ldms_node_addresses`. Inventories without
   `admin_ipv6` behave as before.
-- The orchestrator's `orchestrator_inventory.yml` now writes `admin_ipv6` (a
-  quoted string) for each node whose PXE mapping row has `ADMIN_IPV6`, so
-  dual-stack mappings reach LDMS without hand-editing the inventory.
-  `ansible_host` stays the admin IPv4 address, and rows without `ADMIN_IPV6`
-  render exactly as before.
 - New skip reasons for Slurm nodes in `deploy_skipped_nodes.ldms`:
   `ipv6_unreachable_from_pods`, `bindv6only_ipv4_rejected` and
   `invalid_address`.
