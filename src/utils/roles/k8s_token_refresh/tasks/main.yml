@@ -16,7 +16,7 @@
 # =============================================================================
 # k8s_token_refresh - Refresh K8s bootstrap tokens & regenerate join configs
 # =============================================================================
-# Implements Ticket #2225: playbook-driven token refresh with CP failover,
+# Implements Ticket 2225: playbook-driven token refresh with CP failover,
 # dynamic node discovery, marker-based filtering, and multi-CP distribution.
 #
 # See HA_JOIN_ARCHITECTURE_DESIGN.md for the full design rationale.

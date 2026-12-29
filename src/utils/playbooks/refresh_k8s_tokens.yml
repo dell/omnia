@@ -15,7 +15,7 @@
 ---
 # refresh_k8s_tokens.yml - Regenerate Kubernetes bootstrap join tokens
 #
-# Implements Ticket #2225: Playbook-Driven K8s Bootstrap Token Refresh
+# Implements Ticket 2225: Playbook-Driven K8s Bootstrap Token Refresh
 # and Join Remediation for Failed/Delayed Nodes.
 #
 # This utility:
