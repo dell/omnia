@@ -447,11 +447,23 @@ are removed too, so the next build rebuilds them instead of skipping.
 
 - S3 and aarch64 credentials are collected by the `credentials` tag and stored Vault-encrypted; `cleanup` removes them unless `-e cleanup_credentials=false` is passed.
 - TLS scope: MinIO and the local registry (Omnia-owned) always use verified HTTPS under the
-  Omnia cluster root CA. **External PowerScale S3 is an explicit exception**: its `s3cmd`
-  configuration keeps `check_ssl_certificate` and `check_ssl_hostname` disabled, because the
-  Omnia CA does not sign external systems and accepting a user-provided PowerScale server
-  certificate or issuing CA (with certificate and hostname verification) is not implemented yet.
-  This is a documented follow-up, not covered by "verified HTTPS" above.
+  Omnia cluster root CA.
+- External PowerScale S3 is HTTPS only and always verified against the CA the operator gives in
+  `s3_configurations.ca_cert_path` (Omnia never signs a PowerScale certificate). The
+  `powerscale_trust` role verifies the endpoint before any credential is sent: CA certificates
+  only, chain, dates and hostname/IP SAN over TLS 1.2+, then the same restricted to TLS 1.2 and
+  the cipher suites, key types and signatures iPXE v2.0.0 supports (iPXE downloads the kernel
+  and initramfs from PowerScale). The verified bundle is installed as an OIM trust anchor
+  (`omnia-powerscale-ca.crt`; `s3cmd`, `ansible.builtin.uri` and the builder verify with it)
+  and as `$OMNIA_DATA_PATH/pki/external/powerscale/ca.crt`, baked into every image trust store
+  and initramfs, recorded in `build_status.yml` (`ca_sha256`) and embedded into the custom
+  iPXE by the orchestrator. Switching the provider to MinIO or running cleanup removes it.
+- Image Thrillhouse: until a release contains OpenCHAMI/image-thrillhouse#194 (needed for
+  PowerScale multipart uploads over HTTPS), the builder image is built on the build host from
+  the pinned upstream commit (`_thrillhouse_source_commit`); the clone must match the commit and
+  the image must carry it as its `org.opencontainers.image.revision` label. This needs git and
+  access to GitHub, Docker Hub and the Go module proxy, or an image built elsewhere from the same
+  commit and loaded with `podman load`.
 - See [docs/security.md](docs/security.md) for security considerations.
 
 ## Documentation
