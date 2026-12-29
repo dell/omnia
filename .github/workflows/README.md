@@ -1,6 +1,6 @@
 # CI/CD Workflows -- omnia-bsm
 
-All workflows run on pull requests targeting `main`, `release_*`, `issue-*`, `pub/**`, and `feature/**` branches.
+All workflows except #16 (scheduled) run on pull requests targeting `main`, `release_*`, `issue-*`, `pub/**`, and `feature/**` branches.
 
 ## Workflow Summary
 
@@ -21,8 +21,9 @@ All workflows run on pull requests targeting `main`, `release_*`, `issue-*`, `pu
 | 13 | **Secure Code Review** | `secure-code-review.yml` | 1 | Advisory | Scans added lines against secure-coding rules from past security fixes; posts a pass/fail checklist PR comment, never blocks |
 | 14 | **Compliance Gate** | `compliance.yml` | 1 | Blocking | Scores the changed `src/<domain>`, `test/<domain>`, SVT and pipeline against the code-style standards; waivers in `.github/compliance/exceptions.yml`, no-regression baseline in `baseline.json` |
 | 15 | **PR Comment** | `pr-comment.yml` | 1 | Advisory | Posts the Compliance Gate and Secure Code Review comments for fork PRs (read-only token) from a `workflow_run` with a write token |
+| 16 | **Sync main into feature branches** | `sync-main-to-feature.yml` | 1 | Scheduled | Daily (02:00 UTC) merges `main` into every `feature/*` branch; on conflict opens/updates an issue (label `branch-sync-conflict`) and optionally posts to Teams. Manual runs default to a dry-run `check` mode |
 
-**Total: 15 workflows, 17 jobs**
+**Total: 16 workflows, 18 jobs**
 
 > **Note:** YAML linting is handled by `ansible-lint` (production profile). A separate `yamllint` workflow is not required.
 
