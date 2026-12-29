@@ -1,0 +1,10 @@
+---
+# Overridable from inventory, group_vars, play vars or -e (vars/main.yml cannot be
+# overridden below extra vars).
+#
+# openchami_internal_tls_enabled: when true, OpenCHAMI service-to-service calls
+# (SMD JWKS fetch, boot/metadata-service -> SMD and Tokensmith, Tokensmith issuer)
+# use the verified HAProxy TLS gateway. When false the previous plain-HTTP URLs
+# are rendered and the internal TLS drop-ins and the gen_access_token override
+# are removed.
+openchami_internal_tls_enabled: true

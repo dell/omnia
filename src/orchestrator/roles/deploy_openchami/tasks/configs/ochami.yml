@@ -100,6 +100,9 @@
       [Container]
       PodmanArgs=--add-host='{{ cluster_name }}.{{ cluster_domain }}:{{ cluster_boot_ip }}'
 
+- name: Configure internal service-to-service TLS
+  ansible.builtin.include_tasks: internal_tls.yml
+
 - name: Configure ACME certificate FQDN
   ansible.builtin.command: >
     openchami-certificate-update update {{ cluster_name }}.{{ cluster_domain }}
