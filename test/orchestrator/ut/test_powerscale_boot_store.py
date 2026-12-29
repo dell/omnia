@@ -254,6 +254,19 @@ def test_gate_is_skipped_for_the_minio_boot_store(tmp_path):
     assert "custom_ipxe" not in result.stdout
 
 
+@needs_tools
+@pytest.mark.parametrize("endpoint", ["http://oim.example:9000", "https://oim.example:9443",
+                                      "https://[fd00::1]:9000"])
+def test_gate_classifies_a_legacy_minio_build_status_by_host(tmp_path, endpoint):
+    """ORCH_UT_519: Without provider, an OIM admin host is MinIO whatever the scheme and port."""
+    data = tmp_path / "data"
+    data.mkdir()
+    legacy = {"endpoint_url": endpoint, "bucket": "boot-images", "ca_sha256": "", "ca_fingerprints": []}
+    result = _run_gate(tmp_path, data, legacy, extra={"admin_nic_ipv6": "fd00::1"})
+    assert result.returncode == 0, result.stdout[-2000:]
+    assert "does not record the PowerScale CA" not in result.stdout
+
+
 def test_gate_runs_before_boot_configurations_are_published():
     """ORCH_UT_517: provision_common verifies the boot store before configure_boot_svc."""
     tasks = yaml.safe_load((_ROLES / "provision_common" / "tasks" / "main.yml").read_text())
