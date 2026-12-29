@@ -74,7 +74,9 @@ def test_oci_harbor_auth_success(host):
         tl.skipped("No registries configured in OCI config")
         pytest.skip("No registries configured")
 
-    endpoint = f"{registries[0].get('registry_host') or registries[0].get('registry_hostname', '')}:{registries[0].get('registry_port', 443)}"
+    raw_host = registries[0].get("registry_host") or registries[0].get("registry_hostname", "")
+    host_bracketed = f"[{raw_host}]" if (":" in raw_host and not raw_host.startswith("[")) else raw_host
+    endpoint = f"{host_bracketed}:{registries[0].get('registry_port', 443)}"
 
     status_result = validate_build_status(host)
     if not status_result["success"]:
@@ -215,13 +217,14 @@ def test_oci_unreachable_endpoint(host):
     hostname = config["registries"][0].get("registry_host") or config["registries"][0].get("registry_hostname", "")
     protocol = config["registries"][0].get("registry_protocol", "https")
     port = config["registries"][0].get("registry_port", 443)
+    host_bracketed = f"[{hostname}]" if (":" in hostname and not hostname.startswith("[")) else hostname
 
     from library.functions import run_on_host
 
     # 1. Verify the real endpoint IS reachable
     check_cmd = (
         f"curl -sk -o /dev/null -w '%{{http_code}}' "
-        f"{protocol}://{hostname}:{port}/v2/ --connect-timeout 10"
+        f"{protocol}://{host_bracketed}:{port}/v2/ --connect-timeout 10"
     )
     check_result = run_on_host(host, check_cmd)
     code = check_result.stdout.strip()
