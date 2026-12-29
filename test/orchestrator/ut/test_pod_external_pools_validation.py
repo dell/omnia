@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import jsonschema
+import pytest
 import yaml
 
 from .test_external_ip_range_validation import _make_project
@@ -36,6 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 ORCHESTRATOR_ROOT = REPO_ROOT / "src" / "orchestrator"
 sys.path.insert(0, str(ORCHESTRATOR_ROOT / "plugins"))
 
+from module_utils import metallb_bgp as bgp  # noqa: E402  # pylint: disable=C0413,C0411
 from module_utils.orchestrator_validation.validators import (
     k8s_ha_validator as ha,
 )  # noqa: E402  # pylint: disable=C0413,C0411
@@ -47,17 +49,27 @@ from module_utils.orchestrator_validation.validators.omnia_config_validator impo
 
 SCHEMAS = ORCHESTRATOR_ROOT / "plugins" / "module_utils" / "orchestrator_validation" / "schema"
 INPUT = ORCHESTRATOR_ROOT / "input"
-POD_EXTERNAL = '  - pod_external:\n      subnet: "{subnet}"\n      netmask_bits: "{bits}"\n'
+NETWORK_ENTRY = '  - {name}:\n      subnet: "{subnet}"\n      netmask_bits: "{bits}"\n'
 
 
-def _errors(tmp_path, pools, pod_external=None):
-    """Return the errors of _validate_k8s_networks for a pool list and an optional pod_external."""
+def _errors(tmp_path, pools, pod_external=None, networks=None):
+    """Return the errors of _validate_k8s_networks for a pool list and the declared address spaces.
+
+    ``pod_external`` is the (subnet, bits) of the ``pod_external`` network; ``networks`` maps any
+    other network name to its (subnet, bits).
+    """
     project = _make_project(tmp_path, external_range="192.168.10.200/29")
+    declared = dict(networks or {})
     if pod_external:
+        declared["pod_external"] = pod_external
+    if declared:
         spec = Path(project) / "network_spec.yml"
         spec.write_text(
             spec.read_text(encoding="utf-8")
-            + POD_EXTERNAL.format(subnet=pod_external[0], bits=pod_external[1]),
+            + "".join(
+                NETWORK_ENTRY.format(name=name, subnet=subnet, bits=bits)
+                for name, (subnet, bits) in declared.items()
+            ),
             encoding="utf-8",
         )
     cluster = {
@@ -91,77 +103,183 @@ def test_external_range_entries_expand_every_address_of_every_pool():
 
 
 def test_valid_pool_list_passes(tmp_path):
-    """ORCH_UT_602: two disjoint pools outside DHCP and the nodes pass."""
+    """ORCH_UT_602: disjoint entries in two pools, each inside its own network, outside DHCP and the nodes pass."""
     pools = [
-        {"name": "main", "addresses": ["192.168.10.200/29"]},
-        {"name": "extra", "addresses": ["192.168.10.208-192.168.10.215"]},
+        {"name": "admin_network", "addresses": ["192.168.10.200/29", "192.168.10.208-192.168.10.215"]},
+        {"name": "lab_pool", "addresses": ["10.60.4.0/28"]},
     ]
-    assert not _errors(tmp_path, pools)
+    assert not _errors(tmp_path, pools, networks=LAB)
 
 
 def test_entries_of_different_pools_must_not_overlap(tmp_path):
     """ORCH_UT_603: overlapping addresses in two pools name both entries."""
     pools = [
-        {"name": "main", "addresses": ["192.168.10.200/29"]},
-        {"name": "extra", "addresses": ["192.168.10.204-192.168.10.210"]},
+        {"name": "admin_network", "addresses": ["192.168.10.200/29"]},
+        {"name": "wide_pool", "addresses": ["192.168.10.204-192.168.10.210"]},
     ]
-    errors = _errors(tmp_path, pools)
+    errors = _errors(tmp_path, pools, networks={"wide_pool": ("192.168.10.192", "26")})
     assert any(
-        "pod_external_ip_ranges.main[0]" in e and "pod_external_ip_ranges.extra[0]" in e
+        "pod_external_ip_ranges.admin_network[0]" in e and "pod_external_ip_ranges.wide_pool[0]" in e
         for e in errors
     )
 
 
 def test_every_pool_is_checked_against_dhcp_and_mapped_nodes(tmp_path):
-    """ORCH_UT_604: a second pool that overlaps DHCP or holds a node address is rejected."""
+    """ORCH_UT_604: an entry that overlaps DHCP or holds a node address is rejected."""
     errors = _errors(
         tmp_path,
         [
-            {"name": "main", "addresses": ["192.168.10.200/29"]},
-            {"name": "dhcp", "addresses": ["192.168.10.120-192.168.10.130"]},
-            {"name": "node", "addresses": ["192.168.10.8-192.168.10.12"]},
+            {
+                "name": "admin_network",
+                "addresses": [
+                    "192.168.10.200/29",
+                    "192.168.10.120-192.168.10.130",
+                    "192.168.10.8-192.168.10.12",
+                ],
+            },
         ],
     )
     assert any("overlaps DHCP" in e for e in errors)
     assert any("192.168.10.10" in e for e in errors)
 
 
-def test_pool_entries_must_sit_inside_the_admin_or_the_pod_external_network(tmp_path):
-    """ORCH_UT_605: inside the admin network passes by default; inside pod_external passes; else rejected."""
-    inside_admin = {"name": "main", "addresses": ["192.168.10.200/29"]}
-    inside_pod_external = {"name": "far", "addresses": ["10.50.10.0/28"]}
-    outside_both = {"name": "lost", "addresses": ["172.20.0.0/28"]}
+def test_pool_entries_must_sit_inside_the_network_the_pool_names(tmp_path):
+    """ORCH_UT_605: a pool takes its addresses from the network it is named after."""
+    inside_admin = {"name": "admin_network", "addresses": ["192.168.10.200/29"]}
+    far = {"name": "pod_external", "addresses": ["10.50.10.0/28"]}
+    lost = {"name": "pod_external", "addresses": ["172.20.0.0/28"]}
     for name in ("a", "b", "c"):
         (tmp_path / name).mkdir()
     assert not _errors(tmp_path / "a", [inside_admin])
-    assert not _errors(tmp_path / "b", [inside_admin, inside_pod_external], ("10.50.0.0", "16"))
-    errors = _errors(tmp_path / "c", [inside_admin, outside_both], ("10.50.0.0", "16"))
+    assert not _errors(tmp_path / "b", [inside_admin, far], ("10.50.0.0", "16"))
+    errors = _errors(tmp_path / "c", [inside_admin, lost], ("10.50.0.0", "16"))
     assert len(errors) == 1
-    assert "pod_external_ip_ranges.lost[0]" in errors[0]
-    assert "192.168.10.0/24" in errors[0] and "10.50.0.0/16" in errors[0]
+    assert "pod_external_ip_ranges.pod_external[0]" in errors[0]
+    assert "'pod_external'" in errors[0] and "10.50.0.0/16" in errors[0]
 
 
-def test_pool_entry_outside_the_admin_network_is_rejected_without_pod_external(tmp_path):
-    """ORCH_UT_605a: with no pod_external declared the admin network is the only allowed space."""
-    errors = _errors(tmp_path, [{"name": "far", "addresses": ["10.50.10.0/28"]}])
-    assert len(errors) == 1 and "192.168.10.0/24" in errors[0]
-    assert "pod_external network" not in errors[0]
+def test_a_pool_is_checked_against_its_own_network_and_no_other(tmp_path):
+    """ORCH_UT_605a: an address of admin_network is not accepted in pod_external, and the reverse."""
+    declared = ("10.50.0.0", "16")
+    errors = _errors(tmp_path, [{"name": "admin_network", "addresses": ["10.50.10.0/28"]}], declared)
+    assert len(errors) == 1 and "'admin_network'" in errors[0] and "192.168.10.0/24" in errors[0]
+    (tmp_path / "reverse").mkdir()
+    errors = _errors(tmp_path / "reverse", [{"name": "pod_external", "addresses": ["192.168.10.200/29"]}], declared)
+    assert len(errors) == 1 and "'pod_external'" in errors[0] and "10.50.0.0/16" in errors[0]
 
 
-def test_unused_pod_external_network_is_ignored_and_not_validated(tmp_path):
-    """ORCH_UT_606: a pod_external entry that no pool uses is never validated, even when malformed."""
-    pools = [{"name": "main", "addresses": ["192.168.10.200/29"]}]
+def test_unused_address_space_network_is_ignored_and_not_validated(tmp_path):
+    """ORCH_UT_606: a declared address space that no pool names is never validated, even when malformed."""
+    pools = [{"name": "admin_network", "addresses": ["192.168.10.200/29"]}]
     for index, entry in enumerate((("10.50.0.5", "16"), ("not-an-ip", "99"), ("", ""))):
         (tmp_path / str(index)).mkdir()
         assert not _errors(tmp_path / str(index), pools, entry)
+        (tmp_path / f"own{index}").mkdir()
+        assert not _errors(tmp_path / f"own{index}", pools, networks={"balaji": entry})
 
 
-def test_used_pod_external_network_with_host_bits_is_rejected_with_the_canonical_form(tmp_path):
-    """ORCH_UT_606a: a used pod_external network must be canonical; the message shows the form."""
-    errors = _errors(
-        tmp_path, [{"name": "far", "addresses": ["10.50.10.0/28"]}], ("10.50.0.5", "16")
+def test_used_address_space_network_with_host_bits_is_rejected_with_the_canonical_form(tmp_path):
+    """ORCH_UT_606a: a network a pool names must be canonical; the message names it and shows the form."""
+    pool = [{"name": "pod_external", "addresses": ["10.50.10.0/28"]}]
+    errors = _errors(tmp_path, pool, ("10.50.0.5", "16"))
+    assert any("pod_external 10.50.0.5/16" in e and "expected 10.50.0.0/16" in e for e in errors)
+
+
+LAB = {"lab_pool": ("10.60.0.0", "16")}
+
+
+def test_a_network_of_the_users_own_name_holds_the_addresses_of_the_pool_named_after_it(tmp_path):
+    """ORCH_UT_666: any network declared in network_spec.yml can name a pool, not only pod_external."""
+    pools = [
+        {"name": "admin_network", "addresses": ["192.168.10.200/29"]},
+        {"name": "lab_pool", "addresses": ["10.60.4.0/28"]},
+    ]
+    assert not _errors(tmp_path, pools, networks=LAB)
+
+
+def test_a_pool_cannot_take_addresses_from_another_declared_network(tmp_path):
+    """ORCH_UT_667: the address is in another declared network, so the pool is rejected, naming both."""
+    own = {**LAB, "pod_external": ("10.50.0.0", "16")}
+    errors = _errors(tmp_path, [{"name": "lab_pool", "addresses": ["10.50.10.0/28"]}], networks=own)
+    assert len(errors) == 1
+    assert "'lab_pool'" in errors[0] and "10.60.0.0/16" in errors[0]
+    assert "pod_external_ip_ranges.lab_pool[0]" in errors[0]
+
+
+def test_a_pool_named_after_no_declared_network_fails_once(tmp_path):
+    """ORCH_UT_668: an unknown name is one error per pool, listing the networks that are declared."""
+    pools = [{"name": "nowhere", "addresses": ["10.60.4.0/28", "10.60.5.0/28"]}]
+    errors = _errors(tmp_path, pools, networks=LAB)
+    assert len(errors) == 1
+    assert "'nowhere'" in errors[0] and "not a network declared in network_spec.yml" in errors[0]
+    assert "admin_network" in errors[0] and "lab_pool" in errors[0]
+
+
+def test_the_infiniband_network_cannot_hold_service_addresses(tmp_path):
+    """ORCH_UT_669: ib_network is declared but is not a place for MetalLB addresses."""
+    errors = _errors(tmp_path, [{"name": "ib_network", "addresses": ["192.168.2.40/29"]}])
+    assert len(errors) == 1 and "InfiniBand" in errors[0] and "admin_network" in errors[0]
+
+
+def test_each_pool_is_checked_against_its_own_network_in_one_list(tmp_path):
+    """ORCH_UT_670: pools of different networks are checked independently."""
+    swapped = [
+        {"name": "admin_network", "addresses": ["10.60.4.0/28"]},
+        {"name": "lab_pool", "addresses": ["192.168.10.200/29"]},
+    ]
+    errors = _errors(tmp_path, swapped, networks=LAB)
+    assert len(errors) == 2
+    assert any("pod_external_ip_ranges.admin_network[0]" in e and "'admin_network'" in e for e in errors)
+    assert any("pod_external_ip_ranges.lab_pool[0]" in e and "'lab_pool'" in e for e in errors)
+
+
+def test_overlaps_are_still_found_inside_a_named_network(tmp_path):
+    """ORCH_UT_671: the overlap checks apply to the entries of a pool whatever network it is named after."""
+    pools = [{"name": "lab_pool", "addresses": ["10.60.4.0/28", "10.60.4.8-10.60.4.20"]}]
+    errors = _errors(tmp_path, pools, networks=LAB)
+    assert any("pod_external_ip_ranges.lab_pool[0]" in e and "pod_external_ip_ranges.lab_pool[1]" in e for e in errors)
+
+
+def test_schemas_accept_a_network_of_any_name_and_a_pool_named_after_it():
+    """ORCH_UT_672: network_spec.json takes an address-space entry of any name, but not a clash or a bad name."""
+    omnia = json.loads((SCHEMAS / "omnia_config.json").read_text(encoding="utf-8"))
+    network = json.loads((SCHEMAS / "network_spec.json").read_text(encoding="utf-8"))
+    spec = yaml.safe_load((INPUT / "network_spec.yml").read_text(encoding="utf-8"))
+    config = yaml.safe_load((INPUT / "omnia_config.yml").read_text(encoding="utf-8"))
+    spec["Networks"].append({"lab_pool": {"subnet": "10.60.0.0", "netmask_bits": "16"}})
+    assert not list(jsonschema.Draft7Validator(network).iter_errors(spec))
+    for bad in ({"Lab_pool": {"subnet": "10.60.0.0"}}, {"1lab": {"subnet": "10.60.0.0"}},
+                {"lab_pool": {"subnet": "10.60.0.0", "router": "10.60.0.1"}},
+                {"lab_pool": {}, "other": {}}):
+        broken = json.loads(json.dumps(spec))
+        broken["Networks"].append(bad)
+        assert list(jsonschema.Draft7Validator(network).iter_errors(broken)), bad
+    pool = config["service_k8s_cluster"][0]["pod_external_ip_ranges"][0]
+    for good in ("lab_pool", "admin_network", "pod_external"):
+        pool["name"] = good
+        assert not list(jsonschema.Draft7Validator(omnia).iter_errors(config)), good
+    for bad_name in ("Lab_pool", "1lab", "lab pool", "lab-pool", ""):
+        pool["name"] = bad_name
+        assert list(jsonschema.Draft7Validator(omnia).iter_errors(config)), bad_name
+
+
+def test_the_kubernetes_pool_name_writes_each_underscore_as_a_dash():
+    """ORCH_UT_673: the pool of admin_network is the IPAddressPool admin-network, in the resource and in the advertisement."""
+    pools = bgp.normalize_pools(
+        [
+            {"name": "admin_network", "addresses": ["10.40.2.231-10.40.2.250"]},
+            {"name": "pod_external", "addresses": ["10.50.10.0/28"], "auto_assign": False},
+            {"name": "lab", "addresses": ["10.60.4.0/28"], "auto_assign": False},
+        ]
     )
-    assert any("expected 10.50.0.0/16" in error for error in errors)
+    assert [pool["name"] for pool in pools] == ["admin-network", "pod-external", "lab"]
+    assert [pool["network"] for pool in pools] == ["admin_network", "pod_external", "lab"]
+    assert [bgp.pool_document(pool)["metadata"]["name"] for pool in pools] == ["admin-network", "pod-external", "lab"]
+    advertisement = bgp.render_bgp_resources(pools, [], {}, {}, None)
+    listed = next(doc for doc in yaml.safe_load_all(advertisement) if doc and doc["kind"] == "BGPAdvertisement")
+    assert listed["spec"]["ipAddressPools"] == ["admin-network", "pod-external", "lab"]
+    with pytest.raises(ValueError, match="more than once"):
+        bgp.normalize_pools([{"name": "a_b", "addresses": ["10.0.0.0/30"]}, {"name": "a_b", "addresses": ["10.0.0.4/30"]}])
 
 
 def test_flat_mode_pools_must_be_in_the_control_plane_subnet_and_vip_conflicts_are_found():
@@ -243,7 +361,7 @@ def test_schemas_accept_the_sample_inputs_and_reject_bad_pools():
         broken = json.loads(json.dumps(config))
         change(broken["service_k8s_cluster"][0])
         assert list(jsonschema.Draft7Validator(omnia).iter_errors(broken))
-    assert cluster["pod_external_ip_ranges"][0]["name"] == "admin"
+    assert cluster["pod_external_ip_ranges"][0]["name"] == "admin_network"
     pod_external = next(n for n in spec["Networks"] if "pod_external" in n)
     for bad in (
         {"subnet": "10.0.0.0", "unknown": "x"},
@@ -295,8 +413,9 @@ def test_flat_cluster_pools_outside_the_subnet_or_on_the_vip_are_rejected(tmp_pa
 
 def test_more_than_one_pool_with_auto_assign_true_is_rejected(tmp_path):
     """ORCH_UT_625 (AC-030): at most one pool is assigned automatically; an omitted value is true for the first."""
-    first = {"name": "main", "addresses": ["192.168.10.200/29"]}
-    second = {"name": "extra", "addresses": ["192.168.10.208/29"]}
+    first = {"name": "admin_network", "addresses": ["192.168.10.200/29"]}
+    second = {"name": "wide_pool", "addresses": ["192.168.10.208/29"]}
+    wide = {"wide_pool": ("192.168.10.192", "26")}
     for index, pools in enumerate(
         (
             [{**first, "auto_assign": True}, {**second, "auto_assign": True}],
@@ -304,23 +423,23 @@ def test_more_than_one_pool_with_auto_assign_true_is_rejected(tmp_path):
         )
     ):
         (tmp_path / str(index)).mkdir()
-        errors = _errors(tmp_path / str(index), pools)
-        assert any("only one pool may use auto_assign true" in error and "extra" in error for error in errors)
+        errors = _errors(tmp_path / str(index), pools, networks=wide)
+        assert any("only one pool may use auto_assign true" in error and "wide_pool" in error for error in errors)
     (tmp_path / "ok").mkdir()
-    assert not _errors(tmp_path / "ok", [first, {**second, "auto_assign": False}])
+    assert not _errors(tmp_path / "ok", [first, {**second, "auto_assign": False}], networks=wide)
     (tmp_path / "ok2").mkdir()
-    assert not _errors(tmp_path / "ok2", [{**first, "auto_assign": False}, {**second, "auto_assign": True}])
+    assert not _errors(tmp_path / "ok2", [{**first, "auto_assign": False}, {**second, "auto_assign": True}], networks=wide)
 
 
 def test_address_cidr_with_host_bits_is_rejected_with_the_canonical_form(tmp_path):
     """ORCH_UT_626 (AC-030): a pool entry CIDR must be a network address; the message shows the form."""
-    errors = _errors(tmp_path, [{"name": "main", "addresses": ["192.168.10.205/29"]}])
+    errors = _errors(tmp_path, [{"name": "admin_network", "addresses": ["192.168.10.205/29"]}])
     assert any(
-        "pod_external_ip_ranges.main[0]" in error and "expected 192.168.10.200/29" in error
+        "pod_external_ip_ranges.admin_network[0]" in error and "expected 192.168.10.200/29" in error
         for error in errors
     )
     (tmp_path / "ok").mkdir()
-    assert not _errors(tmp_path / "ok", [{"name": "main", "addresses": ["192.168.10.200/29"]}])
+    assert not _errors(tmp_path / "ok", [{"name": "admin_network", "addresses": ["192.168.10.200/29"]}])
 
 
 def test_flat_cluster_pool_must_not_contain_the_gateway(tmp_path):
@@ -363,10 +482,10 @@ def test_fvt_flat_pool_candidate_is_aligned_and_avoids_reserved_addresses():
 def test_duplicate_pool_names_are_rejected_at_input_time(tmp_path):
     """ORCH_UT_644 (AC-030): two pools with the same name fail validation before any change."""
     pools = [
-        {"name": "main", "addresses": ["192.168.10.200/29"]},
-        {"name": "main", "addresses": ["192.168.10.208/29"], "auto_assign": False},
+        {"name": "admin_network", "addresses": ["192.168.10.200/29"]},
+        {"name": "admin_network", "addresses": ["192.168.10.208/29"], "auto_assign": False},
     ]
     errors = _errors(tmp_path, pools)
-    assert any("main" in error and "more than once" in error for error in errors)
+    assert any("admin_network" in error and "more than once" in error for error in errors)
     (tmp_path / "ok").mkdir()
-    assert not _errors(tmp_path / "ok", [pools[0], {**pools[1], "name": "extra"}])
+    assert not _errors(tmp_path / "ok", [pools[0], {**pools[1], "name": "wide_pool"}], networks={"wide_pool": ("192.168.10.192", "26")})

@@ -115,8 +115,8 @@ and Discovery-generated mappings are accepted; Discovery may place a
 | `Networks.ib_network.subnet` | string | Yes, when configured | InfiniBand network address |
 | `Networks.ib_network.netmask_bits` | string | Yes, when configured | InfiniBand CIDR prefix length |
 | `Networks.ib_network.dns` | list | No | InfiniBand DNS server addresses |
-| `Networks.pod_external.subnet` | string | No | Optional network for the MetalLB external pools when it is not the admin network; ignored and not validated unless an address entry lies inside it |
-| `Networks.pod_external.netmask_bits` | string | No | CIDR prefix length of the `pod_external` network |
+| `Networks.<name>.subnet` | string | No | Optional address-space network for the MetalLB external pools, under any name that starts with a lowercase letter and holds lowercase letters, digits and `_` (for example `pod_external`); `admin_network` and `ib_network` are reserved. Ignored and not validated unless a pool names it |
+| `Networks.<name>.netmask_bits` | string | No | CIDR prefix length of that network |
 
 ---
 
@@ -382,7 +382,7 @@ service_k8s_cluster:
   - cluster_name: service_cluster
     deployment: true
     pod_external_ip_ranges:
-      - name: "admin"
+      - name: "pod_external"
         auto_assign: true
         addresses:
           - "10.50.10.1-10.50.10.34"
@@ -390,16 +390,17 @@ service_k8s_cluster:
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `pod_external_ip_ranges[].name` | string | Yes | — | Unique pool name; a Kubernetes object name (lowercase letters, digits, `-`) |
+| `pod_external_ip_ranges[].name` | string | Yes | — | The network of `network_spec.yml` the addresses come from: `admin_network`, `pod_external` or a network of your own name. A name that is not declared there, or `ib_network`, fails input validation; one pool per network. The `IPAddressPool` is created with each `_` written as `-` (`admin-network`), which is the name a service uses in `metallb.io/address-pool` |
 | `pod_external_ip_ranges[].auto_assign` | bool | No | `true` for the first pool, `false` for the others | Rendered as `autoAssign` of the `IPAddressPool` |
 | `pod_external_ip_ranges[].addresses` | list | Yes | — | Non-empty list of IPv4 ranges (`a-b`) or CIDRs |
 
 One `IPAddressPool` is rendered per pool and every pool is listed in the `L2Advertisement` (flat) or the
-`BGPAdvertisement` (multi-subnet). By default every address must lie inside the admin network (the primary admin
-subnet or an additional subnet); with an optional `pod_external` network in `network_spec.yml` an address may lie
-inside that network instead. Addresses inside neither are rejected. Addresses must not overlap each other, a mapped
-node, a DHCP range, the virtual IP, the pod network or the service network, and in flat mode must lie inside the
-control-plane subnet. `pod_external_ip_ranges` is mandatory. A `pod_external` network that no address uses is ignored.
+`BGPAdvertisement` (multi-subnet). Every address of a pool must lie inside the network the pool is named after: the
+primary admin subnet or an additional subnet for `admin_network`, or the address space declared under that name in
+`network_spec.yml`. A pool whose name is not a declared network fails input validation, and so does an address
+outside that network. Addresses must not overlap each other, a mapped node, a DHCP range, the virtual IP, the pod
+network or the service network, and in flat mode must lie inside the control-plane subnet. `pod_external_ip_ranges`
+is mandatory. A declared address-space network that no pool is named after is ignored.
 
 ### Kubernetes HA selection
 

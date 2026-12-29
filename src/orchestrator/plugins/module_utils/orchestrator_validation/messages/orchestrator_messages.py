@@ -773,24 +773,38 @@ def omnia_external_pool_dhcp_overlap_msg(
     )
 
 
-def omnia_pod_external_network_invalid_msg(subnet: str, bits: str, canonical: str) -> str:
-    """Return a used pod_external network error with host bits set."""
+def omnia_pod_external_network_invalid_msg(
+    subnet: str, bits: str, canonical: str, name: str = "pod_external"
+) -> str:
+    """Return a used address-space network error with host bits set."""
     return (
-        f"network_spec.yml: pod_external {subnet}/{bits} is not a canonical IPv4 network; "
+        f"network_spec.yml: {name} {subnet}/{bits} is not a canonical IPv4 network; "
         f"expected {canonical}."
     )
 
 
-def omnia_external_pool_outside_networks_msg(
-    cluster: str, field: str, address: str, admin_networks: list[str], pod_external: str
+def omnia_external_pool_network_unknown_msg(
+    cluster: str, pool: str, network: str, declared: list[str], infiniband: bool = False
 ) -> str:
-    """Return an external address entry that is inside neither the admin nor the pod_external network."""
-    allowed = f"the admin network ({', '.join(admin_networks)})"
-    if pod_external:
-        allowed += f" or the pod_external network {pod_external}"
+    """Return a pool whose name is not a network that can give addresses."""
+    if infiniband:
+        reason = "is the InfiniBand network and cannot hold service addresses"
+    else:
+        reason = "is not a network declared in network_spec.yml"
+    return (
+        f"omnia_config.yml: Kubernetes cluster '{cluster}' {pool}: the pool name '{network}' "
+        f"{reason}. The name of a pool is the network its addresses come from; use one of: "
+        f"{', '.join(declared)}."
+    )
+
+
+def omnia_external_pool_outside_networks_msg(
+    cluster: str, field: str, address: str, network: str, subnets: list[str]
+) -> str:
+    """Return an external address entry that is not inside the network named by its pool."""
     return (
         f"omnia_config.yml: Kubernetes cluster '{cluster}' {field} entry {address} "
-        f"is not inside {allowed}."
+        f"is not inside the network '{network}' ({', '.join(subnets)}) that the pool name selects."
     )
 
 

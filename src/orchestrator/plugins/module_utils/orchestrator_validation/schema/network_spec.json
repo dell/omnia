@@ -237,11 +237,18 @@
           },
           {
             "type": "object",
-            "required": ["pod_external"],
-            "properties": {
-              "pod_external": {
+            "description": "An address space a MetalLB pool may name in omnia_config.yml (pod_external, or a name of your own). It is not a node network: no router, DHCP range or BGP peer. Not validated unless a pool names it and has an address inside it.",
+            "minProperties": 1,
+            "maxProperties": 1,
+            "not": {
+              "anyOf": [
+                {"required": ["admin_network"]},
+                {"required": ["ib_network"]}
+              ]
+            },
+            "patternProperties": {
+              "^[a-z][a-z0-9_]*$": {
                 "type": "object",
-                "description": "Optional address space for the MetalLB external pools when it is not the admin network. Not validated unless an address entry of pod_external_ip_ranges lies inside it.",
                 "properties": {
                   "subnet": {
                     "type": "string"

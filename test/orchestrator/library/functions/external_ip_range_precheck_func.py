@@ -67,9 +67,12 @@ _K8S_POD_FIELD = "k8s_pod_network_cidr"
 _EXTERNAL_FIELD = "pod_external_ip_ranges"
 
 
-def _pool_list(*addresses: str) -> list[dict[str, Any]]:
-    """Return a one-pool ``pod_external_ip_ranges`` value for a scenario."""
-    return [{"name": "fvt-pool", "addresses": list(addresses)}]
+def _pool_list(*addresses: str, network: str = "admin_network") -> list[dict[str, Any]]:
+    """Return a one-pool ``pod_external_ip_ranges`` value for a scenario.
+
+    The pool is named after the network of network_spec.yml its addresses come from.
+    """
+    return [{"name": network, "addresses": list(addresses)}]
 
 
 # Remote shell command templates — values shell-quoted by testinfra via %s
@@ -376,7 +379,7 @@ def check_external_ip_range_dedicated_subnet_passes(host) -> dict[str, Any]:
         # This uses a TEST-NET RFC5737 address block which cannot appear in any
         # real mapping.
         cluster = copy.deepcopy(_get_k8s_cluster(config))
-        cluster[_EXTERNAL_FIELD] = _pool_list("203.0.113.0/28")  # RFC5737 TEST-NET-3
+        cluster[_EXTERNAL_FIELD] = _pool_list("203.0.113.0/28", network="pod_external")  # RFC5737 TEST-NET-3
 
         modified_config = copy.deepcopy(config)
         new_clusters = []
