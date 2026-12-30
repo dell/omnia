@@ -96,7 +96,8 @@
                             base_image_packages) -%}
         {% set h = ((ver_pkgs | sort | join(','))
                    ~ '|repos:' ~ ver_repo_hash
-                   ~ '|image_build_type:' ~ _image_build_type)
+                   ~ '|image_build_type:' ~ _image_build_type
+                   ~ '|trust:' ~ _image_trust_fingerprint)
                    | hash('sha256') -%}
         {% set _ = result.update({ver: h}) -%}
       {% endfor -%}

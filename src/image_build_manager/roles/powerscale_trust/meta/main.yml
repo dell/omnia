@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  author: Dell Omnia Team
+  description: Verify the PowerScale S3 HTTPS endpoint and trust its CA on the OIM
+  license: Apache-2.0
+  min_ansible_version: "2.20"
+
+dependencies: []

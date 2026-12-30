@@ -32,6 +32,24 @@
   delegate_to: localhost
   connection: local
 
+- name: Remove the PowerScale CA from the OIM trust store
+  ansible.builtin.file:
+    path: "{{ powerscale_ca_anchor }}"
+    state: absent
+  register: _ps_anchor_cleanup
+  become: true
+  delegate_to: localhost
+  connection: local
+
+- name: Rebuild the OIM CA trust bundle without the PowerScale CA
+  ansible.builtin.command:
+    argv: [update-ca-trust, extract]
+  when: _ps_anchor_cleanup is changed  # noqa: no-handler
+  changed_when: true
+  become: true
+  delegate_to: localhost
+  connection: local
+
 - name: Reset runtime output and log directories
   ansible.builtin.file:
     path: "{{ item }}"

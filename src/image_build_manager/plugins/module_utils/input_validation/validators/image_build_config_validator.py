@@ -15,7 +15,7 @@
 Image build configuration validator.
 
 This module validates image_build_config.yml for:
-- S3 provider/endpoint consistency
+- S3 provider/endpoint consistency and the PowerScale CA file
 - aarch64 build host dependencies
 - External OCI registry (Harbor) settings
 - Async job timing constraints
@@ -27,6 +27,11 @@ import os
 from ansible.module_utils.input_validation.messages import (  # pylint: disable=E0401
     image_build_messages as msg,
 )
+from ansible.module_utils.powerscale_tls import (  # pylint: disable=E0401
+    load_powerscale_ca,
+    parse_endpoint,
+)
+from ansible.module_utils.tls_trust import TlsTrustError  # pylint: disable=E0401
 
 
 def _validate_s3_config(config_data, errors, logger=None):
@@ -34,22 +39,44 @@ def _validate_s3_config(config_data, errors, logger=None):
     Validate S3 configuration logic.
 
     Rules:
-    - If provider is 'powerscale', endpoint_url is required and must not be empty.
-    - If provider is 'minio', endpoint_url should not be set (auto-managed).
+    - If provider is 'powerscale', endpoint_url is required and must be
+      https://<host>[:<port>], and ca_cert_path is required: an absolute path to
+      a PEM file of CA certificates only (iPXE trusts CAs only), not group or
+      world writable, with at least one currently valid CA. The endpoint itself
+      is verified later (powerscale_trust), before any credential is sent.
+    - If provider is 'minio', endpoint_url and ca_cert_path should not be set.
     """
     s3 = config_data.get("s3_configurations", {})
     provider = s3.get("provider", "")
     endpoint_url = s3.get("endpoint_url", "")
+    ca_cert_path = s3.get("ca_cert_path", "")
+
+    def _error(message):
+        errors.append(message)
+        if logger:
+            logger.error(message)
 
     if provider == "powerscale":
         if not endpoint_url or not endpoint_url.strip():
-            errors.append(msg.S3_ENDPOINT_REQUIRED_POWERSCALE_MSG)
-            if logger:
-                logger.error(msg.S3_ENDPOINT_REQUIRED_POWERSCALE_MSG)
+            _error(msg.S3_ENDPOINT_REQUIRED_POWERSCALE_MSG)
+        else:
+            try:
+                parse_endpoint(endpoint_url)
+            except TlsTrustError:
+                _error(msg.S3_ENDPOINT_HTTPS_REQUIRED_POWERSCALE_MSG)
+        if not ca_cert_path or not ca_cert_path.strip():
+            _error(msg.S3_CA_CERT_REQUIRED_POWERSCALE_MSG)
+        else:
+            try:
+                load_powerscale_ca(ca_cert_path.strip())
+            except TlsTrustError as exc:
+                _error(msg.s3_ca_cert_invalid_msg(str(exc)))
 
-    if provider == "minio" and endpoint_url:
-        if logger:
+    if provider == "minio" and logger:
+        if endpoint_url:
             logger.warning(msg.S3_ENDPOINT_NOT_SET_MINIO_MSG)
+        if ca_cert_path:
+            logger.warning(msg.S3_CA_CERT_NOT_USED_MINIO_MSG)
 
 
 def _validate_aarch64_config(config_data, errors, logger=None):

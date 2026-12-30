@@ -27,6 +27,14 @@ omnia_pki_dir: >-
   {{ hostvars['localhost']['omnia_pki_dir']
      | default((hostvars['localhost']['omnia_data_path'] | default(lookup('ansible.builtin.env', 'OMNIA_DATA_PATH'), true)) ~ '/pki') }}
 cluster_ca_cert: "{{ omnia_pki_dir }}/ca/cluster-root-ca.crt"
+# PowerScale boot store CA: when image_build_manager uses PowerScale, nodes
+# download kernel and initramfs from PowerScale, whose certificate is issued by
+# its own CA. image_build_manager (powerscale_trust role) verifies that CA
+# against the endpoint and writes the verified bundle here; it removes the file
+# when PowerScale is not the provider. Every certificate of the bundle is
+# embedded as an additional iPXE trust anchor (one file each, as upstream
+# IPXE_TRUST_CA requires) and verified in every served binary.
+ipxe_boot_store_ca_file: "{{ omnia_pki_dir }}/external/powerscale/ca.crt"
 
 # Build workspace and staged output (mounted read-only into the coresmd TFTP
 # container at /tftpboot, overlaying the stock binaries).

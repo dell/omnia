@@ -38,7 +38,8 @@ overall_status: "success"
 image_build_type: "image-thrillhouse"
 
 s3_configurations:
-  endpoint_url: "http://10.20.0.1:9000"
+  provider: "minio"
+  endpoint_url: "https://<oim-admin-ip>:9000"
   bucket: "boot-images"
 
 functional_group_images:
@@ -74,6 +75,10 @@ bucket or S3 scheme.
 | `image_build_type` | string | Fixed producing engine: `"image-thrillhouse"` |
 | `s3_configurations.endpoint_url` | string | S3 HTTP(S) endpoint URL, without the artifact path |
 | `s3_configurations.bucket` | string | Artifact bucket; currently `"boot-images"` |
+| `s3_configurations.provider` | string | `minio` or `powerscale` |
+| `s3_configurations.ca_cert_file` | string | PowerScale only: verified CA bundle on the OIM (`$OMNIA_DATA_PATH/pki/external/powerscale/ca.crt`) |
+| `s3_configurations.ca_sha256` | string | PowerScale only: SHA-256 of that bundle; the CA baked into the images. The orchestrator refuses to publish boot configurations when the bundle on the OIM differs |
+| `s3_configurations.ca_fingerprints` | list | PowerScale only: SHA-256 DER fingerprint of each CA certificate (embedded into iPXE) |
 | `functional_group_images[].<architecture>[].functional_group` | string | Group name with architecture suffix |
 | `functional_group_images[].<architecture>[].kernel` | string | Exact endpoint-relative kernel object path (`vmlinuz*`) |
 | `functional_group_images[].<architecture>[].initrd` | string | Exact endpoint-relative initrd object path (`initramfs*`) |

@@ -125,6 +125,7 @@
               ~ '|os_version:' ~ ver
               ~ '|repos:' ~ ver_repo_hash
               ~ '|image_build_type:' ~ _image_build_type
+              ~ '|trust:' ~ _image_trust_fingerprint
               ~ '|selinux_relabel:' ~ (thrillhouse_compute_selinux_relabel_commands
                                        | default([]) | join('|'))
               ~ '|storage:' ~ ('native' if _compute_storage_opts | length > 0 else 'fuse') -%}

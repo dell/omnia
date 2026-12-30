@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 ---
-# Fail unless every served iPXE binary trusts the CURRENT cluster root CA.
+# Fail unless every served iPXE binary trusts the CURRENT cluster root CA and,
+# when PowerScale is the boot store, every CA of the verified PowerScale bundle.
 # EFI images are checked for the embedded SHA-256 fingerprint; BIOS .kpxe images
 # are LZMA-compressed, so files/verify_ipxe_root.py decompresses them first. This
 # catches a tarball or build that carries a different, stale or stock root.
@@ -22,6 +23,7 @@
   ansible.builtin.script:
     cmd: >-
       verify_ipxe_root.py --root-fp {{ _ipxe_root_fp | quote }}
+      {% for _fp in _ipxe_extra_fps | default([]) %}--extra-fp {{ _fp | quote }} {% endfor %}
       --dir {{ _ipxe_verify_dir | quote }}
       {{ ipxe_expected_binaries | reject('match', '^config\.') | map('quote') | join(' ') }}
     executable: "{{ ipxe_verify_python }}"

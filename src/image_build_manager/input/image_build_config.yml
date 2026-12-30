@@ -52,9 +52,22 @@ repo_manager_output_path: ""
 # ---------------------------------------------------------------------------
 # provider: "minio" (deployed locally by image_build_manager) or "powerscale" (external).
 # endpoint_url: Required for powerscale; auto-detected for minio — leave empty.
+#   PowerScale: https://<host>[:<port>] only (for example https://<powerscale-s3-host>:9021).
+#   Plain HTTP is not supported; booting nodes verify every download.
+# ca_cert_path: Required for powerscale; leave empty for minio.
+#   Absolute path on the OIM of a PEM file with the CA certificate(s) that issued
+#   the PowerScale HTTPS certificate (CA certificates only, basicConstraints
+#   CA:TRUE; not writable by group or others). Omnia never signs a PowerScale
+#   certificate. The CA is verified against the endpoint before any credential
+#   is sent, added to the OIM trust store, baked into every image (trust store
+#   and initramfs) and embedded into the custom iPXE, so nodes verify PowerScale
+#   when they download kernel, initramfs and rootfs.
+#   The PowerScale certificate must list the endpoint host (IP or name) in its
+#   subjectAltName and PowerScale must offer TLS 1.2 (iPXE does not speak 1.3).
 s3_configurations:
   provider: "minio"
   endpoint_url: ""
+  ca_cert_path: ""
 
 
 # ---------------------------------------------------------------------------
