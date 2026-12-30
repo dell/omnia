@@ -32,7 +32,7 @@ Control planes in one subnet keep kube-vip and layer 2 even when worker nodes si
 | `k8s_bgp.peer_asn` | `network_spec.yml` | ASN shared by all ToR switches (required). Per-rack switch ASNs (`peers[]`) are not supported in this release. |
 | `k8s_bgp.speakers` | `network_spec.yml` | Speaker nodes (required). Each entry is a `{node, bgp_id}` map with both keys required. `node` is the admin IP or hostname; `bgp_id` is the BGP router ID (IPv4 dotted-decimal) or `""` to use the speaker's admin IP, and is all or none: an ID on every speaker, or `""` on every speaker (a mix is an input error, and so is leaving the key out). At least one and at most two per subnet that holds Kubernetes worker nodes (more than two is rejected to stay within ToR switch BGP session limits). |
 | `k8s_bgp.bfd` | `network_spec.yml` | Optional BFD block. When `bfd.enabled` is `true`, a `BFDProfile` is rendered and every `BGPPeer` references it. When `false` or omitted (default), no `BFDProfile` is rendered and peers use standard BGP hold timers (90 s). |
-| `pod_external_ip_ranges` | `omnia_config.yml` | Named pools outside every node subnet, for example `10.50.10.0/25`; each address is advertised as its own `/32`. |
+| `pod_external_ip_ranges` | `omnia_config.yml` | One pool per network of `network_spec.yml`; the pool name is that network (`admin_network`, `pod_external` or a name of your own). Prefer a network outside every node subnet, for example `10.50.10.0/25` declared as `pod_external`; each address is advertised as its own `/32`. |
 
 The peer address of each subnet is its `router`. One `BGPPeer` exists per speaker (not per subnet), named
 `tor-<subnet>-<speaker-ip>`, with `routerID` set to the speaker's `bgp_id`. Input validation checks the block

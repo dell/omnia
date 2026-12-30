@@ -251,7 +251,8 @@
               "name": {
                 "type": "string",
                 "maxLength": 63,
-                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                "pattern": "^[a-z]([a-z0-9_]*[a-z0-9])?$",
+                "description": "The network of network_spec.yml the addresses are taken from: admin_network, pod_external or a network of your own name. The MetalLB pool is created with each _ written as -."
               },
               "auto_assign": {
                 "type": "boolean"

@@ -21,7 +21,7 @@ import os
 import subprocess
 from collections import Counter
 from logging import Logger
-from typing import Any
+from typing import Any, NamedTuple
 
 import yaml
 
@@ -278,36 +278,47 @@ def _mapping_addresses(
 
 
 
-def _admin_and_pod_external_networks(
-    input_project_dir: str,
-) -> tuple[list[ipaddress.IPv4Network], ipaddress.IPv4Network | None, dict[str, Any]]:
-    """Return the admin networks, the optional ``pod_external`` network and its raw entry.
+ADMIN_NETWORK = "admin_network"
+IB_NETWORK = "ib_network"
 
-    The admin networks are the primary admin subnet and its additional subnets. The
-    ``pod_external`` network is only an address-space choice: it is parsed without any error, so a
-    declared entry that no address uses is never validated.
+
+def _declared_networks(
+    input_project_dir: str,
+) -> tuple[dict[str, list[ipaddress.IPv4Network]], dict[str, dict[str, Any]]]:
+    """Return the networks a pool may name, and the raw entry of every address-space network.
+
+    ``admin_network`` is the primary admin subnet and its additional subnets. Every other entry of
+    ``Networks`` except ``ib_network`` (for example ``pod_external`` or a name of the user's own)
+    is an address space only: it is parsed without any error, so a declared entry that no pool
+    uses is never validated. ``ib_network`` is listed with no networks: it is declared but cannot
+    hold service addresses.
     """
     data = load_project_yaml(input_project_dir, "network_spec.yml")
     entries = data.get("Networks") if isinstance(data, dict) else None
-    admin_networks: list[ipaddress.IPv4Network] = []
-    pod_external: ipaddress.IPv4Network | None = None
-    raw: dict[str, Any] = {}
+    declared: dict[str, list[ipaddress.IPv4Network]] = {}
+    raw: dict[str, dict[str, Any]] = {}
     for item in entries if isinstance(entries, list) else []:
         if not isinstance(item, dict):
             continue
-        admin = item.get("admin_network")
-        if isinstance(admin, dict):
-            network = _network_from_entry(admin)
-            if network:
-                admin_networks.append(network)
-            for additional in admin.get("additional_subnets") or []:
-                network = _network_from_entry(additional)
+        for name, entry in item.items():
+            if not isinstance(entry, dict):
+                continue
+            if name == ADMIN_NETWORK:
+                networks = declared.setdefault(name, [])
+                network = _network_from_entry(entry)
                 if network:
-                    admin_networks.append(network)
-        if isinstance(item.get("pod_external"), dict):
-            raw = item["pod_external"]
-            pod_external = _network_from_entry(raw)
-    return admin_networks, pod_external, raw
+                    networks.append(network)
+                for additional in entry.get("additional_subnets") or []:
+                    network = _network_from_entry(additional)
+                    if network:
+                        networks.append(network)
+            elif name == IB_NETWORK:
+                declared.setdefault(name, [])
+            else:
+                raw[name] = entry
+                network = _network_from_entry(entry)
+                declared[name] = [network] if network else []
+    return declared, raw
 
 
 def _inside(address_range: AddressRange, network: ipaddress.IPv4Network) -> bool:
@@ -315,41 +326,66 @@ def _inside(address_range: AddressRange, network: ipaddress.IPv4Network) -> bool
     return network.network_address <= address_range[0] and address_range[1] <= network.broadcast_address
 
 
-def _check_pod_external_canonical(
-    raw: dict[str, Any], errors: list[str], logger: Logger | None
+def _check_network_canonical(
+    name: str, raw: dict[str, Any], errors: list[str], logger: Logger | None
 ) -> None:
-    """Reject a used ``pod_external`` network that has host bits set, showing the canonical form."""
-    subnet, bits = str(raw.get("subnet", "")), str(raw.get("netmask_bits", ""))
+    """Reject a used address-space network that is incomplete or has host bits set."""
+    subnet, bits = str(raw.get("subnet") or ""), str(raw.get("netmask_bits") or "")
+    if not subnet or not bits:
+        record_error(errors, logger, msg.omnia_address_space_network_incomplete_msg(name))
+        return
     try:
         ipaddress.IPv4Network(f"{subnet}/{bits}", strict=True)
     except ValueError:
-        canonical = str(ipaddress.IPv4Network(f"{subnet}/{bits}", strict=False))
+        try:
+            canonical = str(ipaddress.IPv4Network(f"{subnet}/{bits}", strict=False))
+        except ValueError:
+            canonical = "a valid IPv4 network"
         record_error(
-            errors, logger, msg.omnia_pod_external_network_invalid_msg(subnet, bits, canonical)
+            errors,
+            logger,
+            msg.omnia_pod_external_network_invalid_msg(subnet, bits, canonical, name),
         )
 
 
-def external_range_entries(cluster: dict[str, Any]) -> list[tuple[str, Any]]:
-    """Return ``(field, address text)`` for every external address entry of a cluster.
+class ExternalEntry(NamedTuple):
+    """One address entry of ``pod_external_ip_ranges`` with the pool and network it belongs to."""
 
-    ``pod_external_ip_ranges`` lists named pools, each with several addresses. A missing list, a
-    pool that is not a mapping and a pool without addresses each give one entry with ``None`` so
-    that validation reports it.
+    field: str
+    address: Any
+    network: str | None
+    pool: str
+
+
+def external_range_entries(cluster: dict[str, Any]) -> list[ExternalEntry]:
+    """Return an ``ExternalEntry`` for every external address entry of a cluster.
+
+    ``pod_external_ip_ranges`` lists pools, each named after the network of ``network_spec.yml``
+    its addresses come from. ``field`` is ``pod_external_ip_ranges.<name>[i]``, ``network`` the
+    pool name (``None`` when the pool has no usable name) and ``pool`` the label of the pool. A
+    missing list, a pool that is not a mapping and a pool without addresses each give one entry
+    with an ``address`` of ``None`` so that validation reports it.
     """
     pools = cluster.get("pod_external_ip_ranges")
     if not isinstance(pools, list) or not pools:
-        return [("pod_external_ip_ranges", None)]
-    entries: list[tuple[str, Any]] = []
+        return [ExternalEntry("pod_external_ip_ranges", None, None, "pod_external_ip_ranges")]
+    entries: list[ExternalEntry] = []
     for index, pool in enumerate(pools):
         if not isinstance(pool, dict):
-            entries.append((f"pod_external_ip_ranges[{index + 1}]", None))
+            label = f"pod_external_ip_ranges[{index + 1}]"
+            entries.append(ExternalEntry(label, None, None, label))
             continue
-        label = f"pod_external_ip_ranges.{pool.get('name', index + 1)}"
+        name = pool.get("name")
+        label = f"pod_external_ip_ranges.{name if name not in (None, '') else index + 1}"
+        network = name if isinstance(name, str) and name else None
         addresses = pool.get("addresses")
         if not isinstance(addresses, list) or not addresses:
-            entries.append((label, None))
+            entries.append(ExternalEntry(label, None, network, label))
             continue
-        entries.extend((f"{label}[{position}]", address) for position, address in enumerate(addresses))
+        entries.extend(
+            ExternalEntry(f"{label}[{position}]", address, network, label)
+            for position, address in enumerate(addresses)
+        )
     return entries
 
 
@@ -365,10 +401,8 @@ def _validate_k8s_networks(
         input_project_dir
     )
     mapped_addresses = _mapping_addresses(mapping_rows)
-    admin_networks, pod_external, pod_external_raw = _admin_and_pod_external_networks(
-        input_project_dir
-    )
-    pod_external_checked = False
+    declared_networks, address_spaces = _declared_networks(input_project_dir)
+    checked_spaces: set[str] = set()
     for cluster in clusters:
         cluster_name = str(cluster.get("cluster_name", ""))
         service_network = _strict_ipv4_network(
@@ -377,32 +411,53 @@ def _validate_k8s_networks(
         pod_network = _strict_ipv4_network(
             cluster.get("k8s_pod_network_cidr")
         )
-        external_entries = [
-            (field, parse_ipv4_range_or_cidr(text))
-            for field, text in external_range_entries(cluster)
-        ]
-        for field, external_range in external_entries:
-            if not external_range or not admin_networks:
+        entries = external_range_entries(cluster)
+        external_entries = [(entry.field, parse_ipv4_range_or_cidr(entry.address)) for entry in entries]
+        if declared_networks.get(ADMIN_NETWORK):
+            for pool_label, network_name in {
+                entry.pool: entry.network for entry in entries if entry.network is not None
+            }.items():
+                if not declared_networks.get(network_name) and network_name not in address_spaces:
+                    record_error(
+                        errors,
+                        logger,
+                        msg.omnia_external_pool_network_unknown_msg(
+                            cluster_name,
+                            pool_label,
+                            network_name,
+                            sorted(name for name, nets in declared_networks.items() if nets),
+                            network_name == IB_NETWORK,
+                        ),
+                    )
+        for entry, (_field, external_range) in zip(entries, external_entries):
+            network_name = entry.network
+            if not external_range or network_name is None or not declared_networks.get(ADMIN_NETWORK):
                 continue
-            in_pod_external = pod_external is not None and _inside(external_range, pod_external)
-            if in_pod_external and not pod_external_checked:
-                pod_external_checked = True
-                _check_pod_external_canonical(pod_external_raw, errors, logger)
-            if not in_pod_external and not any(
-                _inside(external_range, network) for network in admin_networks
-            ):
+            networks = declared_networks.get(network_name)
+            if not networks and network_name in address_spaces:
+                if network_name not in checked_spaces:
+                    checked_spaces.add(network_name)
+                    raw_entry = address_spaces[network_name]
+                    _check_network_canonical(network_name, raw_entry, errors, logger)
+                continue
+            if not networks:
+                continue
+            if network_name in address_spaces and network_name not in checked_spaces:
+                checked_spaces.add(network_name)
+                _check_network_canonical(network_name, address_spaces[network_name], errors, logger)
+            if not any(_inside(external_range, network) for network in networks):
                 record_error(
                     errors,
                     logger,
                     msg.omnia_external_pool_outside_networks_msg(
                         cluster_name,
-                        field,
+                        entry.field,
                         f"{external_range[0]}-{external_range[1]}",
-                        [str(network) for network in admin_networks],
-                        str(pod_external) if pod_external else "",
+                        network_name,
+                        [str(network) for network in networks],
                     ),
                 )
-        _check_pool_settings(cluster_name, cluster, external_range_entries(cluster), errors, logger)
+        _check_pool_settings(cluster_name, cluster, entries, errors, logger)
         parsed_ranges: dict[str, AddressRange] = {}
         for field, parsed in (
             ("k8s_service_addresses", service_network),
@@ -469,12 +524,13 @@ def _validate_k8s_networks(
 def _check_pool_settings(
     cluster_name: str,
     cluster: dict[str, Any],
-    entries: list[tuple[str, Any]],
+    entries: list[ExternalEntry],
     errors: list[str],
     logger: Logger | None,
 ) -> None:
     """Reject host bits in an address CIDR, duplicate pool names and more than one automatic pool."""
-    for field, text in entries:
+    for entry in entries:
+        field, text = entry.field, entry.address
         if not (isinstance(text, str) and "/" in text and parse_ipv4_range_or_cidr(text)):
             continue
         if _strict_ipv4_network(text.strip()) is None:

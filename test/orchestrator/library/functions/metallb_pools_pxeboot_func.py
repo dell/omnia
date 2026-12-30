@@ -38,10 +38,14 @@ _FLAT_REASON = "Flat cluster: the BGP session check applies to multi-subnet clus
 
 
 def expected_pools(config: dict) -> list[dict[str, Any]]:
-    """Return the pools declared in omnia_config as ``{name, addresses, auto_assign}``."""
+    """Return the pools declared in omnia_config as ``{name, addresses, auto_assign}``.
+
+    The name is the Kubernetes object name: each ``_`` of the network name is written as ``-``.
+    """
     return [
         {
-            "name": str(entry["name"]),
+            # Same rule as pool_object_name() in plugins/module_utils/metallb_bgp.py.
+            "name": str(entry["name"]).replace("_", "-"),
             "addresses": [str(address) for address in entry["addresses"]],
             "auto_assign": entry.get("auto_assign", index == 0),
         }
