@@ -286,12 +286,17 @@ def test_build_trust_failures_are_not_suppressed():
     assert "|| true" not in script
     assert "dracut --force --regenerate-all" in script
     assert "lsinitrd" in script
-    rendered = jinja2.Template(script).render(
-        image_ca_anchor_dest="/anchor.crt")
-    body = "\n".join(line[10:] if line.startswith(" " * 10) else line
-                     for line in rendered.splitlines())
-    check = subprocess.run(["bash", "-n"], input=body, check=False, capture_output=True, text=True)
-    assert check.returncode == 0, check.stderr
+    env = jinja2.Environment()
+    env.filters["bool"] = bool
+    for powerscale in (False, True):
+        rendered = env.from_string(script).render(
+            image_ca_anchor_dest="/anchor.crt", image_powerscale_ca=powerscale,
+            image_powerscale_anchor_dest="/powerscale-anchor.crt")
+        assert ("/powerscale-anchor.crt" in rendered) is powerscale
+        body = "\n".join(line[10:] if line.startswith(" " * 10) else line
+                         for line in rendered.splitlines())
+        check = subprocess.run(["bash", "-n"], input=body, check=False, capture_output=True, text=True)
+        assert check.returncode == 0, check.stderr
 
 
 _FAKE_REGCTL = """#!/bin/sh
@@ -421,15 +426,19 @@ def test_regctl_configuration_uses_argv_and_is_separate_from_installation():
     assert "argv:" in node and "--tls disabled" not in node
 
 
-def test_powerscale_tls_exception_is_documented_and_local_minio_is_verified():
-    """IMGBM_UT_273: Local MinIO verifies TLS; the PowerScale exception is explicit and documented."""
+def test_powerscale_and_local_minio_are_both_verified():
+    """IMGBM_UT_273: MinIO verifies against the cluster root, PowerScale against its own CA."""
     template = (_IBM_ROLES / "deploy_minio" / "templates" / "s3" / "s3cfg.j2").read_text(
         encoding="utf-8")
     powerscale, local = template.split("{% else %}")
-    assert "check_ssl_certificate = False" in powerscale and "intentionally NOT enabled" in template
-    assert "check_ssl_certificate = True" in local and "check_ssl_hostname = True" in local
+    for branch in (powerscale, local):
+        assert "check_ssl_certificate = True" in branch and "check_ssl_hostname = True" in branch
+        assert "= False" not in branch.split("check_ssl")[1]
+    assert "ca_certs_file = {{ powerscale_ca_file }}" in powerscale
+    assert "ca_certs_file = {{ cluster_ca_cert }}" in local
     readme = (_REPO / "src" / "image_build_manager" / "README.md").read_text(encoding="utf-8")
-    assert "External PowerScale S3 is an explicit exception" in readme
+    assert "explicit exception" not in readme
+    assert "External PowerScale S3 is HTTPS only and always verified" in readme
 
 
 def test_both_architectures_trust_the_cluster_root():

@@ -72,7 +72,8 @@ Examples:
       --repo-host repo.company.internal
   ./generate_dataset.py create my_ps \\
       --profile image-thrillhouse-internet-config --var s3_provider=powerscale \\
-      --var s3_endpoint_url=https://powerscale.company.internal
+      --var s3_endpoint_url=https://powerscale.company.internal \\
+      --var s3_ca_cert_path=/opt/omnia/certs/powerscale-ca.pem
   ./generate_dataset.py create my_ssl --profile image-thrillhouse-offline-catalog \\
       --set image_build_config:build_image.repo_ssl_verify=false \\
       --repo-host repo.company.internal

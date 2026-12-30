@@ -270,3 +270,70 @@ def test_minio_restart_rule_matches_registry():
     assert state(False, False, True) == "restarted"
     assert state(False, False, False) == "started"
     assert task["ansible.builtin.systemd_service"]["enabled"] is True
+
+
+_SOURCE_KEYS = ("_thrillhouse_source_repo", "_thrillhouse_source_commit",
+                "_thrillhouse_source_version")
+
+
+def test_thrillhouse_source_pin_is_a_full_commit_and_equal_on_both_architectures():
+    """IMGBM_UT_276: The source-build pin is a full commit id, the same for x86_64 and aarch64."""
+    pins = [{key: _load(_ROLES / role / "vars" / "main.yml")[key] for key in _SOURCE_KEYS}
+            for role in ("build_os_images", "prepare_aarch64_node")]
+    assert pins[0] == pins[1]
+    pin = pins[0]
+    if pin["_thrillhouse_source_commit"]:
+        assert re.fullmatch(r"[0-9a-f]{40}", pin["_thrillhouse_source_commit"])
+        assert pin["_thrillhouse_source_repo"] == "https://github.com/OpenCHAMI/image-thrillhouse.git"
+        # git describe of the commit: v<release>-<n>-g<abbrev>
+        match = re.fullmatch(r"v\d+\.\d+\.\d+-\d+-g([0-9a-f]{7,})", pin["_thrillhouse_source_version"])
+        assert match and pin["_thrillhouse_source_commit"].startswith(match.group(1))
+
+
+@pytest.mark.parametrize("role, tasks_file", [
+    ("build_os_images", "prepare_repo_builder_image.yml"),
+    ("prepare_aarch64_node", "main.yml"),
+], ids=["x86_64", "aarch64"])
+def test_released_pull_and_source_build_are_mutually_exclusive(role, tasks_file):
+    """IMGBM_UT_277: The tag+digest pull runs only without a source pin; the source build only with one."""
+    tasks = _load(_ROLES / role / "tasks" / tasks_file)
+    pull = _find(tasks, "Pull the released Image Thrillhouse builder image")
+    build = _find(tasks, "Build the Image Thrillhouse builder from the pinned upstream commit")
+    assert pull["when"] == "not (_thrillhouse_build_from_source | bool)"
+    assert build["when"] == "_thrillhouse_build_from_source | bool"
+    assert build["ansible.builtin.include_tasks"].endswith("build_thrillhouse_from_source.yml")
+    assert _find(pull["block"], "Require the pinned digest for a local builder image")
+
+
+@pytest.mark.parametrize("role", ["build_os_images", "prepare_aarch64_node"])
+def test_source_build_is_limited_to_the_powerscale_provider(role):
+    """IMGBM_UT_309: MinIO keeps the digest-pinned mirrored builder; only PowerScale builds from source."""
+    variables = yaml.safe_load((_ROLES / role / "vars" / "main.yml").read_text(encoding="utf-8"))
+    expression = variables["_thrillhouse_build_from_source"]
+    assert "_thrillhouse_source_commit" in expression
+    assert "s3_configurations" in expression and "'powerscale'" in expression
+
+
+def test_source_build_verifies_commit_and_revision_label():
+    """IMGBM_UT_278: The clone must be the pinned commit and the image must carry it as its revision."""
+    tasks = _load(_ROLES / "build_os_images" / "tasks" / "build_thrillhouse_from_source.yml")
+    head = _find(tasks, "Verify the checked-out commit is the pinned one")
+    assert head["failed_when"] == "(_th_src_head.stdout | trim) != _thrillhouse_source_commit"
+    build = _find(tasks, "Build the builder image with the upstream Dockerfile")
+    argv = build["ansible.builtin.command"]["argv"]
+    assert "org.opencontainers.image.revision={{ _thrillhouse_source_commit }}" in argv
+    assert "VERSION={{ _thrillhouse_source_version }}" in argv
+    label = _find(tasks, "Verify the built image carries the pinned revision")
+    assert label["failed_when"] == "(_th_src_built.stdout | trim) != _thrillhouse_source_commit"
+    decide = _find(tasks, "Decide whether the builder image must be built from source")
+    expression = decide["ansible.builtin.set_fact"]["_th_src_need_build"]
+    env = jinja2.Environment()
+    commit = "a" * 40
+
+    def need(rc, stdout):
+        return env.from_string(expression).render(
+            _th_src_existing={"rc": rc, "stdout": stdout}, _thrillhouse_source_commit=commit).strip()
+
+    assert need(0, commit + "\n") == "False"
+    assert need(0, "b" * 40) == "True"
+    assert need(125, "") == "True"

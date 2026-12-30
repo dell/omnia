@@ -180,8 +180,27 @@ def test_powerscale_accepts_valid_endpoint(valid_config):
     valid_config["s3_configurations"] = {
         "provider": "powerscale",
         "endpoint_url": "https://powerscale.example.com:9021",
+        "ca_cert_path": "/opt/omnia/certs/powerscale-ca.pem",
     }
     assert not _validate(valid_config, "image_build_config.json")
+
+
+def test_powerscale_requires_ca_cert_path(valid_config):
+    valid_config["s3_configurations"] = {
+        "provider": "powerscale",
+        "endpoint_url": "https://powerscale.example.com:9021",
+    }
+    errors = _validate(valid_config, "image_build_config.json")
+    assert any("ca_cert_path" in error for error in errors)
+
+
+def test_powerscale_rejects_plain_http(valid_config):
+    valid_config["s3_configurations"] = {
+        "provider": "powerscale",
+        "endpoint_url": "http://powerscale.example.com:9020",
+        "ca_cert_path": "/opt/omnia/certs/powerscale-ca.pem",
+    }
+    assert _validate(valid_config, "image_build_config.json")
 
 
 def test_arm_host_requires_nonempty_ssh_user(valid_config):
