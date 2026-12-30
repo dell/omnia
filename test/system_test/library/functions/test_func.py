@@ -23,6 +23,7 @@ the later tests of that stage are skipped (they need what it should have set up)
 """
 
 import os
+import re
 from typing import Any, Dict
 
 import pytest
@@ -33,6 +34,7 @@ from .config_func import load_svt_config
 from .fvt_func import describe_step, run_fvt_step, step_info
 from .omnia_run_func import describe_run, run_info, run_omnia_step
 from .pxe_publish_func import LOCAL_DOMAIN, run_local_step
+from .selection_func import record_result
 from ..messages.svt_msgs import CATALOG_MSGS, SETUP_MSGS, TEST_ASSERT_MSGS, TEST_LOG_MSGS
 from ..vars.common_vars import REPORT_SECTION_ENV
 from ..vars.test_case_vars import TEST_CASES
@@ -105,6 +107,21 @@ def _run_step(theme: str, tc: Dict[str, Any]) -> Dict[str, Any]:
     return run_fvt_step(tc["step"], env=tc.get("env"))
 
 
+def _expect_failure(pattern: str, result: Dict[str, Any]) -> Dict[str, Any]:
+    """Turn a step that must fail (``expect_failure``: a regex of its output) into a result.
+
+    The test passes when the step failed and its output matches ``pattern``; it fails when the
+    step succeeded or failed for another reason.
+    """
+    matched = (not result["success"]) and re.search(pattern, result.get("output") or "")
+    if matched:
+        return {**result, "success": True,
+                "output": f"failed as expected ({matched.group(0)[:200]})"}
+    error = (f"expected the step to fail with /{pattern}/, but it "
+             + ("succeeded" if result["success"] else "failed for another reason"))
+    return {**result, "success": False, "error": error}
+
+
 def run_svt_test(theme: str, name: str) -> None:
     """Run SVT test ``<theme>_<name>`` and assert that its step passed."""
     tc = TEST_CASES[f"{theme}_{name}"]
@@ -137,6 +154,10 @@ def run_svt_test(theme: str, name: str) -> None:
             pass
     logger = TestLogger(tc["title"], tc["id"])
     result = _run_step(theme, tc)
+    if "expect_failure" in tc and not result.get("skipped"):
+        result = _expect_failure(tc["expect_failure"], result)
+    if theme == "discovery_mechanism_selection":
+        record_result(f"{theme}_{name}", result)
     if result.get("skipped"):
         _report(theme, svt_report_func.make_item({
             "id": tc["id"], "name": tc["title"], "status": "Skipped",
