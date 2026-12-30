@@ -831,6 +831,18 @@ The `validate` tests run on their own (`validate` is excluded from `verify` of a
 | 70134 | `ORCH_FVT_IPV6_E026` | `test_engine_semantic_validation` | `ipv6_ib` | `ipoib`, `functional` | Validation engine dispatches L2 correctly. |
 | 70135 | `ORCH_FVT_IPV6_E027` | `test_engine_schema_rejects_invalid` | `ipv6_ib` | `ipoib`, `functional` | Validation engine L1 rejects invalid input. |
 
+### Dual-stack additional subnets (`multi_subnet`)
+
+`test_multi_subnet_dual_stack.py` covers TC-FVT-052 (ER-ORCH-013 FR-11.1, AC-013): validation of the IPv6 fields of `additional_subnets` and the per-node address in the node configuration, SMD and CoreDNS. It needs no cluster and no multi-subnet hardware; the run on a multi-subnet cluster is TC-FVT-053.
+
+| Order | TC ID | Test | Suite | Markers | Validation |
+|---:|---|---|---|---|---|
+| 70201 | `ORCH_FVT_IPV6_E050` | `test_node_ipv6_in_subnet_prefix` | `multi_subnet` | `functional` | Node configuration, SMD and CoreDNS show the node address of an additional subnet. |
+| 70202 | `ORCH_FVT_IPV6_E051` | `test_admin_ipv6_outside_subnet_prefix_rejected` | `multi_subnet` | `functional` | ADMIN_IPV6 outside the prefix of its subnet fails naming node, address and prefix. |
+| 70203 | `ORCH_FVT_IPV6_E052` | `test_overlapping_prefixes_rejected` | `multi_subnet` | `functional` | Two additional entries with the same prefix fail naming both entries. |
+| 70204 | `ORCH_FVT_IPV6_E053` | `test_node_without_subnet_prefix_rejected` | `multi_subnet` | `functional` | A dual-stack node in an entry without ipv6_subnet fails naming entry and node. |
+| 70205 | `ORCH_FVT_IPV6_E054` | `test_ipv6_in_ipv4_only_rejected` | `multi_subnet` | `functional` | IPv6 fields of an additional subnet fail in ipv4-only naming the field. |
+
 ## Cleanup test cases
 
 These cases execute the explicitly selected full cleanup and verify each component against the configured deletion or preservation policy.

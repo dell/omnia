@@ -692,6 +692,32 @@ def pxe_mapping_admin_ipv6_outside_prefix_msg(
     )
 
 
+def pxe_mapping_additional_ipv6_outside_prefix_msg(
+    value: str, row: int, hostname: str, admin_ipv4: str, label: str, prefix: str
+) -> str:
+    """Return an ADMIN_IPV6 outside the IPv6 prefix of its own additional subnet."""
+    return (
+        f"orchestrator_config: ADMIN_IPV6 '{value}' of node '{hostname}' at "
+        f"mapping row {row} is not within the IPv6 prefix {prefix} of its "
+        f"subnet ({label}, ADMIN_IPV4 {admin_ipv4})."
+    )
+
+
+def pxe_mapping_additional_ipv6_prefix_missing_msg(
+    nodes: list[tuple[int, str, str, str]]
+) -> str:
+    """Return an error listing dual-stack nodes whose subnet entry has no IPv6 prefix."""
+    listed = ", ".join(
+        f"row {row} ({hostname}, ADMIN_IPV4 {ipv4}, {label})"
+        for row, hostname, ipv4, label in nodes
+    )
+    return (
+        "orchestrator_config: admin_addr_mode is 'dual-stack' but the subnet "
+        f"entry of these nodes has no ipv6_subnet and ipv6_netmask_bits: {listed}; "
+        "set the IPv6 prefix of the entry for the node segment."
+    )
+
+
 def pxe_mapping_admin_ipv6_equals_oim_msg(
     value: str, row: int, oim_ipv6: str
 ) -> str:
@@ -703,11 +729,13 @@ def pxe_mapping_admin_ipv6_equals_oim_msg(
     )
 
 
-def pxe_mapping_admin_ipv6_equals_router_msg(value: str, row: int) -> str:
-    """Return an ADMIN_IPV6 that collides with the admin ipv6_router."""
+def pxe_mapping_admin_ipv6_equals_router_msg(
+    value: str, row: int, source: str = "admin_network.ipv6_router"
+) -> str:
+    """Return an ADMIN_IPV6 that collides with the subnet ipv6_router."""
     return (
         f"orchestrator_config: ADMIN_IPV6 '{value}' at mapping row {row} "
-        "equals admin_network.ipv6_router; the node needs its own address."
+        f"equals {source}; the node needs its own address."
     )
 
 
@@ -876,6 +904,46 @@ def network_spec_oim_ipv6_outside_prefix_msg(
     return (
         f"network_spec: primary_oim_admin_ipv6 '{oim_ipv6}' is not within "
         f"the admin IPv6 prefix {prefix}."
+    )
+
+
+def network_spec_additional_ipv6_pair_msg(
+    label: str, missing: str, present: str
+) -> str:
+    """Return the error for an additional-subnet IPv6 field given without its pair."""
+    return (
+        f"network_spec: {label}.{missing} is required when {label}.{present} "
+        "is set."
+    )
+
+
+def network_spec_additional_ipv6_overlap_msg(
+    label: str, prefix: str, other_label: str, other_prefix: str
+) -> str:
+    """Return the error for an additional IPv6 prefix that overlaps another prefix."""
+    return (
+        f"network_spec: {label}.ipv6_subnet prefix {prefix} overlaps "
+        f"{other_label} ({other_prefix}); IPv6 prefixes must not overlap."
+    )
+
+
+def network_spec_additional_ipv6_router_invalid_msg(
+    label: str, value: str, prefix: str
+) -> str:
+    """Return the error for an additional-subnet ipv6_router outside its prefix."""
+    return (
+        f"network_spec: {label}.ipv6_router '{value}' must be a link-local "
+        f"address or a global unicast or unique-local address inside {prefix}."
+    )
+
+
+def network_spec_additional_ipv6_router_equals_oim_msg(
+    label: str, value: str
+) -> str:
+    """Return the error for an additional-subnet ipv6_router equal to the OIM IPv6."""
+    return (
+        f"network_spec: {label}.ipv6_router '{value}' equals "
+        "primary_oim_admin_ipv6; the router must be a separate host."
     )
 
 

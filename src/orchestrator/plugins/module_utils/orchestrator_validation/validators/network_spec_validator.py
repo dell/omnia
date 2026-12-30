@@ -53,6 +53,8 @@ def is_valid_ipv6(address: Any) -> bool:
 
 GLOBAL_UNICAST = ipaddress.IPv6Network("2000::/3")
 UNIQUE_LOCAL = ipaddress.IPv6Network("fc00::/7")
+PODMAN_IPV6_PREFIX = ipaddress.IPv6Network("fd00:88::/64")
+ADDITIONAL_IPV6_FIELDS = ("ipv6_subnet", "ipv6_netmask_bits", "ipv6_router")
 
 
 def is_global_or_ula(address: Any) -> bool:
@@ -206,7 +208,130 @@ def _validate_additional_subnets(
             configured_networks.append((subnet_label, additional_network))
         if additional_range:
             configured_ranges.append((subnet_label, additional_range))
+    _validate_additional_ipv6(admin_config, label, errors, logger)
     return configured_networks, configured_ranges
+
+
+def _ipv6_prefix(subnet: Any, bits: Any) -> ipaddress.IPv6Network | None:
+    """Return the IPv6 prefix of a subnet/bits pair, or None when unusable."""
+    try:
+        return ipaddress.IPv6Network(f"{subnet}/{bits}", strict=False)
+    except (TypeError, ValueError):
+        return None
+
+
+def _validate_additional_ipv6_router(
+    router: str,
+    oim_ipv6: str,
+    prefix: ipaddress.IPv6Network,
+    label: str,
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Validate the ipv6_router of one additional subnet against its own prefix."""
+    try:
+        address = ipaddress.IPv6Address(router)
+    except ValueError:
+        record_error(
+            errors, logger,
+            msg.network_spec_additional_ipv6_router_invalid_msg(label, router, str(prefix)),
+        )
+        return
+    if oim_ipv6 and is_valid_ipv6(oim_ipv6) and address == ipaddress.IPv6Address(oim_ipv6):
+        record_error(
+            errors, logger,
+            msg.network_spec_additional_ipv6_router_equals_oim_msg(label, router),
+        )
+        return
+    if address.is_link_local:
+        return
+    if not is_global_or_ula(router) or address not in prefix:
+        record_error(
+            errors, logger,
+            msg.network_spec_additional_ipv6_router_invalid_msg(label, router, str(prefix)),
+        )
+
+
+def _validate_additional_ipv6(
+    admin_config: dict[str, Any],
+    label: str,
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Validate the optional IPv6 fields of every additional subnet entry (FR-11.1).
+
+    In dual-stack, ``ipv6_subnet`` and ``ipv6_netmask_bits`` go together, the
+    prefix is global unicast or unique-local and overlaps neither the admin
+    prefix, another additional prefix nor the reserved Podman prefix, and
+    ``ipv6_router`` is link-local or inside the prefix. In ipv4-only (or absent)
+    any non-empty IPv6 field is rejected.
+    """
+    entries = admin_config.get("additional_subnets", [])
+    if not isinstance(entries, list):
+        return
+    is_dual_stack = str(admin_config.get("admin_addr_mode", "") or "").strip() == "dual-stack"
+    oim_ipv6 = str(admin_config.get("primary_oim_admin_ipv6", "") or "").strip()
+    seen: list[tuple[str, ipaddress.IPv6Network]] = [
+        (f"{label} Podman reserved prefix", PODMAN_IPV6_PREFIX)
+    ]
+    admin_prefix = _ipv6_prefix(
+        admin_config.get("ipv6_subnet"), admin_config.get("ipv6_netmask_bits")
+    )
+    if is_dual_stack and admin_prefix:
+        seen.append((f"{label}.ipv6_subnet", admin_prefix))
+
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            continue
+        entry_label = f"{label}.additional_subnets[{index}]"
+        values = {
+            name: str(entry.get(name, "") or "").strip()
+            for name in ADDITIONAL_IPV6_FIELDS
+        }
+        if not any(values.values()):
+            continue
+        if not is_dual_stack:
+            for name, value in values.items():
+                if value:
+                    record_error(
+                        errors, logger,
+                        msg.network_spec_ipv6_fields_in_ipv4_only_msg(f"{entry_label}.{name}"),
+                    )
+            continue
+
+        subnet, bits, router = (values[name] for name in ADDITIONAL_IPV6_FIELDS)
+        if not subnet or not bits:
+            missing, present = (
+                ("ipv6_subnet", "ipv6_netmask_bits" if bits else "ipv6_router")
+                if not subnet
+                else ("ipv6_netmask_bits", "ipv6_subnet")
+            )
+            record_error(
+                errors, logger,
+                msg.network_spec_additional_ipv6_pair_msg(entry_label, missing, present),
+            )
+            continue
+        if not is_global_or_ula(subnet):
+            record_error(
+                errors, logger,
+                msg.network_spec_ipv6_not_global_or_ula_msg(f"{entry_label}.ipv6_subnet", subnet),
+            )
+        prefix = _ipv6_prefix(subnet, bits)
+        if prefix is None:
+            continue
+        for other_label, other_prefix in seen:
+            if prefix.overlaps(other_prefix):
+                record_error(
+                    errors, logger,
+                    msg.network_spec_additional_ipv6_overlap_msg(
+                        entry_label, str(prefix), other_label, str(other_prefix)
+                    ),
+                )
+        seen.append((f"{entry_label}.ipv6_subnet", prefix))
+        if router:
+            _validate_additional_ipv6_router(
+                router, oim_ipv6, prefix, entry_label, errors, logger
+            )
 
 
 def _ranges_overlap(first: AddressRange, second: AddressRange) -> bool:
