@@ -146,6 +146,7 @@ _LEGACY_VAR_PATHS = {
     "repo_manager_output_path": (_IBM, ("repo_manager_output_path",)),
     "s3_provider": (_IBM, ("s3_configurations", "provider")),
     "s3_endpoint_url": (_IBM, ("s3_configurations", "endpoint_url")),
+    "s3_ca_cert_path": (_IBM, ("s3_configurations", "ca_cert_path")),
     "build_image_max_parallel": (_IBM, ("build_image", "max_parallel")),
     "build_image_build_timeout": (_IBM, ("build_image", "build_timeout")),
     "build_image_force_rebuild": (_IBM, ("build_image", "force_rebuild")),

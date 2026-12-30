@@ -43,6 +43,10 @@ and unchanged.
 | `IMGBM_UT_165`–`169` | `test_external_contract_live_source.py` | V022 is decided by the live file: it skips when every repository host is this OIM and runs for another server, a pinned host, `REQUIRE_EXTERNAL_REPO=1` or a file without hosts |
 | `IMGBM_UT_170`–`173` | `test_external_hosts.py` | A repository host is this OIM by name, address or an alias that resolves to it; other and unresolvable names are external; slow DNS is cut off |
 | `IMGBM_UT_174`–`180` | `test_oim_image_pinning.py` | MinIO, registry and Image Thrillhouse pulled by tag+digest: quadlet `Image=` lines, check/pull/re-tag order (run with a fake podman), registry and MinIO restart rule, an already running MinIO with a tag-only quadlet pinned and restarted once, Thrillhouse digest equal to every catalog, local-image digest gate |
+| `IMGBM_UT_276`–`278` | `test_oim_image_pinning.py` | Image Thrillhouse built from the pinned upstream commit (#194): full commit id equal on both architectures, released pull and source build mutually exclusive, clone `HEAD` and image revision label verified |
+| `IMGBM_UT_279`–`297` | `test_powerscale_tls.py` | PowerScale TLS: shared helper copies identical, https-only endpoint parsing, verification against real local TLS servers (CA-only bundle, wrong CA/SAN, TLS 1.3-only, no iPXE cipher, RSA-PSS, ECDSA, DNS warning, CA expiry), schema and L2 validator |
+| `IMGBM_UT_298`–`307` | `test_powerscale_build_integration.py` | `powerscale_trust` role install/removal and fail-closed run, per-architecture CA mounts, CA baked and asserted in the initramfs, image cache key, verified `s3cfg`, reachability check, prepare order, `build_status.yml` CA identity, cleanup |
+| `IMGBM_UT_308`–`309` | `test_input_validation_schema.py` | PowerScale requires `ca_cert_path` and rejects plain HTTP |
 
 The runner resolves each ID from the test file, class, and method portion of
 the pytest node ID and displays it in the summary and generated reports.
