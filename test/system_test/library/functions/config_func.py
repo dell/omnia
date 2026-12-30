@@ -28,6 +28,7 @@ generator (the rest of the suite's file stays exactly as it was):
 """
 
 import os
+import re
 from typing import Any, Callable, Dict, List
 
 import yaml
@@ -118,10 +119,12 @@ def load_svt_config(theme: str) -> Dict[str, Any]:
                     "enable_fg_cross_br", "enable_fg_airgap"):
         if fg_gate in data:
             _require_bool(data[fg_gate], fg_gate, path)
-    unknown_keys = sorted(set(data) - {*CONFIG_KEYS, theme})
+    values = THEMES[theme].get("config_values") or {}
+    unknown_keys = sorted(set(data) - {*CONFIG_KEYS, theme, *values})
     if unknown_keys:
         raise ConfigError(CONFIG_MSGS["unknown_key"].format(
-            path=path, names=", ".join(unknown_keys), known=", ".join((*CONFIG_KEYS, theme))))
+            path=path, names=", ".join(unknown_keys),
+            known=", ".join((*CONFIG_KEYS, *values, theme))))
     cleanup_block, cleanup_path = _cleanup_source(data, path)
     nfs_block = cleanup_block.get(NFS_CLEANUP_KEY) or {}
     unknown = sorted(set(cleanup_block) - set(CLEANUP_FLAGS) - {NFS_CLEANUP_KEY})
@@ -149,10 +152,53 @@ def load_svt_config(theme: str) -> Dict[str, Any]:
             "enable_fg_scale": bool(data.get("enable_fg_scale", False)),
             "enable_fg_cross_br": bool(data.get("enable_fg_cross_br", False)),
             "enable_fg_airgap": bool(data.get("enable_fg_airgap", False)),
+            **_load_config_values(values, data, path),
             "nfs": _load_nfs_block(theme, nfs_block, cleanup_path),
             "stages": _load_stages_block(theme, data.get("stages") or {}, path),
             "report": _load_report_block(data.get("report") or {}, path),
             **_load_theme_settings(theme, data.get(theme), path)}
+
+
+def _load_config_values(spec: Dict[str, str], data: Dict[str, Any], path: str) -> Dict[str, Any]:
+    """Return the theme's extra top-level keys of its test_config, checked by kind.
+
+    Kinds: ``bool`` (default false), ``list`` (comma separated or list, default empty),
+    ``float`` (default 0), ``text`` and ``choice:a,b`` (default: the first choice).
+    """
+    out: Dict[str, Any] = {}
+    for key, kind in spec.items():
+        value = data.get(key)
+        if kind == "bool":
+            out[key] = _require_bool(False if value is None else value, key, path)
+        elif kind == "list":
+            out[key] = _load_list(value, key, path)
+        elif kind == "float":
+            try:
+                out[key] = float(0 if value in (None, "") else value)
+            except (TypeError, ValueError) as exc:
+                raise ConfigError(CONFIG_MSGS["not_bool"].format(
+                    path=path, where=key, value=value)) from exc
+        else:
+            out[key] = _check_setting("text" if kind == "text" else kind,
+                                      "" if value is None else value, key, path)
+            if kind.startswith("choice:") and out[key] == "":
+                out[key] = kind.split(":", 1)[1].split(",")[0]
+    return out
+
+
+def _load_list(value: Any, where: str, path: str) -> List[str]:
+    """Return ``value`` (a comma separated text or a list) as a list of alphanumeric items."""
+    if value in (None, ""):
+        return []
+    items = value if isinstance(value, list) else str(value).split(",")
+    items = [str(item).strip() for item in items if str(item).strip()]
+    bad = [item for item in items
+           if not re.sub(r"[_=.]", "", item).isalnum()]
+    if bad:
+        raise ConfigError(CONFIG_MSGS["invalid_choice"].format(
+            path=path, where=where, value=", ".join(bad),
+            choices="alphanumeric items (letters, digits, _, . and = only)"))
+    return items
 
 
 def _cleanup_source(data: Dict[str, Any], path: str):

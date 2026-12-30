@@ -1,0 +1,120 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# =============================================================================
+# discovery_mechanism_selection_test_config.yml
+# =============================================================================
+# Settings of the SVT theme discovery_mechanism_selection (test plan TEST-DISC-MECH-SEL
+# v2.2.0): Discovery to Orchestrator handoff for OME, OMRS and iDRAC (Magellan), XNAME
+# consumption, previous-release compatibility, scale and status consistency.
+#
+# Plan case to stage (test plan IDs of TEST-DISC-MECH-SEL v2.2.0):
+#   TC-001 tc_sys_disc_ome_orchestrator_handoff      handoff_ome
+#   TC-002 tc_sys_disc_omrs_orchestrator_handoff     handoff_omrs (+ registration, pxe_boot)
+#   TC-003 tc_sys_disc_idrac_orchestrator_handoff    handoff_idrac
+#   TC-004 tc_sys_disc_mechanism_switching           mechanism_switching
+#   TC-005 tc_sys_disc_xname_e2e_registration        xname_e2e (+ pxe_boot)
+#   TC-006 tc_sys_disc_ome_xname_backward_compat     ome_xname_compat
+#   TC-007 tc_sys_disc_ome_xname_location_data       ome_xname_location
+#   TC-008 tc_sys_disc_previous_release_compat       previous_release_compat
+#   TC-009 tc_sys_disc_ome_scale                     scale_ome
+#   TC-010 tc_sys_disc_idrac_scale                   scale_idrac
+#   TC-011 tc_sys_disc_status_consistency            status_consistency
+#   Plan 1.4 (dependencies to verify before testing) preflight
+#
+# Run one stage at a time, for example:
+#   ./setup_env.sh --configure --theme discovery_mechanism_selection
+#   ./run_validation.sh svt_discovery_mechanism_selection preflight
+#   ./run_validation.sh svt_discovery_mechanism_selection handoff_omrs
+# Every stage changes lab inputs (inventory, staged mapping, the Discovery test_config.yml)
+# and puts them back in its last step, even after a failure.
+#
+# A flag that is false skips its cases. A skipped case is "not evidenced" (plan 5.2): it is
+# never a pass and never a waiver. Credentials are never written here.
+# =============================================================================
+
+# Stage the Discovery mapping to the Orchestrator input (this theme always does).
+use_discovery_mapping: true
+
+# =============================================================================
+# WHAT THE LAB HAS (one flag per environment of the plan)
+# =============================================================================
+ome_available: true                # TC-001, TC-006
+omrs_available: false              # TC-002 (needs a real OMRS; see omrs_evidence)
+idrac_available: false             # TC-003, TC-005 (iDRACs or a Redfish simulator)
+all_mechanisms_available: false    # TC-004, TC-011 success cases
+registration_enabled: false        # TC-005, TC-006: Orchestrator provision on a live SMD
+                                   # with an empty identity store (it registers the nodes)
+omrs_registration_enabled: false   # TC-002 extended: prepare + provision the OMRS nodes in SMD
+                                   # (needs an empty identity store, like registration_enabled)
+pxeboot_enabled: false             # after a registration: PXE boot the nodes (reboots them through
+                                   # their BMCs) and verify every applicable pxeboot suite
+ome_location_data_available: false # TC-007: OME devices with Aisle/Rack/Slot data
+previous_release_available: false  # TC-008: previous_release_dir below is filled
+status_failure_cases: false        # TC-011 failure cases (wrong console address per mechanism)
+ome_scale_500_ready: false         # TC-009: the OME holds 500 managed servers right now
+ome_scale_2000_ready: false        # TC-009: the OME holds 2,000 managed servers right now
+idrac_scale_500_ready: false       # TC-010: 500 iDRACs or a simulator answer on the RANGEs
+idrac_scale_2000_ready: false      # TC-010: 2,000 iDRACs or a simulator answer on the RANGEs
+
+# Evidence source per mechanism: real | simulator | mock. A mock OMRS does not count for
+# TC-002 (recorded as not evidenced); simulators are accepted for scale, TC-003 and TC-005.
+ome_evidence: real
+omrs_evidence: real
+idrac_evidence: real
+
+# =============================================================================
+# SCENARIO DATA
+# =============================================================================
+# Comma separated SERVICE_TAGs: only these nodes are staged to the Orchestrator (Discovery
+# still reads everything the console reports). Empty: every node. Leave empty for scale runs.
+node_service_tags: ""
+
+# Comma separated FUNCTIONAL_GROUP_NAME=GROUP_NAME items: the operator's GROUP_NAME review.
+# Discovery writes grp0 on every row and the Orchestrator rejects one GROUP_NAME shared by
+# different roles. Empty: GROUP_NAME is left as Discovery wrote it.
+group_name_assignments: ""
+
+# Comma separated SERVICE_TAG=IP items: the admin addresses the nodes PXE boot on, when they
+# differ from what the console or the iDRAC reports (the operator's review of the mapping).
+admin_ip_assignments: ""
+
+# TC-007: the XNAMEs the OME location data must produce (comma separated), for example
+# x1003c4s1b5n0 for Aisle=3, Rack=12, Slot=5 (FR-6.1: x<1000+row>c<rack mod 8>s<rack div 8>b<slot>n0).
+# Confirm the OME attribute mapping with the Discovery owner first (plan TC-007 step 1).
+ome_expected_xnames: ""
+
+# TC-008: folder with the previous-release (Omnia 2.3.0) discovery_config.yml (only ome_ip, no
+# discovery_mechanism), discovery_credentials.yml (OME only) and .discovery_credentials_key.
+previous_release_dir: ""
+
+# TC-009: previous-release OME Discovery duration on the same inventory, seconds (0: not
+# known, the 110 percent check is then not evidenced).
+ome_baseline_seconds_500: 0
+ome_baseline_seconds_2000: 0
+
+# =============================================================================
+# THEME SETTINGS  (written into test/discovery/test_config.yml by --configure)
+# =============================================================================
+discovery_mechanism_selection:
+  # Mechanism of the Discovery FVT before a stage selects its own: "ome", "omrs" or "magellan".
+  discovery_mechanism: "ome"
+
+# =============================================================================
+# REPORT
+# =============================================================================
+report:
+  report_path: ""
+  report_name: ""
+  run_id: ""

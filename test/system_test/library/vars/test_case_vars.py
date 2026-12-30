@@ -32,6 +32,8 @@ catalog_build (order 2000+): generated from the plan of the current run
 (catalog_vars.catalog_test_cases), one stage per catalog.
 """
 
+from typing import Any, Dict, List, Tuple
+
 from .catalog_vars import CATALOG_PLAN, catalog_test_cases
 
 _BS = "build_stream"
@@ -765,5 +767,306 @@ TEST_CASES = {
         "step": (_TEL, ("deploy", "verify")),
     },
 }
+
+# =========================================================================
+# THEME: discovery_mechanism_selection  (TEST-DISC-MECH-SEL v2.2.0)
+# =========================================================================
+# One block per plan test case (TC-001 .. TC-011) plus the section 1.4 preflight. Every
+# step is one FVT step, one omnia.sh run or one local assertion of selection_func.py.
+# "skip_unless" names a bool of the theme's test_config: a skipped case is "not evidenced"
+# (plan 5.2). Each stage ends with an "always" step that puts the lab inputs back.
+_DISC = "discovery"
+_SEL = "discovery_mechanism_selection"
+_EXEC = (_DISC, ("execute", "exec"))
+_VERIFY = (_DISC, ("execute", "verify"))
+_VERIFY_MAGELLAN = _VERIFY  # the selected mechanism chooses the Magellan tests (no magellan marker)
+_STAGE = ("svt", ("pxe_use_discovery_mapping_nodes",))
+_PRECHECK = (_ORCH, ("precheck", "exec"))
+_PRECHECK_VERIFY = (_ORCH, ("precheck", "verify", "--suite", "inputs"))
+_PREPARE = (_ORCH, ("prepare", "exec"))
+_PREPARE_VERIFY = (_ORCH, ("prepare", "verify", "--suite", "openchami"))
+_PROVISION = (_ORCH, ("provision", "exec"))
+_PXEBOOT = (_ORCH, ("pxeboot", "exec"))
+_PXEBOOT_VERIFY = (_ORCH, ("pxeboot", "verify"))
+_PROVISION_VERIFY = (_ORCH, ("provision", "verify", "--suite", "openchami"))
+_DUPLICATE_RE = r"Duplicate XNAME values found in PXE mapping file: x\d+c\d+s\d+b\d+n0"
+_ANY_FAILURE_RE = r"(?s).+"
+_DMS: List[Tuple[str, str, str, Dict[str, Any]]] = []
+
+
+def _local(action: str, *args: str) -> Dict[str, Any]:
+    return {"step": ("svt", (action, *args))}
+
+
+def _case(stage: str, name: str, title: str, spec: Dict[str, Any], gate: str = "") -> None:
+    """Append one SVT case (its id and order follow the call order)."""
+    _DMS.append((stage, name, title, {**spec, **({"skip_unless": gate} if gate else {})}))
+
+
+def _restore(stage: str, gate: str = "") -> None:
+    _case(stage, f"{stage}_restore", "Restore the lab inputs changed by this stage",
+          {**_local("disc_restore_inputs"), "always": True}, gate)
+
+
+def _handoff(stage: str, prefix: str, tc: str, mech: str, label: str, gate: str, *,
+             inventory: str = "", xname: Tuple[str, ...] = (), marker: bool = False) -> None:
+    """Discovery with ``mech``, status/header/secret checks, staging and Orchestrator validation."""
+    _case(stage, f"{prefix}_set", f"{tc}: select discovery_mechanism={label}",
+          _local("pxe_set_discovery_mechanism", mech), gate)
+    if inventory:
+        _case(stage, f"{prefix}_inventory", f"{tc}: admin_inventory.csv ({inventory})",
+              _local("disc_prepare_inventory", inventory), gate)
+    _case(stage, f"{prefix}_exec", f"{tc}: run Discovery with {label}", {"step": _EXEC}, gate)
+    _case(stage, f"{prefix}_verify", f"{tc}: Discovery output verification",
+          {"step": _VERIFY_MAGELLAN if marker else _VERIFY}, gate)
+    _case(stage, f"{prefix}_status", f"{tc}: status records {label} and success",
+          _local("disc_check_status", mech, "success"), gate)
+    _case(stage, f"{prefix}_header", f"{tc}: header is the canonical one plus XNAME (FR-5.1)",
+          _local("disc_check_header"), gate)
+    if xname:
+        _case(stage, f"{prefix}_xname", f"{tc}: XNAME values ({' '.join(xname)})",
+              _local("disc_check_xname", *xname), gate)
+    _case(stage, f"{prefix}_secrets", f"{tc}: no credentials or tokens in logs or status",
+          _local("disc_check_no_secrets"), gate)
+    _case(stage, f"{prefix}_prompt", f"{tc}: no credential prompt occurred",
+          _local("svt_assert_no_prompt", f"{prefix}_exec"), gate)
+    _case(stage, f"{prefix}_stage", f"{tc}: stage the mapping to the Orchestrator",
+          {"step": _STAGE}, gate)
+    _case(stage, f"{prefix}_validate", f"{tc}: Orchestrator validation of the staged mapping",
+          {"step": _PRECHECK}, gate)
+    _case(stage, f"{prefix}_inputs", f"{tc}: Orchestrator accepts the mapping inputs",
+          {"step": _PRECHECK_VERIFY}, gate)
+    _case(stage, f"{prefix}_evidence", f"{tc}: collect evidence",
+          _local("svt_collect_evidence", prefix), gate)
+
+
+def _registration(stage: str, prefix: str, tc: str, what: str,
+                  gate: str = "registration_enabled") -> None:
+    """Deploy the Orchestrator (prepare), register the nodes (provision), check the SMD records.
+
+    The run deploys OpenCHAMI itself and needs an empty identity store (plan TC-005);
+    the nodes are booted by the separate ``pxe_boot`` stage.
+    """
+    _case(stage, f"{prefix}_prepare", f"{tc}: Orchestrator prepare (deploys OpenCHAMI: SMD, BSS, "
+          "CoreDHCP, CoreDNS)", {"step": _PREPARE}, gate)
+    _case(stage, f"{prefix}_prepare_ok", f"{tc}: OpenCHAMI is deployed and healthy",
+          {"step": _PREPARE_VERIFY}, gate)
+    _case(stage, f"{prefix}_register", f"{tc}: Orchestrator node registration ({what})",
+          {"step": _PROVISION}, gate)
+    _case(stage, f"{prefix}_smd", f"{tc}: SMD node records show the XNAMEs ({what})",
+          {"step": _PROVISION_VERIFY}, gate)
+    _case(stage, f"{prefix}_baseline", f"{tc}: the registered state is the restore point of "
+          "this stage", _local("orch_rebaseline"), gate)
+    _case(stage, f"{prefix}_registered_evidence", f"{tc}: collect the registered state",
+          _local("svt_collect_evidence", f"{prefix}_registered"), gate)
+
+
+# ---- preflight: plan 1.4, the dependencies to verify before testing
+_case("preflight", "preflight_build", "Preflight: record the commit of the build under test",
+      _local("disc_record_build"))
+_case("preflight", "preflight_xname", "Preflight: the build's Orchestrator accepts XNAMEs, "
+      "allocates 2,000 sequential ones and rejects duplicates", _local("disc_preflight_xname"))
+
+# ---- Tier 1
+_handoff("handoff_ome", "ome", "TC-001", "ome", "ome", "ome_available")
+_restore("handoff_ome", "ome_available")
+_case("handoff_omrs", "omrs_real", "TC-002: only a real OMRS counts (a mock is not evidenced)",
+      _local("svt_evidence_gate", "omrs"), "omrs_available")
+_handoff("handoff_omrs", "omrs", "TC-002", "omrs", "omrs", "omrs_available")
+_registration("handoff_omrs", "omrs_smd", "TC-002 (extended)", "OMRS nodes, sequential XNAMEs",
+              "omrs_registration_enabled")
+_restore("handoff_omrs", "omrs_available")
+_handoff("handoff_idrac", "idrac", "TC-003", "magellan", "idrac", "idrac_available",
+         inventory="location", xname=("populated",), marker=True)
+_restore("handoff_idrac", "idrac_available")
+for _prefix, _mech, _label in (("switch_ome", "ome", "ome"), ("switch_omrs", "omrs", "omrs"),
+                               ("switch_idrac", "magellan", "idrac")):
+    _handoff("mechanism_switching", _prefix, "TC-004", _mech, _label, "all_mechanisms_available",
+             inventory="location" if _mech == "magellan" else "")
+_restore("mechanism_switching", "all_mechanisms_available")
+
+# ---- Tier 2
+# TC-005: location XNAMEs and SMD registration, sequential fallback, duplicate rejection
+_handoff("xname_e2e", "loc", "TC-005 (location)", "magellan", "idrac", "idrac_available",
+         inventory="location", marker=True,
+         xname=("populated", "x1002c1s1b3n0", "x1002c7s255b255n0"))
+_case("xname_e2e", "loc_filled", "TC-005: the XNAMEs Discovery wrote are kept by the Orchestrator",
+      _local("orch_check_filled", "preserved"), "idrac_available")
+_registration("xname_e2e", "loc", "TC-005", "location XNAMEs")
+_handoff("xname_e2e", "seq", "TC-005 (no location)", "magellan", "idrac", "idrac_available",
+         inventory="no_location", xname=("empty",))
+_case("xname_e2e", "seq_filled", "TC-005: empty XNAME cells filled sequentially (chassis 0-7), unique",
+      _local("orch_check_filled", "sequential"), "idrac_available")
+_case("xname_e2e", "dup_set", "TC-005 (duplicates): select discovery_mechanism=idrac",
+      _local("pxe_set_discovery_mechanism", "magellan"), "idrac_available")
+_case("xname_e2e", "dup_inventory", "TC-005 (duplicates): inventory with duplicate ROW/RACK/USLOT",
+      _local("disc_prepare_inventory", "duplicates"), "idrac_available")
+# The product's Discovery rejects duplicate locations itself (before any mapping exists).
+_case("xname_e2e", "dup_discovery_rejects", "TC-005 (duplicates): Discovery rejects the duplicate "
+      "location in the inventory", {"step": _EXEC, "expect_failure": r"duplicate USLOT"},
+      "idrac_available")
+_case("xname_e2e", "dup_inventory_ok", "TC-005 (duplicates): valid location inventory again",
+      _local("disc_prepare_inventory", "location"), "idrac_available")
+_case("xname_e2e", "dup_exec", "TC-005 (duplicates): run Discovery", {"step": _EXEC},
+      "idrac_available")
+_case("xname_e2e", "dup_stage", "TC-005 (duplicates): stage the mapping", {"step": _STAGE},
+      "idrac_available")
+# Operator edit between Discovery and the Orchestrator: the only way a duplicate gets there.
+_case("xname_e2e", "dup_edit", "TC-005 (duplicates): the operator gives two nodes the same XNAME",
+      _local("orch_duplicate_staged_xname"), "idrac_available")
+_case("xname_e2e", "dup_snapshot", "TC-005 (duplicates): checksum of the staged mapping",
+      _local("orch_snapshot_staged"), "idrac_available")
+_case("xname_e2e", "dup_reject", "TC-005 (duplicates): Orchestrator validation rejects the "
+      "mapping naming the duplicated XNAME", {"step": _PRECHECK, "expect_failure": _DUPLICATE_RE},
+      "idrac_available")
+_case("xname_e2e", "dup_unchanged", "TC-005 (duplicates): the mapping file is not modified",
+      _local("orch_assert_staged_unchanged"), "idrac_available")
+_case("xname_e2e", "dup_evidence", "TC-005: collect evidence",
+      _local("svt_collect_evidence", "tc005_duplicates"), "idrac_available")
+_restore("xname_e2e", "idrac_available")
+# TC-006: OME without location data
+_handoff("ome_xname_compat", "ome_xname", "TC-006", "ome", "ome", "ome_available",
+         xname=("empty",))
+_case("ome_xname_compat", "ome_xname_filled", "TC-006: empty XNAME cells filled sequentially "
+      "(chassis 0-7)", _local("orch_check_filled", "sequential"), "ome_available")
+_registration("ome_xname_compat", "ome_xname", "TC-006", "sequential XNAMEs")
+_restore("ome_xname_compat", "ome_available")
+# TC-007: OME with location data
+_handoff("ome_xname_location", "ome_loc", "TC-007", "ome", "ome", "ome_location_data_available",
+         xname=("configured",))
+_case("ome_xname_location", "ome_loc_kept", "TC-007: Orchestrator keeps the populated XNAMEs "
+      "and fills the empty ones", _local("orch_check_filled", "preserved"),
+      "ome_location_data_available")
+_restore("ome_xname_location", "ome_location_data_available")
+
+# ---- Tier 3
+# TC-008: previous-release inputs, Discovery run without a discovery_mechanism override
+_case("previous_release_compat", "prev_inputs", "TC-008: previous-release discovery_config.yml "
+      "(only ome_ip) and OME-only credential file", _local("disc_use_previous_release"),
+      "previous_release_available")
+_case("previous_release_compat", "prev_run", "TC-008: run Discovery as the previous release did "
+      "(no discovery_mechanism given)", {"run": ("-r", "discovery")}, "previous_release_available")
+for _name, _title, _spec in (
+        ("prev_status", "TC-008: the default mechanism is ome", _local("disc_check_status", "ome",
+                                                                      "success")),
+        ("prev_header", "TC-008: previous outputs plus the XNAME column (FR-5.1)",
+         _local("disc_check_header")),
+        ("prev_xname", "TC-008: XNAME cells empty for OME without location data",
+         _local("disc_check_xname", "mixed")),
+        ("prev_prompt", "TC-008: no OMRS or iDRAC credential prompt",
+         _local("svt_assert_no_prompt", "prev_run")),
+        ("prev_secrets", "TC-008: no credentials or tokens in logs or status",
+         _local("disc_check_no_secrets")),
+        ("prev_stage", "TC-008: stage the mapping to the Orchestrator", {"step": _STAGE}),
+        ("prev_validate", "TC-008: Orchestrator validation", {"step": _PRECHECK}),
+        ("prev_inputs_ok", "TC-008: Orchestrator accepts the mapping inputs",
+         {"step": _PRECHECK_VERIFY}),
+        ("prev_evidence", "TC-008: collect evidence", _local("svt_collect_evidence", "tc008"))):
+    _case("previous_release_compat", _name, _title, _spec, "previous_release_available")
+_case("previous_release_compat", "prev_restore_inputs", "TC-008: restore the lab Discovery inputs",
+      {**_local("disc_restore_previous_release"), "always": True}, "previous_release_available")
+_restore("previous_release_compat", "previous_release_available")
+# TC-009 OME scale and TC-010 iDRAC scale: 500 and 2,000 nodes
+for _count in (500, 2000):
+    _gate, _tag = f"ome_scale_{_count}_ready", f"scale_ome_{_count}"
+    _case("scale_ome", f"{_tag}_set", f"TC-009: select discovery_mechanism=ome ({_count} nodes)",
+          _local("pxe_set_discovery_mechanism", "ome"), _gate)
+    _case("scale_ome", f"{_tag}_exec", f"TC-009: Discovery with {_count} nodes", {"step": _EXEC},
+          _gate)
+    _case("scale_ome", f"{_tag}_time", f"TC-009: {_count} nodes within 600 seconds",
+          _local("svt_assert_duration", f"{_tag}_exec", "600"), _gate)
+    _case("scale_ome", f"{_tag}_baseline", f"TC-009: {_count} nodes at most 110 percent of the "
+          "previous-release baseline", _local("svt_assert_duration", f"{_tag}_exec",
+                                              f"rel:ome_baseline_seconds_{_count}:1.10"), _gate)
+    _case("scale_ome", f"{_tag}_verify", f"TC-009: Discovery output verification",
+          {"step": _VERIFY}, _gate)
+    _case("scale_ome", f"{_tag}_rows", f"TC-009: all {_count} nodes in the mapping and the status",
+          _local("disc_check_rows", str(_count)), _gate)
+    _case("scale_ome", f"{_tag}_status", "TC-009: status records success and the server count",
+          _local("disc_check_status", "ome", "success"), _gate)
+    _case("scale_ome", f"{_tag}_stage", "TC-009: stage the mapping", {"step": _STAGE}, _gate)
+    _case("scale_ome", f"{_tag}_validate", "TC-009: Orchestrator validation",
+          {"step": _PRECHECK}, _gate)
+    _case("scale_ome", f"{_tag}_orch_time", f"TC-009: Orchestrator validation within 120 seconds "
+          f"({_count} nodes)", _local("svt_assert_duration", f"{_tag}_validate", "120"), _gate)
+    _case("scale_ome", f"{_tag}_evidence", "TC-009: collect evidence",
+          _local("svt_collect_evidence", _tag), _gate)
+_restore("scale_ome")
+_case("scale_idrac", "scale_idrac_workers", "TC-010: Discovery collection uses a bounded worker "
+      "pool", _local("disc_check_bounded_concurrency"))
+_case("scale_idrac", "scale_idrac_report", "TC-010: report generation time at 500 and 2,000 "
+      "servers (2,000 under 4x the 500 time)", _local("disc_report_scaling"))
+for _count in (500, 2000):
+    _gate, _tag = f"idrac_scale_{_count}_ready", f"scale_idrac_{_count}"
+    _case("scale_idrac", f"{_tag}_set", f"TC-010: select discovery_mechanism=idrac ({_count})",
+          _local("pxe_set_discovery_mechanism", "magellan"), _gate)
+    _case("scale_idrac", f"{_tag}_inventory", f"TC-010: admin_inventory.csv with {_count} "
+          "service tags and IP ranges", _local("disc_prepare_inventory", f"scale:{_count}"), _gate)
+    _case("scale_idrac", f"{_tag}_exec", f"TC-010: Discovery with {_count} iDRACs",
+          {"step": _EXEC}, _gate)
+    _case("scale_idrac", f"{_tag}_verify", "TC-010: Discovery output verification",
+          {"step": _VERIFY_MAGELLAN}, _gate)
+    _case("scale_idrac", f"{_tag}_rows", f"TC-010: all {_count} nodes in the mapping and the status",
+          _local("disc_check_rows", str(_count)), _gate)
+    _case("scale_idrac", f"{_tag}_stage", "TC-010: stage the mapping", {"step": _STAGE}, _gate)
+    _case("scale_idrac", f"{_tag}_validate", "TC-010: Orchestrator validation",
+          {"step": _PRECHECK}, _gate)
+    _case("scale_idrac", f"{_tag}_orch_time", f"TC-010: Orchestrator validation within 120 "
+          f"seconds ({_count} nodes)", _local("svt_assert_duration", f"{_tag}_validate", "120"),
+          _gate)
+    _case("scale_idrac", f"{_tag}_xnames", f"TC-010: every XNAME generated and valid "
+          f"({_count} nodes)", _local("orch_check_filled", "sequential"), _gate)
+    _case("scale_idrac", f"{_tag}_evidence", "TC-010: collect evidence",
+          _local("svt_collect_evidence", _tag), _gate)
+    _restore("scale_idrac", _gate)
+# PXE boot: continues from the nodes an earlier stage registered (reboots them through their BMCs)
+_case("pxe_boot", "pxe_boot_exec", "PXE boot the registered nodes (Orchestrator pxeboot phase)",
+      {"step": _PXEBOOT}, "pxeboot_enabled")
+_case("pxe_boot", "pxe_boot_verify", "Every applicable pxeboot suite verifies the booted nodes",
+      {"step": _PXEBOOT_VERIFY}, "pxeboot_enabled")
+_case("pxe_boot", "pxe_boot_evidence", "Collect the booted state",
+      _local("svt_collect_evidence", "pxe_boot"), "pxeboot_enabled")
+# TC-011: success and failure status of the three mechanisms
+for _mech, _label in (("ome", "ome"), ("omrs", "omrs"), ("magellan", "idrac")):
+    _case("status_consistency", f"status_ok_{_label}_set", f"TC-011: select {_label}",
+          _local("pxe_set_discovery_mechanism", _mech), "all_mechanisms_available")
+    if _mech == "magellan":
+        _case("status_consistency", "status_ok_idrac_inventory", "TC-011: admin inventory",
+              _local("disc_prepare_inventory", "location"), "all_mechanisms_available")
+    _case("status_consistency", f"status_ok_{_label}_exec", f"TC-011: Discovery with {_label}",
+          {"step": _EXEC}, "all_mechanisms_available")
+    _case("status_consistency", f"status_ok_{_label}_check", f"TC-011: {_label} status records the "
+          "mechanism, success, mapping path and server count, no secrets",
+          _local("disc_check_status", _mech, "success"), "all_mechanisms_available")
+    _case("status_consistency", f"status_ok_{_label}_evidence", "TC-011: collect the status",
+          _local("svt_collect_evidence", f"status_ok_{_label}"), "all_mechanisms_available")
+_case("status_consistency", "status_ok_contract", "TC-011: the success status contract is "
+      "identical across mechanisms", _local("svt_check_contract", "success", "status_ok_ome",
+                                           "status_ok_omrs", "status_ok_idrac"),
+      "all_mechanisms_available")
+_restore("status_consistency", "all_mechanisms_available")
+for _mech, _label in (("ome", "ome"), ("omrs", "omrs"), ("magellan", "idrac")):
+    _case("status_consistency", f"status_fail_{_label}_break", f"TC-011: break {_label} "
+          "(unreachable address)", _local("disc_break_config", _mech), "status_failure_cases")
+    _case("status_consistency", f"status_fail_{_label}_set", f"TC-011: select {_label}",
+          _local("pxe_set_discovery_mechanism", _mech), "status_failure_cases")
+    _case("status_consistency", f"status_fail_{_label}_exec", f"TC-011: Discovery with {_label} "
+          "fails", {"step": _EXEC, "expect_failure": _ANY_FAILURE_RE}, "status_failure_cases")
+    _case("status_consistency", f"status_fail_{_label}_check", f"TC-011: {_label} status records "
+          "the mechanism, failed, the failed task and the reason, no secrets",
+          _local("disc_check_status", _mech, "failed"), "status_failure_cases")
+    _case("status_consistency", f"status_fail_{_label}_evidence", "TC-011: collect the status",
+          _local("svt_collect_evidence", f"status_fail_{_label}"), "status_failure_cases")
+    _case("status_consistency", f"status_fail_{_label}_restore", f"TC-011: restore the lab "
+          "inputs", {**_local("disc_restore_inputs"), "always": True}, "status_failure_cases")
+_case("status_consistency", "status_fail_contract", "TC-011: the failure status contract is "
+      "identical across mechanisms", _local("svt_check_contract", "failed", "status_fail_ome",
+                                           "status_fail_omrs", "status_fail_idrac"),
+      "status_failure_cases")
+
+TEST_CASES.update({
+    f"{_SEL}_{_name}": {"id": f"SVT_DISC_MECH_SEL_{_index:03d}", "order": 5000 + 10 * _index,
+                        "stage": _stage, "title": _title, **_spec}
+    for _index, (_stage, _name, _title, _spec) in enumerate(_DMS, 1)})
 # ------------------------------------------------------ theme catalog_build
 TEST_CASES.update(catalog_test_cases(CATALOG_PLAN))

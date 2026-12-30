@@ -661,6 +661,117 @@ THEMES: Dict[str, Dict] = {
             "tel_external_oim_project_name": "external_oim_project_name",
         },
     },
+    # =========================================================================
+    # THEME: discovery_mechanism_selection  (TEST-DISC-MECH-SEL v1.1.0)
+    # =========================================================================
+    # Cross-domain black-box tests of the Discovery → Orchestrator handoff
+    # across all three discovery mechanisms (OME, OMRS, iDRAC/Magellan),
+    # XNAME production and consumption, backward compatibility, and scale.
+    # Source requirements: GH-5995 (ER-DISC-002) and GH-5996 (ER-DISC-003).
+    "discovery_mechanism_selection": {
+        "title": "Discovery Mechanism Selection (OME / OMRS / iDRAC)",
+        "description": "Cross-domain handoff: Discovery produces mappings with each "
+                       "mechanism, Orchestrator validates and consumes them. Covers "
+                       "mechanism switching, XNAME production and consumption, "
+                       "previous-release compatibility, scale and status consistency.",
+        "profile": "discovery_mechanism_selection",
+        "cleanup_steps": CLEANUP_STEPS,
+        "nfs_shares": {},
+        "fvt_domains": ("discovery", "orchestrator"),
+        "credential_domains": ("discovery", "orchestrator"),
+        "run_domains": ("discovery",),
+        "creds_suite": "build_stream",
+        "creds_suites": {"discovery": "discovery"},
+        "cleanup_requires": {},
+        "cleanup_when_deployed": ("discovery",),
+        "stages": (
+            "preflight",
+            "handoff_ome", "handoff_omrs", "handoff_idrac", "mechanism_switching",
+            "xname_e2e", "ome_xname_compat", "ome_xname_location",
+            "previous_release_compat", "scale_ome", "scale_idrac", "status_consistency",
+            "pxe_boot",
+        ),
+        # preflight is hard: without the build's Orchestrator XNAME support every
+        # XNAME-dependent case is blocked (RISK-005). The cases are independent otherwise.
+        "soft_stages": (
+            "handoff_ome", "handoff_omrs", "handoff_idrac", "mechanism_switching",
+            "xname_e2e", "ome_xname_compat", "ome_xname_location",
+            "previous_release_compat", "scale_ome", "scale_idrac", "status_consistency",
+            "pxe_boot",
+        ),
+        "stage_info": {
+            "preflight": (
+                "Preflight: cross-domain dependencies (plan 1.4)",
+                "Build commit recorded; the build's Orchestrator accepts Discovery XNAMEs, "
+                "allocates 2,000 sequential XNAMEs (chassis 0-7) and rejects duplicates"),
+            "handoff_ome": (
+                "TC-001: OME Discovery to Orchestrator handoff",
+                "Status, canonical header plus XNAME, no secrets, Orchestrator validation"),
+            "handoff_omrs": (
+                "TC-002: OMRS Discovery to Orchestrator handoff",
+                "Same contract as OME; only OMRS credentials, no OME prompt"),
+            "handoff_idrac": (
+                "TC-003: iDRAC (Magellan) Discovery to Orchestrator handoff",
+                "Admin inventory with location data, XNAMEs populated, Orchestrator validation"),
+            "mechanism_switching": (
+                "TC-004: Mechanism switching (OME, OMRS, iDRAC)",
+                "Three runs on one project; each mapping validated by the Orchestrator and "
+                "each status records its mechanism"),
+            "xname_e2e": (
+                "TC-005: End-to-end XNAME verification",
+                "Location XNAMEs, boundary values, SMD registration, sequential fallback and "
+                "duplicate rejection with the mapping left unmodified"),
+            "ome_xname_compat": (
+                "TC-006: OME with XNAME column (backward compatibility)",
+                "Empty XNAME cells filled sequentially by the Orchestrator and registered"),
+            "ome_xname_location": (
+                "TC-007: OME with populated XNAMEs from location data",
+                "OME Aisle/Rack/Slot reduced to XNAMEs, accepted by the Orchestrator"),
+            "previous_release_compat": (
+                "TC-008: Previous-release OME-only configuration",
+                "Omnia 2.3.0 inputs run unchanged, default mechanism ome, XNAME column added"),
+            "scale_ome": (
+                "TC-009: OME scale (500 and 2,000 nodes)",
+                "At most 600 s, at most 110 percent of the baseline, Orchestrator validation "
+                "within 120 s, all nodes mapped"),
+            "scale_idrac": (
+                "TC-010: iDRAC scale (500 and 2,000 nodes)",
+                "Bounded concurrency, report generation time, all XNAMEs valid, Orchestrator "
+                "validation within 120 s"),
+            "pxe_boot": (
+                "PXE boot of the registered nodes (continues TC-002 / TC-005)",
+                "The Orchestrator pxeboot phase boots the nodes registered by an earlier stage "
+                "(through their BMCs); every applicable pxeboot suite verifies them"),
+            "status_consistency": (
+                "TC-011: Cross-mechanism status consistency",
+                "Success and failure status of all three mechanisms share one contract and "
+                "hold no secrets"),
+        },
+        "state_probe": None,
+        # Extra top-level keys of <theme>_test_config.yml: key -> kind (bool, list, float,
+        # text, choice:a,b). The bool keys gate test cases through their "skip_unless"; a
+        # skipped case is "not evidenced" (plan 5.2), never a pass.
+        "config_values": {
+            "ome_available": "bool", "omrs_available": "bool", "idrac_available": "bool",
+            "all_mechanisms_available": "bool", "registration_enabled": "bool",
+            "ome_location_data_available": "bool", "status_failure_cases": "bool",
+            "previous_release_available": "bool", "omrs_registration_enabled": "bool",
+            "pxeboot_enabled": "bool",
+            "ome_scale_500_ready": "bool", "ome_scale_2000_ready": "bool",
+            "idrac_scale_500_ready": "bool", "idrac_scale_2000_ready": "bool",
+            "node_service_tags": "list", "group_name_assignments": "list",
+            "admin_ip_assignments": "list",
+            "ome_expected_xnames": "list", "previous_release_dir": "text",
+            "ome_baseline_seconds_500": "float", "ome_baseline_seconds_2000": "float",
+            "ome_evidence": "choice:real,simulator,mock",
+            "omrs_evidence": "choice:real,simulator,mock",
+            "idrac_evidence": "choice:real,simulator,mock",
+        },
+        "fvt_settings": {
+            "discovery_mechanism": ("discovery", "", "discovery_mechanism",
+                                    "choice:ome,omrs,magellan"),
+        },
+    },
 }
 # Sections every theme has (title, description); the theme stages come from
 # THEMES[theme]["stage_info"]. In the report, cleanup and install (run by
