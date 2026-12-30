@@ -109,6 +109,14 @@
             msg: "{{ provision_prune_boot_config_rescue_msg }}"
           no_log: false
 
+    # PowerScale boot store: prove that iPXE, the images and PowerScale agree on
+    # the PowerScale CA before any Boot Service configuration points nodes at it.
+    - name: Verify the PowerScale boot store trust chain
+      ansible.builtin.include_role:
+        name: orchestrator_common
+        tasks_from: verify_powerscale_boot_store.yml
+      when: fg_publish_boot | default(true) | bool
+
     - name: Configure boot-service boot params for each functional group
       ansible.builtin.include_tasks: configure_boot_svc.yml
       loop: "{{ target_functional_groups | map(attribute='name') | list }}"

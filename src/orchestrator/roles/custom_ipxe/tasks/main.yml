@@ -27,6 +27,56 @@
       './omnia.sh -s') so the root exists to embed in iPXE, then re-run.
   when: not _ipxe_ca_stat.stat.exists
 
+# --- Boot store trust anchors (PowerScale) -----------------------------------
+- name: Stat the PowerScale boot store CA bundle
+  ansible.builtin.stat:
+    path: "{{ ipxe_boot_store_ca_file }}"
+    checksum_algorithm: sha256
+  register: _ipxe_bs_stat
+
+- name: Read the PowerScale boot store CA bundle
+  ansible.builtin.slurp:
+    src: "{{ ipxe_boot_store_ca_file }}"
+  register: _ipxe_bs_slurp
+  when: _ipxe_bs_stat.stat.exists
+
+- name: Split the PowerScale boot store CA bundle into one certificate per file
+  ansible.builtin.set_fact:
+    _ipxe_bs_pems: >-
+      {{ (_ipxe_bs_slurp.content | b64decode)
+         | regex_findall('-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+?-----END CERTIFICATE-----')
+         if _ipxe_bs_stat.stat.exists else [] }}
+
+- name: Fail when the PowerScale boot store CA bundle holds no certificate
+  ansible.builtin.fail:
+    msg: >-
+      {{ ipxe_boot_store_ca_file }} exists but holds no PEM certificate. Re-run
+      image_build_manager (it verifies and rewrites the PowerScale CA bundle).
+  when:
+    - _ipxe_bs_stat.stat.exists
+    - _ipxe_bs_pems | length == 0
+
+- name: Compute the SHA-256 fingerprint of each PowerScale boot store CA
+  ansible.builtin.command:
+    argv: [openssl, x509, -noout, -sha256, -fingerprint]
+    stdin: "{{ item }}"
+  loop: "{{ _ipxe_bs_pems }}"
+  loop_control:
+    label: "boot store CA {{ ansible_loop.index }}"
+    extended: true
+  register: _ipxe_bs_fp_raw
+  changed_when: false
+
+- name: Set the boot store CA fingerprint facts
+  ansible.builtin.set_fact:
+    _ipxe_extra_fps: >-
+      {{ _ipxe_bs_fp_raw.results | default([])
+         | map(attribute='stdout') | map('split', '=') | map('last')
+         | map('replace', ':', '') | map('lower') | list }}
+    _ipxe_extra_ca_names: >-
+      {{ range(1, (_ipxe_bs_pems | length) + 1)
+         | map('string') | map('regex_replace', '^(.*)$', 'boot-store-ca-\1.crt') | list }}
+
 - name: Ensure the iPXE build and release directories exist
   ansible.builtin.file:
     path: "{{ item }}"
@@ -70,7 +120,7 @@
     quiet: true
   when: ipxe_offline_tarball | length > 0
 
-- name: Compute desired build fingerprint (root CA + iPXE version + binaries repo/commit/image)
+- name: Compute desired build fingerprint (root CA + iPXE version + binaries repo/commit/image + boot store CA)
   ansible.builtin.set_fact:
     _ipxe_fingerprint: >-
       {{ (_ipxe_ca_stat.stat.checksum
@@ -78,7 +128,8 @@
           ~ '|' ~ ipxe_binaries_repo
           ~ '|' ~ ipxe_binaries_commit
           ~ '|' ~ ipxe_build_image
-          ~ '|' ~ (_ipxe_offline_stat.stat.checksum | default('')))
+          ~ '|' ~ (_ipxe_offline_stat.stat.checksum | default(''))
+          ~ '|boot_store:' ~ (_ipxe_bs_stat.stat.checksum | default('')))
          | hash('sha1') }}
 
 - name: Check that all expected iPXE binaries are already staged
@@ -173,13 +224,24 @@
         remote_src: true
         mode: "0644"
 
+    # PowerScale boot store CA(s): one certificate per file, appended to
+    # IPXE_TRUST_CA after the cluster root (public certificates only).
+    - name: Stage the PowerScale boot store CA certificates into the clone
+      ansible.builtin.copy:
+        content: "{{ item.0 }}\n"
+        dest: "{{ ipxe_binaries_clone_dir }}/{{ item.1 }}"
+        mode: "0644"
+      loop: "{{ _ipxe_bs_pems | zip(_ipxe_extra_ca_names) | list }}"
+      loop_control:
+        label: "{{ item.1 }}"
+
     - name: Run the ipxe-binaries Hydrunfile build (IPXE_TRUST_CA embeds our CA)
       ansible.builtin.command:
         cmd: >-
           podman run --rm
           --network host
           -e IPXE_VERSION={{ ipxe_version | quote }}
-          -e IPXE_TRUST_CA=/work/ca.crt
+          -e IPXE_TRUST_CA={{ (['/work/ca.crt'] + (_ipxe_extra_ca_names | map('regex_replace', '^', '/work/') | list)) | join(',') | quote }}
           -v {{ ipxe_binaries_clone_dir }}:/work:Z
           -w /work
           {{ ipxe_build_image }}

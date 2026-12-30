@@ -20,6 +20,10 @@ Every binary of the served set is checked by format:
 
 * ``.efi``: not compressed. The SHA-256 fingerprint of the root CA must be
   embedded and the built-in ``ca.ipxe.org`` cross-certificate source must be gone.
+* Extra trust anchors (``--extra-fp``, the PowerScale boot store CA when
+  PowerScale serves kernel and initramfs) must be embedded in every TLS-capable
+  image as well, so a release built before the boot store CA was configured
+  (or with another CA) is rejected.
 * ``.kpxe`` (BIOS): the payload is compressed with raw LZMA (lc=2, lp=0, pb=0,
   see iPXE ``util/zbin.c``). It is decompressed and the fingerprint searched
   there. The policy is strict: every BIOS image must embed the current root.
@@ -70,22 +74,30 @@ def kpxe_payloads(data):
             yield out
 
 
-def check_efi(data, fingerprint):
+def _missing_extra(blobs, extra):
+    """Error naming the extra trust anchors absent from every blob, or None."""
+    missing = [fp.hex()[:16] for fp in extra if not any(fp in blob for blob in blobs)]
+    if missing:
+        return "boot store CA fingerprint(s) not embedded: " + ", ".join(missing)
+    return None
+
+
+def check_efi(data, fingerprint, extra=()):
     """Return an error string, or None when the EFI binary is trusted."""
     if fingerprint not in data:
         return "cluster root CA fingerprint is not embedded"
     if CROSS_CERT_HOST in data:
         return "cross-signed certificate source (ca.ipxe.org) is still enabled"
-    return None
+    return _missing_extra([data], extra)
 
 
-def check_kpxe(data, fingerprint, name=""):
+def check_kpxe(data, fingerprint, name="", extra=()):
     """Return an error string, or None when the BIOS binary is trusted."""
     payloads = list(kpxe_payloads(data))
     if not payloads:
         return "payload cannot be decompressed, so its trust anchor cannot be verified"
     if any(fingerprint in payload for payload in payloads):
-        return None
+        return _missing_extra(payloads, extra)
     if name not in NON_TLS_BIOS:
         return "the current cluster root CA is not embedded"
     if not any(NON_TLS_BIOS[name] in payload for payload in payloads):
@@ -95,7 +107,7 @@ def check_kpxe(data, fingerprint, name=""):
     return None
 
 
-def verify(directory, names, fingerprint):
+def verify(directory, names, fingerprint, extra=()):
     """Check every named file; return a list of (name, error or None)."""
     results = []
     for name in names:
@@ -105,9 +117,9 @@ def verify(directory, names, fingerprint):
             continue
         data = path.read_bytes()
         if name.endswith(".efi"):
-            results.append((name, check_efi(data, fingerprint)))
+            results.append((name, check_efi(data, fingerprint, extra)))
         elif name.endswith((".kpxe", ".pxe")):
-            results.append((name, check_kpxe(data, fingerprint, name)))
+            results.append((name, check_kpxe(data, fingerprint, name, extra)))
         else:
             results.append((name, f"unsupported binary type: {name}"))
     return results
@@ -117,16 +129,19 @@ def main():
     """Command-line entry point."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root-fp", required=True, help="lowercase hex SHA-256 of the root CA")
+    parser.add_argument("--extra-fp", action="append", default=[],
+                        help="lowercase hex SHA-256 of an additional required trust anchor (repeatable)")
     parser.add_argument("--dir", required=True, help="directory holding the binaries")
     parser.add_argument("files", nargs="+")
     args = parser.parse_args()
     try:
         fingerprint = bytes.fromhex(args.root_fp)
+        extra = [bytes.fromhex(value) for value in args.extra_fp]
     except ValueError:
-        print("invalid --root-fp", file=sys.stderr)
+        print("invalid --root-fp or --extra-fp", file=sys.stderr)
         return 2
     failed = False
-    for name, error in verify(args.dir, args.files, fingerprint):
+    for name, error in verify(args.dir, args.files, fingerprint, extra):
         print(f"{name}: {'OK' if error is None else 'FAIL - ' + error}")
         failed = failed or error is not None
     return 1 if failed else 0
