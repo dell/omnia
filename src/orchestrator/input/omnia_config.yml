@@ -215,20 +215,28 @@ slurm_cluster:
 # - pod_external_ip_ranges: (Mandatory) The named address pools that the MetalLB Loadbalancer uses to assign
 # External IPs to K8s services. One MetalLB IPAddressPool is created per entry, and every pool is listed in the
 # L2Advertisement (flat) or the BGPAdvertisement (multi-subnet).
-#   name:        (Mandatory) Unique pool name; lowercase letters, digits and '-' (a Kubernetes object name).
+#   name:        (Mandatory) The network of network_spec.yml the addresses of the pool are taken from:
+#                admin_network (the primary admin subnet or one of its additional subnets), pod_external, or
+#                a network of your own that you declare in network_spec.yml (see the comment there). The name
+#                must be declared in network_spec.yml, otherwise input validation fails, and every address
+#                of the pool must lie inside that network. ib_network cannot be used. There is one pool per
+#                network. Lowercase letters, digits and '_', starting with a letter and not ending with
+#                '_'; the MetalLB pool is created with each '_'
+#                written as '-' (admin_network becomes admin-network), and that is the name a service puts in
+#                the annotation metallb.io/address-pool to ask for the pool.
 #   auto_assign: (Optional) true or false. Default true for the first pool and false for the other pools.
 #                A pool with auto_assign false is used only by services that request it by name.
 #   addresses:   (Mandatory) A non-empty list of IPv4 ranges or CIDRs, for example "10.11.0.100-10.11.0.150" or
 #                "10.11.0.0/24". Entries must not overlap each other, a node, a DHCP range, the virtual IP,
 #                the pod or the service network.
 # Make sure the addresses are not assigned to any node in the cluster.
-# By default every address must sit inside the admin network of network_spec.yml (the primary admin subnet
-# or one of its additional subnets). To use another network, declare the optional pod_external network in
-# network_spec.yml and give addresses inside it. Addresses inside neither network are rejected.
-# Flat (one subnet, kube-vip): the addresses must sit inside the control-plane subnet.
+# Flat (one subnet, kube-vip): the addresses must sit inside the control-plane subnet; the pool is named
+# admin_network.
 # Multi-subnet (BGP): the addresses must sit outside every node subnet and be routable from every rack,
-# for example "10.50.10.0/25"; each service address is advertised as its own /32 route.
-
+# for example "10.50.10.0/25" declared in network_spec.yml as pod_external. Name the pool pod_external;
+# each service address is advertised as its own /32 route, so the fabric (the ToR switches) must route it.
+# A pool named admin_network lies inside a node subnet; validation currently only warns about it, and hosts
+# of that subnet that are not Kubernetes nodes get no answer when they ask for the address.
 
 service_k8s_cluster:
   - cluster_name: service_cluster
@@ -246,7 +254,7 @@ service_k8s_cluster:
     enable_k8s_ha: true
     virtual_ip_address: "172.16.107.1"
     pod_external_ip_ranges:
-      - name: "admin"
+      - name: "admin_network"
         auto_assign: true
         addresses:
           - "172.16.107.170-172.16.107.200"

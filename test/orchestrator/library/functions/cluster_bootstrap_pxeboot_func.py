@@ -402,6 +402,12 @@ def check_whole_rack_failure_post_evidence(host) -> dict[str, Any]:
         if not rows:
             reason = "No Kubernetes nodes are mapped"
             return runtime_result(True, reason, [("Reason", reason)], skipped=True)
+        if not is_haproxy_endpoint_mode(rows, context.get("network_spec") or {}):
+            reason = (
+                "TC-FVT-032 applies to multi-rack (multi-subnet) clusters only; "
+                "skipped on flat clusters"
+            )
+            return runtime_result(True, reason, [("Reason", reason)], skipped=True)
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
 

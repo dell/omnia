@@ -169,7 +169,12 @@ def _run_validation(
         {
             "cluster_name": "test_cluster",
             "deployment": True,
-            "pod_external_ip_ranges": [{"name": "pool", "addresses": [external_range]}],
+            "pod_external_ip_ranges": [
+                {
+                    "name": "pod_external" if pod_external else "admin_network",
+                    "addresses": [external_range],
+                }
+            ],
             "k8s_service_addresses": service_cidr,
             "k8s_pod_network_cidr": pod_cidr,
         }

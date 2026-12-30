@@ -310,6 +310,17 @@ create_runtime_directories() {
 
     # Logs and outputs may contain node identities; keep them owner/group only.
     chmod 0750 "$output_dir" "$runtime_log_dir" "$ansible_log_dir"
+    # Ansible playbook logs may contain sensitive task output (CWE-532). Ansible appends
+    # to an existing log_path file and keeps its mode, so pre-create every phase log_path
+    # (top-level and playbooks/*/ansible.cfg) before the chmod.
+    local log_file
+    while IFS= read -r log_file; do
+        if [[ "$log_file" == "${ansible_log_dir}/"* && ! -e "$log_file" ]]; then
+            install -m 0640 /dev/null "$log_file"
+        fi
+    done < <(sed -n 's/^log_path[[:space:]]*=[[:space:]]*//p' \
+        "$SCRIPT_DIR"/ansible.cfg "$SCRIPT_DIR"/playbooks/ansible.cfg "$SCRIPT_DIR"/playbooks/*/ansible.cfg 2>/dev/null)
+    find "$ansible_log_dir" -maxdepth 1 -type f -name '*.log*' -exec chmod 0640 {} +
 }
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -29,6 +29,7 @@ from omnia_auto import run_on_host
 from ..vars.pxeboot_vars import (
     KUBERNETES_TEST_IMAGE_DEFAULT,
     PXEBOOT_COMMANDS,
+    RECOVERY_POLL_SECONDS,
 )
 from ._kubernetes_helpers import SPEAKER_LABEL, is_haproxy_endpoint_mode
 from ._metallb_lb_helpers import temporary_lb_service
@@ -829,6 +830,39 @@ def check_metallb_bgp_daemonset_scoping(host) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+# Time a restored speaker gets to restart its pods and re-establish BGP.
+SPEAKER_RECOVERY_TIMEOUT_SECONDS = 180
+
+
+def _speaker_recovered(host, control, node: str) -> bool:
+    """True when ``node`` runs a Running speaker and FRR pod whose BGP sessions are all Established."""
+    pods = remote_json(host, control, PXEBOOT_COMMANDS["metallb_pods"]).get("items", [])
+    on_node = [
+        p["metadata"]["name"] for p in pods
+        if p.get("spec", {}).get("nodeName") == node and p.get("status", {}).get("phase") == "Running"
+    ]
+    frr = next((n for n in on_node if n.startswith("frr-k8s-daemon-")), "")
+    if not frr or not any(n.startswith("speaker-") for n in on_node):
+        return False
+    peers = remote_json(host, control, PXEBOOT_COMMANDS["metallb_frr_bgp_summary"] % frr)
+    states = [v.get("state") for v in peers.get("ipv4Unicast", {}).get("peers", {}).values()]
+    return bool(states) and all(s == "Established" for s in states)
+
+
+def _wait_speaker_recovered(host, control, node: str) -> bool:
+    """Poll until the restored speaker is back with Established sessions, or time out."""
+    deadline = time.monotonic() + SPEAKER_RECOVERY_TIMEOUT_SECONDS
+    while True:
+        try:
+            if _speaker_recovered(host, control, node):
+                return True
+        except (OSError, RuntimeError, TypeError, ValueError, KeyError):
+            pass  # pods are restarting; kubectl exec can fail until FRR is up
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(RECOVERY_POLL_SECONDS)
+
+
 def check_metallb_bgp_speaker_removal(host) -> Dict[str, Any]:
     """TC-FVT-035: removing a speaker label removes only that speaker.
 
@@ -925,6 +959,14 @@ def check_metallb_bgp_speaker_removal(host) -> Dict[str, Any]:
         fields.append(("Label restored", "yes" if restored else "FAILED"))
         if not restored:
             failures.append(f"Could not restore speaker label on {target_speaker}")
+        elif _wait_speaker_recovered(host, control, target_speaker):
+            fields.append(("Speaker recovered after restore", "yes (BGP Established)"))
+        else:
+            fields.append(("Speaker recovered after restore", "no"))
+            failures.append(
+                f"Speaker {target_speaker} did not return with Established BGP sessions "
+                f"within {SPEAKER_RECOVERY_TIMEOUT_SECONDS}s after the label was restored"
+            )
 
     # Check for BGPPeers with zero-match selectors
     for peer in peer_items:

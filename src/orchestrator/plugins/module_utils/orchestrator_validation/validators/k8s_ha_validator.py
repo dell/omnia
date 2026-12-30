@@ -36,6 +36,7 @@ from ..messages import orchestrator_messages as msg
 from .functional_group_rules import record_warning
 from .network_spec_validator import record_error
 from .omnia_config_validator import (
+    ExternalEntry,
     external_range_entries,
     AddressRange,
     load_project_yaml,
@@ -349,7 +350,7 @@ def _control_plane_network(
 
 def _validate_vip_conflicts(
     vip: ipaddress.IPv4Address,
-    external_entries: list[tuple[str, Any]],
+    external_entries: list[ExternalEntry],
     mapping_rows: list[dict[str, str]],
     dhcp_ranges: list[AddressRange],
     oim_addresses: dict[str, set[str]],
@@ -385,7 +386,8 @@ def _validate_vip_conflicts(
             msg.ha_vip_dhcp_conflict_msg(vip_text, matching_dhcp),
         )
 
-    for entry_field, external_pool in external_entries:
+    for entry in external_entries:
+        entry_field, external_pool = entry.field, entry.address
         parsed_external = parse_ipv4_range_or_cidr(external_pool)
         if parsed_external and parsed_external[0] <= vip <= parsed_external[1]:
             record_error(
@@ -419,7 +421,7 @@ def _subnet_gateways(input_project_dir: str) -> dict[ipaddress.IPv4Network, ipad
 
 def _validate_subnet_compatibility(
     vip: ipaddress.IPv4Address,
-    external_entries: list[tuple[str, Any]],
+    external_entries: list[ExternalEntry],
     control_plane_network: ipaddress.IPv4Network,
     errors: list[str],
     logger: Logger | None,
@@ -439,7 +441,8 @@ def _validate_subnet_compatibility(
             ),
         )
 
-    for entry_field, external_pool in external_entries:
+    for entry in external_entries:
+        entry_field, external_pool = entry.field, entry.address
         parsed_external = parse_ipv4_range_or_cidr(external_pool)
         if parsed_external and not all(
             address in control_plane_network for address in parsed_external
@@ -526,7 +529,7 @@ def _admin_network_and_bgp(
 
 
 def _validate_bgp_input(
-    external_entries: list[tuple[str, Any]],
+    external_entries: list[ExternalEntry],
     input_project_dir: str,
     mapping_rows: list[dict[str, str]],
     node_subnets: set[ipaddress.IPv4Network],
@@ -545,8 +548,8 @@ def _validate_bgp_input(
         record_error(errors, logger, msg.bgp_input_msg(message))
     for message in bgp_warnings:
         record_warning(logger, msg.bgp_input_msg(message), warnings)
-    for entry_field, external_pool in external_entries:
-        pool = parse_ipv4_range_or_cidr(external_pool)
+    for entry in external_entries:
+        pool = parse_ipv4_range_or_cidr(entry.address)
         if pool is None:
             continue
         overlapping = [
@@ -556,7 +559,7 @@ def _validate_bgp_input(
         ]
         if overlapping:
             record_warning(
-                logger, msg.bgp_pool_node_subnet_msg(str(external_pool), overlapping, entry_field), warnings
+                logger, msg.bgp_pool_node_subnet_msg(str(entry.address), overlapping, entry.field), warnings
             )
 
 

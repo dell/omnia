@@ -53,6 +53,7 @@
     headers:
       Authorization: "Bearer {{ openchami_access_token }}"
   register: smd_components
+  no_log: true
 
 # Build expected nodes from the PXE mapping file's XNAME column (not group
 # names).  The previous code used fg_config 'group' attribute which contains
@@ -99,6 +100,7 @@
     headers:
       Authorization: "Bearer {{ openchami_access_token }}"
   register: bss_boot_configs
+  no_log: true
 
 - name: Build list of functional group names with boot configurations
   ansible.builtin.set_fact:
@@ -187,6 +189,7 @@
     headers:
       Authorization: "Bearer {{ openchami_access_token }}"
   register: smd_ethernet
+  no_log: true
 
 - name: Build expected and registered administrative MAC address lists
   ansible.builtin.set_fact:

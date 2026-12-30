@@ -585,8 +585,20 @@ def _protection_policy() -> list[dict[str, Any]]:
     ]
 
 
+def pool_object_name(network: str) -> str:
+    """Return the Kubernetes object name of the pool of a network.
+
+    The name of a pool is the name of a network of ``network_spec.yml`` (``admin_network``); a
+    Kubernetes name cannot hold ``_``, so the ``IPAddressPool`` is created with each ``_`` written
+    as ``-`` (``admin-network``), which is also what a service puts in ``metallb.io/address-pool``.
+    """
+    return network.replace("_", "-")
+
+
 def normalize_pools(ranges: Iterable[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
-    """Return the external pools as ``{name, addresses, auto_assign}``.
+    """Return the external pools as ``{name, network, addresses, auto_assign}``.
+
+    ``name`` is the Kubernetes object name and ``network`` the name given in ``omnia_config.yml``.
 
     ``pod_external_ip_ranges`` is a list of named pools; ``auto_assign`` defaults to true for the
     first pool and false for the others.
@@ -602,12 +614,13 @@ def normalize_pools(ranges: Iterable[Mapping[str, Any]] | None) -> list[dict[str
         if not isinstance(addresses, list) or not addresses or not all(
                 isinstance(address, str) and address.strip() for address in addresses):
             raise ValueError(f"pod_external_ip_ranges pool '{name}' needs a non-empty list of addresses.")
-        if any(pool["name"] == name for pool in pools):
+        if any(pool["name"] == pool_object_name(name) for pool in pools):
             raise ValueError(f"pod_external_ip_ranges pool name '{name}' is used more than once.")
         auto_assign = entry.get("auto_assign", index == 0)
         if not isinstance(auto_assign, bool):
             raise ValueError(f"pod_external_ip_ranges pool '{name}' has a non-boolean auto_assign.")
-        pools.append({"name": name, "addresses": [a.strip() for a in addresses], "auto_assign": auto_assign})
+        pools.append({"name": pool_object_name(name), "network": name,
+                      "addresses": [a.strip() for a in addresses], "auto_assign": auto_assign})
     return pools
 
 

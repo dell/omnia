@@ -23,6 +23,7 @@ from library.functions import cluster_bootstrap_pxeboot_func as bootstrap
 from library.functions import kubernetes_endpoint_pxeboot_func as endpoint
 from library.functions import kubernetes_pxeboot_func as cluster
 from library.functions import kubernetes_recovery_pxeboot_func as recovery
+from library.functions import metallb_bgp_pxeboot_func as metallb
 from library.vars.pxeboot_vars import (
     KUBERNETES_HAPROXY_CONFIG_SEPARATOR,
     KUBERNETES_LOCAL_ENDPOINT_URL,
@@ -740,3 +741,49 @@ def test_bootstrap_handles_duplicate_node_valueerror(monkeypatch):
     result = bootstrap.check_cluster_bootstrap(None)
     assert not result["success"]
     assert "Multiple" in result["error"]
+
+
+def _speaker_pods(node, phase="Running"):
+    return {"items": [
+        {"metadata": {"name": "speaker-abc"}, "spec": {"nodeName": node}, "status": {"phase": phase}},
+        {"metadata": {"name": "frr-k8s-statuscleaner-x"}, "spec": {"nodeName": node}, "status": {"phase": "Running"}},
+        {"metadata": {"name": "frr-k8s-daemon-xyz"}, "spec": {"nodeName": node}, "status": {"phase": phase}},
+    ]}
+
+
+def _wire_speaker_poll(monkeypatch, responses):
+    """Feed one (pods, bgp summary) pair per poll; no real sleeping."""
+    calls = iter(responses)
+    state = {}
+
+    def fake_json(_host, _control, command):
+        if "frr" in command and "vtysh" in command:
+            return state["bgp"]
+        state["pods"], state["bgp"] = next(calls)
+        return state["pods"]
+
+    monkeypatch.setattr(metallb, "remote_json", fake_json)
+    monkeypatch.setattr(metallb.time, "sleep", lambda _s: None)
+
+
+def test_speaker_removal_waits_until_restored_speaker_is_established(monkeypatch):
+    """ORCH_UT_652: the restore waits for the speaker pods and Established BGP before V931 runs."""
+    node = "10.40.2.114"
+    established = {"ipv4Unicast": {"peers": {"10.40.2.1": {"state": "Established"}}}}
+    _wire_speaker_poll(monkeypatch, [
+        ({"items": []}, {}),
+        (_speaker_pods(node, "Pending"), {}),
+        (_speaker_pods(node), {"ipv4Unicast": {"peers": {"10.40.2.1": {"state": "Active"}}}}),
+        (_speaker_pods(node), established),
+    ])
+    assert metallb._wait_speaker_recovered(None, {}, node)  # pylint: disable=protected-access
+
+
+def test_speaker_removal_reports_speaker_that_never_recovers(monkeypatch):
+    """ORCH_UT_653: a speaker whose session never establishes fails once the timeout passes."""
+    node = "10.40.2.114"
+    clock = iter(range(0, 10_000, 100))
+    monkeypatch.setattr(metallb.time, "monotonic", lambda: next(clock))
+    active = {"ipv4Unicast": {"peers": {"10.40.2.1": {"state": "Active"}}}}
+    _wire_speaker_poll(monkeypatch, [(_speaker_pods(node), active)] * 50)
+    assert not metallb._wait_speaker_recovered(None, {}, node)  # pylint: disable=protected-access

@@ -90,6 +90,8 @@ MARKERS: list[str] = [
     "fg_release_matrix",
     "scale",
     "airgap",
+    "multi_subnet_destructive",
+    "resilience",
 ]
 
 # =====================================================================
