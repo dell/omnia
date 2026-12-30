@@ -259,9 +259,10 @@ def test_control_plane_templates_pass_patches_and_keep_join_contract():
         assert pull < pin < kubelet
     init_flags = r"--apiserver-cert-extra-sans \{\{ kube_vip \}\} \\\n\s+"
     assert re.search(init_flags + re.escape(patches_flag), first)
-    assert ("bash -c \"$JOIN_CMD_CONTENT --node-name ${NODE_NAME} --apiserver-advertise-address "
-            "${NODE_NAME} " + patches_flag + "\"") in join
-    assert "--control-plane --certificate-key [a-f0-9]{64}$'" in join
+    # Join uses a RAM join config; --patches cannot be combined with --config, so the
+    # control-plane JoinConfiguration carries the patches directory instead.
+    assert 'kubeadm join --config "$LOCAL_PATH"' in join and "--patches" not in join
+    assert 'patches:\n              directory: "{{ ' + PATCH_DIR_VAR + ' }}"' in first
     assert "--patches" not in worker and "omnia-kubeadm-pinned-images" not in worker
 
 

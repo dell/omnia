@@ -70,6 +70,29 @@
     cleanup_k8s_nfs_source: "{{ cleanup_k8s_storage_matches[0].source }}"
   tags: k8s
 
+# Resolve pxe_mapping_file_path for the cleanup flow. During provisioning this
+# variable is set by orchestrator_setup, but the standalone cleanup entry point
+# does not include that role. cleanup_local_storage.yml reads the PXE mapping to find the
+# control-plane nodes it can use as the Kubernetes API host; without the path it would
+# have only the configured floating address, which nothing answers in HAProxy mode.
+- name: Load orchestrator configuration for PXE mapping path
+  ansible.builtin.include_vars:
+    file: "{{ hostvars['localhost']['omnia_project_input_dir'] }}/orchestrator_config.yml"
+    name: _cleanup_orch_config
+  when: pxe_mapping_file_path is not defined or pxe_mapping_file_path | length == 0
+  tags: k8s
+
+- name: Resolve PXE mapping file path for cleanup
+  ansible.builtin.set_fact:
+    pxe_mapping_file_path: >-
+      {{ (_cleanup_orch_config.pxe_mapping_file_path | default('')) | ternary(
+          _cleanup_orch_config.pxe_mapping_file_path | default(''),
+          hostvars['localhost']['orchestrator_data_path'] ~ '/input/' ~
+          hostvars['localhost']['project_name'] ~ '/pxe_mapping_file.csv'
+        ) }}
+  when: pxe_mapping_file_path is not defined or pxe_mapping_file_path | length == 0
+  tags: k8s
+
 # Kafka Local Storage Ordering Guard and Teardown
 # Must execute BEFORE unmounting K8s storage or removing shared data
 - name: Kafka Local Storage | Run local storage teardown

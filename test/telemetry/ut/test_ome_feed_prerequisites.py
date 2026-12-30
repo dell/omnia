@@ -545,7 +545,7 @@ def _listing(found=(), missing=(), error=""):
 
 
 def test_topic_listing_is_repeated_for_a_feed_topic_created_late(monkeypatch):
-    """TEL_UT_265: Only the feed topics are listed again, and an error keeps them missing."""
+    """TEL_UT_289: Only the feed topics are listed again, and an error keeps them missing."""
     module = _load_ome_fvt()
     asked = []
 
@@ -586,7 +586,7 @@ def _run_topics_test(monkeypatch, listings):
 
 def test_kafka_topics_test_passes_when_the_feed_topic_appears_after_the_first_listing(
         monkeypatch):
-    """TEL_UT_266: The topic OME creates on its first transfer is not judged by the old listing."""
+    """TEL_UT_290: The topic OME creates on its first transfer is not judged by the old listing."""
     module = _run_topics_test(monkeypatch, [
         _listing(found=["ome.health"], missing=["ome.telemetry"]),
         _listing(found=["ome.telemetry"]),
@@ -596,7 +596,7 @@ def test_kafka_topics_test_passes_when_the_feed_topic_appears_after_the_first_li
 
 
 def test_kafka_topics_test_still_fails_when_the_feed_topic_never_appears(monkeypatch):
-    """TEL_UT_267: The second listing does not hide a topic that is really missing."""
+    """TEL_UT_291: The second listing does not hide a topic that is really missing."""
     module = _run_topics_test(monkeypatch, [
         _listing(found=["ome.health"], missing=["ome.telemetry"]),
         _listing(missing=["ome.telemetry"]),

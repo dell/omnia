@@ -1,0 +1,95 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+---
+# Distribute join files from the active CP to another CP.
+# Called in a loop from main.yml with _tr_dist_cp_ip as the loop variable.
+# All transfers are RAM-to-RAM (tmpfs on both sides).
+
+- name: "Check SSH reachability of {{ _tr_dist_cp_ip }}"
+  ansible.builtin.wait_for:
+    host: "{{ _tr_dist_cp_ip }}"
+    port: 22
+    timeout: "{{ k8s_cp_ssh_timeout }}"
+  register: _tr_dist_probe
+  ignore_errors: true
+
+- name: "Warn when CP is unreachable: {{ _tr_dist_cp_ip }}"
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: CP {{ _tr_dist_cp_ip }} is not reachable on port 22.
+      Skipping join file distribution to this node.
+  when: _tr_dist_probe.failed | default(false)
+
+# Register target CP as dynamic host for Ansible native delegation
+- name: "Register dynamic host for distribution: {{ _tr_dist_cp_ip }}"
+  ansible.builtin.add_host:
+    name: "k8s_dist_cp_{{ _tr_dist_cp_ip | replace('.', '_') }}"
+    ansible_host: "{{ _tr_dist_cp_ip }}"
+    ansible_user: root
+    ansible_port: 22
+    ansible_ssh_private_key_file: "{{ k8s_cp_ssh_key }}"
+    ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+  when: not (_tr_dist_probe.failed | default(false))
+
+- name: "Distribute join files to {{ _tr_dist_cp_ip }}"
+  when: not (_tr_dist_probe.failed | default(false))
+  block:
+    - name: "Create join base directory on {{ _tr_dist_cp_ip }}"
+      ansible.builtin.file:
+        path: "{{ k8s_join_base }}"
+        state: directory
+        mode: "0700"
+        owner: root
+        group: root
+      delegate_to: "k8s_dist_cp_{{ _tr_dist_cp_ip | replace('.', '_') }}"
+
+    - name: "Create per-node join directories on {{ _tr_dist_cp_ip }}"
+      ansible.builtin.file:
+        path: "{{ k8s_join_base }}/{{ item }}"
+        state: directory
+        mode: "0700"
+        owner: root
+        group: root
+      delegate_to: "k8s_dist_cp_{{ _tr_dist_cp_ip | replace('.', '_') }}"
+      loop: "{{ _tr_target_list }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: "Read join files from active CP"
+      ansible.builtin.slurp:
+        src: "{{ k8s_join_base }}/{{ item }}/join.yaml"
+      delegate_to: k8s_active_cp
+      loop: "{{ _tr_target_list }}"
+      loop_control:
+        label: "{{ item }}"
+      register: _tr_join_file_contents
+      no_log: true
+
+    - name: "Write join files to {{ _tr_dist_cp_ip }}"
+      ansible.builtin.copy:
+        content: "{{ item.content | b64decode }}"
+        dest: "{{ k8s_join_base }}/{{ item.item }}/join.yaml"
+        mode: "0600"
+        owner: root
+        group: root
+      delegate_to: "k8s_dist_cp_{{ _tr_dist_cp_ip | replace('.', '_') }}"
+      loop: "{{ _tr_join_file_contents.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      no_log: true
+
+    - name: "Join files distributed to {{ _tr_dist_cp_ip }}"
+      ansible.builtin.debug:
+        msg: "Distributed {{ _tr_target_list | length }} join config(s) to {{ _tr_dist_cp_ip }}"

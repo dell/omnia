@@ -46,7 +46,7 @@ BASE_CLUSTER = {
     "cluster_name": "service",
     "deployment": True,
     "k8s_cni": "calico",
-    "pod_external_ip_range": "192.0.2.0/24",
+    "pod_external_ip_ranges": [{"name": "pool", "addresses": ["192.0.2.0/24"]}],
     "k8s_service_addresses": "10.96.0.0/12",
     "k8s_pod_network_cidr": "10.244.0.0/16",
     "nfs_storage_name": "nfs",

@@ -154,18 +154,19 @@ slurm_cluster:
 # Indicates whether to enable HA for the Kubernetes service node.
 # Set to 'true' to enable, 'false' to disable.
 
+# NOTE: enable_k8s_ha and virtual_ip_address apply only when all control-plane nodes sit in
+# ONE admin subnet (worker nodes may be in other subnets). When the control-plane nodes span
+# more than one admin subnet the orchestrator uses a node-local HAProxy static pod
+# (127.0.0.1:16443) instead, and both values are ignored.
+
 # - virtual_ip_address: (Mandatory on the deployed entry when Kubernetes nodes are mapped)
 # The virtual IP address for the K8s service node setup. It is used by kube-vip
 # even when enable_k8s_ha is false.
 # It must sit in the control-plane subnet, and must not collide with an address
-# assigned to a mapped node, a DHCP range, an OIM address, or pod_external_ip_range.
+# assigned to a mapped node, a DHCP range, an OIM address, or pod_external_ip_ranges.
 
 # - Kubernetes SDN network.K8s_cni (Mandatory) - It can either be "calico" or "flannel".Default value assigned is "calico".
 # While setting up Kubernetes plugin for RoCE NIC, ensure that this value is set to "flannel"
-
-# - pod_external_ip_range: (Mandatory) These addresses will be used by Loadbalancer for assigning External IPs to K8s services
-# Make sure the IP range is not assigned to any node in the cluster.
-# Acceptable formats: "10.11.0.100-10.11.0.150" , "10.11.0.0/16"
 
 # - k8s_service_addresses: Kubernetes internal network for services.This network must be unused in your network infrastructure.
 # Default value is "10.233.0.0/18"
@@ -207,19 +208,40 @@ slurm_cluster:
 
 # - k8s_bootstrap_token_ttl: Duration for which kubeadm bootstrap tokens remain valid.
 # Bootstrap tokens are used by worker and control-plane nodes to authenticate when
-# joining the cluster. After this duration, tokens are automatically deleted and
-# operators must regenerate them by running the refresh script on the first control-plane node:
-#   <nfs_k8s_mount_point>/generate-control-plane-join.sh
-# (e.g. /opt/omnia/k8s_mount/generate-control-plane-join.sh — path matches the 'nfs_k8s' storage mount point)
+# joining the cluster. After this duration, tokens are automatically deleted.
 # Acceptable formats: "1h", "2h", "4h", "24h" (Go duration strings accepted by kubeadm)
 # Default value is "2h"
 
+# - pod_external_ip_ranges: (Mandatory) The named address pools that the MetalLB Loadbalancer uses to assign
+# External IPs to K8s services. One MetalLB IPAddressPool is created per entry, and every pool is listed in the
+# L2Advertisement (flat) or the BGPAdvertisement (multi-subnet).
+#   name:        (Mandatory) The network of network_spec.yml the addresses of the pool are taken from:
+#                admin_network (the primary admin subnet or one of its additional subnets), pod_external, or
+#                a network of your own that you declare in network_spec.yml (see the comment there). The name
+#                must be declared in network_spec.yml, otherwise input validation fails, and every address
+#                of the pool must lie inside that network. ib_network cannot be used. There is one pool per
+#                network. Lowercase letters, digits and '_', starting with a letter and not ending with
+#                '_'; the MetalLB pool is created with each '_'
+#                written as '-' (admin_network becomes admin-network), and that is the name a service puts in
+#                the annotation metallb.io/address-pool to ask for the pool.
+#   auto_assign: (Optional) true or false. Default true for the first pool and false for the other pools.
+#                A pool with auto_assign false is used only by services that request it by name.
+#   addresses:   (Mandatory) A non-empty list of IPv4 ranges or CIDRs, for example "10.11.0.100-10.11.0.150" or
+#                "10.11.0.0/24". Entries must not overlap each other, a node, a DHCP range, the virtual IP,
+#                the pod or the service network.
+# Make sure the addresses are not assigned to any node in the cluster.
+# Flat (one subnet, kube-vip): the addresses must sit inside the control-plane subnet; the pool is named
+# admin_network.
+# Multi-subnet (BGP): the addresses must sit outside every node subnet and be routable from every rack,
+# for example "10.50.10.0/25" declared in network_spec.yml as pod_external. Name the pool pod_external;
+# each service address is advertised as its own /32 route, so the fabric (the ToR switches) must route it.
+# A pool named admin_network lies inside a node subnet; validation currently only warns about it, and hosts
+# of that subnet that are not Kubernetes nodes get no answer when they ask for the address.
 
 service_k8s_cluster:
   - cluster_name: service_cluster
     deployment: true
     k8s_cni: "calico"
-    pod_external_ip_range: "172.16.107.170-172.16.107.200"
     k8s_service_addresses: "10.233.0.0/18"
     k8s_pod_network_cidr: "10.233.64.0/18"
     nfs_storage_name: "nfs_k8s"
@@ -231,3 +253,8 @@ service_k8s_cluster:
     csi_powerscale_mount_options: "rsize=1044480,wsize=1044480,nosharecache"
     enable_k8s_ha: true
     virtual_ip_address: "172.16.107.1"
+    pod_external_ip_ranges:
+      - name: "admin_network"
+        auto_assign: true
+        addresses:
+          - "172.16.107.170-172.16.107.200"
