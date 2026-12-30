@@ -128,7 +128,7 @@ def test_custom_ipxe_requires_the_root_ca_and_embeds_only_it():
     tasks = list(_walk(_load(_IPXE / "tasks" / "main.yml")))
     fail = next(t for t in tasks if t.get("name") == "Fail if the cluster root CA is missing")
     assert "--setup-pki" in fail["ansible.builtin.fail"]["msg"]
-    assert "IPXE_TRUST_CA=/work/ca.crt" in text
+    assert "IPXE_TRUST_CA={{ (['/work/ca.crt'] + (_ipxe_extra_ca_names" in text
     assert "prebuilt" not in text and "prebuilt" not in (_IPXE / "vars" / "main.yml").read_text(
         encoding="utf-8")
 
