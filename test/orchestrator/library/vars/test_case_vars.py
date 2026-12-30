@@ -2351,6 +2351,31 @@ TEST_CASES: dict[str, dict[str, str]] = {
         "title": "Validation engine L1 rejects invalid input",
         "component": "IPoIB IPv6 allocation",
     },
+    "multi_subnet_node_ipv6_in_subnet_prefix": {
+        "id": "ORCH_FVT_IPV6_E050",
+        "title": "Node in an additional subnet gets its IPv6 inside the subnet prefix",
+        "component": "Dual-stack additional subnets",
+    },
+    "multi_subnet_admin_ipv6_outside_prefix": {
+        "id": "ORCH_FVT_IPV6_E051",
+        "title": "ADMIN_IPV6 outside the prefix of its subnet is rejected",
+        "component": "Dual-stack additional subnets",
+    },
+    "multi_subnet_overlapping_prefixes": {
+        "id": "ORCH_FVT_IPV6_E052",
+        "title": "Overlapping additional prefixes are rejected naming both entries",
+        "component": "Dual-stack additional subnets",
+    },
+    "multi_subnet_node_without_subnet_prefix": {
+        "id": "ORCH_FVT_IPV6_E053",
+        "title": "Node in an additional subnet without an IPv6 prefix is rejected",
+        "component": "Dual-stack additional subnets",
+    },
+    "multi_subnet_ipv6_in_ipv4_only": {
+        "id": "ORCH_FVT_IPV6_E054",
+        "title": "IPv6 attributes of an additional subnet are rejected in ipv4-only",
+        "component": "Dual-stack additional subnets",
+    },
 }
 
 
@@ -2439,5 +2464,6 @@ TEST_ORDER_BLOCKS: dict[str, dict[str, int]] = {
     "validate": {
         "root": 70000,
         "ipv6_ib": 70100,
+        "multi_subnet": 70200,
     },
 }
