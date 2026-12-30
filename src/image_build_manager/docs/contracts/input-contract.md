@@ -20,7 +20,8 @@ when the domain-specific path is unset.
 | Field | Type | Required | Shipped value | Description |
 |-------|------|----------|---------------|-------------|
 | `s3_configurations.provider` | string | Yes | `"minio"` | `minio` (local) or `powerscale` (external) |
-| `s3_configurations.endpoint_url` | string | Yes | `""` | Must be empty for MinIO and an HTTP(S) URL for PowerScale |
+| `s3_configurations.endpoint_url` | string | Yes | `""` | Must be empty for MinIO and `https://<host>[:<port>]` for PowerScale (plain HTTP is rejected) |
+| `s3_configurations.ca_cert_path` | string | PowerScale only | `""` | Absolute path on the OIM of a PEM file with the CA certificate(s) that issued the PowerScale HTTPS certificate: CA certificates only (`basicConstraints CA:TRUE`, iPXE trusts CAs only), not writable by group or others, at least one currently valid. Empty for MinIO |
 | `repo_manager_output_path` | string | Yes | `""` | Optional override; empty resolves to `<OMNIA_DATA_PATH>/repo_manager/output/<project>/repo_status.yml` |
 | `functional_groups_source` | string | Yes | `"catalog"` | `config` uses `package_groups.yml`; `catalog` uses `CATALOG_FILE_PATH` |
 | `build_image.max_parallel` | int | Yes | `0` | Concurrent compute builds; 0 means all at once |

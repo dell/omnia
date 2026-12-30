@@ -41,165 +41,177 @@
       {{ oim_pxe_ip }}:{{ hostvars['localhost']['repo_port'] | default(2225) }}/{{ repo_builder_image
          | regex_replace('^(localhost|[^/]*[.:][^/]*)/', '') }}
 
-# ---------------------------------------------------------------------------
-# Multi-name local image detection
-# ---------------------------------------------------------------------------
-# The builder image can exist locally under any of three names:
-#   1. local_tag          — the build-time Image Thrillhouse tag
-#   2. repo_builder_image — the upstream Image Thrillhouse image
-#   3. builder_image_path  — repo_manager mirror path (e.g. 10.20.0.1:2225/dellhpcomniaaisolution/...)
-# If the image is found under ANY name, we tag it as local_tag and skip pulling.
-# ---------------------------------------------------------------------------
-- name: Check if builder image already exists locally (local_tag)
-  containers.podman.podman_image_info:
-    name: "{{ local_tag }}"
-  register: _local_tag_info
-
-- name: Check if builder image exists under upstream name
-  containers.podman.podman_image_info:
-    name: "{{ repo_builder_image }}"
-  register: _upstream_name_info
-  when: _local_tag_info.images | length == 0
-
-- name: Check if builder image exists under repo_manager mirror name
-  containers.podman.podman_image_info:
-    name: "{{ builder_image_path }}"
-  register: _repo_manager_name_info
-  when:
-    - _local_tag_info.images | length == 0
-    - (_upstream_name_info.images | default([])) | length == 0
-
-- name: Set builder image availability fact
-  ansible.builtin.set_fact:
-    _builder_image_found: >-
-      {{ (_local_tag_info.images | length > 0)
-         or ((_upstream_name_info.images | default([])) | length > 0)
-         or ((_repo_manager_name_info.images | default([])) | length > 0) }}
-    _builder_image_source: >-
-      {{ 'local_tag' if _local_tag_info.images | length > 0
-         else ('upstream'
-               if (_upstream_name_info.images | default([])) | length > 0
-               else ('repo_manager'
-                     if (_repo_manager_name_info.images | default([])) | length > 0
-                     else 'none')) }}
-
-- name: Require the pinned digest for a local builder image
-  ansible.builtin.set_fact:
-    _builder_image_found: >-
-      {{ ((_local_tag_info.images | default([]))
-          + (_upstream_name_info.images | default([]))
-          + (_repo_manager_name_info.images | default([])))
-         | map(attribute='RepoDigests', default=[]) | flatten
-         | select('search', '@' ~ _thrillhouse_digest ~ '$') | list | length > 0 }}
-  when:
-    - _thrillhouse_digest | default('') | length > 0
-    - _builder_image_found | bool
-
-- name: Display skip notice — builder image already available
-  ansible.builtin.debug:
-    msg: >-
-      Builder image already present locally (found as {{ _builder_image_source }}).
-      Skipping pull from registry. Image: {{ local_tag }}
-  when: _builder_image_found | bool
-
-# Tag the existing image as local_tag if found under a different name
-- name: Tag existing upstream image as local_tag
-  containers.podman.podman_tag:
-    image: "{{ repo_builder_image }}"
-    target_names:
-      - "{{ local_tag }}"
-  changed_when: false
-  when:
-    - _builder_image_found | bool
-    - _builder_image_source == 'upstream'
-
-- name: Tag existing repo_manager image as local_tag
-  containers.podman.podman_tag:
-    image: "{{ builder_image_path }}"
-    target_names:
-      - "{{ local_tag }}"
-  changed_when: false
-  when:
-    - _builder_image_found | bool
-    - _builder_image_source == 'repo_manager'
-
-# ---------------------------------------------------------------------------
-# Pull only when the image is NOT available locally under any name
-# ---------------------------------------------------------------------------
-- name: Pull and tag x86_64 image
-  when: not (_builder_image_found | bool)
+# Released builder image: pulled by tag + digest. Skipped while the builder is
+# built from the pinned upstream commit (_thrillhouse_source_commit).
+- name: Pull the released Image Thrillhouse builder image
+  when: not (_thrillhouse_build_from_source | bool)
   block:
-    - name: Pull x86_64 image from repo manager registry
-      containers.podman.podman_image:
+    # ---------------------------------------------------------------------------
+    # Multi-name local image detection
+    # ---------------------------------------------------------------------------
+    # The builder image can exist locally under any of three names:
+    #   1. local_tag          — the build-time Image Thrillhouse tag
+    #   2. repo_builder_image — the upstream Image Thrillhouse image
+    #   3. builder_image_path  — repo_manager mirror path (e.g. 10.20.0.1:2225/dellhpcomniaaisolution/...)
+    # If the image is found under ANY name, we tag it as local_tag and skip pulling.
+    # ---------------------------------------------------------------------------
+    - name: Check if builder image already exists locally (local_tag)
+      containers.podman.podman_image_info:
+        name: "{{ local_tag }}"
+      register: _local_tag_info
+
+    - name: Check if builder image exists under upstream name
+      containers.podman.podman_image_info:
+        name: "{{ repo_builder_image }}"
+      register: _upstream_name_info
+      when: _local_tag_info.images | length == 0
+
+    - name: Check if builder image exists under repo_manager mirror name
+      containers.podman.podman_image_info:
         name: "{{ builder_image_path }}"
-        state: present
-      register: pull_result
-      retries: "{{ pull_image_retries }}"
-      delay: "{{ pull_image_delay }}"
-      until: pull_result is not failed
-      changed_when: false
-      when: _thrillhouse_digest | default('') | length == 0
+      register: _repo_manager_name_info
+      when:
+        - _local_tag_info.images | length == 0
+        - (_upstream_name_info.images | default([])) | length == 0
 
-    - name: Pull x86_64 image from repo manager registry by tag and digest
-      ansible.builtin.command:
-        argv: [podman, pull, "{{ builder_image_path }}@{{ _thrillhouse_digest }}"]
-      register: _pinned_pulp_pull
-      retries: "{{ pull_image_retries }}"
-      delay: "{{ pull_image_delay }}"
-      until: _pinned_pulp_pull.rc == 0
-      changed_when: false
-      when: _thrillhouse_digest | default('') | length > 0
+    - name: Set builder image availability fact
+      ansible.builtin.set_fact:
+        _builder_image_found: >-
+          {{ (_local_tag_info.images | length > 0)
+             or ((_upstream_name_info.images | default([])) | length > 0)
+             or ((_repo_manager_name_info.images | default([])) | length > 0) }}
+        _builder_image_source: >-
+          {{ 'local_tag' if _local_tag_info.images | length > 0
+             else ('upstream'
+                   if (_upstream_name_info.images | default([])) | length > 0
+                   else ('repo_manager'
+                         if (_repo_manager_name_info.images | default([])) | length > 0
+                         else 'none')) }}
 
-    - name: Tag pulled image for x86_64 build
+    - name: Require the pinned digest for a local builder image
+      ansible.builtin.set_fact:
+        _builder_image_found: >-
+          {{ ((_local_tag_info.images | default([]))
+              + (_upstream_name_info.images | default([]))
+              + (_repo_manager_name_info.images | default([])))
+             | map(attribute='RepoDigests', default=[]) | flatten
+             | select('search', '@' ~ _thrillhouse_digest ~ '$') | list | length > 0 }}
+      when:
+        - _thrillhouse_digest | default('') | length > 0
+        - _builder_image_found | bool
+
+    - name: Display skip notice — builder image already available
+      ansible.builtin.debug:
+        msg: >-
+          Builder image already present locally (found as {{ _builder_image_source }}).
+          Skipping pull from registry. Image: {{ local_tag }}
+      when: _builder_image_found | bool
+
+    # Tag the existing image as local_tag if found under a different name
+    - name: Tag existing upstream image as local_tag
       containers.podman.podman_tag:
-        image: "{{ (builder_image_path | regex_replace(':[^:/]+$', '') ~ '@' ~ _thrillhouse_digest)
-                   if _thrillhouse_digest | default('') | length > 0 else builder_image_path }}"
+        image: "{{ repo_builder_image }}"
         target_names:
           - "{{ local_tag }}"
       changed_when: false
+      when:
+        - _builder_image_found | bool
+        - _builder_image_source == 'upstream'
 
-  rescue:
-    - name: Attempt direct pull from upstream registry (internet fallback)
+    - name: Tag existing repo_manager image as local_tag
+      containers.podman.podman_tag:
+        image: "{{ builder_image_path }}"
+        target_names:
+          - "{{ local_tag }}"
+      changed_when: false
+      when:
+        - _builder_image_found | bool
+        - _builder_image_source == 'repo_manager'
+
+    # ---------------------------------------------------------------------------
+    # Pull only when the image is NOT available locally under any name
+    # ---------------------------------------------------------------------------
+    - name: Pull and tag x86_64 image
+      when: not (_builder_image_found | bool)
       block:
-        - name: Display fallback notice
-          ansible.builtin.debug:
-            msg: "{{ pull_image_fallback_msg.format(repo_path=builder_image_path, upstream_image=repo_builder_image) }}"
-
-        - name: Pull image directly from upstream registry
+        - name: Pull x86_64 image from repo manager registry
           containers.podman.podman_image:
-            name: "{{ repo_builder_image }}"
+            name: "{{ builder_image_path }}"
             state: present
-          register: direct_pull_result
+          register: pull_result
           retries: "{{ pull_image_retries }}"
           delay: "{{ pull_image_delay }}"
-          until: direct_pull_result is not failed
+          until: pull_result is not failed
           changed_when: false
           when: _thrillhouse_digest | default('') | length == 0
 
-        - name: Pull image directly from upstream registry by tag and digest
+        - name: Pull x86_64 image from repo manager registry by tag and digest
           ansible.builtin.command:
-            argv: [podman, pull, "{{ repo_builder_image }}@{{ _thrillhouse_digest }}"]
-          register: _pinned_direct_pull
+            argv: [podman, pull, "{{ builder_image_path }}@{{ _thrillhouse_digest }}"]
+          register: _pinned_pulp_pull
           retries: "{{ pull_image_retries }}"
           delay: "{{ pull_image_delay }}"
-          until: _pinned_direct_pull.rc == 0
+          until: _pinned_pulp_pull.rc == 0
           changed_when: false
           when: _thrillhouse_digest | default('') | length > 0
 
-        - name: Tag directly pulled image for x86_64 build
+        - name: Tag pulled image for x86_64 build
           containers.podman.podman_tag:
-            image: "{{ (repo_builder_image | regex_replace(':[^:/]+$', '') ~ '@' ~ _thrillhouse_digest)
-                   if _thrillhouse_digest | default('') | length > 0 else repo_builder_image }}"
+            image: "{{ (builder_image_path | regex_replace(':[^:/]+$', '') ~ '@' ~ _thrillhouse_digest)
+                       if _thrillhouse_digest | default('') | length > 0 else builder_image_path }}"
             target_names:
               - "{{ local_tag }}"
           changed_when: false
 
-        - name: Display direct pull success
-          ansible.builtin.debug:
-            msg: "{{ pull_image_success_msg.format(upstream_image=repo_builder_image) }}"
-            verbosity: 1
-
       rescue:
-        - name: Fail if both pull methods failed
-          ansible.builtin.fail:
-            msg: "{{ pull_image_failure_msg.format(repo_path=builder_image_path, upstream_image=repo_builder_image) }}"
+        - name: Attempt direct pull from upstream registry (internet fallback)
+          block:
+            - name: Display fallback notice
+              ansible.builtin.debug:
+                msg: "{{ pull_image_fallback_msg.format(repo_path=builder_image_path, upstream_image=repo_builder_image) }}"
+
+            - name: Pull image directly from upstream registry
+              containers.podman.podman_image:
+                name: "{{ repo_builder_image }}"
+                state: present
+              register: direct_pull_result
+              retries: "{{ pull_image_retries }}"
+              delay: "{{ pull_image_delay }}"
+              until: direct_pull_result is not failed
+              changed_when: false
+              when: _thrillhouse_digest | default('') | length == 0
+
+            - name: Pull image directly from upstream registry by tag and digest
+              ansible.builtin.command:
+                argv: [podman, pull, "{{ repo_builder_image }}@{{ _thrillhouse_digest }}"]
+              register: _pinned_direct_pull
+              retries: "{{ pull_image_retries }}"
+              delay: "{{ pull_image_delay }}"
+              until: _pinned_direct_pull.rc == 0
+              changed_when: false
+              when: _thrillhouse_digest | default('') | length > 0
+
+            - name: Tag directly pulled image for x86_64 build
+              containers.podman.podman_tag:
+                image: "{{ (repo_builder_image | regex_replace(':[^:/]+$', '') ~ '@' ~ _thrillhouse_digest)
+                       if _thrillhouse_digest | default('') | length > 0 else repo_builder_image }}"
+                target_names:
+                  - "{{ local_tag }}"
+              changed_when: false
+
+            - name: Display direct pull success
+              ansible.builtin.debug:
+                msg: "{{ pull_image_success_msg.format(upstream_image=repo_builder_image) }}"
+                verbosity: 1
+
+          rescue:
+            - name: Fail if both pull methods failed
+              ansible.builtin.fail:
+                msg: "{{ pull_image_failure_msg.format(repo_path=builder_image_path, upstream_image=repo_builder_image) }}"
+
+- name: Build the Image Thrillhouse builder from the pinned upstream commit
+  ansible.builtin.include_tasks: build_thrillhouse_from_source.yml
+  vars:
+    _th_src_image: "{{ local_tag }}"
+    _th_src_dir: "{{ thrillhouse_source_dir }}"
+  when: _thrillhouse_build_from_source | bool
