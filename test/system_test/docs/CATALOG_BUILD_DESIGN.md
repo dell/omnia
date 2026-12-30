@@ -125,8 +125,10 @@ rendered, before any `--configure` on the OIM. For a catalog theme,
 with the same `catalog_func.plan()` (this checkout's `catalog_build_test_config.yml`,
 `user_inputs.yml` and `./omnia.sh --list-catalogs`), and renders:
 
-* one job per catalog (`catalog_01` ...), titled with the catalog, `allow_failure`
-  when `continue_on_failure` is true, timeout `timeouts_hours.catalog_stage`;
+* one job per catalog (`catalog_01` ...), titled with the catalog, with
+  `when: always` when `continue_on_failure` is true (every stage of the theme is
+  soft, so a failed catalog does not stop the next one and is still red: its
+  stage, the theme and the pipeline fail), timeout `timeouts_hours.catalog_stage`;
 * `SVT_CATALOG_PLAN` = `<stage>=<catalog>,...`.
 
 `svt_ci.py initialization` compares `SVT_CATALOG_PLAN` with the plan `--configure`

@@ -42,6 +42,7 @@ the driver (_setup.py) stores it in reports/setup/setup.json.
 import hashlib
 import json
 import os
+import shutil
 import subprocess  # nosec B404  # fixed argument lists, no shell
 import sys
 import tempfile
@@ -79,6 +80,8 @@ from ..vars.common_vars import (
     CATALOG_LINE_RE,
     CATALOG_REPLACE_ANSWER,
     CREDS_STDIN_FLAG,
+    DATASET_OVERLAY_DIR,
+    DATASET_OVERLAY_TREES,
     DOMAIN_INIT,
     DOMAIN_INIT_FORCE_ARG,
     EXTERNAL_CREDS_FILE,
@@ -333,6 +336,66 @@ def select_catalog(name: str, emit: Emit, rows: List[Dict[str, Any]]) -> str:
     return ""
 
 
+def _inside(path: str, folder: str) -> bool:
+    """Return whether ``path`` is ``folder`` itself or below it (no symlink, no ..)."""
+    real = os.path.realpath(path)
+    root = os.path.realpath(folder)
+    return real == root or real.startswith(root + os.sep)
+
+
+def dataset_overlay_files() -> List[Tuple[str, str]]:
+    """Return (dataset file, file of the checkout) of every file of the dataset overlay.
+
+    The overlay is test/system_test/dataset/src/... and .../test/...: the inputs of one
+    cluster that user_inputs.yml has no key for. Every file replaces the one of the same
+    path in the checkout. A symbolic link, or a path that would leave src/ or test/, is
+    refused (the folder comes from the pipeline project).
+    """
+    pairs = []
+    for tree in DATASET_OVERLAY_TREES:
+        base = os.path.join(DATASET_OVERLAY_DIR, tree)
+        for folder, names, files in os.walk(base):
+            names[:] = sorted(names)
+            for name in sorted(files):
+                source = os.path.join(folder, name)
+                target = os.path.join(REPO_ROOT, os.path.relpath(source, DATASET_OVERLAY_DIR))
+                if os.path.islink(source) or not _inside(source, base):
+                    raise ConfigError(SETUP_MSGS["overlay_not_a_file"].format(path=source))
+                if not _inside(target, os.path.join(REPO_ROOT, tree)):
+                    raise ConfigError(SETUP_MSGS["overlay_outside"].format(path=target,
+                                                                          tree=tree))
+                pairs.append((source, target))
+    return sorted(pairs)
+
+
+def apply_dataset_overlay(emit: Emit) -> List[Dict[str, Any]]:
+    """Copy the dataset overlay over the checkout, after the generator wrote the inputs.
+
+    Returns:
+        Its report row in a list, empty when there is no overlay folder.
+    """
+    if not os.path.isdir(DATASET_OVERLAY_DIR):
+        return []
+    pairs = dataset_overlay_files()
+    if not pairs:
+        return []
+    copied = []
+    for source, target in pairs:
+        name = os.path.relpath(target, REPO_ROOT)
+        if os.path.isfile(target) and sha256(source) == sha256(target):
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(source, target)
+        copied.append(name)
+    emit(SETUP_MSGS["configure_overlay"].format(folder=DATASET_OVERLAY_DIR, count=len(pairs),
+                                                copied=len(copied)))
+    for name in copied:
+        emit(f"  {name}")
+    return [row("dataset overlay -> the checkout", "PASSED",
+                details=f"{len(pairs)} file(s) of {DATASET_OVERLAY_DIR}, "
+                        f"{len(copied)} changed" + (f": {', '.join(copied)}" if copied else ""))]
+
+
 def configure(config: Dict[str, Any], emit: Emit) -> Dict[str, Any]:
     """Fill the src inputs from user_inputs.yml and write the cleanup flags into the suites."""
     theme = config["theme"]
@@ -362,6 +425,11 @@ def configure(config: Dict[str, Any], emit: Emit) -> Dict[str, Any]:
                                   generated, details=f"dataset generator, profile {profile}")]
     if not generated["success"]:
         return _failed(SETUP_MSGS["generator_failed"].format(rc=generated["rc"]), rows=rows)
+    try:
+        rows += apply_dataset_overlay(emit)
+    except (ConfigError, OSError) as exc:
+        rows.append(row("dataset overlay -> the checkout", "FAILED", error=str(exc)))
+        return _failed(SETUP_MSGS["overlay_failed"].format(error=exc), rows=rows)
     catalog, error = _configure_catalog(emit, rows)
     if error:
         return _failed(error, rows=rows)

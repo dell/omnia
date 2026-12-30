@@ -88,6 +88,14 @@ SETUP_MSGS = {
     "generator_failed": "the dataset generator failed (rc={rc}). HOW TO FIX: correct "
                         "user_inputs.yml as the generator output above says, then run "
                         "./setup_env.sh again",
+    "configure_overlay": "dataset overlay: {count} file(s) of {folder} replace the files of "
+                         "the same path in the checkout ({copied} changed)",
+    "overlay_not_a_file": "{path} is a symbolic link or leaves the dataset folder; the "
+                          "dataset overlay holds plain files only. HOW TO FIX: remove it from "
+                          "the cluster's dataset in the pipeline project",
+    "overlay_outside": "{path} is outside {tree}/ of the checkout; a dataset overlay file "
+                       "replaces a file of src/ or test/ only",
+    "overlay_failed": "the dataset overlay could not be copied: {error}",
     "configure_flags": "writing the cleanup flags and FVT settings of {config} into the "
                        "suites' test_config.yml",
     "configure_report": "one report for this run: {report_path}/{report_name} "
@@ -188,17 +196,18 @@ SETUP_MSGS = {
                        "folder that exists",
     "files_missing": "enable_powerscale_csi is true but {path} is missing. HOW TO FIX: put "
                      "{name} in the cluster's folder of the GitLab project "
-                     "(clusters/<cluster>/svt/{name}), or, run by hand, in {folder}; then "
+                     "(clusters/<cluster>/<dataset>/{name}), or, run by hand, in {folder}; then "
                      "./setup_env.sh --stage-files",
     "files_empty": "enable_powerscale_csi is true but {path} has no content (only the header). "
                    "HOW TO FIX: paste the real {name} in the cluster's folder of the GitLab "
-                   "project (clusters/<cluster>/svt/{name}) or, run by hand, in {folder}; then "
-                   "./setup_env.sh --stage-files",
+                   "project (clusters/<cluster>/<dataset>/{name}) or, run by hand, in "
+                   "{folder}; then ./setup_env.sh --stage-files",
     "files_example": "enable_powerscale_csi is true but {path} is still the reference example "
                      "({example}). HOW TO FIX: edit {name} for your array (secret.yaml: "
                      "clusterName and endpoint; values.yaml: isiPath and the driver settings) in "
-                     "the cluster's folder of the GitLab project (clusters/<cluster>/svt/{name}) "
-                     "or, run by hand, in {folder}; then ./setup_env.sh --stage-files",
+                     "the cluster's folder of the GitLab project "
+                     "(clusters/<cluster>/<dataset>/{name}) or, run by hand, in {folder}; "
+                     "then ./setup_env.sh --stage-files",
     "files_invalid": "{path} is not valid YAML: {error}. HOW TO FIX: correct {name} where you "
                      "put it, then ./setup_env.sh --stage-files",
     "files_unreadable": "omnia_config.yml is not readable: {error}. HOW TO FIX: "

@@ -29,24 +29,37 @@ export GITLAB_TOKEN=<token>
 ```
 
 `--update` commits the generated CI files and `svt_ci.py` and sets the CI/CD variables.
-`--update-inputs` also replaces each cluster's `clusters/<name>/svt/` inputs in the project with the
+`--update-inputs` also replaces each cluster's `clusters/<name>/<dataset>/` inputs in the project with the
 `user_inputs.yml` and `<theme>_test_config.yml` of this checkout: use it to push new lab values.
 It never replaces the `secret.yaml` and `values.yaml` of a cluster: they hold what the user pasted
 (see the next section).
 
 ### Inputs of a cluster
 
-Each cluster has its own folder `clusters/<name>/svt/` in the project; edit the files there in
-GitLab. The checkout job copies them to the OIM's `test/system_test/`:
+Each cluster has its own dataset folder `clusters/<name>/<dataset>/` in the project; edit the
+files there in GitLab. The checkout job copies them to the OIM's `test/system_test/`.
+`clusters.<name>.svt.dataset` names the folder (empty means `svt`, the folder of a
+project created before datasets; a new project can name one such as `dataset_1`), and it is the CI/CD variable `<PREFIX>_SVT_DATASET`: keep
+several datasets side by side, one per configuration under test, and pick one for a run in
+Settings > CI/CD > Variables or in Run pipeline, without `--update`.
 
-| File in `clusters/<name>/svt/` | Used for |
+| File in `clusters/<name>/<dataset>/` | Used for |
 |---|---|
 | `user_inputs.yml` (or the file named by `svt.user_inputs`) | The cluster values. Keep several files with the same syntax (`user_inputs_ib.yml` ...) and choose one by changing the CI/CD variable `<PREFIX>_SVT_USER_INPUTS` (Settings > CI/CD > Variables, or `svt.user_inputs` with `--set-variables`). Empty means `user_inputs.yml`. A plain `.yml`/`.yaml` file name; a name that is not in the project fails the job before the OIM is touched |
 | `<theme>_test_config.yml` | The theme's settings |
 | `secret.yaml`, `values.yaml` | PowerScale CSI. `--create` adds them copied from the product's reference examples (`src/orchestrator/examples/powerscale_reference_files/CSI_driver/`); edit them for your array (they are only added when missing, never replaced). Only used when `enable_powerscale_csi` is true in the cluster's inputs: the initialization job runs `./setup_env.sh --stage-files` after the install, which copies them to the paths of `omnia_config.yml` (default: the orchestrator's project input folder, `$ORCHESTRATOR_DATA_PATH/input/$OMNIA_PROJECT_NAME/`). When it is true both must exist, have content and differ from the reference example (an unedited example fails the job and says which file), or the job fails and says which is missing. Keep placeholders for the array user and password: they come from the orchestrator credentials in OpenBao. Templates: `src/orchestrator/examples/powerscale_reference_files/CSI_driver/` |
 
+| `src/<domain>/input/...`, `test/<suite>/...` | The optional **overlay**: input files of this cluster that `user_inputs.yml` has no key for (`functional_group_config.yml`, `security_config.yml`, `set_pxe_boot_config.yml`, `additional_cloud_init.yml`, a discovery CSV ...), with the paths they have in the Omnia checkout. The preflight job copies them to `test/system_test/dataset/` on the OIM and `./setup_env.sh --configure` writes them over the checkout right after the dataset generator filled what `user_inputs.yml` covers, so the overlay wins. Nothing is committed here by `--create`: add the files in GitLab. Credentials never belong in it |
+
 A `secret.yaml` or `values.yaml` that is not in the project is removed from the OIM's
-`test/system_test/`, so a run never uses a file left by an earlier one.
+`test/system_test/`, so a run never uses a file left by an earlier one. The overlay folder on
+the OIM is made again at every checkout, so a file taken out of the dataset, or another
+dataset, leaves nothing behind.
+
+The preflight job also runs the dataset generator on the OIM without writing anything, once per
+generator profile of the run's themes, so a dataset that does not fit the branch (a key Omnia
+removed, a mandatory value left empty) stops the pipeline before the initialization cleans the
+OIM.
 
 ### Change the project after it is up
 
@@ -56,7 +69,7 @@ files it started from; start a new one.
 | You change | Run | Notes |
 |---|---|---|
 | The **themes** of a cluster (`clusters.<name>.themes`, in the cluster block only) | change the variable `<PREFIX>_SVT_THEMES` (a subset, in the rendered order); a new theme or order needs `--update` | The pipeline picks the theme from this CI/CD variable (one trigger job per cluster and theme; the child files of every theme are committed), so edit it in Settings > CI/CD > Variables or give it in Run pipeline: no `--update`. To make the config say the same: edit `clusters.<name>.theme`, then `--set-variables`. The first job fails on an unknown theme. Not an SVT input (`user_inputs.yml` is for the cluster's values) |
-| The **email** (recipients, SMTP), polling, log limit, a cluster's `skip_stages`, `clean_reinstall`, `user_inputs` (its inputs file), branch, path, `checkout_mode`, `enabled` | `--set-variables` | Rewrites only the CI/CD variables; no file is committed. One value can also be edited in Settings > CI/CD > Variables (the next `--update`/`--set-variables` writes the config's value again) |
+| The **email** (recipients, SMTP), polling, log limit, a cluster's `skip_stages`, `clean_reinstall`, `dataset` (its inputs folder), `user_inputs` (its inputs file), branch, path, `checkout_mode`, `enabled` | `--set-variables` | Rewrites only the CI/CD variables; no file is committed. One value can also be edited in Settings > CI/CD > Variables (the next `--update`/`--set-variables` writes the config's value again) |
 | Timeouts, a new SVT release, the stages | `--update` | They are in the generated CI files |
 | A new cluster | `--create` on the existing project | Adds the cluster; `--scan-host-keys` for its OIM |
 

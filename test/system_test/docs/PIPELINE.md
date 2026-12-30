@@ -24,7 +24,7 @@ Contents: [how it works](#how-it-works-and-where-each-secret-goes) · [what you 
 ```text
  your machine --setup_svt_project.py (GitLab API token)--> GitLab project
                                                             .gitlab-ci*.yml, svt_ci.py,
-                                                            CI/CD variables, clusters/<name>/svt/
+                                                            CI/CD variables, clusters/<name>/<dataset>/
  pipeline run (you, a schedule or the API)
    GitLab runner: svt_ci.py <job> --ssh (OIM password or key)--> OIM: ./setup_env.sh, ./run_validation.sh
         |  initialization job only: job token --> OpenBao --> the four credential secrets
@@ -103,7 +103,7 @@ that opens when you click it in the GitLab graph.
 ```
 
 - **preflight** (once): SSH to the OIM, OpenBao reachable, the Omnia checkout on the OIM, the
-  `svt/` inputs copied.
+  dataset copied.
 - **initialization** (once): the complete start of the OIM, with the first theme: `--configure`,
   the clean reinstall (`--install --yes --force`: the shared `cleanup` block of `user_inputs.yml`,
   NFS shares included, then `omnia.sh -s` and the Omnia environment), the credentials from the
@@ -111,12 +111,16 @@ that opens when you click it in the GitLab graph.
   "false"` skips the cleanup.
 - **theme ▶** (one per theme, in list order): there is no setup job. The theme starts directly with
   its first stage (`prepare_build_stream`, `catalog_01` ...), then the others, then `theme_result`
-  (the theme's SVT summary and verdict, kept on the OIM). The first theme uses the run the
+  (the theme's SVT summary and verdict, kept on the OIM: it fails when any job of the theme
+  pipeline failed or was cancelled, the soft stages included, and when the SVT report holds a
+  failed stage). The first theme uses the run the
   initialization started. A theme after the first one starts its own run inside its first stage
   job (`--configure`, `--install --yes`: no cleanup, the installation and the credential stores
   are kept). A retry of that job continues the same run.
 - **build_stream is the last theme and starts from scratch.** `--update` refuses it anywhere
-  else. Its nested pipeline begins with the job `clean_install` (once more the shared cleanup,
+  else. Its nested pipeline begins with the job `clean_install`, which refuses to start when the
+  `preflight` of the cluster pipeline did not pass, because this theme runs after a failed theme
+  too (once more the shared cleanup,
   `omnia.sh -s`, the credentials, the CSI files and the readiness checks, in one job), then
   `prepare_build_stream`, `build_deploy`, `cadence`, `automatic_cleanup` and `theme_result`. The
   other themes share the one `initialization`; any of them can run alone. With `build_stream`
@@ -124,8 +128,12 @@ that opens when you click it in the GitLab graph.
 - **One cleanup for every theme.** It is the block at the bottom of `user_inputs.yml`; a
   `<theme>_test_config.yml` with its own `cleanup:` block fails the `preflight` job before
   anything is cleaned.
-- **A failed theme does not stop the next one.** If `initialization` fails, no theme runs and only
-  the summary runs.
+- **A failed theme does not stop the next one, and its stage is red.** A theme trigger job takes
+  the result of its theme pipeline, and the themes after the first run with `when: always`, so a
+  failed theme fails its own stage (and the whole pipeline) while the themes after it still run.
+  If `preflight` or `initialization` fails, no theme runs and only the summary runs; a theme that
+  is started on an OIM whose initialization did not install Omnia stops in its first job with
+  that reason instead of trying to install again.
 - **summary** (once): reads every theme's result, builds **one report**,
   `svt_report/svt_report.html` (a single file: an overview that explains the run, then one page per
   theme with the theme's own SVT report; Previous / Next buttons, tabs, arrow keys, light and
@@ -157,9 +165,27 @@ Enter to skip a cluster) and stores it as a masked, protected variable. It commi
 | `.gitlab-ci-svt-cluster-<cluster>.yml` | The cluster pipeline: preflight, initialization, one trigger per theme, summary |
 | `.gitlab-ci-svt-<theme>.yml` | The jobs of one theme (nested pipeline): its stages, then theme_result |
 | `svt_ci.py`, `svt_report_page.py`, `svt_pipeline_config.yml` | The runner helper and the report page builder; a reference copy of your config |
-| `clusters/<cluster>/svt/secret.yaml`, `values.yaml` | PowerScale CSI; `--create` adds them copied from the product's reference examples, you edit them (never replaced by `--update-inputs`). Copied next to `user_inputs.yml` on the OIM at every checkout; the initialization job then runs `./setup_env.sh --stage-files`, which moves them to the paths of `omnia_config.yml` (default: the orchestrator's project input folder) only when `enable_powerscale_csi` is true, and then both must exist (see SETUP.md, PowerScale CSI) |
-| `clusters/<cluster>/svt/user_inputs.yml` | The cluster values (from `test/system_test`; edit them in GitLab). Other files with the same syntax can sit beside it; the CI/CD variable `<CLUSTER>_SVT_USER_INPUTS` (`svt.user_inputs` in the config) names the one the cluster's pipeline uses, default `user_inputs.yml` |
-| `clusters/<cluster>/svt/<theme>_test_config.yml` | The theme settings of that cluster (catalogs, stages ...; the cleanup flags are in the cleanup block of `user_inputs.yml`) |
+| `clusters/<cluster>/<dataset>/secret.yaml`, `values.yaml` | PowerScale CSI; `--create` adds them copied from the product's reference examples, you edit them (never replaced by `--update-inputs`). Copied next to `user_inputs.yml` on the OIM at every checkout; the initialization job then runs `./setup_env.sh --stage-files`, which moves them to the paths of `omnia_config.yml` (default: the orchestrator's project input folder) only when `enable_powerscale_csi` is true, and then both must exist (see SETUP.md, PowerScale CSI) |
+| `clusters/<cluster>/<dataset>/user_inputs.yml` | The cluster values (from `test/system_test`; edit them in GitLab). Other files with the same syntax can sit beside it; the CI/CD variable `<CLUSTER>_SVT_USER_INPUTS` (`svt.user_inputs` in the config) names the one the cluster's pipeline uses, default `user_inputs.yml` |
+| `clusters/<cluster>/<dataset>/<theme>_test_config.yml` | The theme settings of that cluster (catalogs, stages ...; the cleanup flags are in the cleanup block of `user_inputs.yml`) |
+| `clusters/<cluster>/<dataset>/src/<domain>/input/...`, `test/<suite>/...` | Optional overlay: input files of this cluster that `user_inputs.yml` has no key for. You add them in GitLab; nothing is committed here |
+
+**The dataset folder.** Every cluster keeps its inputs in one folder,
+`clusters/<cluster>/<dataset>/`. `clusters.<name>.svt.dataset` of the config names it
+(empty means `svt`, the folder of a project created before datasets; a new project can name a
+folder such as `dataset_1`) and it becomes
+the CI/CD variable `<CLUSTER>_SVT_DATASET`, so a cluster can keep several datasets side by side -
+one per configuration under test - and a run picks one in GitLab (Settings > CI/CD > Variables, or
+`<CLUSTER>_SVT_DATASET` in Run pipeline) without `--update`. `--create` and `--update-inputs`
+commit the inputs of `test/system_test` into the folder the config names.
+
+A dataset may also carry an **overlay**: `src/<domain>/input/...` and `test/<suite>/...` below the
+dataset folder, with the same paths as in the Omnia checkout. The preflight job copies it to the
+OIM, and `./setup_env.sh --configure` writes it over the checkout right after the dataset
+generator filled the inputs `user_inputs.yml` covers, so the overlay wins. Use it for input files
+the model has no key for (`functional_group_config.yml`, `security_config.yml`,
+`set_pxe_boot_config.yml`, `additional_cloud_init.yml`, a discovery CSV). Credentials never belong
+in it.
 
 It also sets the CI/CD variables (see [PIPELINE_CONFIG.md](PIPELINE_CONFIG.md#the-variables-the-script-creates))
 and raises the project CI timeout to the longest job.
@@ -185,13 +211,17 @@ Variables to add in GitLab (Settings > CI/CD > Variables) when needed:
 
 Edit, in the GitLab project (Repository > Files, or a clone of it):
 
-- `clusters/<cluster>/svt/user_inputs.yml`: the cluster values (OIM identity, networks, PXE
+- `clusters/<cluster>/<dataset>/user_inputs.yml`: the cluster values (OIM identity, networks, PXE
   mapping, BuildStream and GitLab hosts ...), the same file as `test/system_test/user_inputs.yml`;
-- `clusters/<cluster>/svt/<theme>_test_config.yml`: catalogs, stages (the cleanup flags are in the cleanup block of `user_inputs.yml`; a theme file with its own `cleanup` block is refused).
+- `clusters/<cluster>/<dataset>/<theme>_test_config.yml`: catalogs, stages (the cleanup flags are in the cleanup block of `user_inputs.yml`; a theme file with its own `cleanup` block is refused);
+- optionally `clusters/<cluster>/<dataset>/src/<domain>/input/...` and `test/<suite>/...`: the
+  overlay, for input files `user_inputs.yml` has no key for.
 
-The preflight job copies both into the OIM's `test/system_test/` before every run; configure then
-writes them into the Omnia inputs. A commit does not start the pipeline. The files hold cluster
-values (IPs, names) but never credentials.
+The preflight job copies them into the OIM's `test/system_test/` before every run; configure then
+writes them into the Omnia inputs. It also runs the dataset generator there without writing
+anything, so a dataset that does not fit the branch (a key Omnia removed, a mandatory value left
+empty) stops the pipeline before the initialization cleans the OIM. A commit does not start the
+pipeline. The files hold cluster values (IPs, names) but never credentials.
 
 ## 6. Run it
 
@@ -220,7 +250,8 @@ so with `concurrent = 1` the clusters run one after the other.
 **Jobs of each cluster (child pipeline `svt_<cluster>`):**
 
 1. `preflight`: SSH to the OIM, `git` and `python3` there, OpenBao reachable; then the Omnia
-   checkout, a check that it has the SVT scripts, and the cluster's `svt/` inputs.
+   checkout, a check that it has the SVT scripts, the cluster's dataset, and the dataset
+   generator run on the OIM without writing (the dataset must fit the branch).
 2. `initialization`: `./setup_env.sh --configure`, then `--install --yes --force` (cleanup first,
    including telemetry, discovery and the NFS shares), both detached on the OIM; then the credentials read
    from OpenBao go to `--domain-creds-stdin`; then `--stage-files` (the PowerScale CSI files, only when enabled); then `./run_validation.sh svt_<theme>
@@ -231,7 +262,12 @@ so with `concurrent = 1` the clusters run one after the other.
    `automatic_cleanup` are soft stages (`soft_stages` of the theme, `allow_failure: true` in the
    generated job): when one fails, the next one still runs. catalog_build: one job per catalog
    (`catalog_01` ...), resolved from `catalog_build_test_config.yml` when the files are rendered,
-   all soft with `continue_on_failure: true`; the initialization job fails right after configure
+   all soft with `continue_on_failure: true`. When **every** stage of a theme is soft, as in a
+   catalog theme, the jobs run with `when: always` instead of `allow_failure`: a failed catalog is
+   red (its stage, the theme and the pipeline fail) and the catalogs after it still run. In a
+   theme that also has hard stages, the soft ones keep `allow_failure` - `when: always` there
+   would also run the stages after a hard failure - and the failure fails `theme_result`, the
+   theme's stage and the pipeline; the initialization job fails right after configure
    when the plan on the OIM differs from these jobs
    ([PIPELINE_CONFIG.md](PIPELINE_CONFIG.md#theme-catalog_build-one-job-per-catalog)).
 4. `summary`: always, last. `./run_validation.sh svt_<theme> summary`, the report collected, the
@@ -252,13 +288,16 @@ so with `concurrent = 1` the clusters run one after the other.
 | Email | Subject with the status and the failed stage(s). A coloured status banner, then a table with the run, OIM, theme, **repository, branch and commit as links** (the branch and the commit open the page of the tested code on GitHub or GitLab), and the pipeline link; the failed job(s) as links to their GitLab page, each with the error its job recorded (for example the checkout error), the failed SVT steps with their error line and the jobs that did not run; buttons to open the pipeline, browse the report and download the artifacts; the job table and the SVT sections. A plain-text version is included for clients that do not show HTML. When the pipeline failed before any SVT step ran, the mail says so: there is no run, no commit, no SVT sections table, no report button and no attachment. Otherwise the SVT HTML report is attached (gzip above 5 MB) |
 | The OIM | `test/system_test/reports/<run_id>/` as for a run by hand |
 
-**Retry and the summary:** GitLab does not run a job again that already ran, so after you retry
-a failed stage the old `summary` (and its email) would stay failed. The last job to end after the
-summary ran therefore asks GitLab to run `summary` again (it does nothing while another job of the
-pipeline is unfinished, and never before the summary ran). It uses the job token; if this GitLab
-refuses it (the log says `the summary job could not be started again (HTTP ...)`), give a project
-access token with the `api` scope as the masked, protected CI/CD variable `SVT_API_TOKEN`, or
-retry `summary` by hand once the stages have ended.
+**Retry and the verdict:** GitLab does not run a job again that already ran, so after you retry
+a failed stage the old `theme_result` (the theme's verdict) and `summary` (the report and the
+email) would stay failed. The last job to end therefore asks GitLab to run the next verdict job
+again, and nothing happens while another job of that pipeline is unfinished or before the verdict
+job ran: the last stage job of a theme pipeline retries that pipeline's `theme_result`;
+`theme_result`, when it ends, retries the `summary` of the cluster pipeline; in the cluster
+pipeline the last job to end retries `summary`. GitLab usually refuses a retry with the job token
+(the log says `the ... job could not be started again (HTTP ...)`), so give a project access token
+with the `api` scope as the masked, protected CI/CD variable `SVT_API_TOKEN`, or retry
+`theme_result` and `summary` by hand once the stages have ended.
 
 **When a stage fails:** if it is a hard stage (`preflight`, `initialization`,
 `prepare_build_stream`) the pipeline stops at it (the later stages do not run); if it is a soft
@@ -291,7 +330,7 @@ reference `svt_pipeline_config.yml` to the project's branch; rewrites every CI/C
 config (it prints each as `created`/`updated` with its value, secrets are never printed); and
 raises the project CI timeout to the longest job.
 
-`--update` **adds** a cluster's input file that is missing from `clusters/<name>/svt/` (for example the
+`--update` **adds** a cluster's input file that is missing from its dataset folder (for example the
 test config of a new theme) and **never**, unless you ask, changes one that exists, an OIM
 password, a host key, `BAO_CACERT`, or a variable you added yourself.
 
@@ -303,7 +342,7 @@ password, a host key, `BAO_CACERT`, or a variable you added yourself.
 | OpenBao's address, path or TLS (`openbao` block of `user_inputs.yml`) | `--update` (it becomes `BAO_SERVER_URL`, `BAO_DATA_PATH`, `BAO_TLS_SKIP_VERIFY`) |
 | The JWT role (`openbao.auth_role`) | `--update` |
 | A cluster's inputs (`user_inputs.yml`, `<theme>_test_config.yml`) | Edit them in the GitLab project (they are used at the next run). To replace them with your local files: `--update --update-inputs` (**replaces the inputs of every cluster**, discarding edits made in GitLab) |
-| A new cluster | Add its block, then `--create --gitlab-url ...` on the existing project: it fills the project, adds the missing `clusters/<name>/svt/` inputs only, and asks the passwords (Enter keeps a cluster's as it is). Add `--scan-host-keys` for the new OIM |
+| A new cluster | Add its block, then `--create --gitlab-url ...` on the existing project: it fills the project, adds the missing `clusters/<name>/<dataset>/` inputs only, and asks the passwords (Enter keeps a cluster's as it is). Add `--scan-host-keys` for the new OIM |
 | An OIM password changed | `--update --set-password` (asks every cluster, or reads `<CLUSTER>_SVT_TARGET_PASS`) |
 | An OIM was reinstalled (new host key) | `--update --scan-host-keys` |
 | A new OpenBao CA certificate | `--update --bao-cacert ca.pem` |

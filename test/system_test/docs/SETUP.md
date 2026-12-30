@@ -37,6 +37,15 @@ Options: `--theme <theme>` (default `build_stream`; its settings are
 **configure**
 - The dataset generator writes `user_inputs.yml` into `src/<domain>/input` and
   `src/main/omnia.env`, with the profile `dataset_generator/profiles/<theme>.yml`.
+- Then the **dataset overlay**, when there is one: every file of `dataset/src/...` and
+  `dataset/test/...` replaces the file of the same path in the checkout, so an input file
+  `user_inputs.yml` has no key for (`functional_group_config.yml`, `security_config.yml`,
+  `set_pxe_boot_config.yml`, `additional_cloud_init.yml`, a discovery CSV) can travel with the
+  cluster. It runs after the generator, so the overlay wins over the generated values. The
+  GitLab pipeline fills the folder from the cluster's dataset
+  (`clusters/<cluster>/<dataset>/src/...`, see [PIPELINE.md](PIPELINE.md)); by hand, create
+  `dataset/` here and copy the files in. A symbolic link, or a path outside `src/` and `test/`,
+  is refused; credentials never belong in it.
 - It starts a new SVT run, first of all: a new `run_id` (`svt-<UTC time>`,
   unless `report.run_id` is set), the theme and the run folder
   `<report_path>/<run_id>/`. Every later step (cleanup, install, creds,
@@ -288,7 +297,7 @@ in the matching file.
   The product needs absolute paths of files that exist, and `domain-init` does not copy them, so
   the SVT does:
   - `secret.yaml` and `values.yaml` sit next to `user_inputs.yml`. In the GitLab project
-    `clusters/<cluster>/svt/` they are seeded from the product's reference examples (`--create`
+    the cluster's dataset folder they are seeded from the product's reference examples (`--create`
     copies `src/orchestrator/examples/powerscale_reference_files/CSI_driver/` there; they are
     only added when missing and `--update-inputs` never replaces them). Edit them there for your
     array (`secret.yaml`: `clusterName`, `endpoint`; `values.yaml`: `isiPath` and the driver
@@ -334,7 +343,16 @@ cd dataset_generator
 The output-folder mode creates the folder and copies every non-credential
 input file into it; an existing file that would change is moved to
 `/abc/.backup/<UTC time>/`. To fill another input file, add a block to
-`user_inputs.yml` and a target to `dataset_generator/profiles/<theme>.yml`.
+`user_inputs.yml` and a target to `dataset_generator/profiles/<theme>.yml`; a file that the
+model cannot express at all belongs in the dataset overlay above.
+
+An empty value in `user_inputs.yml` means "nothing to set": it clears a text or a plain list in
+the file, it leaves a number, a boolean, a block and a list of items as they are, it removes an
+optional key (`ib_addr_mode`, a mount's `mnt_opts` and `mount_params`, `powervault_config`,
+`local_storage`), and it keeps the shipped value of a choice the product rejects empty
+(`discovery_mechanism`, the S3 `provider`, `functional_groups_source`). A key Omnia has removed
+is reported with what replaces it (`etcd_on_local_disk` -> a `local_storage` entry with
+`purpose: etcd`).
 
 ## Files of this part
 
@@ -345,6 +363,8 @@ test/system_test/
 ├── setup_env.sh, _setup.py      prepare the OIM: configure, cleanup, install, credentials, status
 ├── user_inputs.yml              the cluster values (and the openbao block)
 ├── dataset_generator/           user_inputs.yml -> src inputs (profiles/<theme>.yml)
+├── (dataset/)                   optional overlay: src/... and test/... copied over the
+│                                checkout by --configure, after the generator
 └── library/functions/           setup_func (setup steps), cleanup_func (cleanup),
                                  nfs_func (empty NFS shares), openbao_func (read OpenBao),
                                  status_func (status box)

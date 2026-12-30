@@ -64,9 +64,17 @@ Optional inputs, all in `user_inputs.yml` (see [docs/SETUP.md](docs/SETUP.md)):
   (default: the orchestrator's project input folder, written from `$ORCHESTRATOR_DATA_PATH` and
   `$OMNIA_PROJECT_NAME`) by the last step of `./setup_env.sh`, or by `./setup_env.sh --stage-files`,
   only when it is true; then both files must exist.
-- **Another inputs file:** in the GitLab pipeline each cluster picks its file with the variable
-  `<CLUSTER>_SVT_USER_INPUTS` (default `user_inputs.yml`); by hand, `dataset_generator/generate_dataset.py
-  --inputs <file>` fills the `src` inputs from any file with the same syntax.
+- **Another inputs file:** in the GitLab pipeline each cluster picks its dataset folder with
+  `<CLUSTER>_SVT_DATASET` and the file inside it with `<CLUSTER>_SVT_USER_INPUTS` (default
+  `user_inputs.yml`); by hand, `dataset_generator/generate_dataset.py --inputs <file>` fills the
+  `src` inputs from any file with the same syntax.
+- **An input file the model has no key for** (`functional_group_config.yml`,
+  `security_config.yml`, `set_pxe_boot_config.yml`, `additional_cloud_init.yml`, a discovery
+  CSV): put it in the overlay, `dataset/src/<domain>/input/<file>` (and
+  `dataset/test/<suite>/<file>`) of this folder, with the path it has in the checkout.
+  `./setup_env.sh --configure` copies the overlay over the checkout right after the generator
+  ran, so it wins over the generated values. The pipeline fills that folder from the cluster's
+  dataset in the GitLab project. Credentials never belong in it.
 
 For a clean installation, remove the previous one first:
 
@@ -245,7 +253,8 @@ build_stream tests. IDs are `SVT_CATALOG_BUILD_<catalog NN><step NN>`.
 A catalog with an aarch64 layer is one skipped test (`NN00`, with the reason) unless
 `include_aarch64: true` (needs `aarch64_inventory_host_ip` in user_inputs.yml). With
 `continue_on_failure: true` every catalog stage is a soft stage: a failed catalog does
-not stop the next one; the summary still fails. After a failed `exec` the orphaned
+not stop the next one, and it is still red in GitLab (its stage, the theme and the
+pipeline fail) because every stage of the theme is soft. After a failed `exec` the orphaned
 `ansible-playbook <domain>.yml` workers (and a running `dnf download`) are stopped, so
 a playbook killed at the FVT timeout cannot overlap the next test.
 
@@ -280,6 +289,10 @@ test/system_test/
 ├── (secret.yaml, values.yaml)   PowerScale CSI, optional: seeded from src/orchestrator/examples/ into
 │                                the cluster's folder of the GitLab project and edited there (or by
 │                                hand in this folder)
+├── (dataset/)                   optional overlay: dataset/src/<domain>/input/... and
+│                                dataset/test/<suite>/... are copied over the checkout by
+│                                --configure, after the generator filled what user_inputs.yml
+│                                covers (the pipeline fills it from the cluster's dataset)
 ├── run_validation.sh, _run.py   SVT runner: svt_<theme> list | <stage> | all
 ├── requirements.txt             SVT .venv: pytest, pytest-order, PyYAML, ruamel.yaml, omnia_auto
 ├── conftest.py, pytest.ini      markers (theme and stage), results for summary
