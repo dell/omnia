@@ -36,3 +36,22 @@ repo_status_missing_provision_msg: >-
   Run repo_manager before orchestrator to generate repo_status.yml.
   Or set repo_manager_output_path in orchestrator_config.yml.
   Repository configuration is needed to configure nodes (SLURM, Kubernetes, etc.)
+
+# PowerScale boot store messages (verify_powerscale_boot_store.yml)
+powerscale_build_status_without_ca_msg: >-
+  build_status.yml points the boot store at {{ s3_configurations.endpoint_url | default('(unset)') }}
+  (PowerScale) but does not record the PowerScale CA the images were built with
+  (s3_configurations.provider '{{ s3_configurations.provider | default('') }}',
+  ca_sha256 '{{ s3_configurations.ca_sha256 | default('') }}'). The images were built
+  by a release without PowerScale TLS support and cannot verify PowerScale at boot.
+  Set s3_configurations.ca_cert_path in image_build_config.yml and re-run
+  image_build_manager, then re-run the orchestrator.
+
+powerscale_ca_drift_msg: >-
+  The PowerScale CA bundle on the OIM ({{ _ps_ca_file | default('pki/external/powerscale/ca.crt') }},
+  SHA-256 {{ (_ps_boot_tls.ca_sha256 | default(_ps_ca_stat.stat.checksum | default('missing'))) }})
+  is not the bundle the images in build_status.yml were built with
+  (SHA-256 {{ s3_configurations.ca_sha256 | default('') }}). The PowerScale CA was
+  changed or removed after the build, so the images would not trust PowerScale.
+  Re-run image_build_manager (it rebuilds the images with the current CA), then
+  re-run the orchestrator.

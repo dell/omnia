@@ -1,0 +1,41 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# PowerScale is an external system with its own PKI. Omnia trusts the CA the
+# operator supplies in s3_configurations.ca_cert_path; it never signs a
+# PowerScale certificate.
+
+s3_configurations: "{{ hostvars['localhost']['s3_configurations'] | default({}) }}"
+powerscale_trust_enabled: "{{ (s3_configurations.provider | default('minio') | lower) == 'powerscale' }}"
+
+omnia_pki_dir: >-
+  {{ hostvars['localhost']['omnia_pki_dir']
+     | default((hostvars['localhost']['omnia_data_path'] | default(lookup('ansible.builtin.env', 'OMNIA_DATA_PATH'), true)) ~ '/pki') }}
+
+# Omnia-managed copy of the verified CA bundle. This is the contract with the
+# image build (baked into images) and the orchestrator (embedded into iPXE):
+# its content is the PEM text that was inspected and verified, never a later
+# re-read of the operator file.
+powerscale_trust_dir: "{{ omnia_pki_dir }}/external/powerscale"
+powerscale_ca_file: "{{ powerscale_trust_dir }}/ca.crt"
+# Trust state for the orchestrator: endpoint, bundle SHA-256 and fingerprints.
+powerscale_trust_state_file: "{{ powerscale_trust_dir }}/trust.json"
+# OIM system trust anchor: makes s3cmd, ansible.builtin.uri and the image build
+# container (AWS_CA_BUNDLE = the extracted bundle) verify PowerScale.
+powerscale_ca_anchor: /etc/pki/ca-trust/source/anchors/omnia-powerscale-ca.crt
+powerscale_verify_timeout: 15
+
+powerscale_trust_removed_msg: >-
+  S3 provider is '{{ s3_configurations.provider | default('minio') }}': the PowerScale CA
+  is no longer trusted on the OIM (removed {{ powerscale_ca_anchor }} and {{ powerscale_trust_dir }}).

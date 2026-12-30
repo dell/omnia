@@ -176,6 +176,23 @@
       delay: "{{ image_pull_delay }}"
       until: _ipxe_image_pull is succeeded
 
+    # ansible.builtin.git fails with "'NoneType' object has no attribute 'startswith'"
+    # when it updates an existing shallow, detached (tag) clone. The clone is pinned
+    # by commit, so reuse it when it is already at that commit and otherwise
+    # re-clone from scratch instead of letting the module update it in place.
+    - name: Read the HEAD of any existing ipxe-binaries clone
+      ansible.builtin.command:
+        argv: [git, -C, "{{ ipxe_binaries_clone_dir }}", rev-parse, HEAD]
+      register: _ipxe_existing_head
+      changed_when: false
+      failed_when: false
+
+    - name: Remove a stale or incomplete ipxe-binaries clone
+      ansible.builtin.file:
+        path: "{{ ipxe_binaries_clone_dir }}"
+        state: absent
+      when: _ipxe_existing_head.rc != 0 or _ipxe_existing_head.stdout | trim != ipxe_binaries_commit
+
     - name: Clone the ipxe-binaries repo (carries the Hydrunfile + IPXE_TRUST_CA)
       ansible.builtin.git:
         repo: "{{ ipxe_binaries_repo }}"
@@ -188,6 +205,7 @@
       retries: "{{ ipxe_build_retries }}"
       delay: "{{ ipxe_build_delay }}"
       until: _ipxe_binaries_clone is succeeded
+      when: _ipxe_existing_head.rc != 0 or _ipxe_existing_head.stdout | trim != ipxe_binaries_commit
 
     - name: Verify the checked-out ipxe-binaries commit is the pinned one
       ansible.builtin.command:
