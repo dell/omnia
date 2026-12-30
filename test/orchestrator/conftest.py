@@ -302,6 +302,7 @@ def pytest_configure(config):
         "scale": "Scale and proportionality checks (ER-ORCH-012 NFT)",
         "airgap": "Air-gapped and no-internet-access checks (ER-ORCH-012 NFT)",
         "multi_subnet_destructive": "ER-ORCH-012 CP-reboot checks (opt-in)",
+        "resilience": "Control-plane and etcd resilience checks (ER-ORCH-012 NFT)",
     }
     for name, desc in markers.items():
         config.addinivalue_line("markers", f"{name}: {desc}")

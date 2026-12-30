@@ -51,11 +51,62 @@ _CREDENTIAL_PATTERN = re.compile(
 _ANSIBLE_SRC_DIRS = (
     "src/orchestrator/roles",
 )
-# Tasks that handle credentials must carry no_log: true
-_CREDENTIAL_TASK_PATTERN = re.compile(
-    r'(?i)(password|passwd|secret|token|api_key|private_key)',
+# TC-NFT-007 (AC-019): any task that reads or writes a bootstrap token or other credential
+# must carry no_log: true. A task matches when it runs a join command or references a
+# credential value in Jinja; variable names that only describe a credential (TTL, path,
+# message) are not values.
+_JOIN_CREDENTIAL_PATTERN = re.compile(
+    r'(?i)(kubeadm\s+(token|join)|join[_-]?command|certificate[_-]key|discovery-token|--token\b)',
 )
+_JINJA_EXPRESSION = re.compile(r"\{\{.*?\}\}", re.DOTALL)
+_CREDENTIAL_NAME = re.compile(r"(?i)\w*(password|passwd|secret|api_key|private_key|token)\w*")
+_NON_SECRET_NAME = re.compile(r"(?i)(_(ttl|msg|path|file|vaultname|stat)$|^passwordless|tokensmith)")
+# The token sits in the registered result, outside any Jinja expression.
+_REGISTER_NAME = re.compile(r"(?m)^\s*register:\s*(\w+)")
+# Reviewed exceptions: (role task file suffix, task name) -> why the task needs no no_log.
+_MASKED = "the credential goes only to a module parameter declared no_log"
+_KEY_NAME = "cred_field.password is the credential key name, not its value"
+_IDRAC, _SLURM = "idrac_pxe_boot/tasks/main.yml", "slurm_config/tasks/confs.yml"
+_PROMPT = "orchestrator_credentials/tasks/prompt_credential_field.yml"
+_NO_LOG_ALLOWED = {
+    (_IDRAC, "Get LC status of iDRAC"): _MASKED,
+    (_IDRAC, "IDRAC ops when ready"): _MASKED,
+    (_IDRAC, "Set boot option from pxe"): _MASKED,
+    (_SLURM, "Bulk discover homogeneous groups without specs (parallel group iDRAC)"): _MASKED,
+    (_SLURM, "Bulk discover node hardware specs via iDRAC (parallel per-node)"): _MASKED,
+    ("validate_provisioning/tasks/main.yml", "Prune stale Omnia-owned Metadata Service groups"): _MASKED,
+    (_PROMPT, "Report stored credentials that require replacement"): _KEY_NAME,
+    (_PROMPT, "Skip prompt for stored credentials"): _KEY_NAME,
+    (_PROMPT, "Fetch validation rule for password"): _KEY_NAME,
+}
 _NO_LOG_PATTERN = re.compile(r'no_log:\s*true', re.IGNORECASE)
+
+
+def _task_handles_credential(block: str) -> bool:
+    """True when an Ansible task block runs a join command or references a credential value."""
+    if _JOIN_CREDENTIAL_PATTERN.search(block):
+        return True
+    if any("token" in name.lower() and not _NON_SECRET_NAME.search(name)
+           for name in _REGISTER_NAME.findall(block)):
+        return True
+    return any(not _NON_SECRET_NAME.search(name.group(0))
+               for expr in _JINJA_EXPRESSION.findall(block)
+               for name in _CREDENTIAL_NAME.finditer(expr))
+
+
+def _no_log_violations(task_file: str, text: str) -> tuple[list[str], int]:
+    """Credential tasks in ``text`` that lack no_log, and the count of allow-listed ones."""
+    violations, allowed = [], 0
+    for block in re.split(r'\n(?=\s*-\s+name:)', text):
+        if not _task_handles_credential(block) or _NO_LOG_PATTERN.search(block):
+            continue
+        name_match = re.search(r'-\s+name:\s+(.+)', block)
+        name = name_match.group(1).strip().strip('"\'') if name_match else "(unnamed)"
+        if any(task_file.endswith(f) and name == n for f, n in _NO_LOG_ALLOWED):
+            allowed += 1
+        else:
+            violations.append(f"{task_file}: task '{name}'")
+    return violations, allowed
 
 # Validation performance budget from NFR-1 / AC-017
 # NFR-1 says validation must complete within 60s AND must NOT impose a
@@ -66,18 +117,21 @@ _VALIDATION_TIMEOUT_SECONDS = 60
 _REFERENCE_ENVELOPE_NODES = 50
 
 
-def _free_admin_ips(net_spec_text: str, used: set[str]) -> list[str]:
-    """Free host addresses in the declared admin subnets, excluding DHCP ranges and ``used``."""
-    free: list[str] = []
+def _free_admin_ips(net_spec_text: str, used: set[str]) -> dict[str, list[str]]:
+    """Free host addresses per admin subnet (primary and additional), excluding DHCP, router, OIM and ``used``."""
+    free: dict[str, list[str]] = {}
     for item in (yaml.safe_load(net_spec_text) or {}).get("Networks", []):
         adm = item.get("admin_network") if isinstance(item, dict) else None
         if not isinstance(adm, dict) or not adm.get("subnet"):
             continue
-        net = ipaddress.ip_network(f"{adm['subnet']}/{adm.get('netmask_bits', 24)}", strict=False)
-        lo, _, hi = str(adm.get("dynamic_range", "")).partition("-")
-        dhcp = (ipaddress.ip_address(lo.strip()), ipaddress.ip_address(hi.strip())) if hi else None
-        free += [str(h) for h in net.hosts()
-                 if str(h) not in used and not (dhcp and dhcp[0] <= h <= dhcp[1])]
+        reserved = used | {str(adm.get("primary_oim_admin_ip", ""))}
+        for sub in [adm] + list(adm.get("additional_subnets") or []):
+            net = ipaddress.ip_network(f"{sub['subnet']}/{sub.get('netmask_bits', 24)}", strict=False)
+            lo, _, hi = str(sub.get("dynamic_range", "")).partition("-")
+            dhcp = (ipaddress.ip_address(lo.strip()), ipaddress.ip_address(hi.strip())) if hi else None
+            skip = reserved | {str(sub.get("router", ""))}
+            free[str(net)] = [str(h) for h in net.hosts()
+                              if str(h) not in skip and not (dhcp and dhcp[0] <= h <= dhcp[1])]
     return free
 
 
@@ -183,15 +237,21 @@ def check_multi_subnet_scale_validation(host) -> dict[str, Any]:
     ns_res = run_on_host(host, "cat %s/network_spec.yml 2>/dev/null", input_path)
     free_ips = _free_admin_ips(ns_res.stdout or "", used)
     target_b, extra_b = _REFERENCE_ENVELOPE_NODES + 5, []
-    for ln in k8s_lines * ((target_b // max(len(k8s_lines), 1)) + 2):
+    # Clone workers only, each inside its source row's subnet, so the BGP speaker
+    # coverage and control-plane layout (and thus the derived mode) stay unchanged.
+    worker_lines = [ln for ln in k8s_lines if ln.startswith("service_kube_node")] or k8s_lines
+    for ln in worker_lines * ((target_b // max(len(worker_lines), 1)) + 2):
         if len(extra_b) + len(data_lines) >= target_b:
             break
         cols = list(csv.reader(io.StringIO(ln)))[0]
-        if len(cols) >= 12 and free_ips:
+        pool = next((ips for net, ips in free_ips.items() if len(cols) >= 7 and cols[6].strip()
+                     and ipaddress.ip_address(cols[6].strip()) in ipaddress.ip_network(net)), [])
+        if len(cols) >= 12 and pool:
             seq = len(extra_b)
-            cols[2], cols[4] = f"NFT-{seq:04d}", f"nft-scale-{seq:04d}"
+            # SERVICE_TAG must be alphanumeric (product validator)
+            cols[2], cols[4] = f"NFT{seq:04d}", f"nft-scale-{seq:04d}"
             cols[5] = f"02:00:00:00:{seq >> 8 & 0xff:02x}:{seq & 0xff:02x}"
-            cols[6], cols[10], cols[11] = free_ips.pop(0), "", ""
+            cols[6], cols[7], cols[8], cols[10], cols[11] = pool.pop(0), "", "", "", ""
             extra_b.append(",".join(cols))
     if len(extra_b) + len(data_lines) < target_b:
         failures.append("(b) not enough free admin-subnet addresses to build the scale mapping")
@@ -454,6 +514,16 @@ def check_etcd_stability_during_cp_restart(host) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _source_root() -> str:
+    """Repository root the playbooks run from: the local checkout, or ``clone_path`` on a remote OIM."""
+    import os  # pylint: disable=import-outside-toplevel
+    from omnia_auto import is_local_execution, load_test_config  # pylint: disable=import-outside-toplevel
+    from omnia_auto.vars.common_vars import get_module_root, get_setting  # pylint: disable=import-outside-toplevel
+    if not is_local_execution():
+        return str(load_test_config().get("clone_path") or "/root/omnia").rstrip("/")
+    return get_setting("repository_root") or os.path.dirname(os.path.dirname(get_module_root()))
+
+
 def check_no_credentials_in_logs(host) -> dict[str, Any]:
     """TC-NFT-007: credential tasks have no_log; no bootstrap token in Orchestrator logs."""
     summary = "No credential in logs; no_log on all credential tasks (TC-NFT-007)"
@@ -464,35 +534,37 @@ def check_no_credentials_in_logs(host) -> dict[str, Any]:
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
         return runtime_exception(summary, exc)
 
-    from omnia_auto import read_remote_env, run_on_host  # pylint: disable=import-outside-toplevel
+    from omnia_auto import run_on_host  # pylint: disable=import-outside-toplevel
 
-    omnia_data_path = read_remote_env(host, "ORCHESTRATOR_DATA_PATH", required=False) or (read_remote_env(host, "OMNIA_DATA_PATH", required=False) or "/opt/omnia") + "/orchestrator"
+    source_root = _source_root()
 
     fields: list[tuple[str, object]] = []
     failures: list[str] = []
 
-    # --- sub-check (a): static analysis of deployed Ansible task files ---
+    # --- sub-check (a): static analysis of the Ansible task files the playbooks run from ---
     for src_dir in _ANSIBLE_SRC_DIRS:
         find_result = run_on_host(
             host,
-            "find %s/%s -name '*.yml' -o -name '*.yaml' 2>/dev/null",
-            omnia_data_path, src_dir,
+            "find %s/%s \\( -name '*.yml' -o -name '*.yaml' \\) 2>/dev/null",
+            source_root, src_dir,
         )
-        task_files = [ln.strip() for ln in (find_result.stdout or "").splitlines() if ln.strip()]
+        task_files = [ln.strip() for ln in (find_result.stdout or "").splitlines()
+                      if ln.strip() and ("/tasks/" in ln or "/handlers/" in ln)]
         fields.append((f"Ansible task files scanned ({src_dir})", len(task_files)))
 
         if not task_files:
-            failures.append(f"No Ansible task files under {omnia_data_path}/{src_dir}; cannot verify no_log")
+            failures.append(f"No Ansible task files under {source_root}/{src_dir}; cannot verify no_log")
 
         violations: list[str] = []
+        allowed = 0
         for task_file in task_files:
             cat_result = run_on_host(host, "cat %s 2>/dev/null", task_file)
             if cat_result.rc != 0:
                 continue
-            for block in re.split(r'\n(?=\s*-\s+name:)', cat_result.stdout or ""):
-                if _CREDENTIAL_TASK_PATTERN.search(block) and not _NO_LOG_PATTERN.search(block):
-                    name_match = re.search(r'-\s+name:\s+(.+)', block)
-                    violations.append(f"{task_file}: task '{name_match.group(1).strip() if name_match else '(unnamed)'}'")
+            found, skipped = _no_log_violations(task_file, cat_result.stdout or "")
+            violations += found
+            allowed += skipped
+        fields.append(("Credential tasks allow-listed (masked parameter or key name)", allowed))
 
         if violations:
             fields.append(("Tasks missing no_log", len(violations)))

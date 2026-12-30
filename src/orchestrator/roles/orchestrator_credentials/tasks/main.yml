@@ -64,6 +64,7 @@
             mode: "0600"
             owner: root
             create: true
+          no_log: true
           when: not orchestrator_vault_key_stat.stat.exists
 
         - name: Encrypt newly created credential file
@@ -80,6 +81,7 @@
         mode: "0600"
         owner: root
         create: true
+      no_log: true
       when:
         - orchestrator_cred_file_stat.stat.exists
         - not orchestrator_vault_key_stat.stat.exists
