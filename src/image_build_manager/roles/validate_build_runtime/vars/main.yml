@@ -49,7 +49,8 @@ aarch64_unreachable_fail_msg: >-
 powerscale_validation_fail_msg: >-
   PowerScale S3 endpoint validation failed.
   When s3_configurations.provider is 'powerscale', the following must be set:
-    - s3_configurations.endpoint_url (non-empty PowerScale S3 endpoint URL)
+    - s3_configurations.endpoint_url (https://<host>[:<port>] PowerScale S3 endpoint)
+    - s3_configurations.ca_cert_path (PEM file with the PowerScale issuing CA)
     - s3_access_id (S3 access key)
     - s3_secret_key (S3 secret key)
   Please check {{ input_project_dir | default('input') }}/image_build_config.yml

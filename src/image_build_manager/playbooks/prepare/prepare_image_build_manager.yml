@@ -60,6 +60,13 @@
       ansible.builtin.include_role:
         name: cluster_leaf_certs
 
+    # PowerScale: verify the endpoint against the operator CA and trust it on the
+    # OIM before s3cfg (deploy_minio) holds credentials for it. MinIO: drop any
+    # PowerScale CA left from an earlier configuration.
+    - name: Verify PowerScale TLS and reconcile its CA trust
+      ansible.builtin.include_role:
+        name: powerscale_trust
+
     - name: Deploy MinIO S3 storage
       ansible.builtin.include_role:
         name: deploy_minio

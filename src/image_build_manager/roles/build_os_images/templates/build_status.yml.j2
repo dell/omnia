@@ -35,6 +35,9 @@
 # push failed, a sanitized error. Consumers that read only kernel, initrd and
 # image are unaffected.
 #
+# s3_configurations.provider, and for PowerScale ca_cert_file / ca_sha256 /
+# ca_fingerprints: the boot store CA baked into the images (see powerscale_trust).
+#
 # Consumed by:
 #   - provision domain (BSS template rendering)
 #   - provision/roles/provision_validations/tasks/validate_image.yml
@@ -44,9 +47,22 @@
 overall_status: "success"
 image_build_type: "{{ status_image_build_type }}"
 
+{% set _ps_ca_sha256 = hostvars['localhost']['powerscale_boot_ca_sha256'] | default('', true) %}
 s3_configurations:
+  provider: "{{ s3_configurations.provider | default('minio') }}"
   endpoint_url: "{{ s3_endpoint | default('https://' + admin_nic_ip + ':9000') }}"
   bucket: "{{ s3_configurations.bucket | default('boot-images') }}"
+{# PowerScale boot store: the CA the images were built with (baked into their
+   trust store and initramfs). The orchestrator embeds the same bundle in iPXE
+   and refuses to boot when the installed bundle no longer matches this hash. #}
+{% if (s3_configurations.provider | default('minio')) == 'powerscale' and _ps_ca_sha256 | length > 0 %}
+  ca_cert_file: "{{ hostvars['localhost']['powerscale_boot_ca_file'] }}"
+  ca_sha256: "{{ _ps_ca_sha256 }}"
+  ca_fingerprints:
+{% for _fp in hostvars['localhost']['powerscale_boot_ca_fingerprints'] | default([]) %}
+    - "{{ _fp }}"
+{% endfor %}
+{% endif %}
 
 {# oci section (optional): present for functional groups whose OCI image was packaged
    (local-only mode records registry_mode local; an external push adds the external reference). #}

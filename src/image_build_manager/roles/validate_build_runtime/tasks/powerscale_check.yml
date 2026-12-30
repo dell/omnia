@@ -21,6 +21,7 @@
       - s3_configurations is defined
       - s3_configurations.endpoint_url is defined
       - s3_configurations.endpoint_url | length > 0
+      - s3_configurations.ca_cert_path | default('') | length > 0
       - s3_access_id is defined
       - s3_access_id | length > 0
       - s3_secret_key is defined
@@ -28,11 +29,19 @@
     fail_msg: "{{ powerscale_validation_fail_msg }}"
   when: s3_configurations.provider | lower == 'powerscale'
 
+# Verify TLS (chain, dates, SAN, iPXE profile) against s3_configurations.ca_cert_path
+# before any credential is used, and keep the OIM trust store in line with the
+# provider. Fails closed: there is no unverified fallback.
+- name: Verify PowerScale TLS and reconcile its CA trust
+  ansible.builtin.include_role:
+    name: powerscale_trust
+
 - name: Test PowerScale endpoint reachability
   ansible.builtin.uri:
     url: "{{ s3_configurations.endpoint_url }}"
     method: GET
-    validate_certs: false  # NOSONAR - PowerScale may use self-signed certificates
+    validate_certs: true
+    ca_path: "{{ hostvars['localhost']['powerscale_boot_ca_file'] }}"
     status_code: [200, 403, 404, 405]
     timeout: 10
   register: ps_endpoint_check

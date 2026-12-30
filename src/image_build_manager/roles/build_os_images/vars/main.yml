@@ -146,10 +146,33 @@ image_ca_anchor_dest: /etc/pki/ca-trust/source/anchors/omnia-cluster-ca.crt
 # so the push verifies against the single cluster root regardless of base OS.
 # The <host>:<port> sub-directory is created on the host by configure_registry.yml.
 build_certs_d_dir: "{{ omnia_pki_dir }}/certs.d"
-_cluster_ca_mounts:
-  - "-v {{ host_ca_bundle }}:{{ host_ca_bundle }}:ro"
-  - "-v {{ cluster_ca_cert }}:{{ image_ca_anchor_src }}:ro"
-  - "-v {{ build_certs_d_dir }}:/etc/containers/certs.d:ro"
+# Host file mounted as the raw anchor. The aarch64 build node never receives
+# pki/ca/ (only the public root, installed as a system anchor by
+# prepare_aarch64_node), so it mounts its system anchor instead.
+system_anchor_dir: /etc/pki/ca-trust/source/anchors
+_cluster_ca_host_src: >-
+  {{ (build_arch == 'aarch64') | ternary(system_anchor_dir ~ '/omnia-cluster-ca.crt', cluster_ca_cert) }}
+
+# --- PowerScale boot store CA -------------------------------------------------
+# With provider powerscale, nodes fetch kernel, initramfs and rootfs from
+# PowerScale, which is verified against its own CA (s3_configurations.ca_cert_path,
+# validated and installed by the powerscale_trust role). That CA is baked into the
+# image trust store and initramfs next to the cluster root. The build container
+# already trusts it through host_ca_bundle (the OIM, or aarch64 node, anchor).
+powerscale_boot_ca: "{{ hostvars['localhost']['powerscale_boot_ca_file'] | default('', true) }}"
+powerscale_boot_ca_sha256: "{{ hostvars['localhost']['powerscale_boot_ca_sha256'] | default('', true) }}"
+image_powerscale_ca: "{{ powerscale_boot_ca | length > 0 }}"
+image_powerscale_anchor_src: /omnia-powerscale-ca.crt
+image_powerscale_anchor_dest: /etc/pki/ca-trust/source/anchors/omnia-powerscale-ca.crt
+_powerscale_ca_host_src: >-
+  {{ (build_arch == 'aarch64') | ternary(system_anchor_dir ~ '/omnia-powerscale-ca.crt', powerscale_boot_ca) }}
+
+_cluster_ca_mounts: >-
+  {{ ['-v ' ~ host_ca_bundle ~ ':' ~ host_ca_bundle ~ ':ro',
+      '-v ' ~ _cluster_ca_host_src ~ ':' ~ image_ca_anchor_src ~ ':ro',
+      '-v ' ~ build_certs_d_dir ~ ':/etc/containers/certs.d:ro']
+     + (['-v ' ~ _powerscale_ca_host_src ~ ':' ~ image_powerscale_anchor_src ~ ':ro']
+        if image_powerscale_ca | bool else []) }}
 
 ochami_common_mounts: "{{ _privilege_opts + _cert_opts + _cluster_ca_mounts }}"
 ochami_mounts: >-
@@ -311,6 +334,12 @@ local_cleanup_gc_failed_msg: >-
 local_cleanup_busy_msg: >-
   WARNING: another Image Build Manager run is active ({{ _oci_other_runs.active_runs | join(', ') }}).
   The shared base image is not deleted and garbage collection is skipped. They run after a later build.
+
+powerscale_trust_missing_fail_msg: >-
+  s3_configurations.provider is 'powerscale' but the PowerScale CA was not verified
+  in this run (powerscale_boot_ca_file is not set or {{ powerscale_boot_ca }} is missing).
+  Run the image build with the validate stage (validate_build_runtime runs the
+  powerscale_trust role) so images are never built without the boot store CA.
 
 # regctl binary used to reconcile registry entries.
 regctl_binary: /usr/local/bin/regctl

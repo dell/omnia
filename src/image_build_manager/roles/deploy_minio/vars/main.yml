@@ -39,6 +39,8 @@ omnia_pki_dir: >-
      | default((hostvars['localhost']['omnia_data_path'] | default(lookup('ansible.builtin.env', 'OMNIA_DATA_PATH'), true)) ~ '/pki') }}
 cluster_ca_cert: "{{ omnia_pki_dir }}/ca/cluster-root-ca.crt"
 minio_leaf_dir: "{{ omnia_pki_dir }}/minio"
+# Verified PowerScale CA bundle written by the powerscale_trust role.
+powerscale_ca_file: "{{ omnia_pki_dir }}/external/powerscale/ca.crt"
 # Host dir mounted into the MinIO container at /certs. MinIO auto-enables TLS
 # when public.crt + private.key exist in its --certs-dir.
 minio_host_certs_dir: "{{ shared_path }}/s3/certs"
