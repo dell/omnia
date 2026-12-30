@@ -118,7 +118,9 @@ that opens when you click it in the GitLab graph.
   job (`--configure`, `--install --yes`: no cleanup, the installation and the credential stores
   are kept). A retry of that job continues the same run.
 - **build_stream is the last theme and starts from scratch.** `--update` refuses it anywhere
-  else. Its nested pipeline begins with the job `clean_install` (once more the shared cleanup,
+  else. Its nested pipeline begins with the job `clean_install`, which refuses to start when the
+  `preflight` of the cluster pipeline did not pass, because this theme runs after a failed theme
+  too (once more the shared cleanup,
   `omnia.sh -s`, the credentials, the CSI files and the readiness checks, in one job), then
   `prepare_build_stream`, `build_deploy`, `cadence`, `automatic_cleanup` and `theme_result`. The
   other themes share the one `initialization`; any of them can run alone. With `build_stream`
@@ -170,7 +172,8 @@ Enter to skip a cluster) and stores it as a masked, protected variable. It commi
 
 **The dataset folder.** Every cluster keeps its inputs in one folder,
 `clusters/<cluster>/<dataset>/`. `clusters.<name>.svt.dataset` of the config names it
-(`dataset_1`; empty means `svt`, the folder of a project created before datasets) and it becomes
+(empty means `svt`, the folder of a project created before datasets; a new project can name a
+folder such as `dataset_1`) and it becomes
 the CI/CD variable `<CLUSTER>_SVT_DATASET`, so a cluster can keep several datasets side by side -
 one per configuration under test - and a run picks one in GitLab (Settings > CI/CD > Variables, or
 `<CLUSTER>_SVT_DATASET` in Run pipeline) without `--update`. `--create` and `--update-inputs`

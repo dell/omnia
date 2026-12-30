@@ -861,6 +861,29 @@ def _store_host_keys(client: GitLabClient, project_id: int, config: Dict[str, An
         print("    compare with the OIM: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub")
 
 
+def _warn_dataset_switch(client: GitLabClient, project_id: int, branch: str,
+                         config: Dict[str, Any]) -> None:
+    """Warn when --update would create a dataset folder next to the inputs a project already has.
+
+    A cluster whose dataset is not the default ``svt`` folder gets that folder from the template
+    of this branch when it is missing, while the inputs of the project stay in clusters/<name>/svt/
+    and are no longer used.
+    """
+    for cluster in config["clusters"]:
+        dataset = dataset_of(config, cluster)
+        if dataset == DEFAULT_DATASET:
+            continue
+        legacy = f"clusters/{cluster}/{DEFAULT_DATASET}/user_inputs.yml"
+        chosen = f"{dataset_dir(config, cluster)}/user_inputs.yml"
+        if (client.file_exists(project_id, legacy, ref=branch)
+                and not client.file_exists(project_id, chosen, ref=branch)):
+            print(f"  WARNING: {cluster} has its inputs in clusters/{cluster}/{DEFAULT_DATASET}/ "
+                  f"but its dataset is {dataset!r}: {chosen} is created from the template of "
+                  f"this branch and the files of clusters/{cluster}/{DEFAULT_DATASET}/ are no "
+                  f"longer used. Set clusters.{cluster}.svt.dataset to \"\" to keep them, or "
+                  "move them to the new folder in GitLab first.")
+
+
 def apply(args: argparse.Namespace, config: Dict[str, Any], config_path: Path) -> int:
     """--create / --update: commit the files, set the variables and the CI timeout."""
     client = _client(args)
@@ -870,6 +893,7 @@ def apply(args: argparse.Namespace, config: Dict[str, Any], config_path: Path) -
     longest = max([render_ci(config, theme)[1] for theme in THEMES]
                   + [render_cluster_ci(config, cluster)[1] for cluster in config["clusters"]])
     _commit(client, project_id, branch, _files(config, config_path))
+    _warn_dataset_switch(client, project_id, branch, config)
     _commit(client, project_id, branch, _input_files(config),
             only_missing=not args.update_inputs)
     _commit(client, project_id, branch, _placeholder_files(config), only_missing=True)

@@ -38,8 +38,8 @@ It never replaces the `secret.yaml` and `values.yaml` of a cluster: they hold wh
 
 Each cluster has its own dataset folder `clusters/<name>/<dataset>/` in the project; edit the
 files there in GitLab. The checkout job copies them to the OIM's `test/system_test/`.
-`clusters.<name>.svt.dataset` names the folder (`dataset_1`; empty means `svt`, the folder of a
-project created before datasets), and it is the CI/CD variable `<PREFIX>_SVT_DATASET`: keep
+`clusters.<name>.svt.dataset` names the folder (empty means `svt`, the folder of a
+project created before datasets; a new project can name one such as `dataset_1`), and it is the CI/CD variable `<PREFIX>_SVT_DATASET`: keep
 several datasets side by side, one per configuration under test, and pick one for a run in
 Settings > CI/CD > Variables or in Run pipeline, without `--update`.
 

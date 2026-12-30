@@ -94,6 +94,8 @@ RC_MARK = b"__SVT_CI_RC__="
 # A larger HTML report is attached gzip-compressed (mail servers limit message size).
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 SSH_RETRIES = 20
+# Written on the OIM when the preflight of a cluster pipeline passed (reports/ci/<pipeline>/).
+PREFLIGHT_MARKER = "preflight.rc"
 SAFE_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 SAFE_PATH = re.compile(r"^/[A-Za-z0-9._/-]+$")
 TABLE_STYLE = "border-collapse:collapse;width:100%"
@@ -573,6 +575,8 @@ def checkout() -> int:
                    f"git checkout --force -B {qbranch} FETCH_HEAD; else {clone}; fi"),
         "keep": f"test -d {qpath}/.git",
     }[mode]
+    marker = shlex.quote(f"{_group_dir()}/{PREFLIGHT_MARKER}")
+    remote(f"rm -f {marker}")
     _say(f"checkout ({mode}): {path} {branch}")
     rc, _ = remote(script)
     if rc != 0:
@@ -597,6 +601,9 @@ def checkout() -> int:
     _copy_powerscale_files()
     _copy_overlay()
     _check_dataset()
+    rc, _ = remote(f"mkdir -p {shlex.quote(_group_dir())} && echo 0 > {marker}")
+    if rc != 0:
+        _fail("could not record that the preflight passed on the OIM")
     return 0
 
 
@@ -887,10 +894,33 @@ def initialization() -> int:
     return _initialize(shared[0], themes)
 
 
+def _check_preflight() -> None:
+    """Stop a theme that starts from scratch when the preflight of this cluster pipeline failed.
+
+    The theme triggers after the first one run whether the theme before passed or failed, so the
+    build_stream trigger also runs after a failed preflight (a wrong branch, a dataset without
+    user_inputs.yml). The OIM then still holds the previous checkout, inputs and overlay, and
+    clean_install would delete the installation and install those. reports/ci/<cluster
+    pipeline>/preflight.rc on the OIM is written when the preflight passed.
+    """
+    pipeline = _env("SVT_CLUSTER_PIPELINE_ID")
+    if not pipeline or not re.fullmatch(r"[A-Za-z0-9_-]+", pipeline):
+        return
+    rc, out = remote(f"cat {shlex.quote(f'{_svt_dir()}/reports/ci/{pipeline}/{PREFLIGHT_MARKER}')}",
+                     capture=True)
+    if rc == 0 and out.decode(errors="replace").strip() == "0":
+        return
+    _fail(f"the preflight of this cluster pipeline did not pass, so theme {_theme()} must not "
+          "clean the OIM and install a checkout nobody asked to test. HOW TO FIX: open the "
+          "preflight job of the cluster pipeline, fix what it reports and run it again, then "
+          "run this theme again")
+
+
 def clean_install() -> int:
     """First job of a theme that starts from scratch (build_stream): the same complete
     initialization again, for this theme alone: the shared cleanup, omnia.sh -s, the Omnia
     environment, the credentials, the CSI files and the readiness stage."""
+    _check_preflight()
     theme = _theme()
     return _initialize(theme, [theme])
 
@@ -1021,9 +1051,8 @@ def theme_result() -> int:
 
     The record (verdict, problems, job statuses, run, links) is written on the OIM in the
     folder of the cluster pipeline. The job fails when the theme failed, so the theme pipeline
-    (and its trigger job in the cluster pipeline, which is allowed to fail) shows the failure
-    instead of "passed" when the failed stages are allowed to fail; the cluster summary still
-    decides the verdict of the run.
+    and its trigger job in the cluster pipeline show the failure instead of "passed" when the
+    failed stages are allowed to fail; the cluster summary still decides the verdict of the run.
     """
     theme = _theme()
     statuses = _job_statuses()
@@ -1104,9 +1133,17 @@ def _api(method: str, path: str, token: str, header: str) -> Any:
         return json.load(response)
 
 
-def _retry_if_ended(base: str, pipeline: str, name: str, token: str, header: str) -> bool:
+def _retry_if_ended(base: str, pipeline: str, name: str, auth: Tuple[str, str],
+                    bridges: bool = False) -> bool:
     """Retry job ``name`` of ``pipeline`` when it ended and no other job of that pipeline is
-    unfinished (the job that is running this code is not counted); return whether it was retried."""
+    unfinished (the job that is running this code is not counted); return whether it was retried.
+
+    The jobs of a cluster pipeline do not list its theme trigger jobs (bridges), so with
+    ``bridges`` an unfinished theme pipeline also holds the retry back; the trigger job of the
+    theme pipeline that is running this code is still running and is not counted. ``auth`` is the
+    (token, header) pair of the GitLab API call.
+    """
+    token, header = auth
     jobs = _api("GET", f"{base}/pipelines/{pipeline}/jobs?per_page=100", token, header)
     done = next((job for job in jobs if job["name"] == name), None)
     if not done or done["status"] in UNFINISHED:
@@ -1114,6 +1151,11 @@ def _retry_if_ended(base: str, pipeline: str, name: str, token: str, header: str
     if any(job["status"] in UNFINISHED for job in jobs
            if job["name"] != name and str(job["id"]) != _env("CI_JOB_ID")):
         return False
+    if bridges:
+        triggers = _api("GET", f"{base}/pipelines/{pipeline}/bridges?per_page=100", token, header)
+        if any(item["status"] in UNFINISHED for item in triggers
+               if str((item.get("downstream_pipeline") or {}).get("id")) != _env("CI_PIPELINE_ID")):
+            return False
     _api("POST", f"{base}/jobs/{done['id']}/retry", token, header)
     return True
 
@@ -1144,7 +1186,8 @@ def rerun_summary() -> None:
     else:
         target = ("summary", pipeline)
     try:
-        if _retry_if_ended(base, target[1], target[0], token, header):
+        if _retry_if_ended(base, target[1], target[0], (token, header),
+                           bridges=target[0] == "summary"):
             _say(f"{job} was the last job to end after {target[0]} ran: the {target[0]} job "
                  "was started again")
     except (OSError, ValueError, KeyError, TypeError) as exc:

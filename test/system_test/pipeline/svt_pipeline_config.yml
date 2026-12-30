@@ -222,8 +222,8 @@ clusters:
       # pipeline) without --update. --create and --update-inputs commit the inputs of
       # test/system_test into the folder named here. Empty means "svt", the folder of a
       # project created before datasets: keep it empty for such a project, or move the files
-      # in GitLab first.
-      dataset: "dataset_1"
+      # in GitLab first. A new project can name a folder, for example "dataset_1".
+      dataset: ""
       # Inputs file of this cluster: a file of its dataset folder in the GitLab project, with
       # the syntax of user_inputs.yml. The checkout job copies it to the OIM as user_inputs.yml,
       # so a cluster can keep several (user_inputs_ib.yml, user_inputs_small.yml ...) and pick one.
