@@ -28,6 +28,30 @@ S3_ENDPOINT_REQUIRED_POWERSCALE_MSG = (
     "when provider is 'powerscale'."
 )
 
+S3_ENDPOINT_HTTPS_REQUIRED_POWERSCALE_MSG = (
+    "image_build_config: s3_configurations.endpoint_url must be "
+    "https://<host>[:<port>] when provider is 'powerscale'. Plain HTTP is not "
+    "supported: booting nodes download kernel, initramfs and rootfs from "
+    "PowerScale and must verify it."
+)
+
+S3_CA_CERT_REQUIRED_POWERSCALE_MSG = (
+    "image_build_config: s3_configurations.ca_cert_path is required when "
+    "provider is 'powerscale'. Set the absolute path on the OIM of the PEM file "
+    "with the CA certificate that issued the PowerScale HTTPS certificate."
+)
+
+S3_CA_CERT_NOT_USED_MINIO_MSG = (
+    "image_build_config: s3_configurations.ca_cert_path is ignored when "
+    "provider is 'minio' (MinIO uses the Omnia cluster root CA)."
+)
+
+
+def s3_ca_cert_invalid_msg(detail):
+    """Returns message when the PowerScale CA file cannot be used."""
+    return f"image_build_config: s3_configurations.ca_cert_path: {detail}"
+
+
 S3_ENDPOINT_NOT_SET_MINIO_MSG = (
     "image_build_config: s3_configurations.endpoint_url should not be set "
     "when provider is 'minio' (auto-managed by deploy_minio role)."
