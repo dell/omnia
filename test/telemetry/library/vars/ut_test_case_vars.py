@@ -320,6 +320,33 @@ UT_TEST_CASE_IDS = {
             258: "test_bindv6only_precheck_only_runs_on_nodes_with_admin_ipv6",
         },
     ),
+    **_module_cases(
+        "test_idrac_ipv6_addresses.py",
+        {
+            268: "test_ipv6_rejects_unusable_classes",
+            269: "test_ipv6_canonical_form_and_url_brackets",
+            270: "test_ipv4_only_file_matches_previous_release",
+            271: "test_column_order_and_bmc_ipv4_alias_do_not_matter",
+            272: "test_missing_required_column_names_the_column",
+            273: "test_invalid_address_fails_before_any_selection",
+            274: "test_dual_stack_bmc_uses_one_address",
+            275: "test_ipv6_only_bmc_and_ipv4_only_bmc",
+            276: "test_verify_falls_back_to_ipv4_when_ipv6_fails",
+            277: "test_verify_reports_selected_address_when_both_fail",
+            278: "test_invalid_address_is_reported_with_line_column_and_value",
+            279: "test_every_invalid_address_is_listed_in_the_failure",
+            280: "test_valid_file_is_parsed_without_warnings",
+            281: "test_legacy_file_and_missing_file_through_the_module",
+            282: "test_unreachable_ipv6_only_bmc_is_unselected_with_the_reason",
+            283: "test_ipv6_accepts_global_and_unique_local",
+            284: "test_ipv4_column_rejects_unusable_addresses",
+            285: "test_ipv4_column_keeps_accepting_previous_values",
+            286: "test_delete_finds_a_dual_stack_row_by_either_address",
+            287: "test_delete_ignores_an_unknown_address",
+            288: "test_add_skips_an_address_already_in_either_column",
+            289: "test_ipv4_only_rows_are_added_and_deleted_as_before",
+        },
+    ),
 }
 
 if len(set(UT_TEST_CASE_IDS.values())) != len(UT_TEST_CASE_IDS):
