@@ -255,10 +255,13 @@
          | selectattr('reprovision_required', 'equalto', true)
          | map(attribute='xname') | list }}
 
+# A replaced server (new Service Tag and MACs behind an unchanged row) keeps its XNAME
+# and hostname, so its metadata does not change; its new identity still needs a PXE boot.
 - name: Build complete reprovision-required node list
   ansible.builtin.set_fact:
     reprovision_required_nodes: >-
       {{ (metadata_changed_this_run_nodes
+          + identity_changed_nodes
           + previous_reprovision_required_nodes)
          | intersect(expected_nodes) | unique | list }}
 

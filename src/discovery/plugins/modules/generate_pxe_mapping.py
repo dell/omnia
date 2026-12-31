@@ -180,15 +180,15 @@ KNOWN_OTHER_ARCHS = {
     "noarch",
 }
 
-# Versioned flexible group pattern: fg_<label>_<os>_<version>_<arch>
+# Versioned flexible group pattern: fg_<label>_<os>_<version>_<arch> (lowercase)
 _FLEXIBLE_GROUP_VERSIONED_PATTERN = re.compile(
-    r"^fg_(?P<label>[a-zA-Z0-9_-]+)_(?P<os>[a-z]+)_"
+    r"^fg_(?P<label>[a-z0-9_-]+)_(?P<os>[a-z]+)_"
     r"(?P<version>[0-9]+(?:_[0-9]+)*)_(?P<arch>x86_64|aarch64)$"
 )
 
 # Unversioned flexible group pattern: fg_<label>_<arch>
 _FLEXIBLE_GROUP_UNVERSIONED_PATTERN = re.compile(
-    r"^fg_(?P<label>[a-zA-Z0-9_-]+)_(?P<arch>x86_64|aarch64)$"
+    r"^fg_(?P<label>[a-z0-9_-]+)_(?P<arch>x86_64|aarch64)$"
 )
 
 # Predefined role versioned pattern
@@ -239,6 +239,16 @@ def resolve_functional_group(
 
     # 1. Flexible functional group (mandatory 'fg_' prefix)
     if group_name.startswith(FLEXIBLE_ROLE_PREFIX):
+        # SMD stores group labels in lowercase, so a name with an uppercase letter
+        # would not match the group that Orchestrator creates for it.
+        if group_name != group_name.lower():
+            return (
+                False,
+                "",
+                f"Flexible group '{group_name}' must be in lowercase because SMD "
+                f"stores group labels in lowercase",
+            )
+
         # Check if already versioned: fg_<label>_<os>_<version>_<arch>
         match_versioned = _FLEXIBLE_GROUP_VERSIONED_PATTERN.match(group_name)
         if match_versioned:

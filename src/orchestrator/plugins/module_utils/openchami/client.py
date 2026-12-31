@@ -280,6 +280,17 @@ class SMDClient:
             expected=(201,),
         ).body
 
+    def add_group_member(self, label: str, xname: str) -> bool:
+        """Add one node to an SMD group, treating an existing member as success.
+
+        Returns True when the node was added and False when it was already a member.
+        """
+        path = f"{self.BASE}/groups/{self._segment(label)}/members"
+        response = self.client.request_json(
+            "POST", path, {"id": xname}, expected=(201, 409)
+        )
+        return response.status == 201
+
     def delete_group(self, label: str) -> bool:
         """Delete one SMD group, treating an absent group as success."""
         path = f"{self.BASE}/groups/{self._segment(label)}"

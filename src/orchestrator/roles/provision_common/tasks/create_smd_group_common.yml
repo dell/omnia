@@ -14,9 +14,14 @@
 ---
 # Reconcile one shared SMD group with every category registered so far.
 
+# smd_common_group_mode selects how the shared group membership is written:
+#   reconcile (default) - replace it with every node of the categories registered so far.
+#   append              - add only the nodes of target_fg_names and keep the current
+#                         members; used by manage-functional-group, which does not know
+#                         the nodes of the other categories.
 - name: Reconcile common SMD group - {{ common_group_name }}
   openchami_reconcile:
-    action: reconcile_groups
+    action: "{{ 'add_group_members' if _common_group_append | bool else 'reconcile_groups' }}"
     cluster_uri: "{{ openchami_api_uri }}"
     access_token: >-
       {{ ochami_env[cluster_env_key] }}
@@ -28,10 +33,16 @@
             {{ (hostvars['localhost']['read_mapping_file']['dict']
                 | dict2items
                 | selectattr('value.FUNCTIONAL_GROUP_NAME',
-                             'in', registered_fg_names | default(target_fg_names, true))
+                             'in', _common_group_fg_names)
                 | map(attribute='value.XNAME') | sort | list)
-               if ((registered_fg_names | default(target_fg_names, true)) | length > 0)
-               else (hostvars['localhost']['read_mapping_file']['dict']
-                     | dict2items | map(attribute='value.XNAME') | sort | list) }}
+               if (_common_group_fg_names | length > 0)
+               else ([] if _common_group_append | bool
+                     else (hostvars['localhost']['read_mapping_file']['dict']
+                           | dict2items | map(attribute='value.XNAME') | sort | list)) }}
+  vars:
+    _common_group_append: "{{ (smd_common_group_mode | default('reconcile')) == 'append' }}"
+    _common_group_fg_names: >-
+      {{ target_fg_names if _common_group_append | bool
+         else (registered_fg_names | default(target_fg_names, true)) }}
   register: _common_group_reconcile
   no_log: true
