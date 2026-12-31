@@ -49,10 +49,12 @@ MAX_FLEXIBLE_GROUPS = 10
 FLEXIBLE_GROUP_PREFIX = "fg_"
 SUPPORTED_ARCHITECTURES = ("x86_64", "aarch64")
 
-# Flexible group name must match: fg_<label>_<os>_<version>_<arch>
+# Flexible group name must match: fg_<label>_<os>_<version>_<arch>, in lowercase
+# (SMD lowercases group labels, so a name with an uppercase letter would not match
+# the group that SMD stores).
 FLEXIBLE_GROUP_NAME_PATTERN = re.compile(
-    r"^fg_(?P<label>[a-zA-Z0-9]+(?:[a-zA-Z0-9_-]*[a-zA-Z0-9]+)?)_"
-    r"(?P<os>[a-zA-Z]+)_(?P<version>\d+(?:_\d+)*)_"
+    r"^fg_(?P<label>[a-z0-9]+(?:[a-z0-9_-]*[a-z0-9]+)?)_"
+    r"(?P<os>[a-z]+)_(?P<version>\d+(?:_\d+)*)_"
     r"(?P<arch>x86_64|aarch64)$"
 )
 

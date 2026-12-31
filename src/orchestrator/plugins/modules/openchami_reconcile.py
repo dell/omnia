@@ -40,6 +40,7 @@ options:
       - check_apis
       - resolve_identities
       - reconcile_groups
+      - add_group_members
       - remove_group_memberships
       - delete_groups
       - cleanup_smd
@@ -73,7 +74,9 @@ options:
     elements: dict
     default: []
   smd_groups:
-    description: Desired SMD groups and their complete member sets.
+    description: >-
+      Desired SMD groups. For reconcile_groups the members are the complete member set;
+      for add_group_members they are the members to add, and no member is removed.
     type: list
     elements: dict
     default: []
@@ -237,6 +240,7 @@ def main():
                     "check_apis",
                     "resolve_identities",
                     "reconcile_groups",
+                    "add_group_members",
                     "remove_group_memberships",
                     "delete_groups",
                     "cleanup_smd",
@@ -383,6 +387,11 @@ def main():
             )
         elif action == "reconcile_groups":
             result = reconciler.reconcile_groups(
+                desired=_required(module, "smd_groups"),
+                check_mode=module.check_mode,
+            )
+        elif action == "add_group_members":
+            result = reconciler.add_group_members(
                 desired=_required(module, "smd_groups"),
                 check_mode=module.check_mode,
             )

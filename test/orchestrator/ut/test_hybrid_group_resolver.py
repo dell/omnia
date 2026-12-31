@@ -113,6 +113,10 @@ class TestHybridGroupResolverContract:
         assert not is_valid_flexible_group_name("fg_gpu_rhel_x86_64")  # No version
         assert not is_valid_flexible_group_name("slurm_node_rhel_10_0_x86_64")  # Not fg_
         assert not is_valid_flexible_group_name("fg_gpu_rhel_10_0_mips")  # Unsupported arch
+        # SMD lowercases group labels, so uppercase letters are rejected (issue 2343)
+        assert not is_valid_flexible_group_name("fg_Web_rhel_10_2_x86_64")
+        assert not is_valid_flexible_group_name("fg_web_RHEL_10_2_x86_64")
+        assert not is_valid_flexible_group_name("FG_web_rhel_10_2_x86_64")
 
     def test_catalog_entry_first_resolution(self, valid_build_status, valid_fg_config):
         """Catalog entry takes precedence; group is catalog-defined and succeeds without local config."""

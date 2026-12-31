@@ -459,7 +459,8 @@ def pxe_mapping_flexible_group_name_rule_msg(
     row_part = f" at mapping row {row}" if row is not None else ""
     return (
         f"orchestrator_config: FUNCTIONAL_GROUP_NAME '{value}'{row_part} violates the "
-        "flexible group naming rule 'fg_<label>_<os>_<version>_<arch>'."
+        "flexible group naming rule 'fg_<label>_<os>_<version>_<arch>'; the name "
+        "must be in lowercase because SMD stores group labels in lowercase."
     )
 
 

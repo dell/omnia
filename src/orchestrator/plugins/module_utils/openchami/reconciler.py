@@ -253,46 +253,69 @@ class OpenChamiReconciler:
             check_mode=check_mode,
         )
 
-    def reconcile_groups(self, desired: Iterable[dict[str, Any]], check_mode=False):
-        """Create missing SMD groups and atomically reconcile their members."""
-        existing_by_label = {}
+    @staticmethod
+    def _label_key(label: Any) -> str:
+        """Return the form SMD stores a group label in (SMD lowercases labels)."""
+        return str(label).strip().lower()
+
+    def _groups_by_label(self) -> dict[str, dict[str, Any]]:
+        """Return the existing SMD groups keyed by their lowercase label."""
+        existing_by_label: dict[str, dict[str, Any]] = {}
         for group in self.smd.groups():
-            label = str(group.get("label", "")).strip()
+            label = self._label_key(group.get("label", ""))
             if not label:
                 continue
             if label in existing_by_label:
                 raise ValueError(f"SMD returned duplicate group label {label!r}")
             existing_by_label[label] = group
+        return existing_by_label
+
+    def _desired_group(
+        self, requested: Any, seen: dict[str, str]
+    ) -> tuple[str, list[str]]:
+        """Validate one desired SMD group and return its lowercase label and members."""
+        if not isinstance(requested, dict):
+            raise TypeError("Each desired SMD group must be a mapping")
+        given = str(requested.get("label", "")).strip()
+        if not given:
+            raise ValueError("Each desired SMD group requires a label")
+        label = self._label_key(given)
+        if label in seen:
+            raise ValueError(
+                f"Duplicate desired SMD group {given!r}: SMD stores labels in "
+                f"lowercase, so it is the same group as {seen[label]!r}"
+            )
+        seen[label] = given
+        members_block = requested.get("members") or {}
+        if not isinstance(members_block, dict):
+            raise TypeError(f"Desired SMD group {label!r} members must be a mapping")
+        requested_members = members_block.get("ids", [])
+        if not isinstance(requested_members, list):
+            raise TypeError(f"Desired SMD group {label!r} members.ids must be a list")
+        members = self._unique(requested_members)
+        if len(members) != len(requested_members):
+            raise ValueError(f"Desired SMD group {label!r} contains duplicate members")
+        return label, members
+
+    def _validated_groups(
+        self, desired: Iterable[Any]
+    ) -> list[tuple[dict[str, Any], str, list[str]]]:
+        """Validate every desired group before any change is made to SMD."""
+        seen: dict[str, str] = {}
+        validated = []
+        for requested in desired:
+            label, members = self._desired_group(requested, seen)
+            validated.append((requested, label, members))
+        return validated
+
+    def reconcile_groups(self, desired: Iterable[dict[str, Any]], check_mode=False):
+        """Create missing SMD groups and atomically reconcile their members."""
+        existing_by_label = self._groups_by_label()
 
         created = []
         updated = []
         unchanged = []
-        seen = set()
-        for requested in desired:
-            if not isinstance(requested, dict):
-                raise TypeError("Each desired SMD group must be a mapping")
-            label = str(requested.get("label", "")).strip()
-            if not label:
-                raise ValueError("Each desired SMD group requires a label")
-            if label in seen:
-                raise ValueError(f"Duplicate desired SMD group {label!r}")
-            seen.add(label)
-            members_block = requested.get("members") or {}
-            if not isinstance(members_block, dict):
-                raise TypeError(
-                    f"Desired SMD group {label!r} members must be a mapping"
-                )
-            requested_members = members_block.get("ids", [])
-            if not isinstance(requested_members, list):
-                raise TypeError(
-                    f"Desired SMD group {label!r} members.ids must be a list"
-                )
-            members = self._unique(requested_members)
-            if len(members) != len(requested_members):
-                raise ValueError(
-                    f"Desired SMD group {label!r} contains duplicate members"
-                )
-
+        for requested, label, members in self._validated_groups(desired):
             current = existing_by_label.get(label)
             if current is None:
                 payload = dict(requested)
@@ -317,6 +340,47 @@ class OpenChamiReconciler:
             "changed": bool(created or updated),
             "created": created,
             "updated": updated,
+            "unchanged": unchanged,
+        }
+
+    def add_group_members(self, desired: Iterable[dict[str, Any]], check_mode=False):
+        """Create missing SMD groups and add members to them without removing any.
+
+        Unlike reconcile_groups, the members already in a group are never
+        replaced, so a run that knows only some of the nodes cannot drop the others.
+        """
+        existing_by_label = self._groups_by_label()
+
+        created = []
+        added: dict[str, list[str]] = {}
+        unchanged = []
+        for requested, label, members in self._validated_groups(desired):
+            current = existing_by_label.get(label)
+            if current is None:
+                payload = dict(requested)
+                payload["label"] = label
+                payload["members"] = {"ids": members}
+                if not check_mode:
+                    self.smd.create_group(payload)
+                created.append(label)
+                continue
+
+            current_members = set(
+                self._unique((current.get("members") or {}).get("ids", []))
+            )
+            missing = [member for member in members if member not in current_members]
+            if not missing:
+                unchanged.append(label)
+                continue
+            if not check_mode:
+                for xname in missing:
+                    self.smd.add_group_member(label, xname)
+            added[label] = missing
+
+        return {
+            "changed": bool(created or added),
+            "created": created,
+            "added": added,
             "unchanged": unchanged,
         }
 

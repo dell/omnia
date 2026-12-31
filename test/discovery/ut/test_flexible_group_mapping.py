@@ -102,6 +102,14 @@ class TestFlexibleGroupMappingCompatibility:
         assert resolved == ""
         assert "missing required architecture suffix" in error.lower()
 
+    def test_uppercase_flexible_group_is_rejected_because_smd_lowercases_labels(self):
+        """An uppercase letter in an fg_ name is rejected with a lowercase hint (issue 2343)."""
+        for name in ("fg_Web_rhel_10_2_x86_64", "fg_Web_x86_64", "fg_web_RHEL_10_2_x86_64"):
+            is_valid, resolved, error = resolve_functional_group(name)
+            assert is_valid is False, name
+            assert resolved == ""
+            assert "must be in lowercase" in error and name in error
+
     def test_predefined_groups_remain_backwards_compatible(self):
         """Standard predefined Omnia functional groups are preserved."""
         predefined = [
