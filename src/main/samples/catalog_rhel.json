@@ -3242,8 +3242,8 @@
             "registry": "ghcr.io"
           }
         ],
-        "tag": "0.150.1",
-        "digest": "sha256:618f7867e49fdb173d9b46d535b01f82254b0b14beac6ab1f6f2eb8cf62c5d42"
+        "tag": "0.160.0",
+        "digest": "sha256:e495787f07dbe432ce763ebaf5bc3d113850e9eee2250ade7a3da6a882d0d69a"
       },
       "docker.io/calico/cni": {
         "name": "docker.io/calico/cni",

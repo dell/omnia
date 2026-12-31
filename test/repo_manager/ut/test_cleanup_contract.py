@@ -95,7 +95,7 @@ class CleanupContextTests(unittest.TestCase):
                 "10.0",
                 contexts,
                 [],
-                ["docker.io/library/busybox:1.37"],
+                ["docker.io/library/busybox:1.38"],
                 [],
             )
             self.assertEqual(
@@ -115,7 +115,7 @@ class CleanupContextTests(unittest.TestCase):
                 "10.0",
                 contexts,
                 [],
-                ["docker.io/library/busybox:1.37"],
+                ["docker.io/library/busybox:1.38"],
                 [],
             )
             rpm_log = pulp_cleanup.resolve_cleanup_log_dir(
@@ -196,7 +196,7 @@ class CleanupContextTests(unittest.TestCase):
             indexes = [
                 _write_mirror_index(work_dir, version, {
                     f"image-{version}": _entry(
-                        "docker.io/library/busybox", "image", "1.37", arch
+                        "docker.io/library/busybox", "image", "1.38", arch
                     ),
                     f"other-{version}": _entry(
                         "docker.io/library/nginx", "image", "1.27", arch
@@ -208,7 +208,7 @@ class CleanupContextTests(unittest.TestCase):
                 )
             ]
             removed = pulp_cleanup.remove_artifact_from_mirror_index(
-                "docker.io/library/busybox:1.37",
+                "docker.io/library/busybox:1.38",
                 "image",
                 work_dir,
                 "rhel",
@@ -451,7 +451,7 @@ class CleanupStateTests(unittest.TestCase):
                     "x86_64",
                 ),
                 "public-image": _entry(
-                    "docker.io/library/busybox", "image", "1.37", "x86_64"
+                    "docker.io/library/busybox", "image", "1.38", "x86_64"
                 ),
             })
 

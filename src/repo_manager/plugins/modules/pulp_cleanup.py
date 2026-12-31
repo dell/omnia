@@ -138,7 +138,7 @@ EXAMPLES = r"""
 - name: Clean up only one image tag
   pulp_cleanup:
     cleanup_containers:
-      - docker.io/library/busybox:1.37
+      - docker.io/library/busybox:1.38
 """
 
 RETURN = r"""
