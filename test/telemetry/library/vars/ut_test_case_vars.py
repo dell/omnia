@@ -309,8 +309,18 @@ UT_TEST_CASE_IDS = {
             233: "test_transceiver_metrics_pass_when_sfm_and_victoria_have_them",
         },
     ),
-    # TEL_UT_234-TEL_UT_249 are reserved for the iDRAC dual-stack tests
-    # (ER-TELE-001-telemetry-dual-stack-endpoints-idrac-source).
+    **_module_cases(
+        "test_idrac_ipv6_role_flow.py",
+        {
+            290: "test_family_switch_replaces_the_record_after_insert",
+            291: "test_failed_switch_keeps_the_previous_record",
+            292: "test_restart_and_delete_order_in_service_cluster_sync",
+            293: "test_report_lists_family_and_history_statement",
+            294: "test_rerun_after_partial_delete_still_reports_the_family_change",
+            295: "test_role_reads_only_keys_the_parser_returns_on_success",
+            296: "test_role_does_not_use_the_removed_invalid_entries_result",
+        },
+    ),
     **_module_cases(
         "test_ldms_ipv6_addresses.py",
         {

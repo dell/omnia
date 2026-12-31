@@ -1,0 +1,74 @@
+# Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+
+# =============================================================================
+# Apply the IPv4 fallback for BMCs whose IPv6 address failed validation
+# =============================================================================
+# The IPv6 probe pod proves that the iDRAC answers over IPv6 from the pod
+# network, but the authenticated validation, licence and firmware checks run
+# from a worker node (or the control plane). When the IPv6 address fails that
+# validation and the IPv4 address of the same BMC passes, update_bmc_group_entry
+# reports the pair in address_fallback and the IPv4 address in verified_bmc.
+#
+# This file makes the rest of the run use that IPv4 address:
+#   - the selection is rebuilt with reason ipv6_validation_failed,
+#   - bmc_ips_dict, bmc_ips and the pod mapping are rebuilt from it, so the
+#     IPv4 address is the single address inserted for the BMC, and
+#   - an IPv4 address that is already in the database is not inserted again.
+# =============================================================================
+
+- name: Collect BMCs that fell back to IPv4 after IPv6 validation failed
+  ansible.builtin.set_fact:
+    idrac_validation_fallbacks: >-
+      {{ (bmc_result.address_fallback | default([]))
+         + (retry_bmc_result.address_fallback | default([])) }}
+
+- name: Record IPv6 addresses that failed validation
+  ansible.builtin.set_fact:
+    idrac_ipv6_validation_failed: "{{ idrac_validation_fallbacks | map(attribute='bmc_ip') | unique | list }}"
+
+- name: Report BMCs that use IPv4 because IPv6 validation failed
+  ansible.builtin.debug:
+    msg: "{{ idrac_ipv6_validation_fallback_msg }}"
+
+- name: Reselect BMC addresses with IPv4 for the failed IPv6 addresses
+  parse_bmc_group_data:
+    csv_path: "{{ bmc_group_data_filename }}"
+    evaluate_ipv6: true
+    cluster_ipv6_capable: "{{ idrac_cluster_ipv6_capable | default(false) | bool }}"
+    ipv6_reachable: "{{ idrac_ipv6_reachable | default([]) }}"
+    ipv6_validation_failed: "{{ idrac_ipv6_validation_failed }}"
+  register: bmc_address_reselection
+  delegate_to: localhost
+
+- name: Apply the reselected BMC addresses
+  ansible.builtin.set_fact:
+    bmc_ips_dict: "{{ bmc_address_reselection.bmc_ips_dict }}"
+    idrac_address_selection: "{{ bmc_address_reselection.address_selection }}"
+    bmc_ips: "{{ bmc_address_reselection.bmc_ips_dict.values() | flatten }}"
+
+- name: Map the reselected BMC addresses to iDRAC pods
+  fetch_idrac_ips:
+    service_cluster_metadata: "{{ service_cluster_metadata }}"
+    parent_to_bmc_ip_details: "{{ bmc_ips_dict }}"
+  register: idrac_podname_idracips
+
+- name: Skip IPv4 fallback addresses that are already in the database
+  ansible.builtin.set_fact:
+    telemetry_idrac: "{{ telemetry_idrac | default([]) | difference(db_idrac_ip_list) }}"
+
+- name: Recount iDRACs to insert
+  ansible.builtin.set_fact:
+    telemetry_idrac_count: "{{ telemetry_idrac | length }}"
