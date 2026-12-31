@@ -159,6 +159,10 @@ UT_TEST_CASE_IDS = {
             75: "test_lifecycle_candidate_never_changes_pod_layout",
             76: "test_node_deletion_only_removes_mysql_rows",
             77: "test_nft_bmc_ip_config",
+            300: "test_csv_parser_reads_dual_stack_header_by_name",
+            301: "test_expected_bmc_address_follows_the_reported_family",
+            307: "test_pod_inventory_keeps_a_pod_for_a_parent_without_a_stored_bmc",
+            308: "test_pod_inventory_of_an_ipv4_only_file_is_unchanged",
         },
     ),
     **_module_cases(
@@ -258,6 +262,17 @@ UT_TEST_CASE_IDS = {
             200: "test_role_defaults_keep_the_switch_off",
             201: "test_module_passes_and_returns_the_topology",
             202: "test_module_fails_listing_every_failing_node",
+        },
+    ),
+    **_module_cases(
+        "test_idrac_ipv6_dual_stack_files.py",
+        {
+            302: "test_real_file_selects_ipv6_for_every_bmc_when_proved",
+            303: "test_real_file_falls_back_to_ipv4_per_bmc",
+            304: "test_real_file_on_ipv4_only_cluster_uses_ipv4",
+            305: "test_orchestrator_output_is_read_by_the_telemetry_parser",
+            306: "test_orchestrator_ipv4_only_output_keeps_three_columns",
+            309: "test_real_parser_result_feeds_the_role_facts",
         },
     ),
     **_module_cases(
