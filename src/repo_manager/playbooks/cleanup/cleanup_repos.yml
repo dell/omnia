@@ -20,7 +20,7 @@
 #   ansible-playbook cleanup_repos.yml -e "cleanup_repos=x86_64_rhel_10.0_appstream"
 #   ansible-playbook cleanup_repos.yml -e "cleanup_containers=registry.k8s.io/pause,docker.io/library/nginx"
 #   # A tagged image removes only that tag; an untagged image removes the complete repository.
-#   ansible-playbook cleanup_repos.yml -e "cleanup_containers=docker.io/library/busybox:1.37"
+#   ansible-playbook cleanup_repos.yml -e "cleanup_containers=docker.io/library/busybox:1.38"
 #   ansible-playbook cleanup_repos.yml -e "cleanup_files=git,chart-0.48.0"
 #   ansible-playbook cleanup_repos.yml -e "cleanup_repos=x86_64_rhel_10.0_epel -e cleanup_containers=docker.io/library/nginx -e force=true"
 #
