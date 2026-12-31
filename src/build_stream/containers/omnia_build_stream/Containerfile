@@ -40,7 +40,8 @@ LABEL omnia.type="api_service"
 #   CVE-2026-146838/84243/146837/88822/121481/121758/124024/35190/95690/115819
 #     (openssl-4.0 + libcrypto/libssl 4.0.3-r8 and glibc-2.44 + locale-posix
 #      2.44-r9 were affected; fixed by the newer Wolfi builds pinned below)
-RUN apk update && apk upgrade --no-cache && apk add --no-cache \
+RUN sed -i 's/[=<>~].*$//' /etc/apk/world && \
+    apk update && apk upgrade --no-cache && apk add --no-cache \
     python3 \
     'py3.13-pip>=26.2.2-r0' \
     'openssl-4.0>=4.0.5_git20261222-r0' \
