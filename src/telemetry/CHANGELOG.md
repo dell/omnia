@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- LDMS IPv6 support for the external aggregator-to-sampler connection on the
+  admin network. A Slurm node in the cluster
+  inventory may carry an optional `admin_ipv6` attribute (or an IPv6 literal as
+  `ansible_host`). The new `select_ldms_node_addresses` module uses IPv6 for a
+  node only when a service cluster node has an IPv6 pod CIDR and a probe pod
+  (`images.support.curl`, no credentials) opens a TCP connection to
+  `[admin_ipv6]:22` from the pod network; otherwise the admin IPv4 address is
+  used. The selected literal address is written to
+  `host_map.slurm-cluster.json` (never a host name, and never the InfiniBand
+  address). The chosen family and the fallback reason per node are recorded in
+  `telemetry_status.yml` under `ldms_node_addresses`. Inventories without
+  `admin_ipv6` behave as before.
+- New skip reasons for Slurm nodes in `deploy_skipped_nodes.ldms`:
+  `ipv6_unreachable_from_pods`, `bindv6only_ipv4_rejected` and
+  `invalid_address`.
+- LDMS precheck reads `net.ipv6.bindv6only` on Slurm nodes that have an admin
+  IPv6 address and warns when it is 1, because the `[::]` ldmsd listener then
+  rejects IPv4.
+- LDMS internal communication stays on IPv4: the aggregator and store Services,
+  the store-to-aggregator and store-to-Kafka connections and the Vector-LDMS
+  API listener are unchanged in every cluster. LDMS (Slurm telemetry) stays
+  qualified on IPv4 per ER-TELE-001; the IPv6 selection above is used only when
+  a node carries an admin IPv6 address and is not qualified yet.
+
+### Changed
+- `rpm_build/build_rpm.sh` now defaults to OVIS LDMS `4.5.4` (commit
+  `02d03be1509a913f596abc0270d423ef4a8c46b5`, verified per version; `4.5.3`
+  remains supported) and clones `https://github.com/ovis-hpc/ldms.git`. The
+  `containers/ldms` Containerfile builds `v4.5.4` from the same repository.
+  4.5.4 fixes ldmsd failing to listen (`ZAP_ERR_RESOURCE`) on hosts and pods
+  booted with IPv6 disabled. The published `ubuntu-ldms` image tag in
+  `telemetry_packages.yml` and `values.yaml.j2` is unchanged until an image
+  built from this Containerfile is published; bump both together then.
+
 ### Security
 - Removed hardcoded TLS verification bypasses from internal Victoria traffic:
   vlselect -> vlstorage (`storageNode.tlsInsecureSkipVerify`) now verifies
