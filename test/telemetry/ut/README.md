@@ -38,6 +38,7 @@ an ID is used in both. Descriptive pytest function names remain unchanged.
 | `TEL_UT_302`–`TEL_UT_306`, `TEL_UT_309` | `test_idrac_ipv6_dual_stack_files.py` | Real dual-stack `bmc_group_data.csv` (ER-TELE-001 TC-UT-003): unique-local IPv6 accepted, per-BMC IPv4 fallback, IPv4-only cluster, the orchestrator-generated file read by the telemetry parser with one address per BMC, and the real parser result rendered through the role's facts |
 | `TEL_UT_228`–`TEL_UT_233` | `test_sfm_feed_prerequisites.py` | SFM source check for the transceiver metrics (skip when SFM's Prometheus holds none, fail when SFM has them but VictoriaMetrics does not or the probe cannot run) and the default metrics identity |
 | `TEL_UT_250`–`TEL_UT_258` | `test_ldms_ipv6_addresses.py` | LDMS dual-stack addresses (ER-TELE-001 TC-UT-002, FR-6.1): IPv4-only inventories untouched, IPv6 first for the aggregator-to-sampler connection only when proved from the pods (unbracketed literal), IPv6-only and `bindv6only=1` nodes skipped with a reason, invalid admin IPv6 reported, host map literals, LDMS internal communication kept on IPv4, and the `bindv6only` precheck limited to nodes with an admin IPv6 address. `TEL_UT_234`–`TEL_UT_249` are reserved for the iDRAC dual-stack tests |
+| `TEL_UT_268`–`TEL_UT_289` | `test_idrac_ipv6_addresses.py` | iDRAC BMC addresses (ER-TELE-001 TC-UT-002, TC-UT-003, NFR-2): IPv6 allow-list (2000::/3 and fc00::/7) and canonical form, unusable IPv4 rejected, URL brackets, header-based parsing equal to the previous release for IPv4-only files, IPv6-first selection with IPv4 fallback and reasons, IPv4 fallback after IPv6 validation fails, `parse_bmc_group_data` failing on any invalid address with the line, column, value and check, and one CSV row per BMC when a dual-stack row is added or deleted by either address |
 `test_ufm_lifecycle.py` (UFM reconciliation contracts) and `test_vault_in_memory_read.py` (vault handling in the input-validation module) have no `TEL_UT` ID yet, so they are not in the registry. Run them directly (see Execution).
 
 ## Test Categories
@@ -219,6 +220,33 @@ registered here.
 | TEL_UT_090 | LDMS status is skipped (not failed) without a munge key | ut |
 | TEL_UT_091 | telemetry_status.yml lists skipped nodes, reasons and warnings | ut |
 | TEL_UT_092 | LDMS-only run renders no VMPodScrape object, so the apply is skipped | ut |
+
+### iDRAC BMC Addresses (TEL_UT_268–TEL_UT_289)
+
+| TC ID | Test | Marker |
+|-------|------|--------|
+| TEL_UT_268 | Only global (2000::/3) and unique-local (fc00::/7) IPv6 are accepted; other ranges, zone IDs and junk are rejected | ut |
+| TEL_UT_269 | IPv6 is stored in canonical form and bracketed in URLs | ut |
+| TEL_UT_270 | An IPv4-only file selects exactly what the previous positional parser produced | ut |
+| TEL_UT_271 | Column order and the `BMC_IPV4` alias do not change the result | ut |
+| TEL_UT_272 | A missing required column fails and names the column | ut |
+| TEL_UT_273 | `parse_bmc_group_data` fails on an invalid address before any selection | ut |
+| TEL_UT_274 | A dual-stack BMC uses exactly one address, IPv6 first, with the fallback reason | ut |
+| TEL_UT_275 | IPv6-only and IPv4-only BMCs are selected or reported unselected | ut |
+| TEL_UT_276 | Validation falls back to IPv4 when the IPv6 address fails | ut |
+| TEL_UT_277 | When both families fail, the selected address keeps its failure category | ut |
+| TEL_UT_278 | The parser reports each invalid address with its line, column and value | ut |
+| TEL_UT_279 | Every invalid address (IPv4 and IPv6 column) is listed in one failure | ut |
+| TEL_UT_280 | A valid dual-stack file is parsed without warnings | ut |
+| TEL_UT_281 | An IPv4-only file keeps the previous result; a missing file or column fails | ut |
+| TEL_UT_282 | An unreachable IPv6-only BMC is unselected with `ipv6_unreachable_from_pods` | ut |
+| TEL_UT_283 | Global and unique-local IPv6 addresses are accepted | ut |
+| TEL_UT_284 | Loopback, unspecified, link-local, multicast, reserved and broadcast IPv4 and `localhost` are rejected | ut |
+| TEL_UT_285 | Private and documentation IPv4 addresses and hostnames keep being accepted | ut |
+| TEL_UT_286 | A dual-stack row is deleted by its IPv4 or its IPv6 address | ut |
+| TEL_UT_287 | An address that is in no column deletes nothing | ut |
+| TEL_UT_288 | Adding an address that is already in either column creates no second row | ut |
+| TEL_UT_289 | IPv4-only rows are added and deleted as before | ut |
 
 ### Cleanup Sinks Dependency Checking (TEL_UT_093–TEL_UT_109, TEL_UT_137)
 
