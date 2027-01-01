@@ -2,6 +2,9 @@
 # Prepares the node-local Kubernetes API server load balancer (HAProxy static pod).
 # The configuration is ONE central file on the shared NFS export, written by the OIM.
 # Runs before kubeadm init/join (after the first-boot cleanup) and again on every later boot.
+# On failure it undoes only what this run changed: the staged or replaced manifest, a kubelet
+# configuration and drop-in it created, and the kubelet state, so a retry starts clean. The
+# kubelet configuration of an already joined node is never removed.
 set -euo pipefail
 
 CENTRAL_DIR="{{ k8s_client_mount_path }}/haproxy"
@@ -10,12 +13,62 @@ MANIFEST_DIR=/etc/kubernetes/manifests
 MANIFEST="$MANIFEST_DIR/haproxy-apiserver.yaml"
 # Staged outside the manifests directory: the kubelet parses every non-hidden file in it.
 STAGING=/etc/kubernetes/haproxy-apiserver.yaml.new
+# Previous manifest, kept until the script succeeds so a failed run can restore it.
+MANIFEST_PREV=/etc/kubernetes/haproxy-apiserver.yaml.prev
 KUBELET_CONFIG=/var/lib/kubelet/config.yaml
+KUBELET_DROPIN_DIR=/etc/systemd/system/kubelet.service.d
+KUBELET_DROPIN="$KUBELET_DROPIN_DIR/20-standalone.conf"
 LB_PORT={{ k8s_apiserver_lb_port }}
 IMAGE="{{ haproxy_image }}"
 CHANGED=0
+# What this run changed; the EXIT trap undoes exactly this when the run fails.
+MANIFEST_REPLACED=0
+MANIFEST_HAD_PREV=0
+CONFIG_CREATED=0
+DROPIN_CREATED=0
+KUBELET_WAS_ACTIVE=0
+KUBELET_TOUCHED=0
+
+undo_this_run() {
+  local rc=$?
+  trap - EXIT
+  if [ "$rc" -eq 0 ]; then
+    rm -f "$MANIFEST_PREV"
+    return 0
+  fi
+  echo "ERROR: the API server load balancer setup failed (exit ${rc}); undoing the changes of this run" >&2
+  rm -f "$STAGING"
+  if [ "$MANIFEST_REPLACED" = 1 ]; then
+    if [ "$MANIFEST_HAD_PREV" = 1 ] && [ -f "$MANIFEST_PREV" ]; then
+      mv -f "$MANIFEST_PREV" "$MANIFEST" || true
+    else
+      rm -f "$MANIFEST"
+    fi
+  fi
+  if [ "$CONFIG_CREATED" = 1 ]; then
+    rm -f "$KUBELET_CONFIG"
+  fi
+  if [ "$DROPIN_CREATED" = 1 ]; then
+    rm -f "$KUBELET_DROPIN"
+    rmdir --ignore-fail-on-non-empty "$KUBELET_DROPIN_DIR" 2>/dev/null || true
+    systemctl daemon-reload || true
+  fi
+  if [ "$KUBELET_TOUCHED" = 1 ]; then
+    if [ "$KUBELET_WAS_ACTIVE" = 1 ]; then
+      systemctl restart kubelet.service || true
+    else
+      systemctl stop kubelet.service || true
+    fi
+  fi
+  exit "$rc"
+}
+trap undo_this_run EXIT
 
 mkdir -p "$MANIFEST_DIR" /var/lib/kubelet /tmp/crio-storage/tmp
+rm -f "$MANIFEST_PREV"
+if systemctl is-active --quiet kubelet.service; then
+  KUBELET_WAS_ACTIVE=1
+fi
 
 for attempt in $(seq 1 90); do
   [ -s "$CENTRAL_CFG" ] && break
@@ -38,6 +91,11 @@ POD
 if cmp -s "$STAGING" "$MANIFEST"; then
   rm -f "$STAGING"
 else
+  if [ -f "$MANIFEST" ]; then
+    cp -p "$MANIFEST" "$MANIFEST_PREV"
+    MANIFEST_HAD_PREV=1
+  fi
+  MANIFEST_REPLACED=1
   mv -f "$STAGING" "$MANIFEST"
   CHANGED=1
 fi
@@ -46,11 +104,13 @@ if [ ! -f "$KUBELET_CONFIG" ]; then
   # Pre-join only: run the kubelet standalone (no kubeconfig) so it can start the static pod.
   # The drop-in MUST be removed before kubeadm init/join so the restart that kubeadm
   # triggers uses the normal flags.
+  CONFIG_CREATED=1
   cat > "$KUBELET_CONFIG" <<'KCFG'
 {{ lookup('template', 'templates/haproxy/kubelet-standalone-config.yaml.j2') }}
 KCFG
-  mkdir -p /etc/systemd/system/kubelet.service.d
-  cat > /etc/systemd/system/kubelet.service.d/20-standalone.conf <<'DROPIN'
+  mkdir -p "$KUBELET_DROPIN_DIR"
+  [ -f "$KUBELET_DROPIN" ] || DROPIN_CREATED=1
+  cat > "$KUBELET_DROPIN" <<'DROPIN'
 [Service]
 Environment="KUBELET_KUBECONFIG_ARGS="
 DROPIN
@@ -59,6 +119,7 @@ DROPIN
 fi
 
 if [ "$CHANGED" = 1 ] || ! systemctl is-active --quiet kubelet.service; then
+  KUBELET_TOUCHED=1
   systemctl restart kubelet.service
 fi
 
