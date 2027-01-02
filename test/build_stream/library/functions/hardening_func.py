@@ -216,7 +216,7 @@ def check_shared_path_permissions(host: Any) -> Dict[str, Any]:
         "playbook_queue/archive/results": ("2770", "0", gid),
         "playbook_queue/processing": ("700", "0", "0"),
         "playbook_queue/archive/requests": ("700", "0", "0"),
-        "ssl/bs_key.pem": ("640", "0", gid),
+        "ssl/bs_key.pem": ("600", uid, gid),
         f"input/{project}/.build_stream_credentials_key": ("640", "0", gid),
         f"input/{project}/build_stream_credentials.yml": ("600", uid, gid),
     }

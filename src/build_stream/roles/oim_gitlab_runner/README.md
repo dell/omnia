@@ -25,7 +25,7 @@ rootful Podman socket is never mounted.
 | RTI-7 | SELinux stays enforcing. Exception: `SecurityLabelDisable=true` on the manager container only (`oim_runner_manager_label_disable`), needed to reach its own rootless socket. |
 | RTI-8 | Protected Runner; setup fails when the default-branch protection allows less than Maintainer. |
 | RTI-9 | Manager `--cpus/--memory/--pids-limit`; jobs `cpus`, `memory`, account `pids_limit`, `concurrent = 1`; `Restart=on-failure` with a start limit; cgroup delegation drop-in. |
-| RTI-10 | nftables table `inet omnia_oim_runner`: traffic of the account UID to OIM-local addresses is rejected except the BSM HTTPS port and DNS. Loaded by `omnia-oim-runner-egress.service`, which the account's user manager requires. |
+| RTI-10 | nftables table `inet omnia_oim_runner`: new traffic of the account UID to OIM-local addresses is rejected except the BSM HTTPS port and DNS; replies of established connections are always accepted. Loaded by `omnia-oim-runner-egress.service`, which the account's user manager requires. |
 | RTI-11 | Setup never changes the CI/CD job token scope; it warns when inbound access is not limited. |
 
 The Runner configuration (holding the authentication token) lives in
