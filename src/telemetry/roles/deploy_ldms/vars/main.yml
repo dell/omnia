@@ -90,7 +90,7 @@ kafka:
 vector:
   image: |-
     {%- set _img = (telemetry_images.vector | default({})).vector |
-      default('docker.io/timberio/vector:0.59.0-debian@sha256:98e7b4dfe50750e61470697bbd2fbeca643d12bea97f351005038ef506eab630') -%}
+      default('docker.io/timberio/vector:0.64.0-debian@sha256:7082f74b3b403057f75fdde4233a61e91c665b3c94106cd1792b86c2a5042a63') -%}
     {%- if telemetry_registry.host | default('') -%}
     {{ telemetry_registry.host }}/{{ _img | regex_replace('^[^/]*\.[^/]*/', '') }}
     {%- else -%}
@@ -120,7 +120,7 @@ vector:
     replicas: 2
     image: |-
       {%- set _img = telemetry_registry.images.victoria.vmagent |
-        default('victoriametrics/vmagent:v1.153.0@sha256:474135388ae700b842007d3e186a8ae60ccf7de3dfd776fb6ed27cf8522d8331') -%}
+        default('victoriametrics/vmagent:v1.159.0@sha256:0ee1ecd8af77abec18f81a3905ea92f8dca3480bdbc4d85f178bab3ad4ac621e') -%}
       {%- if telemetry_registry.host | default('') -%}
       {{ telemetry_registry.host }}/{{ _img | regex_replace('^[^/]*\.[^/]*/', '') }}
       {%- else -%}

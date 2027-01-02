@@ -163,8 +163,8 @@ result selects validation-only handling.
 The same image name can appear with multiple tags:
 
 ```text
-docker.io/victoriametrics/operator:v0.75.0
-docker.io/victoriametrics/operator:config-reloader-v0.75.0
+docker.io/victoriametrics/operator:v0.76.0
+docker.io/victoriametrics/operator:config-reloader-v0.76.1
 ```
 
 Both tags use one Pulp container repository but remain separate catalog, status

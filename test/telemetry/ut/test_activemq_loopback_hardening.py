@@ -69,11 +69,11 @@ def _render_statefulset() -> dict:
         "mysqldb_container_port1": 3306,
         "mysqldb_container_port2": 33060,
         "mysqldb_storage": {"size": "50Gi", "storage_class": "nfs-client"},
-        "activemq_image": "apache/activemq:6.3.2",
+        "activemq_image": "apache/activemq:6.4.1",
         "idrac_telemetry_receiver_image": "receiver:1.4",
         "kafkapump_image": "kafkapump:1.4",
         "victoriapump_image": "victoriapump:1.4",
-        "mysql_image": "mysql:9.7.2",
+        "mysql_image": "mysql:9.7.4.1",
         "messagebus_http_port": 61613,
         "configui_http_port": 8082,
         "telemetry_config": {
