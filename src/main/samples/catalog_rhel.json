@@ -387,7 +387,7 @@
           "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector",
           "docker.io/nginxinc/nginx-unprivileged",
           "docker.io/timberio/vector",
-          "docker.io/victoriametrics/operator_1",
+          "docker.io/victoriametrics/operator",
           "quay.io/strimzi/operator",
           "quay.io/strimzi/kafka",
           "quay.io/strimzi/kafka-bridge",
@@ -1431,22 +1431,6 @@
             "version": [
               "10.2",
               "10.0"
-            ],
-            "registry": "docker.io"
-          }
-        ],
-        "tag": "v0.76.0",
-        "digest": "sha256:c0655485e33b4bcac00839f4842778fa807a9344d33729684a14f26e5a1e2755"
-      },
-      "docker.io/victoriametrics/operator_1": {
-        "name": "docker.io/victoriametrics/operator",
-        "packagetype": "image",
-        "sources": [
-          {
-            "architecture": "x86_64",
-            "name": "rhel",
-            "version": [
-              "10.2"
             ],
             "registry": "docker.io"
           }
