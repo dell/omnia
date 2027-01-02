@@ -308,7 +308,7 @@ def main():
 
     schema_base_file_path = os.path.join(module_utils_base, 'input_validation', 'schema')
     if input_project_dir:
-        input_dir_path = input_project_dir
+        input_dir_path = os.path.realpath(input_project_dir)
         # Derive omnia_base_dir and project_name for any legacy consumers
         normalized_input_dir = input_dir_path.rstrip("/") or input_dir_path
         omnia_base_dir = os.path.dirname(normalized_input_dir)
@@ -316,6 +316,11 @@ def main():
         if not is_valid_project_name(project_name):
             module.fail_json(
                 msg="project_name is not a valid single-segment name"
+            )
+        # Confine input_dir_path: must not be a dangerous system root (CG-134)
+        if omnia_base_dir in ("", "/", "/opt", "/var", "/etc", "/usr", "/root", "/home", "/tmp"):  # nosec B108
+            module.fail_json(
+                msg=f"input_project_dir resolves to an unsafe base directory: {omnia_base_dir}"
             )
     else:
         input_dir_path = os.path.join(omnia_base_dir, project_name)
