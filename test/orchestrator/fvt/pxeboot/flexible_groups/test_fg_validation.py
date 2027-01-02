@@ -41,6 +41,7 @@ from library.vars import TEST_CASES as TC
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_lifecycle
 @pytest.mark.fvt
 @pytest.mark.order(42701)
 def test_fg_expected_packages(host):
@@ -51,6 +52,7 @@ def test_fg_expected_packages(host):
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_lifecycle
 @pytest.mark.fvt
 @pytest.mark.order(42702)
 def test_fg_scoped_validation(host):
@@ -61,6 +63,7 @@ def test_fg_scoped_validation(host):
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_lifecycle
 @pytest.mark.fvt
 @pytest.mark.order(42703)
 def test_fg_installed_packages(host):
@@ -71,6 +74,7 @@ def test_fg_installed_packages(host):
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_lifecycle
 @pytest.mark.fvt
 @pytest.mark.order(42704)
 def test_fg_services_and_cloudinit(host):
@@ -81,6 +85,7 @@ def test_fg_services_and_cloudinit(host):
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_lifecycle
 @pytest.mark.fvt
 @pytest.mark.order(42705)
 def test_fg_unreachable_partial(host):
@@ -91,6 +96,7 @@ def test_fg_unreachable_partial(host):
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_lifecycle
 @pytest.mark.fvt
 @pytest.mark.order(42706)
 def test_fg_validation_results(host):
@@ -101,6 +107,7 @@ def test_fg_validation_results(host):
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_lifecycle
 @pytest.mark.fvt
 @pytest.mark.order(42707)
 def test_fg_non_pulp_repositories(host):

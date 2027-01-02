@@ -504,3 +504,48 @@ class TestLiveProbeContracts:
         assert res is not None
         assert res["stage_result"] == "passed"
         assert res["image_group_status"] == "READY"
+
+
+def test_token_expiry_without_revocation_data_fails_in_external_mode():
+    """GIVEN external mode and no revocation run THEN the check fails, it is not skipped."""
+    with patch("library.functions.gitlab_parity_func.resolve_gitlab_mode",
+               return_value={"success": True, "mode": "external"}), \
+            patch("library.functions.gitlab_parity_func.collect_live_token_revocation_data",
+                  return_value=None):
+        result = check_gitlab_token_expiry_resilience(MagicMock())
+    assert not result["success"]
+    assert "blocked_reason" not in result
+
+
+def test_token_expiry_is_blocked_only_outside_external_mode():
+    """GIVEN hosted mode THEN the expiry check names the mode mismatch as the reason to skip."""
+    with patch("library.functions.gitlab_parity_func.resolve_gitlab_mode",
+               return_value={"success": True, "mode": "hosted"}):
+        result = check_gitlab_token_expiry_resilience(MagicMock())
+    assert not result["success"]
+    assert "needs external GitLab mode" in result["blocked_reason"]
+
+
+def _parity_with(active_mode, hosted, external):
+    def collect(_host, mode):
+        return hosted if mode == "hosted" else external
+
+    with patch("library.functions.gitlab_parity_func.resolve_gitlab_mode",
+               return_value={"success": True, "mode": active_mode}), \
+            patch("library.functions.gitlab_parity_func.collect_live_validate_run_data",
+                  side_effect=collect):
+        return check_gitlab_hosted_external_parity(MagicMock())
+
+
+def test_parity_fails_when_the_active_mode_has_no_artifacts():
+    """GIVEN the active mode wrote no validate artifacts THEN parity fails, it is not skipped."""
+    result = _parity_with("hosted", None, {"stage_result": "passed"})
+    assert not result["success"]
+    assert "blocked_reason" not in result
+
+
+def test_parity_is_blocked_when_only_the_other_mode_is_missing():
+    """GIVEN only the other mode has no artifacts THEN parity is skipped with the reason."""
+    result = _parity_with("hosted", {"stage_result": "passed"}, None)
+    assert not result["success"]
+    assert "both hosted and external" in result["blocked_reason"]

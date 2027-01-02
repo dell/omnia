@@ -197,7 +197,9 @@ FAILURE_TAIL_LINES = 150
 
 # ---- moved from the function modules (one place for every constant)
 # Top-level keys of <theme>_test_config.yml besides the theme block.
-CONFIG_KEYS = ("report", "stages", "use_discovery_mapping")
+CONFIG_KEYS = ("report", "stages", "use_discovery_mapping",
+               "enable_fg_aarch64", "enable_fg_scale",
+               "enable_fg_cross_br", "enable_fg_airgap")
 
 NFS_CLEANUP_KEY = "nfs"
 

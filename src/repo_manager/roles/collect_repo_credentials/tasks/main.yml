@@ -20,11 +20,16 @@
     name: ../../roles/repo_manager_setup
     tasks_from: load_repo_manager_config.yml
 
+- name: Check credential directory
+  ansible.builtin.stat:
+    path: "{{ repo_manager_credential_file.file_path | dirname }}"
+  register: _credential_directory_stat
+
 - name: Ensure credential directory exists
   ansible.builtin.file:
     path: "{{ repo_manager_credential_file.file_path | dirname }}"
     state: directory
-    mode: "0755"
+    mode: "{{ omit if _credential_directory_stat.stat.exists | bool else '0755' }}"
 
 - name: Check credential file
   ansible.builtin.stat:

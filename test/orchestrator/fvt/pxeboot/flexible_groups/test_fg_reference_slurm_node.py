@@ -29,6 +29,7 @@ from library.vars import TEST_CASES as TC
 
 
 @pytest.mark.buildstream
+@pytest.mark.fg_lifecycle
 @pytest.mark.fvt
 @pytest.mark.order(42711)
 def test_fg_reference_slurm_node(host):

@@ -76,6 +76,7 @@
     src: "{{ role_path }}/templates/build_status.yml.j2"
     dest: "{{ _output_base }}/build_status.yml"
     mode: "0644"
+    setype: container_file_t
   vars:
     build_completed_images: "{{ hostvars['localhost']['build_completed_images'] | default({}) }}"
     status_image_build_type: "image-thrillhouse"
@@ -85,6 +86,7 @@
     src: "{{ role_path }}/templates/build_status.yml.j2"
     dest: "{{ _output_domain }}/build_status.yml"
     mode: "0644"
+    setype: container_file_t
   vars:
     build_completed_images: "{{ hostvars['localhost']['build_completed_images'] | default({}) }}"
     status_image_build_type: "image-thrillhouse"
@@ -99,6 +101,7 @@
     src: "{{ role_path }}/templates/build_status.yml.j2"
     dest: "{{ _versioned_build_status }}"
     mode: "0644"
+    setype: container_file_t
   vars:
     build_completed_images: "{{ hostvars['localhost']['build_completed_images'] | default({}) }}"
     status_image_build_type: "image-thrillhouse"

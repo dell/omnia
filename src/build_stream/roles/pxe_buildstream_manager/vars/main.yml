@@ -16,6 +16,10 @@
 restart_state_dir: "{{ hostvars['localhost']['omnia_data_path'] }}/build_stream/build_stream_root/restart_state"
 input_dir: "{{ hostvars['localhost']['input_project_dir'] }}"
 bsm_enabled: "{{ enable_build_stream | default(false) | bool }}"
+# GID of the API container, which reads and writes restart_state through its group
+# only (the directories stay root-owned). Must match build_stream_container_gid in
+# deploy_bsm/vars/main.yml and BS_GID in containers/omnia_build_stream/Containerfile.
+bsm_container_gid: 10001
 
 # Orchestrator output directory — source of failed_nodes.json written by pxeboot.yml
 orchestrator_output_dir_bsm: "{{ hostvars['localhost']['orchestrator_output_dir'] }}"
