@@ -620,16 +620,27 @@ def process_image(package, status_file_path, version_variables,
         return "Failed"
 
     try:
+        validated_tag = validate_container_tag(package["tag"])
+    except (TypeError, ValueError):
+        logger.error("Container image %s has invalid tag '%s'", package_reference, package.get("tag"))
+        write_status_to_file(
+            status_file_path, package_reference, package.get("type", "image"),
+            "Failed", logger, file_lock,
+            error_message="Image tag is invalid",
+        )
+        return "Failed"
+
+    try:
         _pinned_digest(package)
     except ValueError:
         # Reject a mistyped digest before any download or Pulp change.
         logger.error(
             "Container image %s:%s has invalid digest '%s'; expected sha256: "
             "followed by 64 lowercase hex characters",
-            package_reference, package["tag"], package.get("digest"),
+            package_reference, validated_tag, package.get("digest"),
         )
         write_status_to_file(
-            status_file_path, f"{package_reference}:{package['tag']}",
+            status_file_path, f"{package_reference}:{validated_tag}",
             package.get("type", "image"), "Failed", logger, file_lock,
             error_message="Image digest is malformed; expected sha256: plus 64 hex characters",
         )

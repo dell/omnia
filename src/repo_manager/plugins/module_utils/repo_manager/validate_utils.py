@@ -56,6 +56,11 @@ def validate_repo_certificates(repo_list, certs_path):
         if repo.get("url", "") == "":
             continue
 
+        # Ensure repo_name is a safe single path segment (CG-101)
+        if not repo_name or "/" in repo_name or "\\" in repo_name or repo_name in (".", ".."):
+            cert_issues.append(f"{repo_name} (invalid repository name for certificate path)")
+            continue
+
         repo_cert_path = os.path.join(certs_path, repo_name)
 
         if not os.path.isdir(repo_cert_path):

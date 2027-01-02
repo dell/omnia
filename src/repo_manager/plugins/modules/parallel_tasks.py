@@ -24,6 +24,7 @@ This module handles:
 
 #!/usr/bin/python
 # pylint: disable=import-error,no-name-in-module,too-many-branches,too-many-statements,too-many-locals,too-many-return-statements,too-many-arguments,wrong-import-order,wrong-import-position,too-many-nested-blocks,unused-variable
+import csv
 import os
 import re
 from collections import defaultdict
@@ -163,21 +164,19 @@ def update_status_csv(csv_dir, software, overall_status, slogger):
 
     # Read the existing file content.
     slogger.info("Reading existing CSV content")
-    with open(status_file, "r", encoding="utf-8") as f:
-        lines = f.read().splitlines()
-
-    # Ensure there is a header.
-    if not lines or lines[0] != header:
-        lines.insert(0, header)
-
-    # Build a dictionary for existing entries (skip header).
     status_dict = {}
-    for line in lines[1:]:
-        parts = line.split(',')
-        if len(parts) >= 2:
-            key = parts[0].strip()
-            value = parts[1].strip()
-            status_dict[key] = value
+    if os.path.exists(status_file):
+        with open(status_file, "r", encoding="utf-8", newline="") as f:
+            reader = csv.reader(f)
+            rows = list(reader)
+            if rows:
+                # skip header row if present
+                start_idx = 1 if rows[0] and rows[0][0].strip().lower() == "name" else 0
+                for row in rows[start_idx:]:
+                    if len(row) >= 2:
+                        key = row[0].strip()
+                        value = row[1].strip()
+                        status_dict[key] = value
 
     # Transform the new status.
     transformed_status = re.sub(r'failure', 'failed', overall_status.lower())
@@ -186,18 +185,16 @@ def update_status_csv(csv_dir, software, overall_status, slogger):
     # Update or add the entry for each given software.
     if isinstance(software, list):
         for sw in software:
-            status_dict[sw] = transformed_status
+            status_dict[str(sw)] = transformed_status
     else:
-        status_dict[software] = transformed_status
+        status_dict[str(software)] = transformed_status
 
-    # Recreate the CSV content.
-    final_lines = [header]
-    for key, value in status_dict.items():
-        final_lines.append(f"{key},{value}")
-
-    # Write the updated content back to the file.
-    with open(status_file, "w", encoding="utf-8") as f:
-        f.write("\n".join(final_lines))
+    # Write the updated content back to the file using csv writer.
+    with open(status_file, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["name", "status"])
+        for key, value in status_dict.items():
+            writer.writerow([key, value])
 
     slogger.info(f"Successfully updated status CSV at {status_file}")
 

@@ -18,6 +18,8 @@
 # these values visible at each call site prevents cross-version cache reuse.
 # pylint: disable=too-many-arguments,too-many-positional-arguments
 
+import re
+
 from ansible.module_utils.repo_manager.package_manager_cache import (
     prepare_dnf_cache_options,
 )
@@ -78,6 +80,11 @@ def build_dnf_download_command(repo_store_path, os_type, os_version,
     ))
     if preferred_repo_option:
         validate_cli_argument(preferred_repo_option, "preferred repo option")
+        if not re.match(r"^--setopt=[A-Za-z0-9_.-]+\.priority=[0-9]+$", preferred_repo_option):
+            raise ValueError(
+                f"Invalid preferred repo option: '{preferred_repo_option}'. "
+                "Expected format: --setopt=<repo_name>.priority=<int>"
+            )
         command.append(preferred_repo_option)
     validate_cli_path(destination, "destination path")
     command.append(f"--destdir={destination}")

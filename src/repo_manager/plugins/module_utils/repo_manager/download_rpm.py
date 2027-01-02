@@ -165,7 +165,13 @@ def _check_rpm_downloaded(rpm_directory, pkg_name):
     Returns:
         bool: True when a matching RPM exists.
     """
-    filename_spec = re.sub(r"-(\d+):", "-", pkg_name, count=1)
+    if not pkg_name or any(c in pkg_name for c in ("/", "\\", "*", "?", "[", "]", "\0")):
+        return False
+    if ".." in pkg_name:
+        return False
+
+    escaped_pkg = glob.escape(pkg_name)
+    filename_spec = re.sub(r"-(\d+):", "-", escaped_pkg, count=1)
 
     exact_patterns = (
         os.path.join(rpm_directory, f"{filename_spec}.rpm"),
@@ -175,8 +181,8 @@ def _check_rpm_downloaded(rpm_directory, pkg_name):
         return True
 
     unversioned_patterns = (
-        os.path.join(rpm_directory, f"{pkg_name}-[0-9]*.rpm"),
-        os.path.join(rpm_directory, f"{pkg_name}-*.rpm"),
+        os.path.join(rpm_directory, f"{escaped_pkg}-[0-9]*.rpm"),
+        os.path.join(rpm_directory, f"{escaped_pkg}-*.rpm"),
     )
     return any(glob.glob(pattern) for pattern in unversioned_patterns)
 
