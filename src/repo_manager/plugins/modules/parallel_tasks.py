@@ -494,6 +494,7 @@ def main():
         }
     }
     module = AnsibleModule(argument_spec=module_args, supports_check_mode=True)
+    os.umask(0o022)
     tasks = module.params["tasks"]
     try:
         validate_no_url_credentials(tasks)

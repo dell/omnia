@@ -211,8 +211,8 @@ def load_pulp_config(path):
 
 
 def _open_vault_key_directory(directory_path):
-    """Open and validate the directory used for a certificate vault key."""
-    directory_descriptor = open_secure_directory(directory_path)
+    """Open and validate the directory used for a certificate vault key (private, created 0700)."""
+    directory_descriptor = open_secure_directory(directory_path, create=True, mode=0o700)
     directory_status = os.fstat(directory_descriptor)
     if (
             not stat.S_ISDIR(directory_status.st_mode)
@@ -256,11 +256,12 @@ def _validate_vault_key_descriptor(key_descriptor):
         raise PermissionError("Certificate vault key is not trusted")
 
 
-def _write_new_vault_key(key_descriptor):
-    """Write and synchronize a new random certificate vault key."""
-    alphabet = string.ascii_letters + string.digits
-    key = ''.join(secrets.choice(alphabet) for _ in range(32))
-    key_data = memoryview((key + "\n").encode("ascii"))
+def _write_new_vault_key(key_descriptor, key_text=None):
+    """Write and synchronize a certificate vault key (a new random one by default)."""
+    if key_text is None:
+        alphabet = string.ascii_letters + string.digits
+        key_text = ''.join(secrets.choice(alphabet) for _ in range(32)) + "\n"
+    key_data = memoryview(key_text.encode("ascii"))
     while key_data:
         written = os.write(key_descriptor, key_data)
         if written == 0:
@@ -303,3 +304,46 @@ def generate_vault_key(key_path):
             os.close(key_descriptor)
         if directory_descriptor is not None:
             os.close(directory_descriptor)
+
+
+def migrate_legacy_vault_key(legacy_key_path, key_path):
+    """Move a certificate vault key out of a directory that others can write.
+
+    Earlier releases kept the key next to ``repo_manager_config.yml``. Build Stream makes that
+    directory group-writable, so the key now lives in a private directory. An existing key at
+    ``key_path`` wins. A legacy key is moved only when it is a regular file owned by the
+    effective user that no other user can write.
+
+    Returns:
+        True when the key was moved, False when there was nothing to move.
+
+    Raises:
+        OSError: When the legacy key is not trusted or the new key cannot be written.
+    """
+    if os.path.lexists(key_path) or not os.path.lexists(legacy_key_path):
+        return False
+    flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+    legacy_descriptor = os.open(legacy_key_path, flags)
+    try:
+        _validate_vault_key_descriptor(legacy_descriptor)
+        key_text = os.read(legacy_descriptor, 4096).decode("ascii")
+    finally:
+        os.close(legacy_descriptor)
+
+    directory_path = os.path.dirname(os.path.abspath(key_path))
+    directory_descriptor = _open_vault_key_directory(directory_path)
+    try:
+        key_descriptor, created = _open_or_create_vault_key(
+            directory_descriptor, os.path.basename(key_path)
+        )
+        try:
+            if created:
+                os.fchmod(key_descriptor, stat.S_IRUSR | stat.S_IWUSR)
+                _write_new_vault_key(key_descriptor, key_text)
+                os.fsync(directory_descriptor)
+        finally:
+            os.close(key_descriptor)
+    finally:
+        os.close(directory_descriptor)
+    os.unlink(legacy_key_path)
+    return True

@@ -46,8 +46,10 @@ Environment="SYSTEM_ADMIN_NIC_IPV4={{ system_admin_nic_ipv4 }}"
 Environment="OMNIA_PROJECT_NAME={{ project_name }}"
 Environment="QUEUE_SHARED_GID={{ build_stream_container_gid }}"
 
-# Files created by playbooks in the shared setgid directories must stay
-# writable by the unprivileged API container group.
+# Files the watcher itself creates in the shared setgid directories must stay
+# writable by the unprivileged API container group. The playbooks it starts run
+# with umask 0022 (PLAYBOOK_UMASK in the watcher), so what they create without
+# an explicit mode is not group-writable.
 UMask=0002
 
 # Security hardening

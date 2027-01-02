@@ -84,6 +84,10 @@ MARKERS: list[str] = [
     "node_add",
     "token_renew",
     "topolvm",
+    "fg_lifecycle",
+    "fg_manage",
+    "fg_environment",
+    "fg_release_matrix",
 ]
 
 # =====================================================================

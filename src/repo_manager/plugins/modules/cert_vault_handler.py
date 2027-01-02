@@ -20,13 +20,18 @@ import os
 from datetime import datetime
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.repo_manager.standard_logger import setup_standard_logger
-from ansible.module_utils.repo_manager.common_functions import process_file, load_yaml_file, generate_vault_key
+from ansible.module_utils.repo_manager.common_functions import (
+    process_file, load_yaml_file, generate_vault_key, migrate_legacy_vault_key
+)
 from ansible.module_utils.repo_manager.config import (
     CERT_KEYS,
+    REPO_MANAGER_DATA_DIR,
     REPO_MANAGER_LOG_DIR,
     get_repos_section,
     iterate_all_repos
 )
+
+VAULT_KEY_NAME = ".local_repo_credentials_key"
 
 DOCUMENTATION = r"""
 ---
@@ -101,6 +106,20 @@ def extract_repos_with_certs(repo_entries, log):
     return results
 
 
+def _private_vault_key(module, input_dir):
+    """Return the path of the private certificate vault key, moving an old key into place."""
+    key_path = os.path.join(REPO_MANAGER_DATA_DIR, VAULT_KEY_NAME)
+    try:
+        migrate_legacy_vault_key(os.path.join(input_dir, VAULT_KEY_NAME), key_path)
+    except (OSError, ValueError) as exc:
+        module.fail_json(
+            msg=f"Unable to move the certificate vault key to {REPO_MANAGER_DATA_DIR}: {exc}"
+        )
+    if generate_vault_key(key_path) is None:
+        module.fail_json(msg="Unable to create the certificate vault key.")
+    return key_path
+
+
 def main():
     """
     Encrypt or decrypt files using Ansible Vault.
@@ -108,7 +127,9 @@ def main():
     The module takes in the following parameters:
         * file_path: The path to the file to encrypt or decrypt.
         * dir_path: The path to the directory containing files to encrypt or decrypt.
-        * key_path: The path to the Ansible Vault key.
+        * key_path: The input directory that holds repo_manager_config.yml. The vault key is
+          kept in the private Repo Manager data directory, not here (Build Stream makes this
+          directory group-writable), and a key left here by an earlier release is moved.
         * mode: The mode of operation, either 'encrypt' or 'decrypt'.
 
     The module is mutually exclusive for file_path and dir_path.
@@ -173,11 +194,7 @@ def main():
     changed = False
 
     if cert_entries:
-        vault_key_path = os.path.join(vault_key_path, ".local_repo_credentials_key")
-        gen_result = {}
-        gen_result = generate_vault_key(vault_key_path)
-        if gen_result is None:
-            module.fail_json(msg="Unable to create the certificate vault key.")
+        vault_key_path = _private_vault_key(module, vault_key_path)
         log.info("User repo found, proceeding to encrypt")
         for entry in cert_entries:
             for key in CERT_KEYS:
