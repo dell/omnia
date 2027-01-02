@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# pylint: disable=line-too-long
 """Stable test-case IDs for existing Telemetry unit tests."""
 
 from .test_case_vars import TEST_CASES
@@ -348,6 +349,17 @@ UT_TEST_CASE_IDS = {
             262: "TestNoLogFailureReasons::test_failure_reason_is_surfaced",
             263: "TestNoLogFailureReasons::test_every_suppressed_task_reports_its_reason",
             264: "TestNoLogFailureReasons::test_bmc_validation_failure_stops_the_play",
+        },
+    ),
+    **_module_cases(
+        "test_telemetry_ldms_and_victoria_hardening.py",
+        {
+            268: "TestLdmsSecurityHardening::test_ldmsauth_template_tasks_have_no_log",
+            269: "TestLdmsSecurityHardening::test_shared_credentials_cleanup_task_exists",
+            270: "TestVictoriaMetricsSecretAndRbacApply::test_tls_secret_and_rbac_do_not_have_failed_when_false",
+            271: "TestVectorLdmsScaleDown::test_scale_down_failed_when_condition",
+            272: "TestVictoriaLogsScheme::test_vl_scheme_variable_defined",
+            273: "TestVictoriaLogsScheme::test_vl_endpoints_use_scheme_variable",
         },
     ),
 }

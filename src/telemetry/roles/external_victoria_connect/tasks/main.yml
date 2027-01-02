@@ -148,6 +148,7 @@
 - name: Set protocol based on TLS
   ansible.builtin.set_fact:
     _vm_scheme: "{{ 'https' if _vm_tls_enabled | bool else 'http' }}"
+    _vl_scheme: "{{ 'https' if _vm_tls_enabled | bool else 'http' }}"
 
 # =============================================================================
 # Extract TLS certificate (if enabled)
@@ -287,12 +288,12 @@
         vlinsert:
           host: "{{ _vlinsert_ip | default('') }}"
           port: "{{ vl_vlinsert_port }}"
-          write_endpoint: "http://{{ _vlinsert_ip }}:{{ vl_vlinsert_port }}/insert/jsonline"
+          write_endpoint: "{{ _vl_scheme }}://{{ _vlinsert_ip }}:{{ vl_vlinsert_port }}/insert/jsonline"
         vlselect:
           host: "{{ _vlselect_ip | default('') }}"
           port: "{{ vl_vlselect_port }}"
-          query_endpoint: "http://{{ _vlselect_ip | default('') }}:{{ vl_vlselect_port }}/select/logsql/query"
-          ui_url: "http://{{ _vlselect_ip | default('') }}:{{ vl_vlselect_port }}/select/vmui"
+          query_endpoint: "{{ _vl_scheme }}://{{ _vlselect_ip | default('') }}:{{ vl_vlselect_port }}/select/logsql/query"
+          ui_url: "{{ _vl_scheme }}://{{ _vlselect_ip | default('') }}:{{ vl_vlselect_port }}/select/vmui"
       namespace: "{{ victoria_namespace }}"
   when: _vl_available | bool
 
@@ -375,9 +376,9 @@
           '',
           '[VICTORIA LOGS]' ~ (' (available)' if (_vl_available | bool) else ' (not deployed)'),
           '  vlinsert (write): ' ~
-            ('http://' ~ _vlinsert_ip ~ ':' ~ vl_vlinsert_port ~ '/insert/jsonline' if (_vl_available | bool) else 'N/A'),
+            ((_vl_scheme ~ '://' ~ _vlinsert_ip ~ ':' ~ vl_vlinsert_port ~ '/insert/jsonline') if (_vl_available | bool) else 'N/A'),
           '  vlselect (query): ' ~
-            ('http://' ~ (_vlselect_ip | default('')) ~ ':' ~ vl_vlselect_port ~ '/select/logsql/query' if (_vl_available | bool) else 'N/A'),
+            ((_vl_scheme ~ '://' ~ (_vlselect_ip | default('')) ~ ':' ~ vl_vlselect_port ~ '/select/logsql/query') if (_vl_available | bool) else 'N/A'),
           '',
           '[VLAGENT SYSLOG]' ~ (' (available)' if (_vlagent_available | bool) else ' (not deployed)'),
           '  syslog target:    ' ~ ((_vlagent_ip ~ ':' ~ vl_vlagent_syslog_port) if (_vlagent_available | bool) else 'N/A'),
