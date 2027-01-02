@@ -16,8 +16,11 @@
 from __future__ import annotations
 
 import csv
+import ipaddress
 import json
 import os
+import re
+import socket
 from collections import defaultdict
 from logging import Logger
 from typing import Any
@@ -341,6 +344,87 @@ def _validate_swap(
             )
 
 
+def _local_host_names() -> tuple[str, ...]:
+    """Return the names this OIM answers to (looked up once per validation)."""
+    return ("localhost", socket.gethostname(), socket.getfqdn())
+
+
+def _is_oim_address(host: str, local_names: tuple[str, ...]) -> bool:
+    """Return True when host names this OIM (hostname, loopback or a local IP)."""
+    if host in local_names:
+        return True
+    try:
+        family = socket.AF_INET6 if ipaddress.ip_address(host).version == 6 else socket.AF_INET
+    except ValueError:
+        return False
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as probe:
+            probe.bind((host, 0))
+    except OSError:
+        return False
+    return True
+
+
+def _validate_mount_sources(
+    storage_data: dict[str, Any],
+    errors: list[str],
+    logger: Logger | None,
+) -> None:
+    """Check mount sources that the OIM can verify.
+
+    Only two kinds of source are checked: an NFS export served by this OIM
+    (``<oim address>:/path``) and an absolute path under a mount that the OIM
+    itself mounts (``mount_on_oim``).  Devices, UUID=/LABEL= selectors, CIFS
+    shares, remote NFS servers and node-local paths cannot be verified from
+    the OIM and are skipped, and so are IPv6 NFS servers (``[fd00::1]:/export``).
+
+    The precheck runs before the OIM mounts its ``mount_on_oim`` filesystems, so
+    a path under a mount point is checked only when that mount point is already
+    mounted; otherwise the OIM holds an empty local directory there and the path
+    cannot exist yet.
+    """
+    entries = storage_data.get("mounts", [])
+    if not isinstance(entries, list):
+        return
+    oim_roots = [
+        str(entry["mount_point"]).rstrip("/")
+        for entry in entries
+        if isinstance(entry, dict)
+        and entry.get("mount_on_oim")
+        and str(entry.get("mount_point", "")).startswith("/")
+    ]
+    local_names: tuple[str, ...] | None = None
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            continue
+        name = _entry_name("mounts", index, entry)
+        source = entry.get("source", "")
+        if not isinstance(source, str):
+            continue
+        nfs = re.fullmatch(r"([A-Za-z0-9_.-]+):(/\S*)", source)
+        if nfs:
+            server, path = nfs.groups()
+            if local_names is None:
+                local_names = _local_host_names()
+            if _is_oim_address(server, local_names) and not os.path.exists(path):
+                record_error(
+                    errors,
+                    logger,
+                    msg.storage_nfs_source_not_exist_msg(name, source, server),
+                )
+        elif source.startswith("/") and not source.startswith(("//", "/dev/")):
+            if any(
+                root and (source == root or source.startswith(root + "/")) and os.path.ismount(root)
+                for root in oim_roots
+            ):
+                if not os.path.exists(source):
+                    record_error(
+                        errors,
+                        logger,
+                        msg.storage_bind_source_not_exist_msg(name, source),
+                    )
+
+
 def _is_valid_hybrid_flexible_group(
     group: str,
     orchestrator_data: dict[str, Any],
@@ -598,6 +682,7 @@ def validate(
     _validate_duplicate_mount_points(
         effective_storage_data, known_functional_groups, errors, logger
     )
+    _validate_mount_sources(effective_storage_data, errors, logger)
     _validate_swap(effective_storage_data, errors, logger)
     _validate_local_storage(effective_storage_data, known_functional_groups, errors, logger)
     if mapped_rows is not None:

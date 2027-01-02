@@ -1153,6 +1153,27 @@ def storage_swap_size_msg(
     )
 
 
+def storage_nfs_source_not_exist_msg(
+    entry: str, source: str, server: str
+) -> str:
+    """Return an NFS source that does not exist on the server."""
+    return (
+        f"storage_config.yml: Mount entry '{entry}' source '{source}' "
+        f"does not exist on NFS server '{server}'. "
+        f"Ensure the path is exported and accessible."
+    )
+
+
+def storage_bind_source_not_exist_msg(
+    entry: str, source: str
+) -> str:
+    """Return a bind mount source that does not exist on the OIM."""
+    return (
+        f"storage_config.yml: Mount entry '{entry}' bind source '{source}' "
+        f"does not exist on the OIM. Create the directory before deployment."
+    )
+
+
 def local_storage_target_msg(entry: str, purpose: str, group: str) -> str:
     """Return a local_storage entry targeting a group outside its purpose scope."""
     scope = "control-plane" if purpose == "etcd" else "service Kubernetes worker"
