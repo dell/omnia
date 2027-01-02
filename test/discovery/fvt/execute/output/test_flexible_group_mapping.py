@@ -53,6 +53,7 @@ from generate_pxe_mapping import resolve_functional_group  # pylint: disable=wro
 
 
 @pytest.mark.functional
+@pytest.mark.fg_handoff
 @pytest.mark.fvt
 @pytest.mark.order(40113)
 def test_discovery_flexible_group_mapping(host):
@@ -84,6 +85,7 @@ def test_discovery_flexible_group_mapping(host):
 
 
 @pytest.mark.functional
+@pytest.mark.fg_handoff
 @pytest.mark.fvt
 @pytest.mark.order(40114)
 @pytest.mark.parametrize(
@@ -111,6 +113,7 @@ def test_discovery_flexible_group_identity_emission(
 
 
 @pytest.mark.functional
+@pytest.mark.fg_handoff
 @pytest.mark.fvt
 @pytest.mark.order(40115)
 @pytest.mark.parametrize(
@@ -136,6 +139,7 @@ def test_discovery_flexible_group_rejection_evidence(
 
 
 @pytest.mark.functional
+@pytest.mark.fg_handoff
 @pytest.mark.fvt
 @pytest.mark.contract
 @pytest.mark.order(40117)

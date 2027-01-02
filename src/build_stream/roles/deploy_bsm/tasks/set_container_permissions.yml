@@ -41,6 +41,14 @@
     mode: "2775"
   loop: "{{ build_stream_container_rw_dirs }}"
 
+- name: Ensure restart_state directory is group-writable by the API container
+  ansible.builtin.file:
+    path: "{{ build_stream_root_dir }}/restart_state"
+    state: directory
+    owner: root
+    group: "{{ build_stream_container_gid }}"
+    mode: "2770"
+
 # -------------------------------------------------------------------
 # 2) Upload destinations (PUT /jobs/{id}/upload)
 # -------------------------------------------------------------------

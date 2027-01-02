@@ -21,18 +21,19 @@ build and helper containers. Every command is defined in ``CMDS`` and every
 constant in ``common_vars``.
 """
 
-import json
 import re
 import shlex
+import urllib.parse
+import uuid
 from typing import Any, Dict, List
 
-from library.functions.gitlab_ssh_func import get_gitlab_config, ssh_to_gitlab
+from library.functions.bsm_api_func import load_bsm_context
+from library.functions.gitlab_ssh_func import ssh_to_gitlab
+from library.functions.http_func import http_json
 from library.functions.probe_func import Probe, summarize_probes
 from library.vars.common_vars import (
     CMDS,
-    GITLAB_CA_CERT,
     GITLAB_IMAGE_DIGEST_PATTERN,
-    GITLAB_ROOT_TOKEN_FILE,
     GITLAB_RUNNER_CONFIG_FILE,
     GITLAB_RUNNER_CONTAINER,
     GITLAB_RUNNER_DROPPED_CAPABILITIES,
@@ -51,8 +52,6 @@ from library.vars.common_vars import (
 )
 
 _DIGEST = re.compile(GITLAB_IMAGE_DIGEST_PATTERN)
-_DEFAULT_PROJECT = "omnia-catalog"
-_DEFAULT_BRANCH = "main"
 _HOST_NETWORK_MODE = "host"
 
 
@@ -149,13 +148,63 @@ def check_gitlab_runner_security(host: Any) -> Dict[str, Any]:
     return summarize_probes("gitlab_runner_security", probes)
 
 
+def _probe_api(context: Dict[str, Any], method: str, path: str,
+               payload: Any = None) -> Dict[str, Any]:
+    """Call the project API of the probe from the OIM with the credential-store token."""
+    return http_json(context["gitlab_tls"], method, f"{context['gitlab_api']}{path}",
+                     headers=context["gitlab_headers"], payload=payload)
+
+
+def _remove_probe_branch(context: Dict[str, Any], branch: str) -> None:
+    """Delete the probe branch and the pipelines it started (best effort)."""
+    quoted = urllib.parse.quote(branch, safe="")
+    _probe_api(context, "DELETE", f"/repository/branches/{quoted}")
+    pipelines = _probe_api(context, "GET", f"/pipelines?ref={quoted}")
+    for pipeline in pipelines["data"] if pipelines["success"] and isinstance(
+            pipelines["data"], list) else []:
+        _probe_api(context, "DELETE", f"/pipelines/{int(pipeline['id'])}")
+
+
+def _probe_failure(state: str) -> Dict[str, Any]:
+    """Return the failed probe result with ``state`` as its single finding."""
+    return summarize_probes("gitlab_runner_job_network", [("Executor probe job", state, False)])
+
+
+def _run_probe_job(host: Any, context: Dict[str, Any], branch: str) -> Dict[str, Any]:
+    """Create the probe branch, start its one-job pipeline and sample the executor.
+
+    Returns:
+        The ssh outcome of the sampling script, or a dict with ``probe_error`` set
+        to the failed step.
+    """
+    quoted = urllib.parse.quote(branch, safe="")
+    ref = urllib.parse.quote(context["gitlab_branch"], safe="")
+    if not _probe_api(context, "POST", f"/repository/branches?branch={quoted}&ref={ref}")["success"]:
+        return {"probe_error": "branch"}
+    commit = _probe_api(context, "POST", "/repository/commits", payload={
+        "branch": branch,
+        "commit_message": "fvt: runner network probe",
+        "actions": [{"action": "update", "file_path": GITLAB_RUNNER_PROBE_CI_FILE,
+                     "content": GITLAB_RUNNER_PROBE_CI_CONTENT}],
+    })
+    if not commit["success"]:
+        return {"probe_error": "commit"}
+    return ssh_to_gitlab(host, CMDS["runner_job_network_sample"].format(
+        timeout=GITLAB_RUNNER_PROBE_TIMEOUT_SECONDS,
+        build_type=GITLAB_RUNNER_JOB_BUILD_TYPE,
+        helper_type=GITLAB_RUNNER_JOB_HELPER_TYPE,
+    ))
+
+
 def check_gitlab_runner_job_network(host: Any) -> Dict[str, Any]:
     """Run a minimal CI job and verify its build and helper containers' network.
 
-    A throw-away branch carrying a one-job pipeline is created in the project,
-    the executor's containers are sampled while the job runs, and the branch and
-    its pipelines are removed afterwards. Both container types must be attached
-    only to the dedicated network, never to ``host`` or the default bridge.
+    A throw-away branch carrying a one-job pipeline is created in the project
+    through the GitLab API (token from the Build Stream credential store, no token
+    file on the GitLab host), the executor's containers are sampled on the GitLab
+    host while the job runs, and the branch and its pipelines are removed
+    afterwards. Both container types must be attached only to the dedicated
+    network, never to ``host`` or the default bridge.
 
     Args:
         host: Testinfra host connection.
@@ -163,31 +212,20 @@ def check_gitlab_runner_job_network(host: Any) -> Dict[str, Any]:
     Returns:
         Dict with keys: name, success, fields, failures, error.
     """
-    config = get_gitlab_config(host)
-    payload = json.dumps({
-        "branch": "__BRANCH__",
-        "commit_message": "fvt: runner network probe",
-        "actions": [{"action": "update", "file_path": GITLAB_RUNNER_PROBE_CI_FILE,
-                     "content": GITLAB_RUNNER_PROBE_CI_CONTENT}],
-    })
-    command = CMDS["runner_job_network_probe"].format(
-        ca=shlex.quote(GITLAB_CA_CERT),
-        token_file=shlex.quote(GITLAB_ROOT_TOKEN_FILE),
-        gitlab_host=shlex.quote(config.get("gitlab_host", "")),
-        project=shlex.quote(f"root%2F{config.get('gitlab_project_name', _DEFAULT_PROJECT)}"),
-        ref=shlex.quote(config.get("default_branch", _DEFAULT_BRANCH)),
-        branch_prefix=GITLAB_RUNNER_PROBE_BRANCH_PREFIX,
-        payload=shlex.quote(payload),
-        timeout=GITLAB_RUNNER_PROBE_TIMEOUT_SECONDS,
-        error_prefix=GITLAB_RUNNER_PROBE_ERROR_PREFIX,
-        build_type=GITLAB_RUNNER_JOB_BUILD_TYPE,
-        helper_type=GITLAB_RUNNER_JOB_HELPER_TYPE,
-    )
-    outcome = ssh_to_gitlab(host, command)
+    context = load_bsm_context(host)
+    if not context["success"]:
+        return _probe_failure(f"{GITLAB_RUNNER_PROBE_ERROR_PREFIX} context: {context['error']}")
+    branch = f"{GITLAB_RUNNER_PROBE_BRANCH_PREFIX}-{uuid.uuid4().hex[:8]}"
+    try:
+        outcome = _run_probe_job(host, context, branch)
+    finally:
+        _remove_probe_branch(context, branch)
+    if outcome.get("probe_error"):
+        return _probe_failure(f"{GITLAB_RUNNER_PROBE_ERROR_PREFIX} {outcome['probe_error']}")
     lines = outcome.get("stdout", "").strip().splitlines() if outcome.get("success") else []
     if not lines or any(line.startswith(GITLAB_RUNNER_PROBE_ERROR_PREFIX) for line in lines):
         state = lines[0] if lines else outcome.get("error") or "no job container observed"
-        return summarize_probes("gitlab_runner_job_network", [("Executor probe job", state, False)])
+        return _probe_failure(state)
     observed = {}
     for line in lines:
         kind, _, rest = line.partition("|")

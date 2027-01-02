@@ -20,8 +20,11 @@ Covers:
 """
 
 import time
+from unittest.mock import MagicMock
 
+from library.functions import fg_buildstream_validate_func
 from library.functions.fg_buildstream_validate_func import (
+    check_fg_buildstream_validate,
     evaluate_buildstream_validate_stage,
     filter_image_group_for_buildstream,
     map_stage_result_to_test_status,
@@ -249,3 +252,79 @@ class TestTCNFT010ValidateStageLimit:
         )
 
         assert outcome.within_stage_limit is False
+
+
+class TestCatalogDocumentWrapper:
+    """The check reads functional layers from a catalog shaped {"catalog": {...}}."""
+
+    def test_wrapped_catalog_layers_are_read(self, monkeypatch):
+        """GIVEN a catalog with the top-level catalog key, THEN hybrid groups are excluded."""
+        in_catalog = "fg_custom_rhel_10_2_x86_64"
+        hybrid = "fg_hybrid_gpu_rhel_10_2_x86_64"
+        monkeypatch.setattr(
+            fg_buildstream_validate_func,
+            "load_runtime_context",
+            lambda host: {
+                "rows": [
+                    {"HOSTNAME": "node1", "EXPECTED_FUNCTIONAL_GROUP": in_catalog},
+                    {"HOSTNAME": "node2", "EXPECTED_FUNCTIONAL_GROUP": hybrid},
+                ]
+            },
+        )
+        monkeypatch.setattr(
+            fg_buildstream_validate_func,
+            "_resolve_catalog",
+            lambda host: {"catalog": {"functionallayer": [{"groups": [in_catalog]}]}},
+        )
+        monkeypatch.setattr(
+            fg_buildstream_validate_func, "_resolve_image_build_config", lambda host: {}
+        )
+        monkeypatch.setattr(
+            fg_buildstream_validate_func,
+            "_collect_live_node_records",
+            lambda host, rows, source=None: [
+                _node_record("node1", in_catalog),
+                _node_record("node2", hybrid),
+            ],
+        )
+
+        result = check_fg_buildstream_validate(MagicMock())
+        fields = dict(result["details"]["fields"])
+        assert result["success"] is True
+        assert fields["Registered FGs"] == 1
+        assert fields["Excluded Hybrid FGs"] == 1
+
+    def test_bare_catalog_layers_are_still_read(self, monkeypatch):
+        """GIVEN a catalog without the wrapper key, THEN its layers are read as before."""
+        in_catalog = "fg_custom_rhel_10_2_x86_64"
+        hybrid = "fg_hybrid_gpu_rhel_10_2_x86_64"
+        monkeypatch.setattr(
+            fg_buildstream_validate_func,
+            "load_runtime_context",
+            lambda host: {
+                "rows": [
+                    {"HOSTNAME": "node1", "EXPECTED_FUNCTIONAL_GROUP": in_catalog},
+                    {"HOSTNAME": "node2", "EXPECTED_FUNCTIONAL_GROUP": hybrid},
+                ]
+            },
+        )
+        monkeypatch.setattr(
+            fg_buildstream_validate_func,
+            "_resolve_catalog",
+            lambda host: {"functionallayer": [{"groups": [in_catalog]}]},
+        )
+        monkeypatch.setattr(
+            fg_buildstream_validate_func, "_resolve_image_build_config", lambda host: {}
+        )
+        monkeypatch.setattr(
+            fg_buildstream_validate_func,
+            "_collect_live_node_records",
+            lambda host, rows, source=None: [
+                _node_record("node1", in_catalog),
+                _node_record("node2", hybrid),
+            ],
+        )
+
+        fields = dict(check_fg_buildstream_validate(MagicMock())["details"]["fields"])
+        assert fields["Registered FGs"] == 1
+        assert fields["Excluded Hybrid FGs"] == 1
