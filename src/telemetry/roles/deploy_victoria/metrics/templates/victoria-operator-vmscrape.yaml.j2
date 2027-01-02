@@ -125,6 +125,9 @@ spec:
     - port: metrics
       interval: {{ telemetry_config.ufm_configuration.scrape_interval | default('30s') }}
       scrapeTimeout: {{ telemetry_config.ufm_configuration.scrape_timeout | default('15s') }}
+{% if telemetry_config.ufm_configuration.max_scrape_size | default('') | trim | length > 0 %}
+      max_scrape_size: {{ telemetry_config.ufm_configuration.max_scrape_size }}
+{% endif %}
 {% if telemetry_config.ufm_configuration.tls_mode | default('self_signed') == 'ca_signed' %}
       scheme: https
       tlsConfig:

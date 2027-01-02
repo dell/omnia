@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# pylint: disable=line-too-long
 """Stable test-case IDs for existing Telemetry unit tests."""
 
 from .test_case_vars import TEST_CASES
@@ -348,6 +349,22 @@ UT_TEST_CASE_IDS = {
             262: "TestNoLogFailureReasons::test_failure_reason_is_surfaced",
             263: "TestNoLogFailureReasons::test_every_suppressed_task_reports_its_reason",
             264: "TestNoLogFailureReasons::test_bmc_validation_failure_stops_the_play",
+        },
+    ),
+    **_module_cases(
+        "test_ufm_max_scrape_size.py",
+        {
+            268: "TestUfmMaxScrapeSizeTemplate::test_max_scrape_size_rendered_when_configured",
+            269: "TestUfmMaxScrapeSizeTemplate::test_max_scrape_size_rendered_with_mb_units",
+            270: "TestUfmMaxScrapeSizeTemplate::test_max_scrape_size_omitted_when_empty_string",
+            271: "TestUfmMaxScrapeSizeTemplate::test_max_scrape_size_omitted_when_not_specified",
+            272: "TestUfmMaxScrapeSizeTemplate::test_vast_and_other_scrapes_do_not_have_max_scrape_size",
+            273: "TestUfmMaxScrapeSizeValidation::test_valid_max_scrape_size_accepted",
+            274: "TestUfmMaxScrapeSizeValidation::test_empty_or_omitted_max_scrape_size_accepted",
+            275: "TestUfmMaxScrapeSizeValidation::test_invalid_max_scrape_size_rejected",
+            276: "TestUfmMaxScrapeSizeSchema::test_schema_allows_empty_string",
+            277: "TestUfmMaxScrapeSizeSchema::test_schema_accepts_valid_units",
+            278: "TestUfmMaxScrapeSizeSchema::test_schema_rejects_invalid_values",
         },
     ),
 }

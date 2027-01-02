@@ -530,6 +530,12 @@
           "enum": ["basic", "none"],
           "default": "basic",
           "description": "Authentication mode for UFM Prometheus endpoint."
+        },
+        "max_scrape_size": {
+          "type": "string",
+          "pattern": "^$|^[1-9][0-9]*(?:B|KB|MB|GB|TB|PB|KiB|MiB|GiB|TiB|PiB)$",
+          "default": "",
+          "description": "Maximum scrape response size for UFM Prometheus metrics (e.g. '64MB', '64MiB'). Overrides shared vmagent limit (16MB). Empty string retains default."
         }
       },
       "required": []

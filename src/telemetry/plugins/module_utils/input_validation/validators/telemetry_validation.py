@@ -978,6 +978,18 @@ def validate_telemetry_config(
                 "auth_mode must be 'basic' or 'none'."
             ))
 
+        # Validate max_scrape_size when specified
+        max_scrape_size = ufm_detailed_config.get("max_scrape_size", "")
+        if max_scrape_size and isinstance(max_scrape_size, str) and max_scrape_size.strip() != "":
+            import re
+            size_pattern = r'^[1-9][0-9]*(?:B|KB|MB|GB|TB|PB|KiB|MiB|GiB|TiB|PiB)$'
+            if not re.match(size_pattern, max_scrape_size.strip()):
+                errors.append(create_error_msg(
+                    "ufm_configuration.max_scrape_size",
+                    max_scrape_size,
+                    "max_scrape_size must be a valid size string with unit (e.g., '32MB', '64MB', '64MiB')."
+                ))
+
     # =========================================================================
     # Validate VAST telemetry configuration
     # =========================================================================
