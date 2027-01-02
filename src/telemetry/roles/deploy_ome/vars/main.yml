@@ -43,7 +43,7 @@ _ome_registry_host: "{{ hostvars['localhost']['telemetry_registry'].host | defau
 vector:
   image: |-
     {%- set _img = hostvars['localhost']['telemetry_registry'].images.vector.vector
-        | default('docker.io/timberio/vector:0.59.0-debian@sha256:98e7b4dfe50750e61470697bbd2fbeca643d12bea97f351005038ef506eab630') -%}
+        | default('docker.io/timberio/vector:0.64.0-debian@sha256:7082f74b3b403057f75fdde4233a61e91c665b3c94106cd1792b86c2a5042a63') -%}
     {{ (_ome_registry_host ~ '/' ~ (_img | regex_replace('^[^/]*\.[^/]*/', ''))) if _ome_registry_host else _img }}
   ome:
     app_name: "vector-ome"
@@ -69,7 +69,7 @@ vector:
     replicas: 2
     image: |-
       {%- set _img = hostvars['localhost']['telemetry_registry'].images.victoria.vmagent
-          | default('docker.io/victoriametrics/vmagent:v1.153.0@sha256:474135388ae700b842007d3e186a8ae60ccf7de3dfd776fb6ed27cf8522d8331') -%}
+          | default('docker.io/victoriametrics/vmagent:v1.159.0@sha256:0ee1ecd8af77abec18f81a3905ea92f8dca3480bdbc4d85f178bab3ad4ac621e') -%}
       {{ (_ome_registry_host ~ '/' ~ (_img | regex_replace('^[^/]*\.[^/]*/', ''))) if _ome_registry_host else _img }}
     remote_write_url: >-
       {{
@@ -93,7 +93,7 @@ vector:
     replicas: 2
     image: |-
       {%- set _img = hostvars['localhost']['telemetry_registry'].images.victoria.vlagent
-          | default('docker.io/victoriametrics/vlagent:v1.53.0@sha256:a82f93ffecc153fb068606903e512368b070272739d823abe99fad0eff6e1849') -%}
+          | default('docker.io/victoriametrics/vlagent:v1.57.0@sha256:70f755c897146c4903b7237cf1303d9309b8aff478aa4e199a6c1dfe7a66f3f1') -%}
       {{ (_ome_registry_host ~ '/' ~ (_img | regex_replace('^[^/]*\.[^/]*/', ''))) if _ome_registry_host else _img }}
     remote_write_url: >-
       {{

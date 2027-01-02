@@ -51,11 +51,11 @@
   ansible.builtin.set_fact:
     _strimzi_helm_args: >
       {% set _operator_img = telemetry_registry.images.strimzi.operator
-         | default('quay.io/strimzi/operator:1.2.0@sha256:77f8fa8121a67561c3418de985783d197f51b8931e9a47f793dc0437dc6bb21f') %}
+         | default('quay.io/strimzi/operator:1.4.0@sha256:e06a6319f408b919d357e3dda90c1d675171b984afae485c9c6688295c05e0d9') %}
       {% set _op_tag = _operator_img.split('@')[0].split(':')[-1] %}
       {% set _op_digest = _operator_img.split('@')[1] if '@' in _operator_img else '' %}
       {% set _bridge_img = telemetry_registry.images.strimzi.kafka_bridge
-         | default('quay.io/strimzi/kafka-bridge:1.2.0@sha256:65b8e957487e35414041c1ef54ae03d1c2a736fce39c5d921bbccadfca282ee6') %}
+         | default('quay.io/strimzi/kafka-bridge:1.3.0@sha256:2376b622ff8300944a00ce1b4470810edb0534f42d7f34680f280dc9f08ea332') %}
       {% set _br_tag = _bridge_img.split('@')[0].split(':')[-1] %}
       {% set _br_digest = _bridge_img.split('@')[1] if '@' in _bridge_img else '' %}
       {% if telemetry_registry.host | default('') %}

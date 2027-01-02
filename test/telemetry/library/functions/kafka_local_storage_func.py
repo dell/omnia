@@ -181,7 +181,7 @@ spec:
     effect: "NoSchedule"
   containers:
   - name: {KAFKA_CLIENT_POD}
-    image: quay.io/strimzi/kafka:1.2.0-kafka-4.3.1
+    image: quay.io/strimzi/kafka:1.4.0-kafka-4.4.0
     command: ["/bin/bash", "-c", "sleep 86400"]
     volumeMounts:
     - name: kafkapump-user-certs
